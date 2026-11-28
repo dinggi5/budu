@@ -67,10 +67,11 @@ export function PaymentApprovalModal({
   }, [request.created]);
 
   useEffect(() => {
-    invoke<boolean>("is_trusted_addr", { to: request.to })
+    // 요청의 체인으로 묻는다 — 자율 결제 판정과 같은 목록(창이 떠 있는 동안 네트워크를 바꿔도).
+    invoke<boolean>("is_trusted_addr", { to: request.to, chainId: request.chain_id || null })
       .then(setTrusted)
       .catch(() => setTrusted(null));
-  }, [request.to]);
+  }, [request.to, request.chain_id]);
 
   // 한도 상황 — «건당 한도 · 오늘 남은 한도 → 결제 뒤». 한도를 넘는 요청은 백엔드가 창 전에 돌려보내므로
   // 여기서 오류가 나는 건 창이 뜬 뒤 다른 결제로 한도가 줄었거나 장부를 못 읽은 경우뿐이다(서명 단계가 어차피 막는다).

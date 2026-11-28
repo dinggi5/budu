@@ -21,6 +21,7 @@ import {
   ToggleRow,
   LockRow,
   LanguageRow,
+  ThemeRow,
   UnitInput,
   LimitGroup,
 } from "@/screens/settings/parts";
@@ -93,6 +94,8 @@ export function SettingsScreen({
   });
   // 화이트리스트 주소 목록 — null=로딩 중. 추가·철회는 즉시 반영(저장 버튼과 무관).
   const [trusted, setTrusted] = useState<string[] | null>(null);
+  // 그 목록을 읽은 체인 — 추가·빼기는 이 체인을 실어 보낸다(백엔드가 지금 체인과 다르면 거절).
+  const [trustedChain, setTrustedChain] = useState<number | null>(null);
   // 로그인 시 자동 시작 — OS 로그인 아이템 상태가 진실 원천이라 즉시 적용(저장 버튼과 무관).
   const [autostart, setAutostart] = useState<boolean | null>(null);
   // 메뉴바 아이콘 — 앱 관리 필드라 저장 버튼과 무관하게 즉시 적용.
@@ -107,8 +110,12 @@ export function SettingsScreen({
   useEffect(() => {
     let live = true; // 네트워크가 연달아 바뀌면 늦게 온 옛 목록을 버린다
     setTrusted(null);
-    invoke<string[]>("get_trusted_addrs")
-      .then((a) => live && setTrusted(a))
+    invoke<{ chain_id: number; addrs: string[] }>("get_trusted_addrs")
+      .then((r) => {
+        if (!live) return;
+        setTrustedChain(r.chain_id);
+        setTrusted(r.addrs);
+      })
       .catch(() => live && setTrusted([]));
     return () => {
       live = false;
@@ -159,7 +166,7 @@ export function SettingsScreen({
 
   async function revokeTrusted(addr: string) {
     try {
-      await invoke("remove_trusted_addr", { to: addr, chainId: savedChain });
+      await invoke("remove_trusted_addr", { to: addr, chainId: trustedChain ?? savedChain });
       setTrusted((prev) => (prev ? prev.filter((a) => a !== addr) : prev));
     } catch {
       /* 철회 실패는 목록 유지 — 다음 시도에서 다시 */
@@ -170,7 +177,7 @@ export function SettingsScreen({
   async function addTrusted(addr: string): Promise<string | null> {
     const a = addr.trim();
     try {
-      await invoke("add_trusted_addr", { to: a, chainId: savedChain });
+      await invoke("add_trusted_addr", { to: a, chainId: trustedChain ?? savedChain });
       setTrusted((prev) => (prev && !prev.includes(a) ? [...prev, a] : prev));
       return null;
     } catch (e) {
@@ -556,6 +563,7 @@ export function SettingsScreen({
                   checked={menubar ?? true}
                   onToggle={toggleMenubar}
                 />
+                <ThemeRow />
                 <LanguageRow dirty={dirty} />
               </RowGroup>
             </Section>

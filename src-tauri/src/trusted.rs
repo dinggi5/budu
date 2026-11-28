@@ -19,6 +19,16 @@ fn trusted_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join(chain_file("trusted")))
 }
 
+/// 정해 둔 체인의 화이트리스트 파일 — 확인한 체인과 쓰는 파일 사이에 settings.json 이 바뀌어도 갈리지 않게.
+fn trusted_path_for(chain_id: u64) -> Result<PathBuf, String> {
+    Ok(budu_dir()?.join(crate::policy::chain_file_name(chain_id, "trusted")))
+}
+
+/// 고치기용(체인 고정) — 없으면 빈 목록, 있는데 못 읽으면 Err.
+fn read_trusted_for(chain_id: u64) -> Result<Vec<String>, String> {
+    read_list(&trusted_path_for(chain_id)?)
+}
+
 /// 보기·판정용 — 못 읽으면 빈 목록(= 신뢰하는 곳 없음, 자율 결제가 닫히는 쪽이라 안전하다).
 fn read_trusted() -> Vec<String> {
     read_trusted_checked().unwrap_or_default()
@@ -27,8 +37,11 @@ fn read_trusted() -> Vec<String> {
 /// 고치기용 — 없으면 빈 목록, **있는데 못 읽으면 Err**. 빈 목록으로 접으면 철회는 「지울 게 없다」며
 /// 아무것도 안 쓰고 성공을 돌려줬고(다시 읽히면 그 주소가 자율 결제를 계속 통과), 학습은 깨진 파일을 한 줄로 덮었다.
 fn read_trusted_checked() -> Result<Vec<String>, String> {
-    let path = trusted_path()?;
-    let text = match fs::read_to_string(&path) {
+    read_list(&trusted_path()?)
+}
+
+fn read_list(path: &std::path::Path) -> Result<Vec<String>, String> {
+    let text = match fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.to_string()),
@@ -79,37 +92,52 @@ pub(crate) fn is_trusted(addr: &str) -> bool {
     read_trusted().contains(&normalize_addr(addr))
 }
 
-/// 승인 창 표시용 — 이 주소가 (지금 저장된 체인의) 화이트리스트에 있는지.
+/// 승인 창 표시용 — 이 주소가 **요청의 체인** 화이트리스트에 있는지. 자율 결제 판정(`is_trusted`)은 요청 체인에
+/// 고정된 채 돌아서, 창이 지금 저장된 체인으로 물으면 둘이 다른 답을 할 수 있었다(창이 떠 있는 동안 네트워크를 바꾼 경우).
+/// `chain_id` 가 없거나(옛 호출) 0·미지원(체인을 각인하지 않은 옛 요청)이면 지금 체인으로 본다.
 #[tauri::command]
-pub(crate) fn is_trusted_addr(to: String) -> bool {
-    is_trusted(&to)
+pub(crate) fn is_trusted_addr(to: String, chain_id: Option<u64>) -> bool {
+    match chain_id.and_then(crate::chain::chain_by_id) {
+        Some(c) => read_trusted_for(c.chain_id).unwrap_or_default().contains(&normalize_addr(&to)),
+        None => is_trusted(&to),
+    }
 }
 
-/// 설정 화면이 보고 있는 체인이 지금 저장된 체인과 같은지 — 다르면 고치지 않는다.
+/// 설정 화면이 보고 있는 체인이 지금 저장된 체인과 같은지 보고, **고칠 체인을 한 번만 정해** 돌려준다.
 /// 화면이 메인넷 목록을 그린 채 다른 창이 데브넷으로 바꿨으면, «빼기» 가 데브넷 파일에서 못 찾고 성공처럼 보이며
-/// 메인넷 주소는 계속 자율 결제를 통과했다. `None` = 옛 호출(체인을 모름) — 지금 체인으로 본다.
-fn check_chain(chain_id: Option<u64>) -> Result<(), String> {
+/// 메인넷 주소는 계속 자율 결제를 통과했다. 정한 체인으로 파일 경로를 잡으므로 확인과 쓰기 사이에 바뀌어도 갈리지 않는다.
+/// `None` = 옛 호출(체인을 모름) — 지금 체인으로 본다.
+fn check_chain(chain_id: Option<u64>) -> Result<u64, String> {
+    let active = crate::chain::active_chain().chain_id;
     match chain_id {
-        Some(c) if c != crate::chain::active_chain().chain_id => Err(crate::i18n::ts!(
+        Some(c) if c != active => Err(crate::i18n::ts!(
             "네트워크가 바뀌었어요. 설정을 다시 열어 주세요.",
             "The network changed. Reopen Settings."
         )
         .to_string()),
-        _ => Ok(()),
+        _ => Ok(active),
     }
 }
 
-/// 설정 화면 관리용 화이트리스트 목록(지금 저장된 체인 것). 받는 주소 = 공개 정보라 비번 불필요.
+/// 설정 화면 관리용 화이트리스트 — 목록과 **그 목록을 읽은 체인**을 한 응답으로. 화면은 고칠 때 이 체인을 실어 보낸다
+/// (목록 따로·체인 따로 읽으면 그 사이 네트워크가 바뀌어 다른 체인 목록을 그릴 수 있었다). 받는 주소 = 공개 정보.
+#[derive(serde::Serialize)]
+pub(crate) struct TrustedList {
+    chain_id: u64,
+    addrs: Vec<String>,
+}
+
 #[tauri::command]
-pub(crate) fn get_trusted_addrs() -> Vec<String> {
-    read_trusted()
+pub(crate) fn get_trusted_addrs() -> TrustedList {
+    let chain_id = crate::chain::active_chain().chain_id;
+    TrustedList { chain_id, addrs: read_trusted_for(chain_id).unwrap_or_default() }
 }
 
 /// 사용자가 직접 주소를 넣는다. 보내기와 같은 규칙 — base58 32바이트 공개키여야 한다.
 /// 곡선 위 여부는 보지 않는다: x402 판매자의 받는 주소가 프로그램 소유(PDA) 금고일 수도 있다.
 #[tauri::command]
 pub(crate) fn add_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), String> {
-    check_chain(chain_id)?;
+    let chain = check_chain(chain_id)?;
     let a = normalize_addr(&to);
     if crate::solana::parse_pubkey(&a).is_none() {
         return Err(crate::i18n::ts!(
@@ -119,14 +147,14 @@ pub(crate) fn add_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), 
         .to_string());
     }
     let _g = trusted_guard();
-    let mut list = read_trusted_checked().map_err(|e| {
+    let mut list = read_trusted_for(chain).map_err(|e| {
         tf!(
             "화이트리스트를 읽지 못해 추가하지 않았어요: {e}",
             "Couldn't read the whitelist, so nothing was added: {e}"
         )
     })?;
     if add_trusted(&mut list, &a) {
-        write_json(trusted_path()?, &list)?;
+        write_json(trusted_path_for(chain)?, &list)?;
     }
     Ok(())
 }
@@ -142,16 +170,16 @@ fn remove_trusted(list: &mut Vec<String>, addr: &str) -> bool {
 /// 신뢰 철회 — 이후 이 주소로의 자율 결제는 다시 비번 승인이 필요하다.
 #[tauri::command]
 pub(crate) fn remove_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), String> {
-    check_chain(chain_id)?;
+    let chain = check_chain(chain_id)?;
     let _g = trusted_guard();
-    let mut list = read_trusted_checked().map_err(|e| {
+    let mut list = read_trusted_for(chain).map_err(|e| {
         tf!(
             "화이트리스트를 읽지 못해 지우지 못했어요: {e}",
             "Couldn't read the whitelist, so nothing was removed: {e}"
         )
     })?;
     if remove_trusted(&mut list, &to) {
-        write_json(trusted_path()?, &list)?;
+        write_json(trusted_path_for(chain)?, &list)?;
     }
     Ok(())
 }

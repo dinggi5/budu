@@ -163,6 +163,13 @@ async fn find_ours(
     Ok(None)
 }
 
+/// 「목록에 없음」 을 믿어도 되나 — RPC 의 가장 오래된 슬롯(`minimumLedgerSlot`)이 서명 슬롯 이하일 때만.
+/// 서명 슬롯 0(모름 — 이 칸이 없던 옛 기록)은 예전 판정을 따른다. 가장 오래된 슬롯을 못 읽었으면 믿지 않는다(다음 차례에 다시).
+/// 한계: 로드밸런서 뒤 RPC 는 두 질문을 다른 노드가 답할 수 있다.
+fn ledger_covers(min_ledger: Option<u64>, sign_slot: u64) -> bool {
+    sign_slot == 0 || min_ledger.is_some_and(|m| m <= sign_slot)
+}
+
 fn verdict_of(tx: String, failed: bool) -> Verdict {
     if failed {
         Verdict::Reverted { tx }
@@ -184,7 +191,14 @@ async fn verdict_checked(c: &reqwest::Client, rpc: &str, ours: &str, tx: String,
 }
 
 /// 기록 하나의 결말을 찾는다. None = 아직 모름(다음 차례에 다시).
-async fn judge(c: &reqwest::Client, rpc: &str, mint: &str, e: &HistoryEntry, finalized: u64) -> Option<Verdict> {
+async fn judge(
+    c: &reqwest::Client,
+    rpc: &str,
+    mint: &str,
+    e: &HistoryEntry,
+    finalized: u64,
+    min_ledger: Option<u64>,
+) -> Option<Verdict> {
     let ours = e.detail.as_str();
     // ① 판매자가 준 tx id — 그 tx 의 signatures[1] 이 우리 서명일 때만 믿는다.
     if solana::is_signature(&e.settle_tx) {
@@ -206,7 +220,9 @@ async fn judge(c: &reqwest::Client, rpc: &str, mint: &str, e: &HistoryEntry, fin
     let (txs, complete) = list_ata(c, rpc, &ata, e.sign_slot, commitment).await.ok()?;
     match find_ours(c, rpc, &txs, ours, commitment).await {
         Ok(Some((tx, failed))) => verdict_checked(c, rpc, ours, tx, failed, commitment).await,
-        Ok(None) if expired && complete => Some(Verdict::Expired),
+        // 기록을 잘라 낸 RPC 는 목록이 우리 tx 보다 뒤에서 끝나도 «끝까지 봤다» 로 보인다 — 그 노드가 서명 슬롯부터
+        // 기록을 갖고 있을 때만 「없음」 을 믿는다(`send.rs` 의 «결말 모름» 과 같은 판단).
+        Ok(None) if expired && complete && ledger_covers(min_ledger, e.sign_slot) => Some(Verdict::Expired),
         _ => None,
     }
 }
@@ -238,9 +254,10 @@ pub(crate) async fn tick() {
         else {
             return;
         };
+        let min_ledger = rpc_call(&c, &rpc, "minimumLedgerSlot", json!([])).await.ok().and_then(|v| v.as_u64());
         let mut by_account: HashMap<u32, Vec<(String, Verdict)>> = HashMap::new();
         for (index, e) in &candidates {
-            if let Some(v) = judge(&c, &rpc, chain.usdc_mint, e, finalized).await {
+            if let Some(v) = judge(&c, &rpc, chain.usdc_mint, e, finalized, min_ledger).await {
                 by_account.entry(*index).or_default().push((e.detail.clone(), v));
             }
         }
@@ -293,6 +310,16 @@ pub(crate) fn spawn() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 기록을 잘라 낸 RPC 의 «없음» 은 만료로 믿지 않는다.
+    #[test]
+    fn expiry_needs_ledger_coverage() {
+        assert!(ledger_covers(Some(100), 150));
+        assert!(ledger_covers(Some(150), 150));
+        assert!(!ledger_covers(Some(200), 150), "노드 기록이 서명 슬롯보다 뒤에서 시작");
+        assert!(!ledger_covers(None, 150), "못 읽었으면 미룬다");
+        assert!(ledger_covers(None, 0), "옛 기록(슬롯 모름)은 예전 판정");
+    }
 
     // confirmed 로 본 tx 는 finalized 질문(«만료 · 안 나감» 판정)에 재사용하지 않는다. 반대는 된다.
     #[test]
@@ -367,14 +394,15 @@ mod tests {
                 .unwrap()
         };
         let h0 = height().await;
+        let min_ledger = rpc_call(&c, rpc, "minimumLedgerSlot", json!([])).await.ok().and_then(|v| v.as_u64());
         println!("signed {sig}\nvalid until {lvh}, finalized now {h0}");
-        assert_eq!(judge(&c, rpc, solana::USDC_MINT_DEVNET, &e, h0).await, None, "만료 전엔 보류");
+        assert_eq!(judge(&c, rpc, solana::USDC_MINT_DEVNET, &e, h0, min_ledger).await, None, "만료 전엔 보류");
         let mut verdict = None;
         for _ in 0..40 {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             let h = height().await;
             if h > lvh + EXPIRY_MARGIN {
-                verdict = judge(&c, rpc, solana::USDC_MINT_DEVNET, &e, h).await;
+                verdict = judge(&c, rpc, solana::USDC_MINT_DEVNET, &e, h, min_ledger).await;
                 println!("finalized {h} > {lvh} → {verdict:?}");
                 if verdict.is_some() {
                     break;
