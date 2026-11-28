@@ -580,11 +580,11 @@ pub(crate) fn set_settings(mut settings: Settings) -> Result<(), String> {
             validate_limits(&l2, c.usdc_decimals)?;
             continue;
         }
-        // 빈 칸 = 「모름」 — 깨진 설정 파일에서 살리지 못한 값이다. 이 네트워크로 바꿔 저장할 때 «올바르지 않음» 대신 원인을 말한다.
+        // 빈 칸 = 「모름」(깨진 설정 파일에서 살리지 못한 값) 또는 사람이 비운 칸 — «올바르지 않음» 대신 무엇을 하면 되는지 말한다.
         if l.single_usdc.trim() == crate::limits::LIMIT_UNKNOWN || l.daily_usdc.trim() == crate::limits::LIMIT_UNKNOWN {
             return Err(ts!(
-                "이 네트워크의 한도가 비어 있습니다. 설정 파일이 깨졌을 때 살리지 못한 값입니다. 한도를 입력하세요.",
-                "This network's limits are empty — they couldn't be recovered from a damaged settings file. Enter the limits."
+                "이 네트워크의 한도가 비어 있습니다. 한도를 입력하세요.",
+                "This network's limits are empty. Enter the limits."
             )
             .into());
         }

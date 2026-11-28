@@ -653,7 +653,7 @@ mod tests {
     /// 시간 경계는 자율 세션과 같다 — 마지막 사용부터 딱 자동 잠금 시간이면 아직 열려 있고, 넘기면 닫힌다.
     #[test]
     fn idle_boundary_matches_session() {
-        assert!(!idle_over(now_secs() - 1800, 1800));
+        assert!(!idle_over(now_secs() - 1799, 1800)); // 초 경계를 넘어도 흔들리지 않게 1초 여유
         assert!(idle_over(now_secs() - 1802, 1800));
         assert!(!idle_over(0, 0), "0 = 시간으로 안 닫음");
     }

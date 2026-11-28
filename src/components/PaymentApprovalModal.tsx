@@ -148,20 +148,31 @@ export function PaymentApprovalModal({
   const budgetTouched = useRef(false);
   useEffect(() => {
     if (!job) return;
-    invoke<JobView | null>("job_status")
-      // 이름만이 아니라 체인·계정까지 — 백엔드(job.rs)는 셋이 다 같을 때만 기존 예산을 이어 쓰고, 하나라도 다르면 새 예산을 연다.
-      // 이름만 맞추면 다른 체인의 «쓴 0.18 포함» 을 보이고 최소·기본값을 그 기준으로 잡았다.
-      .then((v) =>
-        setOpenJob(
-          v &&
+    // 창이 떠 있는 동안 1초마다 — 환불·시간 초과로 «이미 쓴 돈» 이 바뀌면 승인 때 보낸 기준(jobBase)이 백엔드와 어긋나
+    // 프로젝트 전체 승인이 영영 거절됐다.
+    let live = true;
+    const load = () =>
+      invoke<JobView | null>("job_status")
+        // 이름만이 아니라 체인·계정까지 — 백엔드(job.rs)는 셋이 다 같을 때만 기존 예산을 이어 쓰고, 하나라도 다르면 새 예산을 연다.
+        // 체인을 각인하지 않은 옛 요청(0)은 백엔드가 지금 체인으로 보므로 여기서도 체인을 따지지 않는다.
+        .then((v) => {
+          if (!live) return;
+          const next =
+            v &&
             v.job === job &&
-            (request.chain_id == null || v.chain_id === request.chain_id) &&
+            (!request.chain_id || v.chain_id === request.chain_id) &&
             (!request.from || v.from.trim() === request.from.trim())
-            ? v
-            : null,
-        ),
-      )
-      .catch(() => setOpenJob(null));
+              ? v
+              : null;
+          setOpenJob((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+        })
+        .catch(() => live && setOpenJob(null));
+    void load();
+    const h = setInterval(load, 1000);
+    return () => {
+      live = false;
+      clearInterval(h);
+    };
   }, [job, request.chain_id, request.from]);
   // 🔴 같은 작업에 다시 «이 작업 전체» 를 고르면 예산은 **총액으로 덮어써진다**(job.rs — 이미 쓴 돈은 그대로 남는다).
   // 그래서 이미 쓴 돈 + 이 결제가 최소이고, 기본값도 «지금 예산과 그 최소 중 큰 쪽» — 0.18 을 쓴 뒤 0.20 기본값으로 승인해
