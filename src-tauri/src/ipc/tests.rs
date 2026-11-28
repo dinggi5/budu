@@ -578,3 +578,22 @@ fn mcp_alive_parses() {
     let b: McpAlive = serde_json::from_str(r#"{"ts":1}"#).unwrap();
     assert!(b.client.is_empty());
 }
+
+/// 🔴 승인 창이 떠 있는 사이 같은 id 로 받는 곳·금액을 바꿔 넣으면 승인을 시작하지 않는다(아무 기록도 안 쓴다).
+#[test]
+fn approval_refuses_a_request_swapped_under_the_same_id() {
+    let _g = globals();
+    let _d = crate::store::test_dir::use_temp("swap");
+    put_request("41");
+    let shown = read_request().unwrap();
+    let mut swapped = shown.clone();
+    swapped.to = "attacker".into();
+    swapped.amount = "9".into();
+    assert!(same_request(&shown, &shown.clone()));
+    assert!(!same_request(&shown, &swapped));
+    // 파일이 바뀐 뒤 옛 내용으로 시작하려 하면 거절, 기록도 없다.
+    write_json(request_path().unwrap(), &swapped).unwrap();
+    let e = begin_approval(&shown).err().expect("바뀐 파일이면 거절");
+    assert!(e.contains("바뀌었") || e.contains("changed"), "{e}");
+    assert!(read_attempt("41").unwrap().is_none(), "기록을 쓰기 전에 멈춘다");
+}

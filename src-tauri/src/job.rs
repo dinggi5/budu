@@ -191,6 +191,36 @@ pub(crate) fn after_human_approval(
     }
 }
 
+/// 승인 창이 예산을 고를 때 본 «이미 쓴 돈»(`base` — 열린 같은 예산이 없었으면 None)이 지금도 같은가.
+/// 같은 예산 = 이름표·체인·계정이 같은 열린 예산(`after_human_approval` 의 «같음» 과 같은 기준).
+pub(crate) fn base_matches(job: &str, chain_id: u64, from: &str, base: Option<&str>) -> bool {
+    let job = crate::policy::clip_job(job);
+    let idle = idle_secs();
+    let mut g = guard();
+    expire(&mut g, idle);
+    let now = g
+        .as_ref()
+        .filter(|x| x.job == job && x.chain_id == chain_id && x.from == from.trim())
+        .map(|x| x.spent);
+    match (now, base) {
+        (None, None) => true,
+        (Some(spent), Some(b)) => usdc_units(b) == Some(spent),
+        _ => false,
+    }
+}
+
+/// 시간이 지난 예산·끝낸 예산(과 키)을 버린다 — 감시 스레드가 1초마다. 화면 폴링은 창을 숨기면 멎어서
+/// 그것만 믿으면 키가 시간 상한을 넘겨 메모리에 남았다(판정은 쓸 때마다 다시 하므로 기능 문제는 아니다).
+pub(crate) fn sweep() {
+    let idle = idle_secs();
+    let mut g = guard();
+    expire(&mut g, idle);
+    let mut e = ended();
+    if e.as_ref().is_some_and(|x| !resumable(x, idle)) {
+        *e = None;
+    }
+}
+
 /// 작업 예산이 이 요청을 덮는가 — 차감 없이 보기만(자율 경로가 먼저 고르는 데 쓴다).
 pub(crate) fn covers(req: &crate::ipc::PaymentRequest) -> bool {
     let idle = idle_secs();
@@ -626,5 +656,22 @@ mod tests {
         assert!(!idle_over(now_secs() - 1800, 1800));
         assert!(idle_over(now_secs() - 1802, 1800));
         assert!(!idle_over(0, 0), "0 = 시간으로 안 닫음");
+    }
+
+    /// 승인 창이 본 «이미 쓴 돈» 이 지금과 다르면(그 사이 끝냄·시간 초과·다른 결제) 예산을 열지 않는다.
+    #[test]
+    fn base_must_match_what_the_sheet_saw() {
+        let _l = test_lock();
+        let _d = crate::store::test_dir::use_temp("job-base");
+        clear();
+        assert!(base_matches("오슬로호", 103, ME, None), "열린 예산 없음 = 창도 못 봄");
+        open("0.20");
+        assert!(base_matches("오슬로호", 103, ME, Some("0.01")));
+        assert!(!base_matches("오슬로호", 103, ME, None), "창은 예산이 없다고 봤는데 지금은 있다");
+        assert!(!base_matches("오슬로호", 103, ME, Some("0.02")));
+        assert!(base_matches("오슬로호", 101, ME, None), "다른 체인은 다른 예산");
+        end_job();
+        assert!(!base_matches("오슬로호", 103, ME, Some("0.01")), "창이 뜬 사이 끝냈다");
+        clear();
     }
 }
