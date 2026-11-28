@@ -46,3 +46,6 @@ mnemonic.txt
 npm-debug.log*
 .playwright-mcp/
 release/
+
+# 배포 서명·공증 자격증명 (scripts/release.env.example 참고)
+scripts/release.env
