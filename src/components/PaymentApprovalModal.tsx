@@ -137,10 +137,12 @@ export function PaymentApprovalModal({
   const job = (request.job ?? "").trim();
   const jobNames = useJobNames();
   const [budgetMode, setBudgetMode] = useState<"once" | "job">("once");
-  const [budget, setBudget] = useState(() => {
+  // 열린 같은 예산이 없을 때의 기본값 — 이 결제보다 크면 이 결제 금액, 아니면 0.20.
+  const freshBudget = () => {
     const need = toBaseUnits(request.amount, 6);
     return need != null && need > 200_000n ? request.amount : "0.20";
-  });
+  };
+  const [budget, setBudget] = useState(freshBudget);
   const budgetUnits = toBaseUnits(budget, 6);
   // 같은 작업에 이미 열린 예산 — 이 창이 뜬 이유(처음 보는 판매자·예산 초과)를 사람이 알아보게.
   const [openJob, setOpenJob] = useState<JobView | null>(null);
@@ -164,7 +166,10 @@ export function PaymentApprovalModal({
             (!request.from || v.from.trim() === request.from.trim())
               ? v
               : null;
-          setOpenJob((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+          // 남은 시간(secs_left)은 매초 줄어 비교에서 뺀다 — 넣으면 매초 새 객체라 시트 전체가 다시 그려졌다.
+          const same = (a: JobView | null, b: JobView | null) =>
+            JSON.stringify(a && { ...a, secs_left: 0 }) === JSON.stringify(b && { ...b, secs_left: 0 });
+          setOpenJob((prev) => (same(prev, next) ? prev : next));
         })
         .catch(() => live && setOpenJob(null));
     void load();
@@ -179,6 +184,20 @@ export function PaymentApprovalModal({
   // 남는 예산이 0.02 가 되는 일을 막는다.
   const spentUnits = openJob ? toBaseUnits(openJob.spent, 6) ?? 0n : 0n;
   const minBudget = needUnits != null ? needUnits + spentUnits : null;
+  // 예산 칸을 손댄 순간 보던 기준(«이미 쓴 돈», 열린 예산이 없었으면 null). 승인 때 이걸 보낸다 —
+  // 손댄 뒤 기준이 바뀌었는데 지금 값을 보내면 백엔드 대조가 통과해, «쓴 0.18 포함 총 0.20» 으로 넣은 칸이
+  // 0 부터 새 예산 0.20 으로 열렸다(사람이 허락한 것보다 많이).
+  const base = openJob ? openJob.spent : null;
+  const baseAtEdit = useRef<string | null>(null);
+  const [budgetReset, setBudgetReset] = useState(false);
+  // 손댄 뒤 기준이 바뀌면 손댐을 풀고 기본값으로 되돌린 뒤 알린다(아래 기본값 effect 보다 먼저 돌아야 한다).
+  useEffect(() => {
+    if (!budgetTouched.current || base === baseAtEdit.current) return;
+    budgetTouched.current = false;
+    setBudgetReset(true);
+    if (base === null) setBudget(freshBudget());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
   useEffect(() => {
     if (!openJob || budgetTouched.current || minBudget == null) return;
     const cur = toBaseUnits(openJob.budget, 6) ?? 0n;
@@ -201,7 +220,7 @@ export function PaymentApprovalModal({
         // 창이 그린 요청 그대로 — 백엔드가 파일과 대조해 다르면 서명하지 않는다.
         seen: request,
         // 예산을 고를 때 본 «이미 쓴 돈»(열린 같은 예산이 없었으면 null) — 그 사이 바뀌었으면 백엔드가 거절한다.
-        jobBase: openJob ? openJob.spent : null,
+        jobBase: budgetTouched.current ? baseAtEdit.current : base,
       });
       setPw(""); // 성공 후 비번 즉시 비움 (입력칸 수명에만 두는 불변식)
       onResolved(); // 성공 → 팝업 닫고 잔액/내역 갱신
@@ -483,7 +502,9 @@ export function PaymentApprovalModal({
                   <input
                     value={budget}
                     onChange={(e) => {
+                      if (!budgetTouched.current) baseAtEdit.current = base;
                       budgetTouched.current = true;
+                      setBudgetReset(false);
                       setBudget(e.target.value);
                     }}
                     inputMode="decimal"
@@ -501,6 +522,8 @@ export function PaymentApprovalModal({
                           `Enter at least what's already spent (${money(openJob.spent)}) plus this payment.`,
                         )
                       : t("이 결제 금액 이상인 USDC 금액을 넣어 주세요.", "Enter a USDC amount at least this payment.")
+                    : budgetReset
+                    ? t("그 사이 예산이 바뀌어 기본값으로 되돌렸습니다.", "The budget changed, so this was reset to the default.")
                     : t(
                         "이 결제를 포함해 예산 안에서, 이 판매자에게 같은 프로젝트로 오는 결제는 비번 없이 나가요. 한도·긴급 잠금은 그대로예요.",
                         "Within this budget (this payment included), payments for this project to this seller go through without a password. Limits and the emergency lock still apply.",

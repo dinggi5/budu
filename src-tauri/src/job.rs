@@ -231,7 +231,11 @@ pub(crate) fn covers(req: &crate::ipc::PaymentRequest) -> bool {
 
 /// 마지막 사용부터 `idle` 초를 **넘겼나** — 자율 세션(`session.rs`)과 같은 경계(`>`). 0 = 시간으로 안 닫음.
 fn idle_over(last_active: u64, idle: u64) -> bool {
-    idle > 0 && now_secs().saturating_sub(last_active) > idle
+    idle_over_at(now_secs(), last_active, idle)
+}
+
+fn idle_over_at(now: u64, last_active: u64, idle: u64) -> bool {
+    idle > 0 && now.saturating_sub(last_active) > idle
 }
 
 fn expire(g: &mut Option<Grant>, idle: u64) {
@@ -653,9 +657,9 @@ mod tests {
     /// 시간 경계는 자율 세션과 같다 — 마지막 사용부터 딱 자동 잠금 시간이면 아직 열려 있고, 넘기면 닫힌다.
     #[test]
     fn idle_boundary_matches_session() {
-        assert!(!idle_over(now_secs() - 1799, 1800)); // 초 경계를 넘어도 흔들리지 않게 1초 여유
-        assert!(idle_over(now_secs() - 1802, 1800));
-        assert!(!idle_over(0, 0), "0 = 시간으로 안 닫음");
+        assert!(!idle_over_at(10_000, 10_000 - 1800, 1800), "딱 자동 잠금 시간이면 아직 열림");
+        assert!(idle_over_at(10_000, 10_000 - 1801, 1800));
+        assert!(!idle_over_at(10_000, 0, 0), "0 = 시간으로 안 닫음");
     }
 
     /// 승인 창이 본 «이미 쓴 돈» 이 지금과 다르면(그 사이 끝냄·시간 초과·다른 결제) 예산을 열지 않는다.
