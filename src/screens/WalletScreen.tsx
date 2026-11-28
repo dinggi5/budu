@@ -474,7 +474,9 @@ export function WalletScreen({
       <AnimatePresence>
         {pending && isApprover && (
           <PaymentApprovalModal
-            key={pending.id}
+            // 내용까지 열쇠로 — 같은 id 로 받는 곳·금액이 바뀌면 창을 새로 띄워 입력한 비번·예산을 버린다
+            // (옛 내용을 보고 넣은 비번이 새 내용의 승인으로 넘어가지 않게).
+            key={`${pending.id}:${JSON.stringify(pending)}`}
             request={pending}
             locked={locked}
             balances={balances}
