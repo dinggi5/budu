@@ -126,7 +126,7 @@ npm run tauri build -- --no-bundle
 
 # ── 4. 번들 · 서명 · 공증 — 자격증명은 여기서만 ─────────────────────────────
 step "번들 · 서명$([[ $NOTARIZE -eq 1 ]] && echo ' · 공증')"
-# 번들 안에서 beforeBuildCommand 가 사이드카 스크립트를 다시 부를 수 있다. STRICT 면
+# 아래에서 beforeBuildCommand 를 껐으니 사이드카 스크립트는 다시 돌지 않는다. STRICT 는 혹시 불려도
 # 이미 만든 산출물을 확인만 하고, cargo 를 자격증명 실린 환경에서 새로 돌리지 않는다.
 # 훅 자체도 끈다 — 프런트(dist)와 사이드카는 위에서 이미 만들었고, 자격증명이 실린 환경에서
 # tsc·vite·npm 플러그인을 다시 돌릴 까닭이 없다.
@@ -218,9 +218,11 @@ if [[ $PUBLISH -eq 1 ]]; then
   printf 'Apple 공증본 — 받은 맥에서 경고 없이 열립니다 (Apple Silicon).\n\nSHA-256 `%s`\n' "$SHA" > "$NOTES"
   gh release create "v$VERSION" "$DMG_PATH" --repo "$GH_REPO_SLUG" --target "$HEAD_BEFORE" \
     --title "$APP_NAME $VERSION" --notes-file "$NOTES" --latest \
-    || { rm -f "$NOTES"; die "릴리스를 못 만들었다. 원격에 태그 v$VERSION 만 남았으면 지운 뒤 다시:  git push origin :refs/tags/v$VERSION"; }
+    || { rm -f "$NOTES"; die "릴리스를 못 만들었다. 남은 것(draft 릴리스·태그)을 확인:  gh release view v$VERSION --repo $GH_REPO_SLUG
+     남아 있으면 지운 뒤 다시:  gh release delete v$VERSION --repo $GH_REPO_SLUG --cleanup-tag --yes"; }
   rm -f "$NOTES"
-  git fetch -q origin "refs/tags/v$VERSION:refs/tags/v$VERSION"
+  git fetch -q origin "refs/tags/v$VERSION:refs/tags/v$VERSION" \
+    || warn "릴리스는 올라갔다. 로컬 태그만 못 받았다:  git fetch origin tag v$VERSION"
   info "https://github.com/$GH_REPO_SLUG/releases/tag/v$VERSION"
 else
   info "올리려면:  ./scripts/release.sh --publish  (머지·푸시한 커밋에서)"

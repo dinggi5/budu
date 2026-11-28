@@ -143,6 +143,8 @@ pub(crate) fn after_human_approval(
     }
     let amount = usdc_units(amount_usdc).unwrap_or(0);
     let mut g = guard();
+    // 시간이 지난 예산은 감시 스레드(1초 주기)를 기다리지 않고 여기서 치운다 — 남아 있으면 «같은 예산» 으로 보여 되살아난다.
+    expire(&mut g, idle_secs());
     let same = g
         .as_ref()
         .is_some_and(|x| x.job == job && x.chain_id == chain_id && x.from == from.trim());
