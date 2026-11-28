@@ -333,6 +333,19 @@ impl Drop for ApprovalGuard {
 ///
 /// 거절된 쪽이 자율 경로면 프론트가 사람 승인 모달로 넘기고, 사람이면 오류를 보고 잠시 뒤
 /// 다시 누른다 — 어느 쪽도 돈이 나가지 않는다.
+/// 두 요청이 내용까지 같은가 — 직렬화한 값으로 비교한다(필드가 늘어도 빠지지 않게).
+pub(crate) fn same_request(a: &PaymentRequest, b: &PaymentRequest) -> bool {
+    matches!((serde_json::to_value(a), serde_json::to_value(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+fn changed_message() -> String {
+    ts!(
+        "승인하는 사이 결제 요청 내용이 바뀌었어요. 아무것도 결제하지 않았습니다 — 다시 확인해 주세요.",
+        "The payment request changed while you were approving. Nothing was paid — check it again."
+    )
+    .into()
+}
+
 pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, String> {
     let _lock = APPROVAL_ARBITER.lock().map_err(|_| {
         ts!(
@@ -340,6 +353,10 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
             "Couldn't start the approval. Please restart the app."
         )
     })?;
+    // 파일이 아직 이 요청 **그대로**인가 — 처음 읽은 뒤(비번 확인·await 사이) 같은 id 로 바뀌었으면 멈춘다.
+    if !read_request().is_some_and(|r| same_request(&r, req)) {
+        return Err(changed_message());
+    }
     // 겹침 거절을 **기록을 건드리기 전에** 본다 — 진행 중인 승인의 기록을 이 시도가 덮었다가
     // 되돌리면, 그 사이 진행 중인 쪽이 적은 결말(done)을 옛 값(sending)으로 되돌려 쓰게 된다.
     if approval_in_flight() {
@@ -633,6 +650,8 @@ pub(crate) async fn approve_payment(
     id: String,
     password: String,
     job_budget: Option<String>,
+    seen: PaymentRequest,
+    job_base: Option<String>,
 ) -> Result<PaymentResult, String> {
     let req = read_request().ok_or(ts!(
         "대기 중인 결제 요청이 없습니다",
@@ -644,6 +663,12 @@ pub(crate) async fn approve_payment(
             "That request ID doesn't match"
         )
         .into());
+    }
+    // 🔴 사람이 본 요청 그대로인가 — 요청 파일은 아무나 쓸 수 있어서, 승인 창이 떠 있는 사이 **같은 id** 로 받는 곳·금액을
+    // 바꿔 넣으면 화면은 옛 내용을 보이고 서명은 새 파일로 나갔다. 창이 그린 요청 전체를 받아 파일과 대조한다.
+    // (잠금 안에서 한 번 더 — `begin_approval`.)
+    if !same_request(&seen, &req) {
+        return Err(changed_message());
     }
     ensure_request_chain(&req)?; // 요청 시점 체인 ≠ 현재 체인이면 거부(메인넷 오발사 차단)
     ensure_request_account(&req)?; // 요청 시점 계정 ≠ 현재 계정이면 거부
@@ -665,6 +690,15 @@ pub(crate) async fn approve_payment(
     } else {
         crate::chain::active_chain().chain_id
     };
+    // 예산을 고를 때 본 «이미 쓴 돈» 이 지금도 같은가 — 창이 떠 있는 사이 예산이 끝나거나 시간이 지나면
+    // «총 0.20(쓴 0.18 포함)» 으로 고른 예산이 0 부터 새로 열려 사람이 허락한 것보다 더 쓸 수 있었다.
+    if budget.is_some() && !crate::job::base_matches(&req.job, chain, &req.from, job_base.as_deref()) {
+        return Err(ts!(
+            "그 사이 프로젝트 예산이 바뀌었어요. 창을 닫고 다시 확인해 주세요. 아무것도 결제하지 않았습니다.",
+            "The project budget changed in the meantime. Close this and check again. Nothing was paid."
+        )
+        .into());
+    }
     let pinned = request_account_index(&req);
     crate::chain::with_pinned_chain(
         chain,
@@ -870,7 +904,11 @@ pub(crate) mod tests;
 mod future_size_guard {
     #[test]
     fn approval_futures_stay_small() {
-        let f = super::approve_payment(String::new(), String::new(), None);
+        let seen: super::PaymentRequest = serde_json::from_value(serde_json::json!({
+            "id": "", "token": "USDC", "to": "", "amount": "0", "memo": "", "created": 0
+        }))
+        .unwrap();
+        let f = super::approve_payment(String::new(), String::new(), None, seen, None);
         let n = std::mem::size_of_val(&f);
         assert!(n < 16 * 1024, "approve_payment future = {n} bytes");
     }

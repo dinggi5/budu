@@ -187,6 +187,10 @@ export function PaymentApprovalModal({
         id: request.id,
         password: pw,
         jobBudget: job && budgetMode === "job" ? budget.trim() : null,
+        // 창이 그린 요청 그대로 — 백엔드가 파일과 대조해 다르면 서명하지 않는다.
+        seen: request,
+        // 예산을 고를 때 본 «이미 쓴 돈»(열린 같은 예산이 없었으면 null) — 그 사이 바뀌었으면 백엔드가 거절한다.
+        jobBase: openJob ? openJob.spent : null,
       });
       setPw(""); // 성공 후 비번 즉시 비움 (입력칸 수명에만 두는 불변식)
       onResolved(); // 성공 → 팝업 닫고 잔액/내역 갱신

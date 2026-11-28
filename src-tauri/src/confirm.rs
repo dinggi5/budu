@@ -109,14 +109,16 @@ async fn fetch_tx(c: &reqwest::Client, rpc: &str, tx: &str, commitment: &str) ->
 }
 
 /// 내 ATA 의 서명 목록 — slot 이 `since_slot` 보다 충분히 이른 tx 가 나올 때까지(또는 목록 끝까지). 끝까지 봤으면 complete=true.
-/// `since_slot` 0(모름)이면 목록 끝까지 가야만 complete. 반환 = (tx id 들, complete).
+/// `since_slot` 0(모름)이면 목록 끝까지 가야만 complete. 반환 = (tx id 들, 상태).
+/// `Seen::Cutoff` = 서명 슬롯보다 이른 tx 까지 내려갔다 — 그 노드가 그 구간 기록을 갖고 있다는 **직접 증거**다.
+/// `Seen::Exhausted` = 목록이 그냥 끝났다 — 기록을 잘라 낸 노드에서도 이렇게 보이므로 따로 확인이 필요하다.
 async fn list_ata(
     c: &reqwest::Client,
     rpc: &str,
     ata: &str,
     since_slot: u64,
     commitment: &str,
-) -> Result<(Vec<String>, bool), ()> {
+) -> Result<(Vec<String>, Seen), ()> {
     let mut out = Vec::new();
     let mut before: Option<String> = None;
     for _ in 0..MAX_PAGES {
@@ -132,16 +134,24 @@ async fn list_ata(
             let Some(sig) = it["signature"].as_str() else { continue };
             // 블록해시를 받기 충분히 전의 slot 이면 그 뒤(더 오래된 것)는 볼 필요가 없다 — 그 블록해시로 만든 tx 는 그 뒤에만 들어간다.
             if since_slot > 0 && it["slot"].as_u64().is_some_and(|s| s + SLACK_SLOTS < since_slot) {
-                return Ok((out, true));
+                return Ok((out, Seen::Cutoff));
             }
             out.push(sig.to_string());
         }
         if (items.len() as u64) < PAGE {
-            return Ok((out, true));
+            return Ok((out, Seen::Exhausted));
         }
         before = items.last().and_then(|i| i["signature"].as_str()).map(String::from);
     }
-    Ok((out, false))
+    Ok((out, Seen::Partial))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Seen {
+    Cutoff,
+    Exhausted,
+    /// 페이지 상한에 걸려 끝까지 못 봤다.
+    Partial,
 }
 
 /// 목록의 tx 들에서 우리 서명을 찾는다. 하나라도 못 읽으면 Err(판정 보류).
@@ -168,6 +178,15 @@ async fn find_ours(
 /// 한계: 로드밸런서 뒤 RPC 는 두 질문을 다른 노드가 답할 수 있다.
 fn ledger_covers(min_ledger: Option<u64>, sign_slot: u64) -> bool {
     sign_slot == 0 || min_ledger.is_some_and(|m| m <= sign_slot)
+}
+
+/// 목록을 다 봤다고 믿을 수 있나 (순수 — 테스트용).
+fn covered(seen: Seen, min_ledger: Option<u64>, sign_slot: u64) -> bool {
+    match seen {
+        Seen::Cutoff => true,
+        Seen::Exhausted => ledger_covers(min_ledger, sign_slot),
+        Seen::Partial => false,
+    }
 }
 
 fn verdict_of(tx: String, failed: bool) -> Verdict {
@@ -217,12 +236,12 @@ async fn judge(
     let expired = finalized > e.valid_until.saturating_add(EXPIRY_MARGIN);
     // 만료가 확정됐으면 finalized 기준으로 끝까지 본다 — 「없음」 을 말하려면 그래야 한다.
     let commitment = if expired { "finalized" } else { "confirmed" };
-    let (txs, complete) = list_ata(c, rpc, &ata, e.sign_slot, commitment).await.ok()?;
+    let (txs, seen) = list_ata(c, rpc, &ata, e.sign_slot, commitment).await.ok()?;
     match find_ours(c, rpc, &txs, ours, commitment).await {
         Ok(Some((tx, failed))) => verdict_checked(c, rpc, ours, tx, failed, commitment).await,
-        // 기록을 잘라 낸 RPC 는 목록이 우리 tx 보다 뒤에서 끝나도 «끝까지 봤다» 로 보인다 — 그 노드가 서명 슬롯부터
-        // 기록을 갖고 있을 때만 「없음」 을 믿는다(`send.rs` 의 «결말 모름» 과 같은 판단).
-        Ok(None) if expired && complete && ledger_covers(min_ledger, e.sign_slot) => Some(Verdict::Expired),
+        // 「없음」 의 증거: 서명 슬롯보다 이른 tx 까지 내려갔거나(Cutoff — 아카이브 노드도 이걸로 닫힌다), 목록이 그냥 끝났으면
+        // 그 노드의 원장이 서명 슬롯부터 있을 때만. 기록을 잘라 낸 RPC 는 우리 tx 보다 뒤에서 목록이 끝나도 «끝까지 봤다» 로 보인다.
+        Ok(None) if expired && covered(seen, min_ledger, e.sign_slot) => Some(Verdict::Expired),
         _ => None,
     }
 }
@@ -319,6 +338,9 @@ mod tests {
         assert!(!ledger_covers(Some(200), 150), "노드 기록이 서명 슬롯보다 뒤에서 시작");
         assert!(!ledger_covers(None, 150), "못 읽었으면 미룬다");
         assert!(ledger_covers(None, 0), "옛 기록(슬롯 모름)은 예전 판정");
+        assert!(covered(Seen::Cutoff, Some(999), 150), "서명 슬롯보다 이른 tx 까지 봤으면 노드 원장과 무관");
+        assert!(!covered(Seen::Exhausted, Some(999), 150));
+        assert!(!covered(Seen::Partial, Some(0), 150));
     }
 
     // confirmed 로 본 tx 는 finalized 질문(«만료 · 안 나감» 판정)에 재사용하지 않는다. 반대는 된다.
@@ -433,8 +455,8 @@ mod tests {
         .unwrap()
         .address();
         let ata = solana::associated_token_address(&owner, solana::USDC_MINT_DEVNET).unwrap();
-        let (txs, complete) = list_ata(&c, rpc, &ata, 0, "finalized").await.unwrap(); // slot 모름 → 끝까지
-        println!("ATA {ata}: {} txs, complete={complete}", txs.len());
+        let (txs, seen) = list_ata(&c, rpc, &ata, 0, "finalized").await.unwrap(); // slot 모름 → 끝까지
+        println!("ATA {ata}: {} txs, seen={seen:?}", txs.len());
         let found = find_ours(&c, rpc, &txs, &got.0, "finalized").await;
         println!("found = {found:?}");
         assert!(matches!(found, Ok(Some((ref t, false))) if t == tx));

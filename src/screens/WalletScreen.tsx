@@ -42,6 +42,10 @@ import { isApprover, isWindow } from "@/lib/win";
 import { notifySync, useSync } from "@/lib/sync";
 import { ApprovalElsewhereBanner } from "@/components/banners";
 
+// 같은 id 라도 내용이 바뀌었으면 새 요청으로 본다 — 요청 파일은 아무나 쓸 수 있어 창이 옛 내용을 보이면 안 된다
+// (승인 때 백엔드가 창이 보낸 요청과 파일을 다시 대조한다).
+const sameRequest = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 type Mode = "balance" | "receive" | "send";
 
 
@@ -389,7 +393,7 @@ export function WalletScreen({
       // 팝오버는 승인하지 않는다 — 자율 승인도 모달도 큰 창 몫이다. 「승인하러 가기」 띠만.
       if (!isApprover) {
         const req = r;
-        setPending((prev) => (prev?.id === req.id ? prev : req));
+        setPending((prev) => (prev?.id === req.id && sameRequest(prev, req) ? prev : req));
         return;
       }
       // 자율 승인 처리 중인 요청이면 모달을 띄우지 않고 기다린다.
@@ -397,7 +401,7 @@ export function WalletScreen({
       // 이미 자율 시도를 해본 요청이면 곧장 모달(같은 id면 객체 유지).
       if (autoTried.current.has(r.id)) {
         const req = r;
-        setPending((prev) => (prev?.id === req.id ? prev : req));
+        setPending((prev) => (prev?.id === req.id && sameRequest(prev, req) ? prev : req));
         return;
       }
       // 처음 보는 요청 → 자율 승인 1회 시도.
