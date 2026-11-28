@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { motion } from "framer-motion";
 import { ChevronDown, ExternalLink, Info, Trash2 } from "lucide-react";
@@ -334,6 +335,90 @@ export function ToggleRow({
  *  확인과 같은 결), 저장 버튼을 누르기 전까지 옛 언어로 남아 있으면 뭘 고른 건지 알 수 없다.
  *  저장이 실패하면 언어를 바꾸지 않고 그 자리에서 말해 준다 — 화면만 바뀌고 다음 실행에
  *  되돌아오는 게 제일 나쁘다. */
+/** 둘~셋 중 하나 고르기(언어·화면 모드) — 알약 안의 알약. */
+function Segmented({
+  options,
+  value,
+  onPick,
+  disabled,
+}: {
+  options: { value: string; label: string }[];
+  value: string | null;
+  onPick: (v: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="shrink-0 flex gap-1 p-1 rounded-[var(--radius-pill)] bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-900)]">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => onPick(o.value)}
+          aria-pressed={o.value === value}
+          disabled={disabled}
+          className={cn(
+            "h-7 px-3 rounded-[var(--radius-pill)] text-sm tracking-tight",
+            "transition-colors duration-[var(--duration-base)]",
+            "disabled:opacity-40 disabled:cursor-not-allowed",
+            o.value === value
+              ? "bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-900)] dark:text-[#E8E5DD] shadow-[var(--shadow-soft)]"
+              : "text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)]",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type Theme = "system" | "light" | "dark";
+
+/** 화면 모드 — 저장 단추와 무관하게 바로 적용(메뉴바 토글과 같은 앱 관리 칸). 모든 창이 같이 바뀐다. */
+export function ThemeRow() {
+  const [theme, setTheme] = useState<Theme | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    invoke<Theme>("get_theme")
+      .then(setTheme)
+      .catch(() => setTheme("system"));
+  }, []);
+
+  function pick(next: Theme) {
+    if (theme === null || next === theme) return;
+    const before = theme;
+    setTheme(next); // 낙관적 반영, 실패하면 원복
+    setFailed(false);
+    invoke("set_theme", { theme: next }).catch(() => {
+      setTheme(before);
+      setFailed(true);
+    });
+  }
+
+  return (
+    <div className="flex items-center justify-between px-4 py-3.5">
+      <div className="min-w-0 pr-3">
+        <p className="text-md tracking-tight">{t("화면 모드", "Appearance")}</p>
+        {failed && (
+          <p className="mt-0.5 text-sm leading-snug text-[var(--color-danger)]">
+            {t("저장하지 못했습니다.", "Couldn't save.")}
+          </p>
+        )}
+      </div>
+      <Segmented
+        options={[
+          { value: "system", label: t("시스템", "System") },
+          { value: "light", label: t("라이트", "Light") },
+          { value: "dark", label: t("다크", "Dark") },
+        ]}
+        value={theme}
+        onPick={(v) => pick(v as Theme)}
+      />
+    </div>
+  );
+}
+
 export function LanguageRow({ dirty }: { dirty: boolean }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -367,32 +452,15 @@ export function LanguageRow({ dirty }: { dirty: boolean }) {
           </p>
         )}
       </div>
-      <div className="shrink-0 flex gap-1 p-1 rounded-[var(--radius-pill)] bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-900)]">
-        {(
-          [
-            { code: "ko", label: "한국어" },
-            { code: "en", label: "English" },
-          ] as { code: Lang; label: string }[]
-        ).map((o) => (
-          <button
-            key={o.code}
-            type="button"
-            onClick={() => pick(o.code)}
-            aria-pressed={o.code === current}
-            disabled={dirty}
-            className={cn(
-              "h-7 px-3 rounded-[var(--radius-pill)] text-sm tracking-tight",
-              "transition-colors duration-[var(--duration-base)]",
-              "disabled:opacity-40 disabled:cursor-not-allowed",
-              o.code === current
-                ? "bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-900)] dark:text-[#E8E5DD] shadow-[var(--shadow-soft)]"
-                : "text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)]",
-            )}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        options={[
+          { value: "ko", label: "한국어" },
+          { value: "en", label: "English" },
+        ]}
+        value={current}
+        onPick={(v) => pick(v as Lang)}
+        disabled={dirty}
+      />
     </div>
   );
 }

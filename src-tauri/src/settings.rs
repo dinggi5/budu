@@ -141,6 +141,11 @@ pub(crate) struct Settings {
     /// 화이트리스트는 사용자가 직접 넣은 것만. 이미 학습된 주소는 그대로 남는다.
     #[serde(default)]
     pub(crate) auto_learn_trusted: bool,
+
+    /// 화면 모드 — "light"·"dark", 그 밖(없음 포함) = 시스템을 따른다. 앱 관리 필드다(set_theme 이 따로 저장하고
+    /// 그 자리에서 모든 창에 적용 — preserve_managed). 웹뷰의 prefers-color-scheme 이 앱 모양을 따라가서 CSS 는 그대로다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) theme: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -176,6 +181,7 @@ impl Default for Settings {
             menubar: true,      // 개발 7 — 필드 doc 참고
             limits: BTreeMap::new(), // normalize 가 평평한 칸으로 체인마다 채운다
             auto_learn_trusted: false,
+            theme: None, // 시스템을 따른다
         }
     }
 }
@@ -486,6 +492,52 @@ pub(crate) fn set_menubar(app: tauri::AppHandle, on: bool) -> Result<(), String>
     Ok(())
 }
 
+/// 저장된 화면 모드 → 창 모양. None = 시스템을 따른다(모르는 값도).
+fn theme_of(s: &Settings) -> Option<tauri::Theme> {
+    match s.theme.as_deref() {
+        Some("light") => Some(tauri::Theme::Light),
+        Some("dark") => Some(tauri::Theme::Dark),
+        _ => None,
+    }
+}
+
+/// 시작할 때 저장된 화면 모드를 앱 전체(지금·나중에 뜨는 창 모두)에 건다.
+pub(crate) fn apply_theme(app: &tauri::AppHandle) {
+    app.set_theme(theme_of(&read_settings()));
+}
+
+/// 화면 모드를 바꾼다("system"·"light"·"dark"). 저장이 먼저, 그다음 적용 — set_menubar 와 같은 이유.
+#[tauri::command]
+pub(crate) fn set_theme(app: tauri::AppHandle, theme: String) -> Result<(), String> {
+    let value = match theme.as_str() {
+        "light" | "dark" => Some(theme),
+        "system" => None,
+        _ => return Err(ts!("알 수 없는 화면 모드예요", "Unknown appearance").into()),
+    };
+    let mut s = read_settings_for_update().ok_or_else(|| {
+        ts!(
+            "설정 파일을 읽지 못해서 저장하지 않았어요",
+            "Couldn't read the settings file, so nothing was saved."
+        )
+        .to_string()
+    })?;
+    s.theme = value;
+    save_settings(&s)?;
+    app.set_theme(theme_of(&s));
+    Ok(())
+}
+
+/// 화면 모드("system"·"light"·"dark") — 설정 화면이 처음 그릴 때 묻는다.
+#[tauri::command]
+pub(crate) fn get_theme() -> String {
+    match theme_of(&read_settings()) {
+        Some(tauri::Theme::Light) => "light",
+        Some(tauri::Theme::Dark) => "dark",
+        _ => "system",
+    }
+    .to_string()
+}
+
 /// 메뉴바 아이콘을 두는가 — 설정 화면의 토글이 처음 그릴 때 묻는다.
 #[tauri::command]
 pub(crate) fn get_menubar() -> bool {
@@ -527,6 +579,14 @@ pub(crate) fn set_settings(mut settings: Settings) -> Result<(), String> {
             };
             validate_limits(&l2, c.usdc_decimals)?;
             continue;
+        }
+        // 빈 칸 = 「모름」 — 깨진 설정 파일에서 살리지 못한 값이다. 이 네트워크로 바꿔 저장할 때 «올바르지 않음» 대신 원인을 말한다.
+        if l.single_usdc.trim() == crate::limits::LIMIT_UNKNOWN || l.daily_usdc.trim() == crate::limits::LIMIT_UNKNOWN {
+            return Err(ts!(
+                "이 네트워크의 한도가 비어 있습니다. 설정 파일이 깨졌을 때 살리지 못한 값입니다. 한도를 입력하세요.",
+                "This network's limits are empty — they couldn't be recovered from a damaged settings file. Enter the limits."
+            )
+            .into());
         }
         validate_limits(l, c.usdc_decimals)?;
     }
@@ -657,6 +717,7 @@ fn preserve_managed(settings: &mut Settings, from: &Settings) {
     settings.autostart = from.autostart;
     settings.lang = from.lang.clone();
     settings.menubar = from.menubar;
+    settings.theme = from.theme.clone();
 }
 
 #[cfg(test)]

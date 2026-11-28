@@ -439,3 +439,22 @@ fn save_passes_with_unknown_hidden_network() {
     s.limits.get_mut("101").unwrap().daily_usdc = crate::limits::LIMIT_UNKNOWN.into();
     assert!(set_settings(s).is_err());
 }
+
+/// 화면 모드 — 모르는 값은 시스템, 폼 저장(set_settings)은 디스크 값을 지킨다(앱 관리 칸).
+#[test]
+fn theme_is_managed_and_defaults_to_system() {
+    let mut s = Settings::default();
+    assert_eq!(theme_of(&s), None);
+    s.theme = Some("dark".into());
+    assert_eq!(theme_of(&s), Some(tauri::Theme::Dark));
+    s.theme = Some("purple".into());
+    assert_eq!(theme_of(&s), None);
+    let mut from_form = Settings::default();
+    let disk = Settings { theme: Some("light".into()), ..Default::default() };
+    preserve_managed(&mut from_form, &disk);
+    assert_eq!(from_form.theme.as_deref(), Some("light"));
+    // 옛 파일(칸 없음)도 읽힌다.
+    let old: Settings =
+        serde_json::from_str(r#"{"single_usdc":"1","daily_usdc":"5","rpc_url":""}"#).unwrap();
+    assert_eq!(old.theme, None);
+}

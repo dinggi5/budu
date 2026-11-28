@@ -172,12 +172,20 @@ pub(crate) fn after_human_approval(
             }
         }
         _ => {
-            if same {
-                let x = g.as_mut().expect("same 이면 있다");
+            let add = |x: &mut Grant| {
                 x.spent = x.spent.saturating_add(amount);
                 if !signature.is_empty() {
                     x.charged.push((signature.to_string(), amount));
                 }
+            };
+            if same {
+                add(g.as_mut().expect("same 이면 있다"));
+            } else if let Some(e) = ended()
+                .as_mut()
+                .filter(|e| e.grant.job == job && e.grant.chain_id == chain_id && e.grant.from == from.trim())
+            {
+                // 끝낸 동안 «이 결제만» 승인한 같은 프로젝트 결제 — «다시 열기» 하면 그 사용액에 들어 있어야 한다.
+                add(&mut e.grant);
             }
         }
     }
@@ -191,9 +199,28 @@ pub(crate) fn covers(req: &crate::ipc::PaymentRequest) -> bool {
     g.as_ref().is_some_and(|x| matches(x, req).is_ok())
 }
 
+/// 마지막 사용부터 `idle` 초를 **넘겼나** — 자율 세션(`session.rs`)과 같은 경계(`>`). 0 = 시간으로 안 닫음.
+fn idle_over(last_active: u64, idle: u64) -> bool {
+    idle > 0 && now_secs().saturating_sub(last_active) > idle
+}
+
 fn expire(g: &mut Option<Grant>, idle: u64) {
-    if idle > 0 && g.as_ref().is_some_and(|x| now_secs().saturating_sub(x.last_active) >= idle) {
+    if g.as_ref().is_some_and(|x| idle_over(x.last_active, idle)) {
         *g = None;
+    }
+}
+
+/// 떼어 둔 몫·넣은 서명의 주인 예산 — 열린 예산이 아니면 끝낸 예산(같은 번호)에서 찾는다.
+/// 결제 도중 «끝내기» 가 끼면 몫이 끝낸 예산으로 옮겨 가 있다 — 거기서 맞춰야 «다시 열기» 한 장부가 맞는다.
+/// 잠그는 순서는 GRANT → ENDED(`clear`·`end_job` 과 같음).
+fn with_generation(generation: u64, f: impl FnOnce(&mut Grant)) {
+    let mut g = guard();
+    if let Some(x) = g.as_mut().filter(|x| x.generation == generation) {
+        f(x);
+        return;
+    }
+    if let Some(e) = ended().as_mut().filter(|e| e.grant.generation == generation) {
+        f(&mut e.grant);
     }
 }
 
@@ -240,18 +267,15 @@ pub(crate) fn claim(req: &crate::ipc::PaymentRequest) -> Option<(Zeroizing<Strin
 
 /// 떼어 둔 몫이 서명됐다 — 그 서명을 이 예산의 몫으로 적는다(체인 확인이 「안 나감」 이면 돌려받는다).
 pub(crate) fn attach(claim: Claim, signature: &str) {
-    let mut g = guard();
-    if let Some(x) = g.as_mut().filter(|x| x.generation == claim.generation && !signature.is_empty()) {
-        x.charged.push((signature.to_string(), claim.units));
+    if signature.is_empty() {
+        return;
     }
+    with_generation(claim.generation, |x| x.charged.push((signature.to_string(), claim.units)));
 }
 
 /// 떼어 둔 몫을 돌려준다 — 서명이 안 나갔다(`do_sign_x402` 의 Err = 확실히 안 나감). 그 사이 예산이 바뀌었으면 아무것도 안 한다.
 pub(crate) fn release_claim(claim: Claim) {
-    let mut g = guard();
-    if let Some(x) = g.as_mut().filter(|x| x.generation == claim.generation) {
-        x.spent = x.spent.saturating_sub(claim.units);
-    }
+    with_generation(claim.generation, |x| x.spent = x.spent.saturating_sub(claim.units));
 }
 
 /// 체인 확인이 「만료·안 나감」 으로 닫은 서명 — **이 예산에 넣은 서명일 때만** 그 몫을 돌려준다(한 번).
@@ -259,12 +283,22 @@ pub(crate) fn release_signature(signature: &str) {
     if signature.is_empty() {
         return; // 빈 서명은 어떤 몫과도 안 맞춘다
     }
-    let mut g = guard();
-    if let Some(x) = g.as_mut() {
-        if let Some(i) = x.charged.iter().position(|(s, _)| s == signature) {
-            let (_, units) = x.charged.remove(i);
-            x.spent = x.spent.saturating_sub(units);
+    let refund = |x: &mut Grant| -> bool {
+        match x.charged.iter().position(|(s, _)| s == signature) {
+            Some(i) => {
+                let (_, units) = x.charged.remove(i);
+                x.spent = x.spent.saturating_sub(units);
+                true
+            }
+            None => false,
         }
+    };
+    let mut g = guard();
+    if g.as_mut().is_some_and(refund) {
+        return;
+    }
+    if let Some(e) = ended().as_mut() {
+        refund(&mut e.grant); // 끝낸 예산의 서명이면 «다시 열기» 할 때 돌려받은 채로
     }
 }
 
@@ -323,7 +357,8 @@ pub(crate) fn end_job() {
 /// 끝낸 예산이 아직 되돌릴 수 있는가 — 되돌릴 시간(`RESUME_SECS`)과 시간 상한(마지막 사용부터) 둘 다 안 지났어야 한다.
 fn resumable(e: &Ended, idle: u64) -> bool {
     let now = now_secs();
-    now.saturating_sub(e.at) < RESUME_SECS && (idle == 0 || now.saturating_sub(e.grant.last_active) < idle)
+    // 경계는 열린 예산과 같다(`idle_over`) — 열린 채였으면 아직 살아 있을 예산만 되살린다.
+    now.saturating_sub(e.at) < RESUME_SECS && !idle_over(e.grant.last_active, idle)
 }
 
 /// 시간이 지난 끝낸 예산(과 키)을 버린다. 되돌릴 수 있으면 true. 프론트가 «다시 열기» 를 보이는 동안 1초마다 부른다.
@@ -397,6 +432,7 @@ mod tests {
     #[test]
     fn grant_covers_only_same_job_seller_and_budget() {
         let _l = test_lock();
+        let _d = crate::store::test_dir::use_temp("job-covers"); // 실제 ~/.budu 설정을 읽지 않게
         clear();
         assert!(!covers(&req("오슬로호", SELLER, "0.01")), "예산을 열기 전엔 아무것도 안 덮는다");
         open("0.20");
@@ -421,6 +457,7 @@ mod tests {
     #[test]
     fn claim_reserves_and_release_returns() {
         let _l = test_lock();
+        let _d = crate::store::test_dir::use_temp("job-claim"); // 실제 ~/.budu 설정을 읽지 않게
         clear();
         open("0.07");
         let (_, a) = claim(&req("오슬로호", SELLER, "0.05")).unwrap();
@@ -445,6 +482,7 @@ mod tests {
     #[test]
     fn human_only_payment_counts_but_does_not_add_seller() {
         let _l = test_lock();
+        let _d = crate::store::test_dir::use_temp("job-human"); // 실제 ~/.budu 설정을 읽지 않게
         clear();
         open("0.20");
         after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGX", None, None);
@@ -558,5 +596,35 @@ mod tests {
         end_job();
         assert!(ended().is_none());
         clear();
+    }
+
+    /// 결제 도중 «끝내기» 가 끼어도 장부가 맞는다 — 떼어 둔 몫·넣은 서명·«이 결제만» 이 끝낸 예산에 남고, 다시 열면 그대로.
+    #[test]
+    fn ledger_survives_end_during_payment() {
+        let _l = test_lock();
+        let _d = crate::store::test_dir::use_temp("job-end-race");
+        clear();
+        open("0.20"); // 0.01
+        let (_, a) = claim(&req("오슬로호", SELLER, "0.05")).unwrap(); // 0.06
+        let (_, b) = claim(&req("오슬로호", SELLER, "0.02")).unwrap(); // 0.08
+        end_job();
+        attach(a, "SIGA"); // 서명은 끝낸 뒤에 나왔다
+        release_claim(b); // 이건 안 나갔다 → 0.06
+        after_human_approval("오슬로호", 103, ME, OTHER, "0.03", "SIGH", None, None); // 끝낸 동안 «이 결제만» → 0.09
+        after_human_approval("다른 작업", 103, ME, OTHER, "0.03", "SIGQ", None, None); // 다른 프로젝트는 안 더한다
+        release_signature("SIGA"); // 체인 확인이 «안 나감» → 0.04
+        assert!(resume_job());
+        assert_eq!(job_status().unwrap().spent, "0.04");
+        release_signature("SIGH");
+        assert_eq!(job_status().unwrap().spent, "0.01");
+        clear();
+    }
+
+    /// 시간 경계는 자율 세션과 같다 — 마지막 사용부터 딱 자동 잠금 시간이면 아직 열려 있고, 넘기면 닫힌다.
+    #[test]
+    fn idle_boundary_matches_session() {
+        assert!(!idle_over(now_secs() - 1800, 1800));
+        assert!(idle_over(now_secs() - 1802, 1800));
+        assert!(!idle_over(0, 0), "0 = 시간으로 안 닫음");
     }
 }

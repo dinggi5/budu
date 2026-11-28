@@ -154,6 +154,8 @@ pub fn run() {
         .setup(|app| {
             // 언어를 제일 먼저 정한다 — 트레이 메뉴부터 이미 사람이 읽는 글자다.
             i18n::init();
+            // 화면 모드도 창이 뜨기 전에 — 첫 화면이 다른 모드로 깜빡이지 않게.
+            settings::apply_theme(app.handle());
             // 메뉴바 아이콘은 옵션 — 설정이 꺼져 있으면 안 만든다. 못 만들어도 앱은 뜬다(도크·큰 창).
             if settings::read_settings().menubar {
                 if let Err(e) = tray::build(app.handle()) {
@@ -277,6 +279,8 @@ pub fn run() {
             settings::get_lang,
             settings::get_menubar,
             settings::set_menubar,
+            settings::get_theme,
+            settings::set_theme,
             connect::get_connect_status,
             connect::get_connect_ready,
             connect::connect_claude_desktop,
