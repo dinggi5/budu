@@ -171,7 +171,9 @@ export function PaymentApprovalModal({
             JSON.stringify(a && { ...a, secs_left: 0 }) === JSON.stringify(b && { ...b, secs_left: 0 });
           setOpenJob((prev) => (same(prev, next) ? prev : next));
         })
-        .catch(() => live && setOpenJob(null));
+        // 한 번 못 읽은 건 «예산이 바뀌었다» 가 아니다 — 지난 값을 두고 다음 폴링을 기다린다. 비우면 손댄 예산 칸이
+        // 기본값으로 되돌아가 사람이 넣은 금액이 사라졌다(승인 기준은 백엔드가 어차피 다시 대조한다).
+        .catch(() => undefined);
     void load();
     const h = setInterval(load, 1000);
     return () => {

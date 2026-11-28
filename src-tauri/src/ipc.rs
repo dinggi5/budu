@@ -702,7 +702,7 @@ pub(crate) async fn approve_payment(
     let pinned = request_account_index(&req);
     crate::chain::with_pinned_chain(
         chain,
-        crate::wallet::with_pinned_account(pinned, approve_pinned(req, password, budget)),
+        crate::wallet::with_pinned_account(pinned, approve_pinned(req, password, budget, job_base.is_some())),
     )
     .await
 }
@@ -712,6 +712,7 @@ async fn approve_pinned(
     req: PaymentRequest,
     password: String,
     budget: Option<u64>,
+    saw_open: bool,
 ) -> Result<PaymentResult, String> {
     // 여기서부터는 돈이 나갈 수 있는 구간 — 감시 스레드가 이 요청을 실패로 끝내면 안 된다.
     // (감시 스레드가 이미 끝낸 뒤면 여기서 거절된다 — 그 경우 상대는 재시도했을 수 있다.)
@@ -729,6 +730,7 @@ async fn approve_pinned(
                 r.x402.as_ref().map(|p| p.signature.as_str()).unwrap_or_default(),
                 budget,
                 phrase,
+                saw_open,
             );
         }
         r

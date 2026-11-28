@@ -86,7 +86,9 @@ unset APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH A
 
 [[ "$CRED_IDENTITY" == "Developer ID Application:"* ]] || die \
   "APPLE_SIGNING_IDENTITY 는 'Developer ID Application: …' 이어야 한다 (security find-identity -v -p codesigning)"
-security find-identity -v -p codesigning | grep -qF "\"$CRED_IDENTITY\"" || die \
+# 출력을 변수로 받아 본다(`… | grep -q` 는 pipefail 아래서 SIGPIPE 로 거짓 실패할 수 있다).
+IDENTITIES="$(security find-identity -v -p codesigning)"
+grep -qF "\"$CRED_IDENTITY\"" <<<"$IDENTITIES" || die \
   "키체인에 그 인증서가 없다: $CRED_IDENTITY"
 info "서명 인증서 있음"
 
@@ -126,8 +128,10 @@ npm run tauri build -- --no-bundle
 step "번들 · 서명$([[ $NOTARIZE -eq 1 ]] && echo ' · 공증')"
 # 번들 안에서 beforeBuildCommand 가 사이드카 스크립트를 다시 부를 수 있다. STRICT 면
 # 이미 만든 산출물을 확인만 하고, cargo 를 자격증명 실린 환경에서 새로 돌리지 않는다.
+# 훅 자체도 끈다 — 프런트(dist)와 사이드카는 위에서 이미 만들었고, 자격증명이 실린 환경에서
+# tsc·vite·npm 플러그인을 다시 돌릴 까닭이 없다.
 BUNDLE_ENV+=("BUDU_SIDECARS_STRICT=1")
-env "${BUNDLE_ENV[@]}" npm run tauri bundle -- --bundles app
+env "${BUNDLE_ENV[@]}" npm run tauri bundle -- --bundles app --config '{"build":{"beforeBuildCommand":""}}'
 
 [[ "$(git rev-parse HEAD)" == "$HEAD_BEFORE" && -z "$(git status --porcelain)" ]] || die \
   "빌드 도중 HEAD 나 작업 트리가 바뀌었다. 이 산출물이 어느 소스에서 나왔는지 보증할 수 없다"
@@ -185,6 +189,7 @@ ditto "$APP_PATH" "$STAGE/$APP_NAME.app"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH"
 codesign --force --timestamp -s "$CRED_IDENTITY" "$DMG_PATH"
+codesign --verify --strict "$DMG_PATH" || die "DMG 서명 검증 실패"
 info "$DMG_PATH"
 
 if [[ $NOTARIZE -eq 1 ]]; then
@@ -207,13 +212,15 @@ info "SHA-256 $SHA"
 # ── 7. 배포 ─────────────────────────────────────────────────────────────────
 if [[ $PUBLISH -eq 1 ]]; then
   step "GitHub 릴리스 v$VERSION"
-  git tag -a "v$VERSION" -m "Budu $VERSION" "$HEAD_BEFORE"
-  git push origin "v$VERSION"
+  # 태그 만들기까지 gh 에 맡긴다(--target) — 태그를 먼저 푸시하고 업로드가 실패하면 원격에 태그만 남아
+  # 다음 실행이 «태그가 이미 있다» 로 막혔다.
   NOTES="$(mktemp)"
   printf 'Apple 공증본 — 받은 맥에서 경고 없이 열립니다 (Apple Silicon).\n\nSHA-256 `%s`\n' "$SHA" > "$NOTES"
-  gh release create "v$VERSION" "$DMG_PATH" --repo "$GH_REPO_SLUG" \
-    --title "$APP_NAME $VERSION" --notes-file "$NOTES" --latest
+  gh release create "v$VERSION" "$DMG_PATH" --repo "$GH_REPO_SLUG" --target "$HEAD_BEFORE" \
+    --title "$APP_NAME $VERSION" --notes-file "$NOTES" --latest \
+    || { rm -f "$NOTES"; die "릴리스를 못 만들었다. 원격에 태그 v$VERSION 만 남았으면 지운 뒤 다시:  git push origin :refs/tags/v$VERSION"; }
   rm -f "$NOTES"
+  git fetch -q origin "refs/tags/v$VERSION:refs/tags/v$VERSION"
   info "https://github.com/$GH_REPO_SLUG/releases/tag/v$VERSION"
 else
   info "올리려면:  ./scripts/release.sh --publish  (머지·푸시한 커밋에서)"
