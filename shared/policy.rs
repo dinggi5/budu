@@ -377,7 +377,10 @@ pub struct HistoryEntry {
     /// 이 긍정 신호가 있을 때만 연다 — «내용 못 받음 표시가 없다» 로 판정하면, 체인 확인이 먼저 정산을 적은 뒤 늦게 온 표시가
     /// 버려지거나 MCP 가 본문을 읽다 죽어 아무것도 못 적은 결제도 «받음» 으로 읽혔다. 옛 기록·모름은 false(= 사람에게).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub delivered: bool,
+    pub delivered: bool,    /// 체인 확인이 「안 나감」(expired·reverted)으로 닫았고 **한도·예산을 아직 돌려주지 않았다**. 결말과 같은 쓰기에 실어,
+    /// 적은 뒤 돌려주기 전에 앱이 죽어도 다음 확인 때 마저 돌려준다(돌려주기는 기록 키로 한 번만이라 다시 해도 안전하다).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refund_due: bool,
 }
 
 /// 작업 이름표 최대 길이(글자) — 승인 창·메뉴바 한 줄에 들어갈 만큼.

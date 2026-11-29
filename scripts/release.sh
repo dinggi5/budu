@@ -79,9 +79,6 @@ CRED_IDENTITY="${APPLE_SIGNING_IDENTITY:-}"
 CRED_API_KEY="${APPLE_API_KEY:-}"
 CRED_API_ISSUER="${APPLE_API_ISSUER:-}"
 CRED_API_KEY_PATH="${APPLE_API_KEY_PATH:-}"
-CRED_APPLE_ID="${APPLE_ID:-}"
-CRED_PASSWORD="${APPLE_PASSWORD:-}"
-CRED_TEAM_ID="${APPLE_TEAM_ID:-}"
 unset APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
 
 [[ "$CRED_IDENTITY" == "Developer ID Application:"* ]] || die \
@@ -102,12 +99,9 @@ if [[ $NOTARIZE -eq 1 ]]; then
     NOTARY_AUTH=(--key "$CRED_API_KEY_PATH" --key-id "$CRED_API_KEY" --issuer "$CRED_API_ISSUER")
     BUNDLE_ENV+=("APPLE_API_KEY=$CRED_API_KEY" "APPLE_API_ISSUER=$CRED_API_ISSUER" "APPLE_API_KEY_PATH=$CRED_API_KEY_PATH")
     info "공증: App Store Connect API 키"
-  elif [[ -n "$CRED_APPLE_ID" && -n "$CRED_PASSWORD" && -n "$CRED_TEAM_ID" ]]; then
-    NOTARY_AUTH=(--apple-id "$CRED_APPLE_ID" --password "$CRED_PASSWORD" --team-id "$CRED_TEAM_ID")
-    BUNDLE_ENV+=("APPLE_ID=$CRED_APPLE_ID" "APPLE_PASSWORD=$CRED_PASSWORD" "APPLE_TEAM_ID=$CRED_TEAM_ID")
-    info "공증: 앱 전용 암호"
   else
-    die "공증 자격증명이 없다. API 키 셋 또는 APPLE_ID·APPLE_PASSWORD·APPLE_TEAM_ID 셋 (docs/RELEASE.md)"
+    # 앱 전용 암호 방식은 받지 않는다 — notarytool·번들러가 암호를 프로세스 인자로 넘겨, 공증 대기 수 분 동안 `ps` 에 보인다.
+    die "공증 자격증명이 없다. App Store Connect API 키 셋(APPLE_API_KEY·APPLE_API_ISSUER·APPLE_API_KEY_PATH)이 필요하다 (docs/RELEASE.md)"
   fi
 fi
 

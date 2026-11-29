@@ -7,9 +7,9 @@
 
 1. **Developer ID Application 인증서** — Xcode → Settings → Accounts → Manage Certificates → `+` → *Developer ID Application*.
    확인: `security find-identity -v -p codesigning` 에 `Developer ID Application: 이름 (팀ID)` 가 보이면 된다.
-2. **공증 자격증명 (권장: API 키)** — [App Store Connect → 사용자 및 액세스 → 통합 → App Store Connect API](https://appstoreconnect.apple.com/access/integrations/api) 에서
+2. **공증 자격증명 = API 키** — [App Store Connect → 사용자 및 액세스 → 통합 → App Store Connect API](https://appstoreconnect.apple.com/access/integrations/api) 에서
    *Developer* 역할 키를 만들고 `.p8` 을 받는다(한 번만 받을 수 있다). `~/.appstoreconnect/private_keys/` 에 두고 `chmod 600`.
-   대안: [appleid.apple.com](https://appleid.apple.com) 의 앱 전용 암호 + 팀 ID.
+   앱 전용 암호 방식은 받지 않는다 — 공증 대기 동안 암호가 프로세스 인자로 `ps` 에 보인다.
 3. **자격증명 파일**:
 
    ```bash

@@ -692,17 +692,23 @@ pub(crate) async fn approve_payment(
     };
     // 예산을 고를 때 본 «이미 쓴 돈» 이 지금도 같은가 — 창이 떠 있는 사이 예산이 끝나거나 시간이 지나면
     // «총 0.20(쓴 0.18 포함)» 으로 고른 예산이 0 부터 새로 열려 사람이 허락한 것보다 더 쓸 수 있었다.
-    if budget.is_some() && !crate::job::base_matches(&req.job, chain, &req.from, job_base.as_deref()) {
-        return Err(ts!(
-            "그 사이 프로젝트 예산이 바뀌었어요. 창을 닫고 다시 확인해 주세요. 아무것도 결제하지 않았습니다.",
-            "The project budget changed in the meantime. Close this and check again. Nothing was paid."
-        )
-        .into());
-    }
+    let seen = match budget {
+        None => None, // «이 결제만» — 예산을 열지 않으니 기준이 필요 없다
+        Some(_) => match crate::job::seen_generation(&req.job, chain, &req.from, job_base.as_deref()) {
+            Some(n) => n,
+            None => {
+                return Err(ts!(
+                    "그 사이 프로젝트 예산이 바뀌었어요. 바뀐 예산을 확인하고 다시 승인해 주세요. 아무것도 결제하지 않았습니다.",
+                    "The project budget changed in the meantime. Check the updated budget and approve again. Nothing was paid."
+                )
+                .into())
+            }
+        },
+    };
     let pinned = request_account_index(&req);
     crate::chain::with_pinned_chain(
         chain,
-        crate::wallet::with_pinned_account(pinned, approve_pinned(req, password, budget, job_base.is_some())),
+        crate::wallet::with_pinned_account(pinned, approve_pinned(req, password, budget, seen)),
     )
     .await
 }
@@ -712,7 +718,7 @@ async fn approve_pinned(
     req: PaymentRequest,
     password: String,
     budget: Option<u64>,
-    saw_open: bool,
+    seen: Option<u64>,
 ) -> Result<PaymentResult, String> {
     // 여기서부터는 돈이 나갈 수 있는 구간 — 감시 스레드가 이 요청을 실패로 끝내면 안 된다.
     // (감시 스레드가 이미 끝낸 뒤면 여기서 거절된다 — 그 경우 상대는 재시도했을 수 있다.)
@@ -730,7 +736,7 @@ async fn approve_pinned(
                 r.x402.as_ref().map(|p| p.signature.as_str()).unwrap_or_default(),
                 budget,
                 phrase,
-                saw_open,
+                seen,
             );
         }
         r

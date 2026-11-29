@@ -250,6 +250,8 @@ async fn judge(
 pub(crate) async fn tick() {
     let chain = active_chain();
     with_pinned_chain(chain.chain_id, async move {
+        // 지난 차례에 「안 나감」 을 적고 돌려주기 전에 멈췄던 것부터 마저 돌려준다.
+        settle_refunds().await;
         let candidates = crate::history::chain_candidates();
         if candidates.is_empty() {
             return;
@@ -282,18 +284,25 @@ pub(crate) async fn tick() {
         }
         let mut changed_any = false;
         for (index, verdicts) in by_account {
-            for e in crate::history::apply_chain_verdicts(index, &verdicts) {
+            if !crate::history::apply_chain_verdicts(index, &verdicts).is_empty() {
                 changed_any = true;
-                if matches!(e.status.as_str(), "expired" | "reverted") {
-                    refund(&e).await;
-                }
             }
         }
+        // 「안 나감」 은 결말과 같은 쓰기에 `refund_due` 로 적혀 있다 — 여기서 돌려주고 표시를 내린다.
+        settle_refunds().await;
         if changed_any {
             CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     })
     .await;
+}
+
+/// `refund_due` 가 남은 기록을 돌려주고 표시를 내린다. 돌려주기는 기록 키(한도)·서명(예산)으로 한 번만이라 두 번 불려도 안전하다.
+async fn settle_refunds() {
+    for (index, e) in crate::history::refunds_due() {
+        refund(&e).await;
+        crate::history::clear_refund_due(index, &e.detail);
+    }
 }
 
 /// 「안 나감」 으로 닫힌 결제의 한도를 기록 하나당 한 번 돌려준다(예약한 날의 장부에만). 작업 예산도 돌려준다.
