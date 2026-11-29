@@ -7,7 +7,7 @@ import { AlertTriangle, FileSignature, Loader2, Lock, ShieldAlert } from "lucide
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { accountName, fmtAmount, fmtCountdown, fmtExact, secsLeft, shortenAddress } from "@/lib/format";
-import type { Account, Balances, JobView, LimitRoom, PaymentRequest } from "@/lib/types";
+import type { Account, Balances, JobView, LimitRoom, PaymentRequest, RequestAgentView } from "@/lib/types";
 import { inputBase, modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { money } from "@/lib/ledger";
@@ -96,6 +96,15 @@ export function PaymentApprovalModal({
     const h = setInterval(load, 5000);
     return () => clearInterval(h);
   }, [request.amount]);
+
+  // 누가 요청했나 — 에이전트 키 서명으로 가른다(AI 이름은 키가 증명한 것만 보인다).
+  const [who, setWho] = useState<RequestAgentView | null>(null);
+  useEffect(() => {
+    invoke<RequestAgentView | null>("get_request_agent", { id: request.id })
+      .then(setWho)
+      .catch(() => setWho(null));
+  }, [request.id]);
+  const agentName = (id: string) => (id === "claude-code" ? "Claude Code" : id === "codex" ? "Codex" : id);
 
   // 같은 곳으로 같은 금액이 방금(10분 안) 나갔는가 — 자율 결제가 이 창으로 넘어온 흔한 이유이고,
   // AI 가 응답을 놓치고 다시 요청한 중복 결제를 사람이 알아보는 유일한 자리다. 몇 초 전인지, 없으면 null.
@@ -315,6 +324,28 @@ export function PaymentApprovalModal({
 
         {/* 사실 표 — 사람이 승인 전에 맞춰 볼 것. */}
         <dl className="mt-5 grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-md">
+          {who && (
+            <>
+              <dt className="text-[var(--color-ink-500)]">{t("요청한 AI", "Requested by")}</dt>
+              <dd className="min-w-0">
+                {who.state === "registered" ? (
+                  <>
+                    <span className="text-[var(--color-ink-900)] dark:text-[#E8E5DD]">{agentName(who.id)}</span>
+                    <span className="ml-2 font-mono text-sm text-[var(--color-ink-500)]">{t(`키 …${who.key_tail}`, `key …${who.key_tail}`)}</span>
+                    {who.mandate && <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· 위임장 안", "· within mandate")}</span>}
+                  </>
+                ) : who.state === "unregistered" ? (
+                  <span className="text-[var(--color-danger)]">
+                    {t(`등록되지 않은 키 (${agentName(who.id)} …${who.key_tail})`, `Unregistered key (${agentName(who.id)} …${who.key_tail})`)}
+                  </span>
+                ) : who.state === "bad" ? (
+                  <span className="text-[var(--color-danger)]">{t("서명이 맞지 않아요 — 요청이 바뀌었어요", "Signature doesn't match — the request was altered")}</span>
+                ) : (
+                  <span className="text-[var(--color-danger)]">{t("옛 연결 — 키 없음, 다시 등록", "Old connection — no key, register again")}</span>
+                )}
+              </dd>
+            </>
+          )}
           {isX402 && request.resource && (
             <>
               <dt className="text-[var(--color-ink-500)]">{t("결제 대상", "Paying for")}</dt>

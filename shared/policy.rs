@@ -382,6 +382,15 @@ pub struct HistoryEntry {
     /// 적은 뒤 돌려주기 전에 앱이 죽어도 다음 확인 때 마저 돌려준다(돌려주기는 기록 키로 한 번만이라 다시 해도 안전하다).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refund_due: bool,
+    /// 요청한 에이전트(등록된 키로 서명이 맞은 경우의 이름 — `agent_shared::AGENTS`). 빈 값 = 키 없는 연결·모름.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent: String,
+    /// 이 결제를 덮은 위임장 id. 위임장 사용액은 이 칸으로 센다.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mandate: String,
+    /// 조달 영수증(에이전트 키 서명) — 사이드카가 내용을 다 받은 뒤 정산 기록에 실어 보낸 것.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<crate::agent_shared::SignedNote>,
 }
 
 /// 작업 이름표 최대 길이(글자) — 승인 창·메뉴바 한 줄에 들어갈 만큼.
@@ -709,6 +718,9 @@ pub struct AttemptRecord {
     /// x402 서명 결과(서명 갈래에서만). 크레이트마다 타입이 달라 값 그대로 싣는다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x402: Option<serde_json::Value>,
+    /// 결제를 덮은 위임장(`agent_shared::SignedNote`) — 결과 파일이 없을 때도 MCP 가 결제 헤더에 실을 수 있게.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mandate: Option<serde_json::Value>,
 }
 
 /// 결제 시도 기록을 읽는다 — **없음과 못 읽음을 가른다**. 없으면 Ok(None), 있는데 못 읽거나
@@ -1194,6 +1206,7 @@ mod tests {
             tx_hash: String::new(),
             detail: String::new(),
             x402: None,
+            mandate: None,
         };
         assert!(attempt_allows_retry(None));
         assert!(attempt_allows_retry(Some(&mk(ATTEMPT_FAILED))));

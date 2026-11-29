@@ -29,6 +29,7 @@
 //
 // 이 파일에는 앱 셸만 남긴다: 창 제어 커맨드 + run().
 
+mod agents;
 mod appwin;
 mod autostart;
 mod balance;
@@ -52,6 +53,9 @@ mod receipt;
 mod session;
 mod settings;
 mod send;
+/// 에이전트 키·위임장·영수증 — MCP 와 **같은 소스 파일**(`shared/agent.rs` 머리).
+#[path = "../../shared/agent.rs"]
+pub(crate) mod agent_shared;
 /// 솔라나 주소·ATA·잔액 RPC — MCP 와 **같은 소스 파일**. 조건은 파일 머리.
 #[path = "../../shared/solana.rs"]
 mod solana;
@@ -290,7 +294,14 @@ pub fn run() {
             send::get_sends,
             send::check_sends,
             send::send_rules,
-            send::usdc_send_quote
+            send::usdc_send_quote,
+            agents::get_agents,
+            agents::get_request_agent,
+            agents::set_mandate,
+            agents::end_mandate,
+            agents::revoke_agent_key,
+            agents::prepare_agent_key,
+            agents::verify_receipt
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

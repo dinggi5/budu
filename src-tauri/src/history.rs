@@ -187,8 +187,10 @@ pub(crate) fn log_attempt(token: &str, to: &str, amount: &str, status: &str, det
     log_entry(token, to, amount, status, detail);
 }
 
-/// `log_attempt` + 결제 대상 URL — 승인 창 전 한도 검사가 막은 x402 결제처럼 무엇을 사려 했는지가 남아야 할 때.
-pub(crate) fn log_attempt_for(
+/// `log_attempt` + 결제 대상 URL·에이전트·위임장 — 승인 창 전에 막은 x402 결제처럼 무엇을, 어느 AI 가 사려 했는지가
+/// 남아야 할 때(위임장 밖이면 AI 연결 화면이 그 AI 의 «막힘» 으로 보인다).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn log_attempt_for_agent(
     token: &str,
     to: &str,
     amount: &str,
@@ -196,13 +198,56 @@ pub(crate) fn log_attempt_for(
     detail: &str,
     resource: &str,
     job: &str,
+    agent: &str,
+    mandate: &str,
 ) {
     let extra = RowExtra {
         resource,
         job,
+        agent,
+        mandate,
         ..Default::default()
     };
     let _ = log_entry_with(token, to, amount, status, detail, false, extra);
+}
+
+/// 위임장 사용액 — (전체, 오늘) USDC base unit. 그 위임장 id 가 적힌 서명 기록 중 «안 나감» 이 아닌 것만 센다
+/// (정산 대기·정산·정산 실패·모름). 만료·되돌림으로 닫힌 결제는 저절로 빠진다 — 따로 환불 장부가 필요 없다.
+/// 본 파일 + 보관 파일 꼬리를 본다(넘친 기록도 센다). 오늘 = 예약한 날(없으면 기록 시각)의 UTC 일.
+pub(crate) fn mandate_usage(id: &str, today: u64) -> (u64, u64) {
+    if id.is_empty() {
+        return (0, 0);
+    }
+    let Ok(hot) = history_path() else { return (0, 0) };
+    let mut list = read_history_at(&hot);
+    list.extend(archive_tail(&crate::policy::history_archive_path(&hot)));
+    let mut seen = std::collections::HashSet::new();
+    let (mut all, mut day) = (0u64, 0u64);
+    for e in list.iter().filter(|e| e.mandate == id) {
+        if !matches!(e.status.as_str(), "signed" | "settled" | "settle_failed" | "unknown") {
+            continue;
+        }
+        // 본 파일과 보관 파일 겹침 — 같은 서명은 한 번만.
+        if !seen.insert(e.detail.clone()) {
+            continue;
+        }
+        let u = crate::job::usdc_units(&e.amount).unwrap_or(0);
+        all = all.saturating_add(u);
+        let d = if e.reserved_day > 0 { e.reserved_day } else { e.ts / 86_400 };
+        if d == today {
+            day = day.saturating_add(u);
+        }
+    }
+    (all, day)
+}
+
+/// 이 에이전트의 최근 기록 n 건(새것 먼저) — AI 연결 화면.
+pub(crate) fn recent_for_agent(agent: &str, n: usize) -> Vec<HistoryEntry> {
+    let Ok(hot) = history_path() else { return Vec::new() };
+    let mut list: Vec<HistoryEntry> = read_history_at(&hot).into_iter().filter(|e| e.agent == agent).collect();
+    list.sort_by_key(|e| std::cmp::Reverse(e.ts));
+    list.truncate(n);
+    list
 }
 
 /// 기록 한 줄에 덧붙는 칸들 — 인자가 계속 늘어 순서 실수가 날 자리라 이름으로 넘긴다.
@@ -218,6 +263,10 @@ pub(crate) struct RowExtra<'a> {
     pub(crate) valid_until: u64,
     /// 블록해시를 받은 slot. 0 = 모름.
     pub(crate) sign_slot: u64,
+    /// 요청한 등록 에이전트 이름(빈 값 = 키 없는 연결).
+    pub(crate) agent: &'a str,
+    /// 덮은 위임장 id.
+    pub(crate) mandate: &'a str,
 }
 
 /// x402 서명 기록(「정산 대기」) — 예약한 날을 같이 싣는다. 만료로 확정되면 그 날에만 환불한다.
@@ -269,6 +318,8 @@ fn log_entry_with(
         job: crate::policy::clip_job(extra.job),
         valid_until: extra.valid_until,
         sign_slot: extra.sign_slot,
+        agent: extra.agent.into(),
+        mandate: extra.mandate.into(),
         ..Default::default()
     };
     // 디스크와 따로 메모리에도 — 저장이 실패해도 10분 중복 검사가 방금 나간 결제를 본다.
@@ -624,6 +675,35 @@ struct Settlement {
     /// 내용을 끝까지 받았다 — MCP 가 성공 정산과 함께만 싣는 긍정 신호. 옛 MCP 는 안 실어 false.
     #[serde(default)]
     delivered: bool,
+    /// 조달 영수증(에이전트 키 서명) — 내용을 끝까지 받은 결제만 온다.
+    #[serde(default)]
+    receipt: Option<crate::agent_shared::SignedNote>,
+}
+
+/// 영수증을 기록에 붙인다 — 서명이 맞고, 그 영수증이 **이 결제(우리 서명)** 의 것이고, 요청한 에이전트와 이름이 같을 때만.
+/// 정산 파일은 같은 사용자의 아무 프로세스나 쓸 수 있으니, 남의 결제에 엉뚱한 영수증을 붙이지 않게 대조한다.
+/// 바뀌었으면 true.
+fn take_receipt(e: &mut HistoryEntry, s: &Settlement) -> bool {
+    if s.receipt.is_none() || e.receipt.is_some() || e.agent.is_empty() {
+        return false;
+    }
+    let reg = crate::agents::registry();
+    take_receipt_with(e, s, reg.key_of(&e.agent))
+}
+
+/// `take_receipt` 의 순수 부분 — 등록부에 적힌 이 에이전트의 키를 받는다.
+fn take_receipt_with(e: &mut HistoryEntry, s: &Settlement, registered_key: Option<&str>) -> bool {
+    let Some(note) = &s.receipt else { return false };
+    if e.receipt.is_some() || e.agent.is_empty() {
+        return false;
+    }
+    let Some(r) = crate::agent_shared::parse_receipt(note) else { return false };
+    let key_ok = registered_key == Some(note.signer.as_str());
+    if r.payment_sig != e.detail || r.agent != e.agent || r.mandate != e.mandate || !key_ok {
+        return false;
+    }
+    e.receipt = Some(note.clone());
+    true
 }
 
 impl Settlement {
@@ -660,6 +740,7 @@ fn apply_settlement(list: &mut [HistoryEntry], s: &Settlement) -> bool {
     }
     for e in list.iter_mut() {
         if s.success && e.status == "settled" && e.settle_tx.is_empty() && e.detail == s.nonce {
+            take_receipt(e, s);
             e.settle_tx = s.tx.clone();
             e.undelivered |= s.undelivered;
             e.delivered = (e.delivered || s.says_delivered()) && !e.undelivered;
@@ -670,11 +751,15 @@ fn apply_settlement(list: &mut [HistoryEntry], s: &Settlement) -> bool {
         // 바뀐 게 없으면 false — 같은 정산을 두 번 적용해도 «반영됨» 으로 세지 않는다(중복 방지 테스트).
         if e.status == "settled" && !e.settle_tx.is_empty() && e.detail == s.nonce {
             let before = (e.undelivered, e.delivered);
+            let got = s.success && take_receipt(e, s);
             e.undelivered |= s.undelivered;
             e.delivered = (e.delivered || s.says_delivered()) && !e.undelivered;
-            return (e.undelivered, e.delivered) != before;
+            return got || (e.undelivered, e.delivered) != before;
         }
         if e.status == "signed" && e.detail == s.nonce {
+            if s.success {
+                take_receipt(e, s);
+            }
             e.undelivered |= s.undelivered;
             e.delivered = s.says_delivered() && !e.undelivered;
             e.status = if s.success {

@@ -111,6 +111,7 @@ pub(crate) async fn sign_x402_payment(
     resource: String,
     job: String,
     keep_key: bool,
+    who: crate::agents::Who,
 ) -> Result<(SvmSigned, Option<Zeroizing<String>>), String> {
     let password = Zeroizing::new(password);
     // 진입 시 체인·계정을 한 번 고정 — 비번 복호화 사이에 설정이 바뀌어도 조건 대조·내역이 진입 때 것.
@@ -125,7 +126,7 @@ pub(crate) async fn sign_x402_payment(
                 }
             };
             let to_addr = to.clone();
-            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job).await?;
+            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, &who).await?;
             // 자동 학습은 사용자가 켰을 때만(기본 꺼짐, 개발 14) — 화이트리스트는 직접 넣은 주소가 기본이다.
             if crate::settings::read_settings().auto_learn_trusted {
                 record_trusted(&to_addr);
@@ -144,12 +145,13 @@ pub(crate) async fn do_sign_x402(
     terms: SvmTerms,
     resource: String,
     job: String,
+    who: &crate::agents::Who,
 ) -> Result<SvmSigned, String> {
     with_pinned_chain(
         active_chain().chain_id,
         with_pinned_account(
             active_account_index(),
-            do_sign_x402_inner(signer, to, amount_usdc, terms, resource, job),
+            Box::pin(do_sign_x402_inner(signer, to, amount_usdc, terms, resource, job, who)),
         ),
     )
     .await
@@ -177,6 +179,7 @@ async fn do_sign_x402_inner(
     terms: SvmTerms,
     resource: String,
     job: String,
+    who: &crate::agents::Who,
 ) -> Result<SvmSigned, String> {
     let chain = active_chain();
     let dec = chain.usdc_decimals;
@@ -198,6 +201,27 @@ async fn do_sign_x402_inner(
     // 긴급 잠금: 켜져 있으면 결제를 가장 먼저 차단한다 (비상 스위치).
     if read_lock() {
         return Err(lock_blocked(to, amt));
+    }
+
+    // 🔴 위임장 울타리 — 위임장이 있는 에이전트의 결제가 그 밖이면 서명하지 않는다. 창 전 검사(`refuse_over_limit`)가
+    // 이미 막지만, 창이 뜬 뒤 다른 결제로 예산이 줄 수 있어 서명 직전에 한 번 더(돈의 경계는 여기다).
+    // 결제는 한 번에 한 건(`begin_approval`)이라 내역에서 센 사용액과 이 결제 사이에 다른 결제가 끼지 않는다.
+    if let Some((_, m)) = &who.mandate {
+        if let Err(why) = crate::agents::check(m, to, pay.amount) {
+            crate::history::log_attempt_for_agent(
+                "USDC",
+                to,
+                amt,
+                "blocked",
+                &format!("{} — {why}", ts!("위임장 밖", "Outside the mandate")),
+                &resource,
+                &job,
+                &who.agent,
+                who.mandate_id(),
+            );
+            crate::agents::notify_blocked(&who.agent, &why, amt);
+            return Err(crate::agents::outside_message(&why));
+        }
     }
 
     // 한도 검사 + 예약. 락은 빠른 파일 I/O 구간만 잡는다. 한도 초과면 여기서 거부.
@@ -273,6 +297,8 @@ async fn do_sign_x402_inner(
         job: &job,
         valid_until: latest.last_valid_block_height,
         sign_slot: latest.slot,
+        agent: &who.agent,
+        mandate: who.mandate_id(),
     };
     if let Err(row) = crate::history::log_signed("USDC", to, amt, &signature, extra) {
         if row.is_none() {

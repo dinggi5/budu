@@ -47,6 +47,9 @@ struct Grant {
     mnemonic: Zeroizing<String>,
     /// 이 예산의 사용액에 넣은 서명과 금액 — 체인 확인이 「안 나감」 으로 닫으면 이것만 돌려준다.
     charged: Vec<(String, u64)>,
+    /// 예산을 연 요청의 에이전트 공개키. None = 키 없는 연결이 연 예산(키 없는 요청만 덮는다).
+    /// 같은 이름표를 아는 다른 프로세스는 이 키로 서명할 수 없으니 예산에 못 올라탄다(`matches`).
+    agent_key: Option<String>,
 }
 
 static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -140,6 +143,7 @@ pub(crate) fn after_human_approval(
     budget: Option<u64>,
     phrase: Option<Zeroizing<String>>,
     seen: Option<Option<u64>>,
+    agent_key: Option<String>,
 ) {
     let job = crate::policy::clip_job(job);
     if job.is_empty() {
@@ -151,7 +155,7 @@ pub(crate) fn after_human_approval(
     expire(&mut g, idle_secs());
     let same = g
         .as_ref()
-        .is_some_and(|x| x.job == job && x.chain_id == chain_id && x.from == from.trim());
+        .is_some_and(|x| x.job == job && x.chain_id == chain_id && x.from == from.trim() && x.agent_key == agent_key);
     // 본 예산이 사라졌거나 다른 번호로 바뀌었으면 열기·늘리기를 하지 않는다(위 설명). 키도 받지 않는다 — 아래 `_` 갈래로.
     let as_seen = match seen {
         None => true,
@@ -187,6 +191,7 @@ pub(crate) fn after_human_approval(
                     last_active: now,
                     mnemonic,
                     charged: if signature.is_empty() { Vec::new() } else { vec![(signature.to_string(), amount)] },
+                    agent_key,
                 });
             }
         }
@@ -199,9 +204,9 @@ pub(crate) fn after_human_approval(
             };
             if same {
                 add(g.as_mut().expect("same 이면 있다"));
-            } else if let Some(e) = ended()
-                .as_mut()
-                .filter(|e| e.grant.job == job && e.grant.chain_id == chain_id && e.grant.from == from.trim())
+            } else if let Some(e) = ended().as_mut().filter(|e| {
+                e.grant.job == job && e.grant.chain_id == chain_id && e.grant.from == from.trim() && e.grant.agent_key == agent_key
+            })
             {
                 // 끝낸 동안 «이 결제만» 승인한 같은 프로젝트 결제 — «다시 열기» 하면 그 사용액에 들어 있어야 한다.
                 add(&mut e.grant);
@@ -215,14 +220,20 @@ pub(crate) fn after_human_approval(
 ///
 /// 같으면 `Some(그 예산의 번호 — 없었으면 None)`, 다르면 `None`. 번호는 서명 뒤 `after_human_approval` 이 «사람이 본 그 예산인가»
 /// 를 다시 볼 때 쓴다(이름표만 같고 끝낸 뒤 새로 열린 예산을 본 것으로 치지 않게).
-pub(crate) fn seen_generation(job: &str, chain_id: u64, from: &str, base: Option<&str>) -> Option<Option<u64>> {
+pub(crate) fn seen_generation(
+    job: &str,
+    chain_id: u64,
+    from: &str,
+    agent_key: Option<&str>,
+    base: Option<&str>,
+) -> Option<Option<u64>> {
     let job = crate::policy::clip_job(job);
     let idle = idle_secs();
     let mut g = guard();
     expire(&mut g, idle);
     let now = g
         .as_ref()
-        .filter(|x| x.job == job && x.chain_id == chain_id && x.from == from.trim())
+        .filter(|x| x.job == job && x.chain_id == chain_id && x.from == from.trim() && x.agent_key.as_deref() == agent_key)
         .map(|x| (x.spent, x.generation));
     match (now, base) {
         (None, None) => Some(None),
@@ -233,7 +244,7 @@ pub(crate) fn seen_generation(job: &str, chain_id: u64, from: &str, base: Option
 
 #[cfg(test)]
 fn base_matches(job: &str, chain_id: u64, from: &str, base: Option<&str>) -> bool {
-    seen_generation(job, chain_id, from, base).is_some()
+    seen_generation(job, chain_id, from, None, base).is_some()
 }
 
 /// 시간이 지난 예산·끝낸 예산(과 키)을 버린다 — 감시 스레드가 1초마다. 화면 폴링은 창을 숨기면 멎어서
@@ -297,7 +308,9 @@ fn matches(x: &Grant, req: &crate::ipc::PaymentRequest) -> Result<u64, ()> {
         && req.chain_id == x.chain_id
         && !req.from.is_empty()
         && req.from.trim() == x.from
-        && x.sellers.iter().any(|s| s == req.to.trim());
+        && x.sellers.iter().any(|s| s == req.to.trim())
+        // 예산을 연 에이전트 키로 서명한 요청만(키 없이 연 예산은 키 없는 요청만). 등록 안 된 키·틀린 서명은 어떤 예산도 못 쓴다.
+        && crate::agents::grant_key(req).is_ok_and(|k| k == x.agent_key);
     if !ok {
         return Err(());
     }
@@ -480,13 +493,13 @@ mod tests {
             from: ME.into(),
             lease: true,
             svm: None,
-            job: job.into(),
+            job: job.into(), agent: None,
         }
     }
 
     fn open(budget: &str) {
         let b = check_budget("오슬로호", budget, "0.01").unwrap();
-        after_human_approval("오슬로호", 103, ME, SELLER, "0.01", "SIG0", Some(b), Some(Zeroizing::new("k".into())), Some(None));
+        after_human_approval("오슬로호", 103, ME, SELLER, "0.01", "SIG0", Some(b), Some(Zeroizing::new("k".into())), Some(None), None);
     }
 
     /// 🔴 시나리오 3~6: 예산을 연 작업의 같은 판매자·예산 안 결제만 덮고, 다른 판매자·다른 작업·예산 초과·다른 체인은 사람에게.
@@ -546,17 +559,17 @@ mod tests {
         let _d = crate::store::test_dir::use_temp("job-human"); // 실제 ~/.budu 설정을 읽지 않게
         clear();
         open("0.20");
-        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGX", None, None, None);
+        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGX", None, None, None, None);
         assert!(!covers(&req("오슬로호", OTHER, "0.01")));
         assert_eq!(job_status().unwrap().spent, "0.06");
         let b = check_budget("다음 작업", "1", "0.5").unwrap();
-        after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGY", Some(b), Some(Zeroizing::new("k".into())), Some(None));
+        after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGY", Some(b), Some(Zeroizing::new("k".into())), Some(None), None);
         // 🔴 1차 리뷰 P2: 앞 작업(같은 이름이 아니어도)의 서명이 만료돼도 새 예산의 사용액은 안 준다.
         release_signature("SIG0");
         assert_eq!(job_status().unwrap().spent, "0.5");
         // 떼어 둔 뒤 예산이 바뀌었으면 그 몫을 돌려줘도 새 예산은 그대로다.
         let (_, old) = claim(&req("다음 작업", OTHER, "0.5")).unwrap();
-        after_human_approval("다음 작업", 101, ME, OTHER, "0.5", "SIGZ", Some(b), Some(Zeroizing::new("k".into())), Some(None));
+        after_human_approval("다음 작업", 101, ME, OTHER, "0.5", "SIGZ", Some(b), Some(Zeroizing::new("k".into())), Some(None), None);
         release_claim(old);
         assert_eq!(job_status().unwrap().spent, "0.5");
         assert!(!covers(&req("오슬로호", SELLER, "0.01")));
@@ -564,7 +577,7 @@ mod tests {
         // 2차 리뷰: **같은 이름**으로 새로 연 예산도 앞 예산 서명의 만료로 늘지 않는다.
         clear();
         let b = check_budget("다음 작업", "1", "0.5").unwrap();
-        after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGN", Some(b), Some(Zeroizing::new("k".into())), Some(None));
+        after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGN", Some(b), Some(Zeroizing::new("k".into())), Some(None), None);
         release_signature("SIGZ");
         release_signature("SIGY");
         release_signature("");
@@ -671,8 +684,8 @@ mod tests {
         end_job();
         attach(a, "SIGA"); // 서명은 끝낸 뒤에 나왔다
         release_claim(b); // 이건 안 나갔다 → 0.06
-        after_human_approval("오슬로호", 103, ME, OTHER, "0.03", "SIGH", None, None, None); // 끝낸 동안 «이 결제만» → 0.09
-        after_human_approval("다른 작업", 103, ME, OTHER, "0.03", "SIGQ", None, None, None); // 다른 프로젝트는 안 더한다
+        after_human_approval("오슬로호", 103, ME, OTHER, "0.03", "SIGH", None, None, None, None); // 끝낸 동안 «이 결제만» → 0.09
+        after_human_approval("다른 작업", 103, ME, OTHER, "0.03", "SIGQ", None, None, None, None); // 다른 프로젝트는 안 더한다
         release_signature("SIGA"); // 체인 확인이 «안 나감» → 0.04
         assert!(resume_job());
         assert_eq!(job_status().unwrap().spent, "0.04");
@@ -689,17 +702,17 @@ mod tests {
         let _d = crate::store::test_dir::use_temp("job-end-during-approval");
         clear();
         open("0.20"); // 쓴 0.01
-        let seen = seen_generation("오슬로호", 103, ME, Some("0.01")).expect("창이 본 기준과 같다");
+        let seen = seen_generation("오슬로호", 103, ME, None, Some("0.01")).expect("창이 본 기준과 같다");
         assert!(seen.is_some());
         end_job(); // 사람이 비번을 넣은 뒤, 서명이 도는 사이
         let b = usdc_units("0.23").unwrap();
-        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGE", Some(b), Some(Zeroizing::new("k".into())), Some(seen));
+        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGE", Some(b), Some(Zeroizing::new("k".into())), Some(seen), None);
         assert!(guard().is_none(), "끝낸 예산이 새 예산으로 되살아나면 안 된다");
         assert!(ended().as_ref().is_some_and(|e| e.grant.spent == usdc_units("0.06").unwrap()));
 
         // 열린 예산이 없는 걸 보고 고른 새 예산은 그대로 연다.
         clear();
-        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGF", Some(b), Some(Zeroizing::new("k".into())), Some(None));
+        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGF", Some(b), Some(Zeroizing::new("k".into())), Some(None), None);
         assert_eq!(job_status().unwrap().spent, "0.05");
 
         // 없는 걸 보고 «총 0.50» 을 골랐는데 서명하는 사이 «다시 열기» 로 옛 예산(0.20, 옛 판매자)이 살아났다 —
@@ -709,7 +722,7 @@ mod tests {
         end_job();
         assert!(resume_job());
         let half = usdc_units("0.50").unwrap();
-        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGR", Some(half), Some(Zeroizing::new("k".into())), Some(None));
+        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGR", Some(half), Some(Zeroizing::new("k".into())), Some(None), None);
         let v = job_status().unwrap();
         assert_eq!((v.spent.as_str(), v.budget.as_str()), ("0.06", "0.2"), "되살아난 예산은 늘지 않는다");
         clear();

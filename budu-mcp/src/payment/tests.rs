@@ -33,6 +33,7 @@ fn payment_request_roundtrip() {
             memo: None,
         }),
         job: "오슬로호 입항 준비".into(),
+        agent: None,
     };
     let json = serde_json::to_string(&r).unwrap();
     let back: PaymentRequest = serde_json::from_str(&json).unwrap();
@@ -148,6 +149,7 @@ fn write_req(path: &Path, id: &str) {
         lease: false,
         svm: None,
         job: String::new(),
+        agent: None,
     };
     fs::write(path, serde_json::to_string(&r).unwrap()).unwrap();
 }
@@ -228,6 +230,7 @@ fn write_attempt(dir: &Path, id: &str, state: &str, status: &str, tx: &str) {
         tx_hash: tx.into(),
         detail: String::new(),
         x402: None,
+        mandate: None,
     };
     let path = crate::policy::attempt_path(dir, id).unwrap();
     fs::create_dir_all(path.parent().unwrap()).unwrap();
