@@ -1,6 +1,8 @@
 use super::*;
 
 const SIG: &str = "5b7M6aadukZHvymevqxJFHyHFTEMTuLTHq1vUMXMf9FMsfchfirhnti9YrnfuA1mocTpQ9RVdrf3rZ2pqwpueXNj";
+/// 두 번째 서명 모양(본 파일 쪽) — 첫 글자만 다르다.
+const SIG2: &str = "4b7M6aadukZHvymevqxJFHyHFTEMTuLTHq1vUMXMf9FMsfchfirhnti9YrnfuA1mocTpQ9RVdrf3rZ2pqwpueXNj";
 
 fn signed_row(status: &str) -> HistoryEntry {
     HistoryEntry {
@@ -714,4 +716,45 @@ fn refund_due_survives_until_cleared() {
     clear_refund_due(0, SIG);
     assert!(refunds_due().is_empty(), "돌려준 뒤엔 내려간다");
     assert_eq!(read_history_at(&p).len(), 2, "다른 기록은 건드리지 않는다");
+}
+
+/// 보관 파일로 밀려난 «signed» 도 확인 후보가 되고, 결말·돌려줄 표시가 보관 파일에 적히며, 돌려준 뒤 표시가 내려간다.
+/// 본 파일과 다른 줄(못 읽는 줄 포함)은 그대로.
+#[test]
+fn archived_signed_rows_are_checked_and_refunded() {
+    use crate::confirm::Verdict;
+    let _d = crate::store::test_dir::use_temp("history-archive-verdict");
+    let p = history_path_for(0).unwrap();
+    let archive = crate::policy::history_archive_path(&p);
+    let mut hot = signed_row("signed");
+    hot.detail = SIG2.into();
+    write_json(p.clone(), &vec![hot]).unwrap();
+    let old = signed_row("signed");
+    let mut done = signed_row("settled");
+    done.detail = "끝난서명".into();
+    done.checked = true;
+    let mut body = Vec::new();
+    for e in [&done, &old] {
+        body.extend(serde_json::to_vec(e).unwrap());
+        body.push(b'\n');
+    }
+    body.extend(b"{broken \xea\xb0\n");
+    fs::write(&archive, &body).unwrap();
+
+    let sigs: Vec<String> = chain_candidates().into_iter().map(|(_, e)| e.detail).collect();
+    assert!(sigs.contains(&SIG.to_string()) && sigs.contains(&SIG2.to_string()));
+    assert!(!sigs.contains(&"끝난서명".to_string()));
+
+    let changed = apply_chain_verdicts(0, &[(SIG.to_string(), Verdict::Expired)]);
+    assert_eq!(changed.len(), 1);
+    assert!(changed[0].refund_due);
+    assert_eq!(refunds_due().len(), 1, "보관 파일의 돌려줄 표시도 보인다");
+    assert!(!chain_candidates().iter().any(|(_, e)| e.detail == SIG), "적은 뒤엔 다시 안 묻는다");
+
+    clear_refund_due(0, SIG);
+    assert!(refunds_due().is_empty());
+    let rows = read_archive_rows(&archive).unwrap();
+    assert_eq!(rows.len(), 3, "못 읽는 줄도 바이트 그대로 남는다");
+    assert!(rows[2].1.is_none());
+    assert_eq!(read_history_at(&p)[0].status, "signed", "본 파일은 그대로");
 }
