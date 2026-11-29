@@ -282,6 +282,8 @@ pub struct FetchedBody {
     /// 저장이 `SAVE_WAIT` 안에 안 끝나 결과가 먼저 나갔다 — 남겼는지 **모른다**. «내용 받음» 신호를 붙이지 않는다
     /// (못 받았다고 단정하지도 않는다).
     pub save_pending: bool,
+    /// 받은 바이트 전체의 SHA-256(hex) — 조달 영수증에 싣는다. 끝까지 못 받았으면 받은 만큼의 해시다(그땐 영수증을 안 만든다).
+    pub sha256: String,
 }
 
 impl FetchedBody {
@@ -501,6 +503,10 @@ pub async fn read_response(resp: reqwest::Response) -> FetchedBody {
         .map(mime_of)
         .unwrap_or_default();
     let (bytes, truncated, read_err) = read_partial(resp, MAX_RESPONSE_BYTES).await;
+    let sha256 = {
+        use sha2::Digest as _;
+        crate::agent_shared::hex(&sha2::Sha256::digest(&bytes))
+    };
     // 파일 쓰기는 막힐 수 있는 일이라(권한 창) 따로 돌리고 오래 기다리지 않는다.
     let ct = content_type.clone();
     let len = bytes.len();
@@ -525,6 +531,7 @@ pub async fn read_response(resp: reqwest::Response) -> FetchedBody {
             b
         }
     };
+    body.sha256 = sha256;
     if let Some(e) = read_err {
         body.incomplete = true;
         body.text.push_str(&tf!(
@@ -643,6 +650,7 @@ fn classify_tracked(
             // 상한에서 끊긴 응답은 다 받은 게 아니다 — 결제 결과에 재결제 경고가 붙게 한다.
             incomplete: truncated,
             save_pending: false,
+            sha256: String::new(),
         };
     }
 
@@ -701,6 +709,7 @@ fn classify_tracked(
         image,
         incomplete: false,
         save_pending: false,
+        sha256: String::new(),
     }
 }
 

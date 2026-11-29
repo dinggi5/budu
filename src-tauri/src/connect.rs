@@ -57,6 +57,10 @@ pub(crate) struct ConnectStatus {
     pub(crate) codex_path: Option<String>,
     /// `~/.codex/config.toml` 의 `[mcp_servers.budu]` command 가 이 빌드의 budu-mcp 와 같다.
     pub(crate) codex_registered: bool,
+    /// Claude Code 등록에 에이전트 이름(`BUDU_AGENT=claude-code`)이 들어 있다 — 없으면 키 없는 연결(다시 등록 필요).
+    pub(crate) cli_keyed: bool,
+    /// Codex 등록에 `BUDU_AGENT=codex` 가 들어 있다.
+    pub(crate) codex_keyed: bool,
     /// budu 항목은 있는데 다른 경로(옛 설치 등)를 가리킨다.
     pub(crate) codex_registered_other: bool,
 }
@@ -351,7 +355,57 @@ pub(crate) fn get_connect_status() -> ConnectStatus {
         codex_path: find_codex_cli().map(|p| p.to_string_lossy().into_owned()),
         codex_registered: codex_matches,
         codex_registered_other: codex_cmd.is_some() && !codex_matches,
+        cli_keyed: registered_cli_entry().is_some_and(|e| entry_has_agent(&e, "claude-code")),
+        codex_keyed: codex_home()
+            .and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok())
+            .is_some_and(|t| codex_toml_budu_keyed(&t)),
     }
+}
+
+/// .claude.json 의 budu 항목 env 에 `BUDU_AGENT=<id>` 가 있나.
+fn entry_has_agent(entry: &serde_json::Value, id: &str) -> bool {
+    entry
+        .get("env")
+        .and_then(|e| e.get(crate::agent_shared::AGENT_ENV))
+        .and_then(|v| v.as_str())
+        == Some(id)
+}
+
+/// Claude Code 등록 JSON — 옛 항목의 env(사용자가 손으로 붙인 값)는 두고 `BUDU_AGENT` 만 넣는다.
+pub(crate) fn claude_entry_json(mcp: &std::path::Path, old: Option<&serde_json::Value>) -> String {
+    let mut env = old
+        .and_then(|e| e.get("env"))
+        .and_then(|e| e.as_object())
+        .cloned()
+        .unwrap_or_default();
+    env.insert(crate::agent_shared::AGENT_ENV.into(), serde_json::Value::String("claude-code".into()));
+    serde_json::json!({
+        "type": "stdio",
+        "command": mcp.to_string_lossy(),
+        "args": [],
+        "env": env,
+    })
+    .to_string()
+}
+
+/// config.toml 의 budu 등록에 `BUDU_AGENT = "codex"` 가 있나 — `[mcp_servers.budu.env]` 표나 budu 표 안의 인라인 `env = {…}`.
+/// TOML 파서를 들이지 않는 최선 노력 감지다(못 알아보면 «다시 등록 필요» 로 보일 뿐).
+pub(crate) fn codex_toml_budu_keyed(toml: &str) -> bool {
+    let mut inside = false;
+    for line in toml.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            inside = matches!(
+                l,
+                "[mcp_servers.budu]" | "[mcp_servers.\"budu\"]" | "[mcp_servers.budu.env]" | "[mcp_servers.\"budu\".env]"
+            );
+            continue;
+        }
+        if inside && l.contains(crate::agent_shared::AGENT_ENV) && l.contains("\"codex\"") {
+            return true;
+        }
+    }
+    false
 }
 
 /// 동봉한 확장(budu.mcpb)을 Claude 데스크톱으로 연다 → 설치 다이얼로그 직행.
@@ -405,7 +459,8 @@ pub(crate) fn connect_claude_desktop(app: tauri::AppHandle) -> Result<(), String
 }
 
 /// claude CLI 에 사용자 범위 MCP 등록을 대행한다:
-///   claude mcp add --scope user budu -- <이 번들의 budu-mcp>
+///   claude mcp add-json --scope user budu '{"command":<이 번들의 budu-mcp>,"env":{"BUDU_AGENT":"claude-code"}}'
+/// (env 의 이름으로 사이드카가 이 AI 의 에이전트 키를 찾는다 — `agents::ensure_key` 가 등록 전에 만든다)
 /// --scope user 인 이유: 기본(local)은 "지금 폴더"에만 살아서, GUI 앱이 대신 등록하면
 /// 앱의 cwd 라는 아무 데도 아닌 곳에 등록된다. 지갑은 어느 폴더에서든 쓰는 도구다.
 /// 프로세스를 기다리는 동안 화면이 얼지 않게 블로킹 스레드에서 돈다(Codex 와 같은 모양).
@@ -470,7 +525,10 @@ fn connect_claude_code_blocking() -> Result<(), ConnectError> {
             ))
         }
     };
-    reregister(&cli, AddWith::Path(&mcp))
+    // 이 AI 의 에이전트 키를 준비하고(이미 있으면 그대로) 등록에 이름을 넣는다 — 사이드카가 그 이름의 키로 요청에 서명한다.
+    crate::agents::ensure_key("claude-code").map_err(bare)?;
+    let json = claude_entry_json(&mcp, registered_cli_entry().as_ref());
+    reregister(&cli, AddWith::Json(json))
 }
 
 /// claude 등록 고치기는 한 번에 하나 — 시작 때 자가 복구(spawn_heal)와 사람이 누른 연결이 겹치면
@@ -478,9 +536,7 @@ fn connect_claude_code_blocking() -> Result<(), ConnectError> {
 static REREGISTER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// 새 budu 등록을 무엇으로 만드는가.
-enum AddWith<'a> {
-    /// `claude mcp add --scope user budu -- <경로>` — 사람이 「연결」을 누른 경우.
-    Path(&'a std::path::Path),
+enum AddWith {
     /// `claude mcp add-json --scope user budu <json>` — 자가 복구. 옛 항목의 args·env 를
     /// 그대로 두고 command 만 바꾼 JSON 이다(사용자가 손으로 붙인 env 를 복구가 지우지 않게).
     Json(String),
@@ -503,9 +559,6 @@ fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), ConnectError> {
     let _ = output_within(rm, 30);
     let mut cmd = Command::new(cli);
     match &add {
-        AddWith::Path(mcp) => cmd
-            .args(["mcp", "add", "--scope", "user", "budu", "--"])
-            .arg(mcp),
         AddWith::Json(json) => cmd
             .args(["mcp", "add-json", "--scope", "user", "budu"])
             .arg(json),
@@ -571,7 +624,7 @@ pub(crate) fn get_connect_ready() -> bool {
 
 // ── Codex ──────────────────────────────────────────────────────────────────────────────
 //
-// Claude Code 와 같은 방식: codex CLI 를 찾아 `codex mcp remove budu` → `codex mcp add budu -- <budu-mcp>` 를 대신 돌린다.
+// Claude Code 와 같은 방식: codex CLI 를 찾아 `codex mcp remove budu` → `codex mcp add budu --env BUDU_AGENT=codex -- <budu-mcp>` 를 대신 돌린다.
 // codex CLI 는 node 스크립트(`#!/usr/bin/env node`)라 GUI 앱의 PATH(node 없음)로는 못 뜬다 — CLI 가 든 폴더
 // (nvm·Homebrew 는 node 가 같은 폴더에 있다)를 PATH 앞에 붙여 실행한다.
 
@@ -785,10 +838,12 @@ fn connect_codex_blocking() -> Result<(), ConnectError> {
         c.args(args).arg(last);
         output_within(c, 30)
     };
+    crate::agents::ensure_key("codex").map_err(bare)?;
     let mut rm = codex_command(&cli);
     rm.args(["mcp", "remove", "budu"]);
     let _ = output_within(rm, 30);
-    let failure = match run(&["mcp", "add", "budu", "--"], &mcp) {
+    let env_arg = format!("{}=codex", crate::agent_shared::AGENT_ENV);
+    let failure = match run(&["mcp", "add", "budu", "--env", &env_arg, "--"], &mcp) {
         Ok(out) if out.status.success() => return Ok(()),
         Ok(out) => tf!(
             "등록 실패: {}",

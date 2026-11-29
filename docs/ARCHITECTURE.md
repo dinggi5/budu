@@ -37,6 +37,28 @@
 자율 결제 세션도 프로젝트 예산도 열려 있지 않으면(기본) 모든 결제가 비밀번호를 거치므로 이 경로는 없다. 자율 결제는 믿는 환경에서만, 짧게 켠다.
 세션 키에서 파생한 MAC 으로 두 파일을 묶는 일은 다음 버전 몫이다.
 
+### 1½. 에이전트 키 · 위임장 · 조달 영수증 (1.1)
+
+AI 마다 등록할 때 다른 **에이전트 키**(ed25519)를 준다 — Claude Code 는 `claude-code`, Codex 는 `codex`.
+GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키를 `agents.json` 에 적고, MCP 등록에 `BUDU_AGENT=<이름>` 을 싣는다.
+다른 MCP 서버는 설치하지도 지우지도 않는다. 이 키는 돈을 못 옮긴다 — 결제 서명은 여전히 GUI 의 지갑 키만 한다.
+
+| 문서 | 누가 서명 | 무엇 |
+|---|---|---|
+| **요청 서명** | 에이전트 키 | 요청의 모든 필드(임대 빼고)를 길이 접두로 이은 바이트(`shared/agent.rs request_message`). GUI 가 등록부와 대조해 «키 없음 / 등록됨 / 등록 안 됨 / 틀림» 으로 가른다. 틀리면 거절, 자동 결제와 프로젝트 예산은 **등록된 키**에만 묶인다 |
+| **위임장** | 지갑 키 | 이 AI 의 몫 — 예산·하루 한도·허용 판매자·기간. **상한만**이다: 밖이면 승인 창 없이 거절하고 macOS 알림 + 내역 «막힘» + AI 에게 이유를 돌려준다. 사용액은 따로 장부를 두지 않고 내역에서 센다(만료·되돌림은 저절로 빠진다). `mandates[-<체인>].jsonl` 에 덧붙이기만, 마지막 유효한 줄이 지금 판 |
+| **조달 영수증** | 에이전트 키 | 응답을 다 받은 뒤 사이드카가 서명 — 결제 서명·정산 tx·판매자·금액·URL·받은 시각·**응답 SHA-256**·바이트 수·위임장 id. 정산 기록에 실려 GUI 가 내역 줄에 붙인다(결제·AI·위임장·등록된 키가 다 맞을 때만). 영수증 CSV 에 원문 그대로 나간다 |
+
+서명 형식은 **Solana offchain message v0**(`\xffsolana offchain` ‖ 0 ‖ 형식 ‖ 길이 ‖ 본문) — 제3자가 `solana-offchain-message` 로
+그대로 검증할 수 있다(공식 테스트 벡터를 고정). 위임장·영수증은 서명한 JSON 원문을 그대로 들고 다녀 정규화가 필요 없다.
+위임장은 결제 재요청에 `X-Budu-Mandate`(base64 JSON)로 판매자에게도 보낸다. 영수증이 위임장 안인지 보는 검증 로직은
+`shared/agent.rs receipt_within` — 검증 페이지와 회사 신원(`signer_role`)은 다음 «신원» 단계 몫이다.
+
+**한 버전 유예:** 키 없는 옛 등록의 요청은 막지 않되 늘 승인 창으로 가고(자동 결제 없음), 키 없이 연 프로젝트 예산만 덮는다.
+
+**알려진 한계:** 에이전트 키 파일은 같은 사용자 권한이면 읽힌다(요청 파일·설정 파일과 같은 경계). 위임장이 막는 것은
+«이 AI 가 정해진 몫 밖으로 쓰기» 이지, 같은 사용자 권한의 악성 코드가 아니다 — 그건 여전히 지갑 비밀번호가 막는다.
+
 ---
 
 ## 2. 결제 한 건의 순서
@@ -104,6 +126,7 @@ sequenceDiagram
 | 6½ | `src-tauri/src/send.rs` | 사람이 하는 «보내기»(SOL: System Transfer · USDC: ATA CreateIdempotent + TransferChecked). AI 길과 따로, 늘 비밀번호. rent 는 보낼 때 실측 |
 | 7 | `src-tauri/src/keys.rs` · `wallet.rs` | BIP-39 → SLIP-0010 ed25519(팬텀과 같은 경로), Argon2id + AES-256-GCM |
 | — | `shared/policy.rs` | 두 크레이트가 같이 읽는 파일 규칙 |
+| — | `shared/agent.rs` · `src-tauri/src/agents.rs` · `budu-mcp/src/agent.rs` | 에이전트 키·요청 서명·위임장·조달 영수증 형식 / GUI 쪽 판정·위임장 서명·화면 / 사이드카 쪽 서명 |
 
 프론트(`src/`)는 표시와 입력만 한다. 금액·상태 판정은 `src/lib/ledger.ts` 한 곳, 승인 시트는
 `src/components/PaymentApprovalModal.tsx`, 큰 창의 뿌리는 `src/screens/WalletScreen.tsx`.
@@ -136,6 +159,8 @@ sequenceDiagram
 | `x402_settlements[-<체인>].json` | MCP → GUI | 판매자가 준 정산 결과와 «본문 받음» 신호 |
 | `spend` · `trusted` · `job_names` `[-<체인>].json` | GUI | 오늘 사용액 · 화이트리스트(사용자가 직접 추가, 승인 때 자동 학습은 옵션) · 프로젝트 별명 |
 | `lock.json` | GUI | 긴급 잠금 |
+| `agents.json` · `agents/<이름>.key` · `agents/<이름>.alive.json` | GUI → MCP | 에이전트 등록부(공개키) · 에이전트 키(0600, 사이드카가 요청마다 다시 읽는다 — 회수하면 바로 키 없는 연결) · AI 마다 하트비트 |
+| `mandates[-<체인>].jsonl` | GUI | 지갑 키로 서명한 위임장(덧붙이기만) |
 | `approvals/<id>.json` | GUI → MCP | 결제 시도 기록(sending → done/failed/handed). 요청이 사라져도 MCP 가 결말을 읽는 자리. 경합은 순서로 닫는다: **GUI 는 기록을 먼저 쓰고 요청을 확인, MCP 는 시간 초과면 요청을 먼저 지우고 기록을 읽는다**(`shared/policy.rs` 결제 시도 기록 절) |
 
 데브넷은 접미 없이, 메인넷은 `-101` 접미, 계정 1 이상은 `-a<n>` 접미(`shared/policy.rs chain_file_name·account_file_name`).

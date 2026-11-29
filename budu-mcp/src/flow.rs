@@ -512,6 +512,7 @@ pub async fn run_x402(
         });
     }
     // 5) 서명으로 제출물을 만든다.
+    let mandate = result.mandate.clone();
     let payment = result.x402.ok_or(ts!(
         "승인됐지만 서명 페이로드가 비어 있어요",
         "Approved, but the signature payload is empty"
@@ -549,6 +550,9 @@ pub async fn run_x402(
         amount: amount_usdc,
         pay_to: req.pay_to,
         resource,
+        mandate,
+        job: crate::policy::clip_job(job.unwrap_or_default()),
+        units: req.terms.amount.clone(),
     })
     .await
 }
@@ -626,6 +630,55 @@ struct Delivery<'a> {
     amount: String,
     pay_to: String,
     resource: String,
+    /// 이 결제를 덮은 위임장(GUI 가 결과에 실어 줌) — `X-Budu-Mandate` 헤더로 판매자에게 같이 보낸다.
+    mandate: Option<crate::agent_shared::SignedNote>,
+    job: String,
+    /// 결제 금액 base unit(영수증용).
+    units: String,
+}
+
+/// 위임장을 판매자에게 실어 보내는 헤더 — base64(JSON). 판매자는 무시해도 되고, 원하면 «사람이 서명한 범위 안의
+/// 결제» 를 RPC 없이 검증한다(`agent_shared::parse_mandate`). 결제 프로토콜 헤더는 건드리지 않는다.
+pub const MANDATE_HEADER: &str = "X-Budu-Mandate";
+
+/// 조달 영수증 본문 — 내용을 끝까지 받은 결제만. 서명은 에이전트 키(`agent::sign_note`).
+#[allow(clippy::too_many_arguments)]
+fn receipt_body(
+    chain_id: u64,
+    signed: &crate::policy::SvmSigned,
+    settle_tx: &str,
+    pay_to: &str,
+    units: &str,
+    method: &str,
+    url: &str,
+    body: &fetch::FetchedBody,
+    job: &str,
+    mandate: Option<&crate::agent_shared::SignedNote>,
+    agent: &str,
+) -> String {
+    let mandate_id = mandate
+        .and_then(crate::agent_shared::parse_mandate)
+        .map(|m| m.id)
+        .unwrap_or_default();
+    let r = crate::agent_shared::ReceiptBody {
+        v: 1,
+        kind: crate::agent_shared::RECEIPT_KIND.into(),
+        chain_id,
+        payment_sig: signed.signature.clone(),
+        settle_tx: settle_tx.into(),
+        pay_to: pay_to.into(),
+        amount: units.into(),
+        method: method.into(),
+        url: url.into(),
+        received_at: payment::now_secs(),
+        sha256: body.sha256.clone(),
+        bytes: body.bytes as u64,
+        content_type: body.content_type.clone(),
+        job: job.into(),
+        mandate: mandate_id,
+        agent: agent.into(),
+    };
+    serde_json::to_string(&r).unwrap_or_default()
 }
 
 /// 결제 제출물을 보내고 응답을 결과로 만든다. 「돈이 나갔을 수 있는데 서버가 거절·무응답」을 가르는 판정이 여기 있다.
@@ -640,6 +693,9 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         amount,
         pay_to,
         resource,
+        mandate,
+        job,
+        units,
     } = d;
     // 결제 헤더(서명된 인가)는 리다이렉트를 따라가지 않는 클라이언트로 최종 URL 에만 보낸다.
     let pay_client = http_client_no_redirect_for(PAID_SIGNED_TIMEOUT)?;
@@ -649,6 +705,12 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         .header(sub.header_name, &sub.value);
     if let Some(alt) = sub.alt_header {
         builder = builder.header(alt, &sub.value); // 같은 값 — 헤더 이름만 다르게 읽는 서버 대비
+    }
+    if let Some(m) = &mandate {
+        use base64::{engine::general_purpose::STANDARD as B64, Engine};
+        if let Ok(json) = serde_json::to_string(m) {
+            builder = builder.header(MANDATE_HEADER, B64.encode(json));
+        }
     }
     let paid_resp = match builder.send().await {
         Ok(r) => r,
@@ -660,7 +722,7 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
             // 받는다 — 둘 다 정산될 수 있다. 연결 자체가 안 됐을 때(`is_connect`)만 확실히 아무것도 안 갔다.
             if !e.is_connect() {
                 // 내역에 「내용 못 받음」 표시 — 결말(정산·만료)은 GUI 체인 확인이 우리 서명으로 정한다.
-                let _ = payment::record_settlement(chain_id, &signed.signature, "", false, true, false);
+                let _ = payment::record_settlement(chain_id, &signed.signature, "", false, true, false, None);
                 return Ok(X402Outcome::PaidNoContent {
                     notice: x402::signed_unknown_notice(&msg),
                     tx: String::new(),
@@ -699,6 +761,27 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
             .map(|(tx, ok)| (if x402::is_tx_hash(&tx) { tx } else { String::new() }, ok))
             .filter(|(tx, ok)| !ok || !tx.is_empty())
         {
+            let full = success && !body.incomplete && !body.save_failed;
+            // 내용을 끝까지 받은 결제만 영수증을 만든다 — 끊긴 응답의 해시를 «받은 내용» 이라 서명하지 않는다.
+            let receipt = if full {
+                crate::agent::agent_id().and_then(|agent| {
+                    crate::agent::sign_note(&receipt_body(
+                        chain_id,
+                        &signed,
+                        &tx,
+                        &pay_to,
+                        &units,
+                        request.method.as_str(),
+                        url,
+                        &body,
+                        &job,
+                        mandate.as_ref(),
+                        &agent,
+                    ))
+                })
+            } else {
+                None
+            };
             let _ = payment::record_settlement(
                 chain_id,
                 &signed.signature,
@@ -708,6 +791,7 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
                 // 내용을 끝까지 받아 남겼다는 긍정 신호 — 정산 성공 + 본문 완전 + 저장 성공일 때만.
                 // 저장이 늦어 아직 모르면(save_pending) 붙이지 않는다 — 작업 예산의 «같은 결제 10분» 예외가 열리지 않게.
                 success && !body.incomplete && !body.save_failed && !body.save_pending,
+                receipt,
             );
             recorded = true;
         }
@@ -715,7 +799,7 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
     // 서명은 서버 손에 갔는데 내용을 끝까지 못 받았다(거절·끊김·저장 실패) — 내역에 「내용 못 받음」 표시만 남긴다.
     // 상태는 바꾸지 않는다: 돈이 나갔는지는 GUI 의 체인 확인이 우리 서명으로 정한다.
     if !recorded && (!http_ok || body.incomplete || body.save_failed) {
-        let _ = payment::record_settlement(chain_id, &signed.signature, "", false, true, false);
+        let _ = payment::record_settlement(chain_id, &signed.signature, "", false, true, false, None);
     }
     let (settlement_tx, settlement_explorer) =
         seller_settlement_link(http_ok, &settlement, explorer);

@@ -219,6 +219,12 @@ async fn auto_approve_pinned(
         return Err(NEEDS_PASSWORD.into());
     }
 
+    // 🔴 자율 결제는 **등록된 에이전트 키로 서명한 요청만**. 키 없는 연결(옛 사이드카·다시 등록 안 한 AI)과
+    // 등록 안 된 키는 늘 사람에게 묻는다 — 요청 파일은 같은 사용자의 아무 프로세스나 쓸 수 있다.
+    if !matches!(crate::agents::verdict(&req), crate::agents::Verdict::Registered { .. }) {
+        return Err(NEEDS_PASSWORD.into());
+    }
+
     // 화이트리스트 가드 — 목록에 없는 주소는 자율 대상이 아니다(금액 한도만으로는 처음 보는 주소로도 비번 없이
     // 나가는 구멍). 목록은 사용자가 직접 넣는다(승인 때 자동 학습은 옵션, 기본 꺼짐).
     if settings.auto_trusted_only && !is_trusted(&req.to) {
@@ -288,6 +294,7 @@ async fn job_approve(req: crate::ipc::PaymentRequest) -> Result<PaymentResult, S
 
 async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<PaymentResult, String> {
     let terms = req.svm.clone().ok_or(NEEDS_PASSWORD)?;
+    let who = crate::agents::who(req)?;
     // 예산을 **먼저 뗀다** — 겹친 두 결제가 둘 다 「남은 예산 안」 으로 보고 예산을 넘지 않게.
     let (phrase, claim) = crate::job::claim(req).ok_or(NEEDS_PASSWORD)?;
     let signed = async {
@@ -307,6 +314,7 @@ async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<PaymentResult, Str
             terms,
             req.resource.clone(),
             req.job.clone(),
+            &who,
         )
         .await
     }
@@ -320,6 +328,7 @@ async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<PaymentResult, Str
                 tx_hash: String::new(),
                 detail: String::new(),
                 x402: Some(payment),
+                mandate: who.note(),
             })
         }
         Err(e) => {
@@ -360,6 +369,7 @@ async fn auto_work(
         KIND_X402 => {
             // 조건이 없으면 자율로 처리하지 않고 사람에게 넘긴다(승인 경로가 정직하게 거절한다).
             let terms = req.svm.clone().ok_or(NEEDS_PASSWORD)?;
+            let who = crate::agents::who(req)?;
             let payment = do_sign_x402(
                 &signer,
                 req.to.clone(),
@@ -367,6 +377,7 @@ async fn auto_work(
                 terms,
                 req.resource.clone(),
                 req.job.clone(),
+                &who,
             )
             .await?;
             Ok(PaymentResult {
@@ -375,6 +386,7 @@ async fn auto_work(
                 tx_hash: String::new(),
                 detail: String::new(),
                 x402: Some(payment),
+                mandate: who.note(),
             })
         }
         // 🔴 모르는 kind 는 자율로 처리하지 않는다 — 자율 경로는 창이 없어 사람이 볼 기회조차 없다.

@@ -324,6 +324,7 @@ async fn main() -> anyhow::Result<()> {
     let beat = tokio::spawn(async move {
         loop {
             let _ = payment::write_mcp_heartbeat(&client);
+            budu_mcp::agent::write_alive(&client);
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         }
     });
@@ -331,6 +332,7 @@ async fn main() -> anyhow::Result<()> {
     service.waiting().await?;
     beat.abort();
     payment::clear_mcp_heartbeat();
+    budu_mcp::agent::clear_alive();
     Ok(())
 }
 
