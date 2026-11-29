@@ -844,8 +844,8 @@ pub(crate) fn needs_chain_check(e: &HistoryEntry) -> bool {
         && crate::solana::is_signature(&e.detail)
 }
 
-/// 확인할 기록들 — (계정 번호, 기록). 활성 체인의 모든 계정 본 파일에서(보관 파일로 밀려난 건 드물어 안 본다).
-pub(crate) fn chain_candidates() -> Vec<(u32, HistoryEntry)> {
+/// 내역을 볼 계정들 — 활성 계정 먼저, 그다음 지갑의 다른 계정.
+fn history_indices() -> Vec<u32> {
     let mut indices = vec![crate::wallet::active_account_index()];
     if let Ok(w) = crate::wallet::read_encrypted() {
         for a in w.accounts() {
@@ -854,12 +854,79 @@ pub(crate) fn chain_candidates() -> Vec<(u32, HistoryEntry)> {
             }
         }
     }
+    indices
+}
+
+/// 보관 파일에서 체인 확인이 손댈 기록(확인할 것·돌려줄 것)을 고른다.
+///
+/// 정산이 늦거나 확인이 밀린 사이 시도가 `HISTORY_HOT_CAP` 건을 넘게 쌓이면 그 «signed» 는 보관 파일로 밀려난다 —
+/// 거기서도 결말을 적고 한도를 돌려줘야 한다. 다만 확인은 10초마다 돌고 보관 파일은 몇만 줄일 수 있어서, 지난번에
+/// 손댈 게 없었던 파일은 (길이·수정 시각)이 그대로면 다시 읽지 않는다. 보관 파일은 덧붙이기와 원자 교체로만 바뀌니
+/// 내용이 바뀌면 둘 중 하나가 반드시 바뀐다.
+fn archive_work(hot: &std::path::Path) -> Vec<HistoryEntry> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static QUIET: Mutex<Option<HashMap<PathBuf, (u64, std::time::SystemTime)>>> = Mutex::new(None);
+    let path = crate::policy::history_archive_path(hot);
+    let Ok(meta) = fs::metadata(&path) else {
+        return Vec::new(); // 없는 파일 = 밀려난 기록 없음
+    };
+    let stamp = (meta.len(), meta.modified().unwrap_or(std::time::UNIX_EPOCH));
+    let mut quiet = QUIET.lock().unwrap_or_else(|e| e.into_inner());
+    if quiet.as_ref().and_then(|m| m.get(&path)) == Some(&stamp) {
+        return Vec::new();
+    }
+    let found: Vec<HistoryEntry> = read_archive_rows(&path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(_, e)| e)
+        .filter(|e| needs_chain_check(e) || e.refund_due)
+        .collect();
+    let map = quiet.get_or_insert_with(HashMap::new);
+    if found.is_empty() {
+        map.insert(path, stamp);
+    } else {
+        map.remove(&path);
+    }
+    found
+}
+
+/// 확인할 기록들 — (계정 번호, 기록). 활성 체인의 모든 계정 본 파일과 보관 파일에서.
+pub(crate) fn chain_candidates() -> Vec<(u32, HistoryEntry)> {
     let mut out = Vec::new();
-    for i in indices {
+    for i in history_indices() {
         let Ok(p) = history_path_for(i) else { continue };
         out.extend(read_history_at(&p).into_iter().filter(needs_chain_check).map(|e| (i, e)));
+        out.extend(archive_work(&p).into_iter().filter(needs_chain_check).map(|e| (i, e)));
     }
     out
+}
+
+/// 보관 파일의 기록들을 고쳐 원자 교체한다 — `f` 가 고친 기록(고친 뒤 모양)을 돌려준다. 못 읽는 줄은 바이트 그대로 둔다.
+/// 고친 게 없으면 쓰지 않는다. 못 썼으면 Err(호출자는 다음 확인 때 다시 한다).
+fn rewrite_archive(
+    hot: &std::path::Path,
+    mut f: impl FnMut(&mut HistoryEntry) -> bool,
+) -> Result<Vec<HistoryEntry>, String> {
+    let path = crate::policy::history_archive_path(hot);
+    let mut rows = read_archive_rows(&path)?;
+    let mut changed = Vec::new();
+    for (raw, entry) in rows.iter_mut() {
+        let Some(e) = entry else { continue };
+        if f(e) {
+            *raw = serde_json::to_vec(e).map_err(|x| x.to_string())?;
+            changed.push(e.clone());
+        }
+    }
+    if !changed.is_empty() {
+        let mut body = Vec::new();
+        for (raw, _) in &rows {
+            body.extend_from_slice(raw);
+            body.push(b'\n');
+        }
+        crate::store::write_atomic(&path, &body)?;
+    }
+    Ok(changed)
 }
 
 /// 체인이 정한 결말 하나를 목록에 적는다 (순수 — 테스트용). 바뀐 기록(바뀐 뒤 모양)을 돌려준다.
@@ -883,8 +950,8 @@ fn apply_verdict(list: &mut [HistoryEntry], sig: &str, v: &crate::confirm::Verdi
     Some(e.clone())
 }
 
-/// 계정 `index` 의 본 파일에 결말들을 적는다. 바뀐 기록을 돌려준다(호출자가 「안 나감」 이면 한도를 돌려준다).
-/// 못 썼으면 빈 목록 — 다음 확인 때 다시 판정한다(환불은 적은 뒤에만 한다).
+/// 계정 `index` 의 내역에 결말들을 적는다 — 본 파일에 없는 서명은 보관 파일에서 찾는다. 바뀐 기록을 돌려준다.
+/// 「안 나감」 은 같은 쓰기에 `refund_due` 가 실린다(돌려주기는 `confirm::settle_refunds`). 못 쓴 쪽은 다음 확인 때 다시 판정한다.
 pub(crate) fn apply_chain_verdicts(
     index: u32,
     verdicts: &[(String, crate::confirm::Verdict)],
@@ -897,35 +964,39 @@ pub(crate) fn apply_chain_verdicts(
         return Vec::new();
     }
     let mut list = read_history_at(&p);
-    let changed: Vec<HistoryEntry> = verdicts
-        .iter()
-        .filter_map(|(sig, v)| apply_verdict(&mut list, sig, v))
-        .collect();
-    if changed.is_empty() || write_json(p, &list).is_err() {
-        return Vec::new();
+    let mut changed = Vec::new();
+    let mut rest = Vec::new();
+    for (sig, v) in verdicts {
+        match apply_verdict(&mut list, sig, v) {
+            Some(e) => changed.push(e),
+            None => rest.push((sig, v)),
+        }
+    }
+    if !changed.is_empty() && write_json(p.clone(), &list).is_err() {
+        changed.clear();
+    }
+    if !rest.is_empty() {
+        let in_archive = rewrite_archive(&p, |e| {
+            rest.iter()
+                .any(|(sig, v)| apply_verdict(std::slice::from_mut(e), sig, v).is_some())
+        });
+        changed.extend(in_archive.unwrap_or_default());
     }
     changed
 }
 
-/// 돌려줄 게 남은 「안 나감」 기록들 — (계정 번호, 기록). `chain_candidates` 와 같은 계정·파일에서.
+/// 돌려줄 게 남은 「안 나감」 기록들 — (계정 번호, 기록). `chain_candidates` 와 같은 계정·파일(본 파일 + 보관 파일)에서.
 pub(crate) fn refunds_due() -> Vec<(u32, HistoryEntry)> {
-    let mut indices = vec![crate::wallet::active_account_index()];
-    if let Ok(w) = crate::wallet::read_encrypted() {
-        for a in w.accounts() {
-            if !indices.contains(&a.index) {
-                indices.push(a.index);
-            }
-        }
-    }
     let mut out = Vec::new();
-    for i in indices {
+    for i in history_indices() {
         let Ok(p) = history_path_for(i) else { continue };
         out.extend(read_history_at(&p).into_iter().filter(|e| e.refund_due).map(|e| (i, e)));
+        out.extend(archive_work(&p).into_iter().filter(|e| e.refund_due).map(|e| (i, e)));
     }
     out
 }
 
-/// 돌려준 기록의 `refund_due` 를 내린다. 못 썼으면 다음 확인 때 한 번 더 돌려준다(기록 키로 한 번만이라 무해).
+/// 돌려준 기록의 `refund_due` 를 내린다(본 파일, 없으면 보관 파일). 못 썼으면 다음 확인 때 한 번 더 돌려준다(기록 키로 한 번만이라 무해).
 pub(crate) fn clear_refund_due(index: u32, sig: &str) {
     let _g = history_guard();
     let Ok(p) = history_path_for(index) else { return };
@@ -940,7 +1011,15 @@ pub(crate) fn clear_refund_due(index: u32, sig: &str) {
     }
     if hit {
         let _ = write_json(p, &list);
+        return;
     }
+    let _ = rewrite_archive(&p, |e| {
+        let due = e.detail == sig && e.refund_due;
+        if due {
+            e.refund_due = false;
+        }
+        due
+    });
 }
 
 /// 보관 파일에서 정산을 찾아 반영한다 — 맞은 게 있으면 파일을 통째로 원자 교체한다. 반환 = 반영 건수.
