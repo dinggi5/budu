@@ -300,10 +300,15 @@ pub(crate) async fn tick() {
 /// `refund_due` 가 남은 기록을 돌려주고 표시를 내린다. 돌려주기는 기록 키(한도)·서명(예산)으로 한 번만이라 두 번 불려도 안전하다.
 /// 장부를 못 읽거나 못 써서 다 못 돌려줬으면 표시를 남겨 다음 차례에 다시 한다.
 async fn settle_refunds() {
+    let mut done: HashMap<u32, Vec<String>> = HashMap::new();
     for (index, e) in crate::history::refunds_due() {
         if refund(&e).await {
-            crate::history::clear_refund_due(index, &e.detail);
+            done.entry(index).or_default().push(e.detail.clone());
         }
+    }
+    // 계정(파일)마다 한 번에 내린다 — 보관 파일은 통째로 다시 쓰니 건마다 쓰지 않는다.
+    for (index, sigs) in done {
+        crate::history::clear_refund_due(index, &sigs);
     }
 }
 
