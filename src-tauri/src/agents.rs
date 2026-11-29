@@ -21,6 +21,9 @@ use zeroize::Zeroizing;
 
 /// 등록부를 고치는 건 한 번에 하나(등록 버튼 두 개가 겹쳐도 한쪽 키가 사라지지 않게).
 static REG: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// 위임장 쓰기 한 번에 하나 — 사슬의 앞 판 읽기부터 덧붙이기(끊긴 조각 잘라 내기 포함)까지. 겹치면 한쪽이 잘라 낸 자리를
+/// 다른 쪽이 또 잘라 막 쓴 줄을 지우거나, 두 판이 같은 `prev` 를 물어 한쪽이 조용히 버려진다.
+static MANDATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn reg_lock() -> std::sync::MutexGuard<'static, ()> {
     REG.lock().unwrap_or_else(|e| e.into_inner())
@@ -223,26 +226,26 @@ fn read_notes(chain_id: u64) -> Result<Vec<SignedNote>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(tf!("위임장 파일을 읽지 못했어요: {e}", "Couldn't read the mandate file: {e}")),
     };
-    parse_notes(&text)
+    parse_notes(&text).map_err(|()| damaged_message(chain_id))
 }
 
-fn damaged_message() -> String {
-    let path = mandates_path(crate::chain::active_chain().chain_id).map(|p| p.display().to_string()).unwrap_or_default();
+fn damaged_message(chain_id: u64) -> String {
+    let path = mandates_path(chain_id).map(|p| p.display().to_string()).unwrap_or_default();
     tf!(
         "위임장 파일에 깨진 줄이 있어 이 AI 의 결제를 막고 있어요. 파일({path})에서 깨진 줄을 고치거나, 파일을 지우면 모든 AI 의 위임장이 없어져요(그 뒤 다시 주기)",
         "The mandate file has a damaged line, so this AI's payments are blocked. Fix the damaged line in {path}, or delete the file to drop every AI's mandate (then give them again)"
     )
 }
 
-fn parse_notes(text: &str) -> Result<Vec<SignedNote>, String> {
+fn parse_notes(text: &str) -> Result<Vec<SignedNote>, ()> {
     let mut lines: Vec<&str> = text.split('\n').collect();
     // 줄바꿈 없는 마지막 조각 — 온전한 JSON 이면 살리고(막 쓴 «끝내기» 를 버리면 느슨한 옛 판이 지금 판이 된다), 아니면 끊긴 것이라 버린다.
     let tail = lines.pop().unwrap_or_default();
     let mut out = lines
         .into_iter()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| serde_json::from_str(l).map_err(|_| damaged_message()))
-        .collect::<Result<Vec<SignedNote>, String>>()?;
+        .map(|l| serde_json::from_str(l).map_err(|_| ()))
+        .collect::<Result<Vec<SignedNote>, ()>>()?;
     if let Ok(n) = serde_json::from_str(tail) {
         out.push(n);
     }
@@ -499,11 +502,13 @@ fn write_mandate(
     }
     let chain_id = crate::chain::active_chain().chain_id;
     let account = crate::wallet::active_account()?;
+    // 비밀번호 풀기(느림)는 잠금 밖에서 — 아래 잠금은 사슬 읽기부터 덧붙이기까지만.
     let (signer, _phrase) = crate::wallet::unlock_signer_keep(password)?;
     let from = bs58::encode(signer.public_key()).into_string();
     if from != account.address.trim() {
         return Err(ts!("계정이 바뀌었어요. 다시 시도하세요.", "The account changed. Try again.").into());
     }
+    let _w = MANDATE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let last = latest(agent, chain_id, &from)?;
     // 시각은 앞 판보다 이르면 안 된다(사슬 검증) — 시계가 뒤로 갔어도 «끝내기» 가 조용히 버려지지 않게 앞 판 시각에 맞춘다.
     let now = now_secs().max(last.as_ref().map_or(0, |(_, m)| m.issued_at));
@@ -520,7 +525,8 @@ fn write_mandate(
         budget,
         daily,
         sellers,
-        expires_at: if expires_days == 0 { 0 } else { now + expires_days * 86_400 },
+        // 기간은 실제 지금부터 — 시각 보정(앞 판에 맞춤)이 기간까지 늘리지 않게.
+        expires_at: if expires_days == 0 { 0 } else { now_secs() + expires_days * 86_400 },
         issued_at: now,
         prev,
         revoked,
