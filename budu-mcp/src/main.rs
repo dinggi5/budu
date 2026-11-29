@@ -207,7 +207,11 @@ impl WalletServer {
         &self,
         Parameters(args): Parameters<HistoryArgs>,
     ) -> Result<CallToolResult, McpError> {
-        let list = wallet::read_history(args.limit.unwrap_or(20));
+        // 조달 영수증 원문은 줄마다 1~2KB 라 AI 토큰만 먹는다 — 빼고 준다(영수증은 앱의 내역·CSV 에 있다).
+        let mut list = wallet::read_history(args.limit.unwrap_or(20));
+        for e in &mut list {
+            e.receipt = None;
+        }
         json_result(&list)
     }
 

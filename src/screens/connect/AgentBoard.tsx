@@ -246,7 +246,7 @@ function AgentDetail({
   // 손으로 등록하는 명령 — 에이전트 이름을 싣는다. 복사하기 전에 키를 만들어 둔다(없으면 사이드카가 키 없이 요청한다).
   const addCmd =
     id === "claude-code"
-      ? `claude mcp add --scope user -e BUDU_AGENT=claude-code budu -- ${shellQuoted}`
+      ? `claude mcp add --scope user budu -e BUDU_AGENT=claude-code -- ${shellQuoted}`
       : `codex mcp add budu --env BUDU_AGENT=codex -- ${shellQuoted}`;
   const manualCmd = id === "claude-code" ? `claude mcp remove --scope user budu; ${addCmd}` : `codex mcp remove budu; ${addCmd}`;
   const copyCmd = async () => {
@@ -370,7 +370,8 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
     setBudget(m && !none(m.budget) ? m.budget : "");
     setDaily(m && !none(m.daily) ? m.daily : "");
     setSellers(m ? m.sellers.join("\n") : "");
-    setDays("30");
+    // 기간은 지금 판의 남은 날로 — 고치기만 해도 «끝 없음» 이 30일로 바뀌면 안 된다.
+    setDays(!m ? "30" : m.expires_at === 0 ? "0" : String(Math.max(1, Math.ceil((m.expires_at - Date.now() / 1000) / 86400))));
     setPw("");
     setErr(null);
     setEnding(false);
@@ -419,6 +420,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
   return (
     <>
       <Eyebrow className="mt-10 mb-1">{t("위임장", "Mandate")}</Eyebrow>
+      {view?.mandate_error && <p className="mb-3 text-sm text-[var(--color-danger)] break-words">{t(`위임장 파일을 못 읽어 이 AI 의 결제를 막고 있어요 — ${view.mandate_error}`, `The mandate file can't be read, so this AI's payments are blocked — ${view.mandate_error}`)}</p>}
       {!view?.registered ? (
         <p className={cn("text-md leading-relaxed", muted)}>{t("먼저 이 AI 를 연결하세요. 위임장은 이 AI 의 키에 묶여요.", "Connect this AI first. The mandate is bound to its key.")}</p>
       ) : editing ? (
@@ -431,7 +433,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
               <Field label={t("하루 한도 (USDC, 비우면 없음)", "Daily limit (USDC, blank = none)")}>
                 <input value={daily} onChange={(e) => setDaily(e.target.value)} inputMode="decimal" placeholder="0.20" className={cn(inputBase, "text-md num")} />
               </Field>
-              <Field label={t("허용 판매자 (받는 주소, 줄마다 하나 · 비우면 아무 판매자)", "Allowed sellers (pay-to address, one per line · blank = any)")}>
+              <Field label={t("허용 판매자 (받는 주소, 줄마다 하나 · 16곳까지 · 비우면 아무 판매자)", "Allowed sellers (pay-to address, one per line · up to 16 · blank = any)")}>
                 <textarea value={sellers} onChange={(e) => setSellers(e.target.value)} rows={3} className={cn(inputBase, "h-auto py-2 text-sm font-mono")} />
               </Field>
               <Field label={t("기간 (일, 0 = 끝 없음)", "Period (days, 0 = no end)")}>
@@ -466,6 +468,16 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
             <Fact title={t("판매자", "Sellers")} value={m.sellers.length === 0 ? t("아무나", "Any") : t(`${m.sellers.length}곳`, `${m.sellers.length}`)} />
             <Fact title={t("기간", "Until")} value={m.expires_at === 0 ? t("끝 없음", "No end") : day(m.expires_at)} />
           </div>
+          {m.stale && (
+            <p className="mt-3 text-sm text-[var(--color-danger)]">
+              {t("다시 등록해 키가 바뀌었어요. 이 위임장은 예전 키에 묶여 있어 이 AI 의 결제를 모두 막고 있어요 — «고치기» 로 다시 서명하세요.", "The key changed when you re-registered. This mandate is bound to the old key, so every payment from this AI is blocked — use Edit to re-sign it.")}
+            </p>
+          )}
+          {!m.usage_ok && (
+            <p className="mt-3 text-sm text-[var(--color-danger)]">
+              {t("내역을 못 읽어 사용액을 셀 수 없어 이 AI 의 결제를 막고 있어요. 위임장을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
+            </p>
+          )}
           {m.expired && <p className="mt-3 text-sm text-[var(--color-danger)]">{t("기간이 끝났어요 — 이 AI 의 결제는 지금 모두 막혀요.", "It has expired — every payment from this AI is blocked now.")}</p>}
           {m.sellers.length > 0 && (
             <ul className="mt-4">
@@ -477,7 +489,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
             </ul>
           )}
           <p className={cn("mt-4 text-sm", faint)}>
-            {t(`${m.id} · ${day(m.issued_at)} 서명 · 위임장 밖은 창 없이 막고 알려요`, `${m.id} · signed ${day(m.issued_at)} · outside it, payments are blocked with a notice`)}
+            {t(`${m.id} · ${day(m.issued_at)} 서명 · 고쳐도 쓴 돈은 이어서 세요 · 위임장 밖은 창 없이 막고 알려요`, `${m.id} · signed ${day(m.issued_at)} · edits keep the amount spent · outside it, payments are blocked with a notice`)}
           </p>
           <div className="mt-4 flex items-center gap-2">
             <GhostButton onClick={open}>{t("고치기", "Edit")}</GhostButton>

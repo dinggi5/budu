@@ -550,6 +550,15 @@ fn write_request(
     };
     let mut req = req;
     req.agent = crate::agent::sign_request(&req.agent_fields());
+    // 🔴 키가 있는데 서명을 못 만들면(요청이 너무 길어 서명 형식 한도를 넘는 등) 키 없이 보내지 않는다 — 키 없는 요청은
+    // 위임장 검사를 건너뛰고 키 없이 연 프로젝트 예산을 탈 수 있어, 서명 실패가 울타리를 벗어나는 길이 된다.
+    if req.agent.is_none() && crate::agent::current().is_some() {
+        return Err(ts!(
+            "결제 요청이 너무 길어 에이전트 키로 서명하지 못했어요(메모나 URL 이 너무 깁니다). 아무것도 결제하지 않았습니다 — 메모를 줄여 다시 시도하세요.",
+            "The payment request was too long to sign with the agent key (the memo or URL is too long). Nothing was paid — shorten the memo and try again."
+        )
+        .into());
+    }
     let json = serde_json::to_string_pretty(&req)
         .map_err(|e| tf!("직렬화 실패: {e}", "Couldn't serialize the request: {e}"))?;
 

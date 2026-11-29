@@ -842,7 +842,7 @@ fn receipt_attaches_only_when_everything_matches() {
         crate::agent_shared::SignedNote { message, signer: pk.clone(), sig: bs58::encode(k.sign(&bytes).to_bytes()).into_string() }
     };
     let settle = |n| Settlement { nonce: SIG.into(), tx: "TX".into(), success: true, undelivered: false, delivered: true, receipt: Some(n) };
-    let row = || HistoryEntry { agent: "claude-code".into(), mandate: "m-1".into(), ..signed_row("signed") };
+    let row = || HistoryEntry { agent: "claude-code".into(), mandate: "m-1".into(), to: "S".into(), ..signed_row("signed") };
 
     let mut e = row();
     assert!(take_receipt_with(&mut e, &settle(note(SIG, "claude-code", "m-1")), Some(&pk)));
@@ -861,9 +861,37 @@ fn receipt_attaches_only_when_everything_matches() {
         assert!(!take_receipt_with(&mut e, &settle(n), key));
         assert!(e.receipt.is_none());
     }
+    // 받는 곳·금액이 이 줄과 다르면 안 붙는다
+    let mut e = HistoryEntry { to: "OTHER".into(), ..row() };
+    assert!(!take_receipt_with(&mut e, &settle(note(SIG, "claude-code", "m-1")), Some(&pk)));
+    let mut e = HistoryEntry { amount: "0.02".into(), ..row() };
+    assert!(!take_receipt_with(&mut e, &settle(note(SIG, "claude-code", "m-1")), Some(&pk)));
     // 서명이 깨진 영수증
     let mut bad = note(SIG, "claude-code", "m-1");
     bad.message = bad.message.replace("https://x/y", "https://x/z");
     let mut e = row();
     assert!(!take_receipt_with(&mut e, &settle(bad), Some(&pk)));
+}
+
+/// 위임장 사용액 — 줄기의 id 전부를 세고, «안 나감» 은 빼고, 본 파일·보관 파일에 겹친 같은 서명은 한 번만.
+#[test]
+fn mandate_usage_sums_the_whole_chain_once() {
+    let row = |sig: &str, m: &str, status: &str, amount: &str, day: u64| HistoryEntry {
+        detail: sig.into(),
+        mandate: m.into(),
+        status: status.into(),
+        amount: amount.into(),
+        reserved_day: day,
+        ..Default::default()
+    };
+    let list = vec![
+        row("S1", "a", "settled", "0.10", 5),
+        row("S2", "b", "signed", "0.20", 6),
+        row("S2", "b", "signed", "0.20", 6), // 보관 파일과 겹침
+        row("S3", "b", "expired", "0.40", 6), // 안 나감
+        row("S4", "z", "settled", "1.00", 6), // 다른 위임장
+        row("S5", "", "settled", "1.00", 6),
+    ];
+    let ids = vec!["a".to_string(), "b".to_string()];
+    assert_eq!(sum_mandate(&list, &ids, 6), (300_000, 200_000));
 }

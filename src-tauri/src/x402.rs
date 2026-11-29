@@ -206,22 +206,20 @@ async fn do_sign_x402_inner(
     // 🔴 위임장 울타리 — 위임장이 있는 에이전트의 결제가 그 밖이면 서명하지 않는다. 창 전 검사(`refuse_over_limit`)가
     // 이미 막지만, 창이 뜬 뒤 다른 결제로 예산이 줄 수 있어 서명 직전에 한 번 더(돈의 경계는 여기다).
     // 결제는 한 번에 한 건(`begin_approval`)이라 내역에서 센 사용액과 이 결제 사이에 다른 결제가 끼지 않는다.
-    if let Some((_, m)) = &who.mandate {
-        if let Err(why) = crate::agents::check(m, to, pay.amount) {
-            crate::history::log_attempt_for_agent(
-                "USDC",
-                to,
-                amt,
-                "blocked",
-                &format!("{} — {why}", ts!("위임장 밖", "Outside the mandate")),
-                &resource,
-                &job,
-                &who.agent,
-                who.mandate_id(),
-            );
-            crate::agents::notify_blocked(&who.agent, &why, amt);
-            return Err(crate::agents::outside_message(&why));
-        }
+    if let Err(why) = who.check(to, pay.amount) {
+        crate::history::log_attempt_for_agent(
+            "USDC",
+            to,
+            amt,
+            "blocked",
+            &format!("{} — {why}", ts!("위임장 밖", "Outside the mandate")),
+            &resource,
+            &job,
+            &who.agent,
+            who.mandate_id(),
+        );
+        crate::agents::notify_blocked(&who.agent, &why, amt);
+        return Err(crate::agents::outside_message(&why));
     }
 
     // 한도 검사 + 예약. 락은 빠른 파일 I/O 구간만 잡는다. 한도 초과면 여기서 거부.

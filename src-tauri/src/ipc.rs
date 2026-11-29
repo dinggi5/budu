@@ -508,6 +508,17 @@ pub(crate) fn finish_approval(
             rec.status = "failed".into();
             rec.detail = e.clone();
             let _ = write_attempt(&rec);
+            // 위임장 밖(서명 직전 검사, 기록·알림은 거기서 함) — 승인 창으로 넘기지 않고 요청을 끝내 AI 가 이유를 바로 받게.
+            if crate::agents::is_outside(&e) {
+                let _ = resolve_request(&PaymentResult {
+                    id: req.id.clone(),
+                    status: "failed".into(),
+                    tx_hash: String::new(),
+                    detail: e.clone(),
+                    x402: None,
+                    mandate: None,
+                });
+            }
             Err(e)
         }
     }
@@ -706,9 +717,31 @@ pub(crate) async fn approve_payment(
     ensure_request_account(&req)?; // 요청 시점 계정 ≠ 현재 계정이면 거부
     // 누가 보냈나 — 서명이 틀리면 거절. 위임장 밖이면(창이 뜬 뒤 예산이 줄었을 수 있다) 서명하지 않는다 — 서명 직전에도 다시 본다.
     let who = crate::agents::who(&req)?;
-    if let Some((_, m)) = &who.mandate {
-        let units = crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX);
-        crate::agents::check(m, &req.to, units).map_err(|why| crate::agents::outside_message(&why))?;
+    let units = crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX);
+    if let Err(why) = who.check(&req.to, units) {
+        // 창이 떠 있는 사이 위임장 밖이 됐다(예산이 줄었거나 기간이 끝남) — 창 전 거절과 같이 기록·알림하고 요청을 끝낸다.
+        crate::history::log_attempt_for_agent(
+            "USDC",
+            req.to.trim(),
+            req.amount.trim(),
+            "blocked",
+            &format!("{} — {why}", ts!("위임장 밖", "Outside the mandate")),
+            &req.resource,
+            &req.job,
+            &who.agent,
+            who.mandate_id(),
+        );
+        crate::agents::notify_blocked(&who.agent, &why, req.amount.trim());
+        let msg = crate::agents::outside_message(&why);
+        let _ = resolve_request(&PaymentResult {
+            id: req.id.clone(),
+            status: "failed".into(),
+            tx_hash: String::new(),
+            detail: msg.clone(),
+            x402: None,
+            mandate: None,
+        });
+        return Err(msg);
     }
     // 프로젝트 예산은 그 예산을 연 에이전트 키에 묶인다 — 등록 안 된 키로는 예산을 열지 않는다(이 결제만은 된다).
     let agent_key = crate::agents::grant_key(&req).ok().flatten();

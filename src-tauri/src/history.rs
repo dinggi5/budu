@@ -211,23 +211,39 @@ pub(crate) fn log_attempt_for_agent(
     let _ = log_entry_with(token, to, amount, status, detail, false, extra);
 }
 
-/// 위임장 사용액 — (전체, 오늘) USDC base unit. 그 위임장 id 가 적힌 서명 기록 중 «안 나감» 이 아닌 것만 센다
+/// 위임장 사용액 — (전체, 오늘) USDC base unit. 그 위임장 줄기(`ids`)가 적힌 서명 기록 중 «안 나감» 이 아닌 것만 센다
 /// (정산 대기·정산·정산 실패·모름). 만료·되돌림으로 닫힌 결제는 저절로 빠진다 — 따로 환불 장부가 필요 없다.
-/// 본 파일 + 보관 파일 꼬리를 본다(넘친 기록도 센다). 오늘 = 예약한 날(없으면 기록 시각)의 UTC 일.
-pub(crate) fn mandate_usage(id: &str, today: u64) -> (u64, u64) {
-    if id.is_empty() {
-        return (0, 0);
+/// 본 파일 + 보관 파일(넘친 기록도 센다). 오늘 = 예약한 날(없으면 기록 시각)의 UTC 일. 셀 수 없으면 Err — 부르는 쪽이 막는다.
+pub(crate) fn mandate_usage(ids: &[String], since: u64, today: u64) -> Result<(u64, u64), ()> {
+    if ids.is_empty() {
+        return Ok((0, 0));
     }
-    let Ok(hot) = history_path() else { return (0, 0) };
+    let hot = history_path().map_err(|_| ())?;
+    // 닫힌 쪽 — 못 읽는 본 파일, 위임장을 준 뒤 깨져 옆으로 치운 본 파일엔 이 위임장으로 나간 결제가 있었을 수 있다.
+    if history_unreadable(&hot) || set_aside_recently(&hot, now_secs(), now_secs().saturating_sub(since)) {
+        return Err(());
+    }
     let mut list = read_history_at(&hot);
-    list.extend(archive_tail(&crate::policy::history_archive_path(&hot)));
+    let arch = crate::policy::history_archive_path(&hot);
+    // 보관 파일 끝(256KB)이 줄기 첫 판 시각보다 옛 기록까지 닿으면 그걸로 충분하고, 아니면 보관 파일 전체를 읽는다
+    // — 끝만 읽으면 오래 쓴 위임장의 옛 결제가 창 밖으로 밀려 사용액이 줄었다(예산 상한이 사라짐).
+    let (tail, whole) = read_archive_tail(&arch, false)?;
+    if whole || tail.first().is_some_and(|e| e.ts < since) {
+        list.extend(tail);
+    } else {
+        list.extend(read_archive_rows(&arch).map_err(|_| ())?.into_iter().filter_map(|(_, e)| e));
+    }
+    Ok(sum_mandate(&list, ids, today))
+}
+
+/// 사용액 합 (순수 함수 — 테스트용). 본 파일·보관 파일 겹침은 서명(detail)으로 한 번만.
+fn sum_mandate(list: &[HistoryEntry], ids: &[String], today: u64) -> (u64, u64) {
     let mut seen = std::collections::HashSet::new();
     let (mut all, mut day) = (0u64, 0u64);
-    for e in list.iter().filter(|e| e.mandate == id) {
+    for e in list.iter().filter(|e| !e.mandate.is_empty() && ids.contains(&e.mandate)) {
         if !matches!(e.status.as_str(), "signed" | "settled" | "settle_failed" | "unknown") {
             continue;
         }
-        // 본 파일과 보관 파일 겹침 — 같은 서명은 한 번만.
         if !seen.insert(e.detail.clone()) {
             continue;
         }
@@ -699,7 +715,9 @@ fn take_receipt_with(e: &mut HistoryEntry, s: &Settlement, registered_key: Optio
     }
     let Some(r) = crate::agent_shared::parse_receipt(note) else { return false };
     let key_ok = registered_key == Some(note.signer.as_str());
-    if r.payment_sig != e.detail || r.agent != e.agent || r.mandate != e.mandate || !key_ok {
+    // 받는 곳·금액도 이 줄과 같아야 한다 — 다르면 사이드카가 다른 결제의 영수증을 실은 것이다.
+    let same_pay = r.pay_to == e.to.trim() && crate::job::usdc_units(&e.amount).is_some_and(|u| r.amount == u.to_string());
+    if r.payment_sig != e.detail || r.agent != e.agent || r.mandate != e.mandate || !key_ok || !same_pay {
         return false;
     }
     e.receipt = Some(note.clone());
