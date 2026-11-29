@@ -371,7 +371,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
     setDaily(m && !none(m.daily) ? m.daily : "");
     setSellers(m ? m.sellers.join("\n") : "");
     // 기간은 지금 판의 남은 날로 — 고치기만 해도 «끝 없음» 이 30일로 바뀌면 안 된다.
-    setDays(!m ? "30" : m.expires_at === 0 ? "0" : String(Math.max(1, Math.ceil((m.expires_at - Date.now() / 1000) / 86400))));
+    setDays(!m || m.expired ? "30" : m.expires_at === 0 ? "0" : String(Math.max(1, Math.ceil((m.expires_at - Date.now() / 1000) / 86400))));
     setPw("");
     setErr(null);
     setEnding(false);

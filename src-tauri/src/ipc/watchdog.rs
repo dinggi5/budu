@@ -345,7 +345,7 @@ pub(super) fn refuse_over_limit() {
             "{} — {why}",
             match kind {
                 Refusal::Legacy => ts!("승인 창 전 지갑 검사", "Wallet check before approval"),
-                Refusal::Agent => ts!("승인 창 전 에이전트 서명 검사", "Agent signature check before approval"),
+                Refusal::Agent => ts!("승인 창 전 에이전트 검사", "Agent check before approval"),
                 Refusal::Mandate => ts!("위임장 밖", "Outside the mandate"),
                 _ => ts!("승인 창 전 한도 검사", "Limit check before approval"),
             }
