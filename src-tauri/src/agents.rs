@@ -226,16 +226,27 @@ fn read_notes(chain_id: u64) -> Result<Vec<SignedNote>, String> {
     parse_notes(&text)
 }
 
+fn damaged_message() -> String {
+    let path = mandates_path(crate::chain::active_chain().chain_id).map(|p| p.display().to_string()).unwrap_or_default();
+    tf!(
+        "위임장 파일에 깨진 줄이 있어 이 AI 의 결제를 막고 있어요. 파일({path})에서 깨진 줄을 고치거나, 파일을 지우면 모든 AI 의 위임장이 없어져요(그 뒤 다시 주기)",
+        "The mandate file has a damaged line, so this AI's payments are blocked. Fix the damaged line in {path}, or delete the file to drop every AI's mandate (then give them again)"
+    )
+}
+
 fn parse_notes(text: &str) -> Result<Vec<SignedNote>, String> {
     let mut lines: Vec<&str> = text.split('\n').collect();
-    if !text.ends_with('\n') {
-        lines.pop(); // 끊긴 마지막 조각(또는 빈 파일의 빈 줄)
-    }
-    lines
+    // 줄바꿈 없는 마지막 조각 — 온전한 JSON 이면 살리고(막 쓴 «끝내기» 를 버리면 느슨한 옛 판이 지금 판이 된다), 아니면 끊긴 것이라 버린다.
+    let tail = lines.pop().unwrap_or_default();
+    let mut out = lines
         .into_iter()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| serde_json::from_str(l).map_err(|_| ts!("위임장 파일에 깨진 줄이 있어요", "The mandate file has a damaged line").to_string()))
-        .collect()
+        .map(|l| serde_json::from_str(l).map_err(|_| damaged_message()))
+        .collect::<Result<Vec<SignedNote>, String>>()?;
+    if let Ok(n) = serde_json::from_str(tail) {
+        out.push(n);
+    }
+    Ok(out)
 }
 
 /// 이 에이전트·체인·계정의 사슬 — 서명이 맞고 `prev` 가 바로 앞 판이며 시각이 줄지 않는 줄만 잇는다(옛 줄을 끝에 다시
@@ -368,9 +379,22 @@ pub(crate) fn outside_message(why: &str) -> String {
 fn append_note(chain_id: u64, note: &SignedNote) -> Result<(), String> {
     let path = mandates_path(chain_id)?;
     let mut line = serde_json::to_string(note).map_err(|e| e.to_string())? + "\n";
-    // 앞 줄이 덧붙이다 끊겼으면(줄바꿈 없음) 새 줄에서 시작한다 — 끊긴 조각에 이어 붙이면 두 줄이 다 깨진다.
-    if std::fs::read(&path).is_ok_and(|b| !b.is_empty() && !b.ends_with(b"\n")) {
-        line.insert(0, '\n');
+    // 앞 줄이 줄바꿈 없이 끝났으면 — 온전한 JSON 이면 줄바꿈만 넣고, 덧붙이다 끊긴 조각이면 잘라 낸다
+    // (조각 뒤에 새 줄을 붙이면 조각이 «가운데 깨진 줄» 이 되어 이 파일 전체가 영영 못 읽힌다).
+    if let Ok(bytes) = std::fs::read(&path) {
+        if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+            let cut = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+            let fragment_ok = std::str::from_utf8(&bytes[cut..]).is_ok_and(|t| serde_json::from_str::<SignedNote>(t).is_ok());
+            if fragment_ok {
+                line.insert(0, '\n');
+            } else {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&path)
+                    .and_then(|f| f.set_len(cut as u64).and_then(|_| f.sync_all()))
+                    .map_err(|e| tf!("위임장을 저장하지 못했어요: {e}", "Couldn't save the mandate: {e}"))?;
+            }
+        }
     }
     let mut opts = std::fs::OpenOptions::new();
     opts.create(true).append(true);
@@ -480,8 +504,10 @@ fn write_mandate(
     if from != account.address.trim() {
         return Err(ts!("계정이 바뀌었어요. 다시 시도하세요.", "The account changed. Try again.").into());
     }
-    let prev = latest(agent, chain_id, &from)?.map(|(_, m)| m.id).unwrap_or_default();
-    let now = now_secs();
+    let last = latest(agent, chain_id, &from)?;
+    // 시각은 앞 판보다 이르면 안 된다(사슬 검증) — 시계가 뒤로 갔어도 «끝내기» 가 조용히 버려지지 않게 앞 판 시각에 맞춘다.
+    let now = now_secs().max(last.as_ref().map_or(0, |(_, m)| m.issued_at));
+    let prev = last.map(|(_, m)| m.id).unwrap_or_default();
     let body = MandateBody {
         v: 1,
         kind: a::MANDATE_KIND.into(),
@@ -769,6 +795,7 @@ mod tests {
         let line = r#"{"message":"x","signer":"s","sig":"g"}"#;
         assert_eq!(parse_notes(&format!("{line}\n{line}\n")).unwrap().len(), 2);
         assert_eq!(parse_notes(&format!("{line}\n{{\"mess")).unwrap().len(), 1, "끊긴 마지막 조각은 봐준다");
+        assert_eq!(parse_notes(&format!("{line}\n{line}")).unwrap().len(), 2, "줄바꿈만 빠진 온전한 마지막 줄은 살린다");
         assert!(parse_notes(&format!("garbage\n{line}\n")).is_err(), "가운데 깨진 줄은 닫힌 쪽");
         assert!(parse_notes("").unwrap().is_empty());
     }

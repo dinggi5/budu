@@ -524,6 +524,47 @@ pub(crate) fn finish_approval(
     }
 }
 
+/// 승인 창이 떠 있는 사이 위임장 밖이 된 결제(예산이 줄었거나 기간이 끝남) — 창 전 거절(`refuse_over_limit`)과 같은 모양으로
+/// 끝낸다: 중재 잠금 안에서, 다른 승인이 진행 중이 아니고, 같은 요청이고, 시도 기록에 결말이 없을 때만 «막힘» 기록·알림 후
+/// 실패로 끝낸다. 🔴 이미 나간 결제(결과 파일만 못 써 요청이 남음)는 사용액에 잡혀 이 검사에 걸리는데, 그걸 «안 나감» 으로
+/// 덮으면 AI 가 다시 결제한다 — 결말이 있으면 그 결과를 다시 전한다. 돌려주는 값 = 창에 보일 문장.
+fn refuse_outside_mandate(req: &PaymentRequest, who: &crate::agents::Who, why: &str) -> String {
+    let msg = crate::agents::outside_message(why);
+    let Ok(_lock) = APPROVAL_ARBITER.lock() else { return msg };
+    if approval_in_flight() || read_request().map(|r| r.id) != Some(req.id.clone()) {
+        return msg;
+    }
+    match settled_attempt_result(&req.id) {
+        Ok(None) => {}
+        Ok(Some(r)) => {
+            let _ = resolve_request(&r);
+            return msg;
+        }
+        Err(()) => return msg,
+    }
+    crate::history::log_attempt_for_agent(
+        "USDC",
+        req.to.trim(),
+        req.amount.trim(),
+        "blocked",
+        &format!("{} — {why}", ts!("위임장 밖", "Outside the mandate")),
+        &req.resource,
+        &req.job,
+        &who.agent,
+        who.mandate_id(),
+    );
+    crate::agents::notify_blocked(&who.agent, why, req.amount.trim());
+    let _ = resolve_request(&PaymentResult {
+        id: req.id.clone(),
+        status: "failed".into(),
+        tx_hash: String::new(),
+        detail: msg.clone(),
+        x402: None,
+        mandate: None,
+    });
+    msg
+}
+
 /// 거부·「실패」로 덮어도 되는 요청인가. 결과 파일만 못 쓴 승인 뒤엔 요청이 남는데, 그 칸에 거부나
 /// 감시 스레드의 실패가 들어가면 **나간 돈이 「안 나감」으로** 읽혔다. 시도 기록에 결말(done·unknown)이 있으면 그 결과를
 /// 돌려준다(그걸 다시 전한다). 덮어도 되면 `Ok(None)`, 나가는 중이었거나 기록을 못 읽으면 `Err` — 아무것도 쓰지 않는다.
@@ -719,29 +760,7 @@ pub(crate) async fn approve_payment(
     let who = crate::agents::who(&req)?;
     let units = crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX);
     if let Err(why) = who.check(&req.to, units) {
-        // 창이 떠 있는 사이 위임장 밖이 됐다(예산이 줄었거나 기간이 끝남) — 창 전 거절과 같이 기록·알림하고 요청을 끝낸다.
-        crate::history::log_attempt_for_agent(
-            "USDC",
-            req.to.trim(),
-            req.amount.trim(),
-            "blocked",
-            &format!("{} — {why}", ts!("위임장 밖", "Outside the mandate")),
-            &req.resource,
-            &req.job,
-            &who.agent,
-            who.mandate_id(),
-        );
-        crate::agents::notify_blocked(&who.agent, &why, req.amount.trim());
-        let msg = crate::agents::outside_message(&why);
-        let _ = resolve_request(&PaymentResult {
-            id: req.id.clone(),
-            status: "failed".into(),
-            tx_hash: String::new(),
-            detail: msg.clone(),
-            x402: None,
-            mandate: None,
-        });
-        return Err(msg);
+        return Err(refuse_outside_mandate(&req, &who, &why));
     }
     // 프로젝트 예산은 그 예산을 연 에이전트 키에 묶인다 — 등록 안 된 키로는 예산을 열지 않는다(이 결제만은 된다).
     let agent_key = crate::agents::grant_key(&req).ok().flatten();
