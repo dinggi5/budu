@@ -696,3 +696,22 @@ fn get_history_redacts_leaked_url_in_detail() {
     );
     assert_eq!(out[0].detail, "RPC 연결 실패: [RPC]");
 }
+
+/// 「안 나감」 의 돌려줄 표시는 파일에 남아 재시작 뒤에도 보이고, 돌려준 뒤에만 내려간다(다른 기록은 그대로).
+#[test]
+fn refund_due_survives_until_cleared() {
+    let _d = crate::store::test_dir::use_temp("history-refund-due");
+    let p = history_path_for(0).unwrap();
+    let mut due = signed_row("expired");
+    due.checked = true;
+    due.refund_due = true;
+    let mut other = signed_row("signed");
+    other.detail = "다른서명".into();
+    write_json(p.clone(), &vec![due, other]).unwrap();
+    let got = refunds_due();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].1.detail, SIG);
+    clear_refund_due(0, SIG);
+    assert!(refunds_due().is_empty(), "돌려준 뒤엔 내려간다");
+    assert_eq!(read_history_at(&p).len(), 2, "다른 기록은 건드리지 않는다");
+}

@@ -695,7 +695,7 @@ pub(crate) async fn approve_payment(
     let seen = match budget {
         None => None, // «이 결제만» — 예산을 열지 않으니 기준이 필요 없다
         Some(_) => match crate::job::seen_generation(&req.job, chain, &req.from, job_base.as_deref()) {
-            Some(n) => n,
+            Some(n) => Some(n),
             None => {
                 return Err(ts!(
                     "그 사이 프로젝트 예산이 바뀌었어요. 바뀐 예산을 확인하고 다시 승인해 주세요. 아무것도 결제하지 않았습니다.",
@@ -718,7 +718,7 @@ async fn approve_pinned(
     req: PaymentRequest,
     password: String,
     budget: Option<u64>,
-    seen: Option<u64>,
+    seen: Option<Option<u64>>,
 ) -> Result<PaymentResult, String> {
     // 여기서부터는 돈이 나갈 수 있는 구간 — 감시 스레드가 이 요청을 실패로 끝내면 안 된다.
     // (감시 스레드가 이미 끝낸 뒤면 여기서 거절된다 — 그 경우 상대는 재시도했을 수 있다.)

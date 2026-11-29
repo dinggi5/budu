@@ -95,7 +95,9 @@ pub(crate) async fn refund_spend(token: &str, value: u128, reserved_day: u64) {
 
 /// 체인 확인이 확정한 「돈이 안 나간 결제」의 한도를 **기록 하나당 한 번만** 돌려준다.
 /// `key` = 내역 기록의 열쇠(고유 id, 옛 기록은 시각·해시). 오늘 장부가 아니거나(예약한 날이 지났다) 이미 돌려준 열쇠면 아무것도 안 한다.
-/// 못 읽는 장부엔 손대지 않는다. 돌려줬으면 true.
+/// 못 읽는 장부엔 손대지 않는다.
+/// 반환 = **끝났나**: 돌려줬거나 돌려줄 게 없으면 true, 장부를 못 읽었거나 못 써서 다시 해야 하면 false
+/// (그때는 열쇠도 안 남았으니 다시 해도 두 번 깎이지 않는다).
 /// 부르는 곳 = 솔라나 정산 확정.
 pub(crate) async fn refund_once(token: &str, value: u128, day: u64, key: &str) -> bool {
     let _g = SPEND_LOCK.lock().await;
@@ -103,7 +105,7 @@ pub(crate) async fn refund_once(token: &str, value: u128, day: u64, key: &str) -
         return false;
     };
     if !apply_refund_once(&mut spend, token, value, day, key) {
-        return false;
+        return true; // 날짜가 지났거나 이미 돌려줬다 — 할 일 없음
     }
     spend_path().and_then(|p| write_json(p, &spend)).is_ok()
 }
