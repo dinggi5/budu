@@ -37,9 +37,12 @@ fn chain_verdict_applies_once_to_candidates() {
     let mut list = vec![signed_row("settled")];
     let got = apply_verdict(&mut list, SIG, &Verdict::Settled { tx: "REAL".into() }).unwrap();
     assert_eq!((got.status.as_str(), got.settle_tx.as_str(), got.checked), ("settled", "REAL", true));
+    assert!(!got.refund_due, "나간 결제는 돌려줄 게 없다");
     assert!(apply_verdict(&mut list, SIG, &Verdict::Expired).is_none(), "확인한 기록은 다시 안 바꾼다");
     let mut list = vec![signed_row("signed")];
-    assert_eq!(apply_verdict(&mut list, SIG, &Verdict::Expired).unwrap().status, "expired");
+    let got = apply_verdict(&mut list, SIG, &Verdict::Expired).unwrap();
+    assert_eq!(got.status, "expired");
+    assert!(got.refund_due && list[0].refund_due, "「안 나감」 은 돌려줄 표시를 결말과 같은 기록에 싣는다");
     let mut list = vec![signed_row("settle_failed")];
     assert_eq!(apply_verdict(&mut list, SIG, &Verdict::Reverted { tx: "T".into() }).unwrap().status, "reverted");
     let mut old = signed_row("signed");

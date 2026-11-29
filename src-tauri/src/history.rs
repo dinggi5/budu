@@ -879,6 +879,7 @@ fn apply_verdict(list: &mut [HistoryEntry], sig: &str, v: &crate::confirm::Verdi
         Verdict::Expired => e.status = "expired".into(),
     }
     e.checked = true;
+    e.refund_due = matches!(e.status.as_str(), "expired" | "reverted");
     Some(e.clone())
 }
 
@@ -904,6 +905,42 @@ pub(crate) fn apply_chain_verdicts(
         return Vec::new();
     }
     changed
+}
+
+/// 돌려줄 게 남은 「안 나감」 기록들 — (계정 번호, 기록). `chain_candidates` 와 같은 계정·파일에서.
+pub(crate) fn refunds_due() -> Vec<(u32, HistoryEntry)> {
+    let mut indices = vec![crate::wallet::active_account_index()];
+    if let Ok(w) = crate::wallet::read_encrypted() {
+        for a in w.accounts() {
+            if !indices.contains(&a.index) {
+                indices.push(a.index);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for i in indices {
+        let Ok(p) = history_path_for(i) else { continue };
+        out.extend(read_history_at(&p).into_iter().filter(|e| e.refund_due).map(|e| (i, e)));
+    }
+    out
+}
+
+/// 돌려준 기록의 `refund_due` 를 내린다. 못 썼으면 다음 확인 때 한 번 더 돌려준다(기록 키로 한 번만이라 무해).
+pub(crate) fn clear_refund_due(index: u32, sig: &str) {
+    let _g = history_guard();
+    let Ok(p) = history_path_for(index) else { return };
+    if history_unreadable(&p) {
+        return;
+    }
+    let mut list = read_history_at(&p);
+    let mut hit = false;
+    for e in list.iter_mut().filter(|e| e.detail == sig && e.refund_due) {
+        e.refund_due = false;
+        hit = true;
+    }
+    if hit {
+        let _ = write_json(p, &list);
+    }
 }
 
 /// 보관 파일에서 정산을 찾아 반영한다 — 맞은 게 있으면 파일을 통째로 원자 교체한다. 반환 = 반영 건수.
