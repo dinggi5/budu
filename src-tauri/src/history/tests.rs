@@ -713,7 +713,7 @@ fn refund_due_survives_until_cleared() {
     let got = refunds_due();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].1.detail, SIG);
-    clear_refund_due(0, SIG);
+    clear_refund_due(0, &[SIG.to_string()]);
     assert!(refunds_due().is_empty(), "돌려준 뒤엔 내려간다");
     assert_eq!(read_history_at(&p).len(), 2, "다른 기록은 건드리지 않는다");
 }
@@ -729,7 +729,8 @@ fn archived_signed_rows_are_checked_and_refunded() {
     let mut hot = signed_row("signed");
     hot.detail = SIG2.into();
     write_json(p.clone(), &vec![hot]).unwrap();
-    let old = signed_row("signed");
+    let mut old = signed_row("signed");
+    old.ts = now_secs();
     let mut done = signed_row("settled");
     done.detail = "끝난서명".into();
     done.checked = true;
@@ -751,10 +752,62 @@ fn archived_signed_rows_are_checked_and_refunded() {
     assert_eq!(refunds_due().len(), 1, "보관 파일의 돌려줄 표시도 보인다");
     assert!(!chain_candidates().iter().any(|(_, e)| e.detail == SIG), "적은 뒤엔 다시 안 묻는다");
 
-    clear_refund_due(0, SIG);
+    clear_refund_due(0, &[SIG.to_string()]);
     assert!(refunds_due().is_empty());
     let rows = read_archive_rows(&archive).unwrap();
     assert_eq!(rows.len(), 3, "못 읽는 줄도 바이트 그대로 남는다");
     assert!(rows[2].1.is_none());
     assert_eq!(read_history_at(&p)[0].status, "signed", "본 파일은 그대로");
+}
+
+/// 보관 파일 쪽 고르기 — 기억해 둔 목록은 파일이 바뀌면(덧붙이기) 다시 읽고, 본 파일에 같은 서명이 있으면 보관 사본은 빼고,
+/// 일주일 넘은 보관 기록은 더 묻지 않는다(돌려줄 표시는 나이와 무관).
+#[test]
+fn archive_candidates_refresh_dedupe_and_age() {
+    let _d = crate::store::test_dir::use_temp("history-archive-cache");
+    let p = history_path_for(0).unwrap();
+    let archive = crate::policy::history_archive_path(&p);
+    let line = |e: &HistoryEntry| {
+        let mut b = serde_json::to_vec(e).unwrap();
+        b.push(b'\n');
+        b
+    };
+    write_json(p.clone(), &Vec::<HistoryEntry>::new()).unwrap();
+    let mut done = signed_row("settled");
+    done.checked = true;
+    fs::write(&archive, line(&done)).unwrap();
+    assert!(chain_candidates().is_empty(), "손댈 게 없는 보관 파일");
+
+    // 덧붙이면(길이가 바뀌면) 기억한 «없음» 을 버리고 다시 읽는다.
+    let mut fresh = signed_row("signed");
+    fresh.ts = now_secs();
+    fresh.detail = SIG2.into();
+    use std::io::Write;
+    fs::OpenOptions::new().append(true).open(&archive).unwrap().write_all(&line(&fresh)).unwrap();
+    assert_eq!(chain_candidates().len(), 1);
+
+    // 본 파일에 같은 서명이 있으면(어떤 상태든) 보관 사본은 묻지도 돌려주지도 않는다.
+    let mut hot_copy = fresh.clone();
+    hot_copy.status = "settled".into();
+    hot_copy.checked = true;
+    write_json(p.clone(), &vec![hot_copy]).unwrap();
+    assert!(chain_candidates().is_empty());
+    let mut stale = fresh.clone();
+    stale.status = "expired".into();
+    stale.checked = true;
+    stale.refund_due = true;
+    fs::write(&archive, line(&stale)).unwrap();
+    assert!(refunds_due().is_empty(), "나간 결제의 옛 사본은 돌려받지 않는다");
+
+    // 일주일 넘은 보관 기록은 더 묻지 않는다 — 돌려줄 표시는 끝까지.
+    write_json(p.clone(), &Vec::<HistoryEntry>::new()).unwrap();
+    let mut aged = signed_row("signed");
+    aged.ts = now_secs() - ARCHIVE_CHECK_SECS - 10;
+    let mut aged_due = stale.clone();
+    aged_due.ts = aged.ts;
+    let mut body = line(&aged);
+    body.extend(line(&aged_due));
+    fs::write(&archive, body).unwrap();
+    assert!(chain_candidates().is_empty(), "오래된 보관 기록은 RPC 를 부르지 않는다");
+    assert_eq!(refunds_due().len(), 1);
 }

@@ -857,48 +857,75 @@ fn history_indices() -> Vec<u32> {
     indices
 }
 
+/// 보관 파일에서 체인 확인이 묻는 기록의 나이 상한(기록 시각부터). 판정이 영영 안 나는 기록(기록을 잘라 낸 RPC·주소를 모르는
+/// 옛 기록)이 보관 파일에 쌓여 10초마다 RPC 를 부르지 않게 — 결말은 대개 몇 분 안에 나고, 일주일이면 넉넉하다.
+/// 돌려줄 표시(`refund_due`)는 나이와 무관하게 끝까지 본다(이미 결말이 난 것이라 RPC 가 들지 않는다).
+const ARCHIVE_CHECK_SECS: u64 = 7 * 24 * 3600;
+
 /// 보관 파일에서 체인 확인이 손댈 기록(확인할 것·돌려줄 것)을 고른다.
 ///
 /// 정산이 늦거나 확인이 밀린 사이 시도가 `HISTORY_HOT_CAP` 건을 넘게 쌓이면 그 «signed» 는 보관 파일로 밀려난다 —
-/// 거기서도 결말을 적고 한도를 돌려줘야 한다. 다만 확인은 10초마다 돌고 보관 파일은 몇만 줄일 수 있어서, 지난번에
-/// 손댈 게 없었던 파일은 (길이·수정 시각)이 그대로면 다시 읽지 않는다. 보관 파일은 덧붙이기와 원자 교체로만 바뀌니
-/// 내용이 바뀌면 둘 중 하나가 반드시 바뀐다.
+/// 거기서도 결말을 적고 한도를 돌려줘야 한다. 다만 확인은 10초마다 돌고 보관 파일은 몇만 줄일 수 있어서, 고른 목록을
+/// (길이·수정 시각)과 함께 기억해 두고 그대로면 다시 읽지 않는다. 보관 파일은 덧붙이기와 원자 교체로만 바뀌니 내용이 바뀌면
+/// 둘 중 하나가 반드시 바뀐다. 못 읽었거나 수정 시각을 모르면 기억하지 않는다(다음 차례에 다시 읽는다).
 fn archive_work(hot: &std::path::Path) -> Vec<HistoryEntry> {
     use std::collections::HashMap;
     use std::sync::Mutex;
-    static QUIET: Mutex<Option<HashMap<PathBuf, (u64, std::time::SystemTime)>>> = Mutex::new(None);
+    type Stamp = (u64, std::time::SystemTime);
+    type Seen = HashMap<PathBuf, (Stamp, Vec<HistoryEntry>)>;
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
     let path = crate::policy::history_archive_path(hot);
     let Ok(meta) = fs::metadata(&path) else {
         return Vec::new(); // 없는 파일 = 밀려난 기록 없음
     };
-    let stamp = (meta.len(), meta.modified().unwrap_or(std::time::UNIX_EPOCH));
-    let mut quiet = QUIET.lock().unwrap_or_else(|e| e.into_inner());
-    if quiet.as_ref().and_then(|m| m.get(&path)) == Some(&stamp) {
-        return Vec::new();
+    let stamp = meta.modified().ok().map(|m| (meta.len(), m));
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let map = seen.get_or_insert_with(HashMap::new);
+    if let (Some(st), Some((old, list))) = (stamp, map.get(&path)) {
+        if *old == st {
+            return list.clone();
+        }
     }
-    let found: Vec<HistoryEntry> = read_archive_rows(&path)
-        .unwrap_or_default()
+    let Ok(rows) = read_archive_rows(&path) else {
+        map.remove(&path);
+        return Vec::new();
+    };
+    let found: Vec<HistoryEntry> = rows
         .into_iter()
         .filter_map(|(_, e)| e)
         .filter(|e| needs_chain_check(e) || e.refund_due)
         .collect();
-    let map = quiet.get_or_insert_with(HashMap::new);
-    if found.is_empty() {
-        map.insert(path, stamp);
-    } else {
-        map.remove(&path);
+    match stamp {
+        Some(st) => {
+            map.insert(path, (st, found.clone()));
+        }
+        None => {
+            map.remove(&path);
+        }
     }
     found
 }
 
-/// 확인할 기록들 — (계정 번호, 기록). 활성 체인의 모든 계정 본 파일과 보관 파일에서.
+/// 확인할 기록들 — (계정 번호, 기록). 활성 체인의 모든 계정 본 파일을 먼저(오래된 보관 기록이 새 결제의 확인을 늦추지 않게),
+/// 그다음 보관 파일. 본 파일에 같은 서명이 있으면 보관 사본은 빼고 본 파일 것을 믿는다(사본이 따로 판정돼 엇갈리지 않게).
 pub(crate) fn chain_candidates() -> Vec<(u32, HistoryEntry)> {
+    let now = now_secs();
     let mut out = Vec::new();
+    let mut archived = Vec::new();
     for i in history_indices() {
         let Ok(p) = history_path_for(i) else { continue };
-        out.extend(read_history_at(&p).into_iter().filter(needs_chain_check).map(|e| (i, e)));
-        out.extend(archive_work(&p).into_iter().filter(needs_chain_check).map(|e| (i, e)));
+        let hot = read_history_at(&p);
+        let hot_sigs: std::collections::HashSet<String> = hot.iter().map(|e| e.detail.clone()).collect();
+        out.extend(hot.into_iter().filter(needs_chain_check).map(|e| (i, e)));
+        archived.extend(
+            archive_work(&p)
+                .into_iter()
+                .filter(|e| needs_chain_check(e) && !hot_sigs.contains(&e.detail))
+                .filter(|e| e.ts.saturating_add(ARCHIVE_CHECK_SECS) >= now)
+                .map(|e| (i, e)),
+        );
     }
+    out.extend(archived);
     out
 }
 
@@ -924,7 +951,12 @@ fn rewrite_archive(
             body.extend_from_slice(raw);
             body.push(b'\n');
         }
-        crate::store::write_atomic(&path, &body)?;
+        // 디스크까지 내린다 — 몇만 건이 든 파일을 통째로 바꾸는데, 전원이 나가 빈 파일이 남으면 기록 전체를 잃는다.
+        // 디렉터리만 못 내린 건(NotDurable) 새 내용이 이미 제자리라 성공으로 친다.
+        match crate::store::write_atomic_durable(&path, &body) {
+            Ok(()) | Err(crate::store::DurableError::NotDurable(_)) => {}
+            Err(crate::store::DurableError::NotWritten(e)) => return Err(e),
+        }
     }
     Ok(changed)
 }
@@ -960,20 +992,22 @@ pub(crate) fn apply_chain_verdicts(
     let Ok(p) = history_path_for(index) else {
         return Vec::new();
     };
-    if history_unreadable(&p) {
-        return Vec::new();
-    }
-    let mut list = read_history_at(&p);
     let mut changed = Vec::new();
     let mut rest = Vec::new();
-    for (sig, v) in verdicts {
-        match apply_verdict(&mut list, sig, v) {
-            Some(e) => changed.push(e),
-            None => rest.push((sig, v)),
+    // 본 파일이 깨져 있으면 본 파일엔 손대지 않고(다음 기록이 옆으로 치운다) 보관 파일 쪽 결말만 적는다.
+    if history_unreadable(&p) {
+        rest.extend(verdicts.iter().map(|(sig, v)| (sig, v)));
+    } else {
+        let mut list = read_history_at(&p);
+        for (sig, v) in verdicts {
+            match apply_verdict(&mut list, sig, v) {
+                Some(e) => changed.push(e),
+                None => rest.push((sig, v)),
+            }
         }
-    }
-    if !changed.is_empty() && write_json(p.clone(), &list).is_err() {
-        changed.clear();
+        if !changed.is_empty() && write_json(p.clone(), &list).is_err() {
+            changed.clear();
+        }
     }
     if !rest.is_empty() {
         let in_archive = rewrite_archive(&p, |e| {
@@ -985,36 +1019,51 @@ pub(crate) fn apply_chain_verdicts(
     changed
 }
 
-/// 돌려줄 게 남은 「안 나감」 기록들 — (계정 번호, 기록). `chain_candidates` 와 같은 계정·파일(본 파일 + 보관 파일)에서.
+/// 돌려줄 게 남은 「안 나감」 기록들 — (계정 번호, 기록). 본 파일 + 보관 파일. 본 파일에 같은 서명이 있으면 보관 사본은 뺀다
+/// (본 파일 것이 결말의 정본 — 나간 결제의 옛 사본이 «안 나감» 으로 돌려받지 않게).
 pub(crate) fn refunds_due() -> Vec<(u32, HistoryEntry)> {
     let mut out = Vec::new();
     for i in history_indices() {
         let Ok(p) = history_path_for(i) else { continue };
-        out.extend(read_history_at(&p).into_iter().filter(|e| e.refund_due).map(|e| (i, e)));
-        out.extend(archive_work(&p).into_iter().filter(|e| e.refund_due).map(|e| (i, e)));
+        let hot = read_history_at(&p);
+        let hot_sigs: std::collections::HashSet<String> = hot.iter().map(|e| e.detail.clone()).collect();
+        out.extend(hot.into_iter().filter(|e| e.refund_due).map(|e| (i, e)));
+        out.extend(
+            archive_work(&p)
+                .into_iter()
+                .filter(|e| e.refund_due && !hot_sigs.contains(&e.detail))
+                .map(|e| (i, e)),
+        );
     }
     out
 }
 
-/// 돌려준 기록의 `refund_due` 를 내린다(본 파일, 없으면 보관 파일). 못 썼으면 다음 확인 때 한 번 더 돌려준다(기록 키로 한 번만이라 무해).
-pub(crate) fn clear_refund_due(index: u32, sig: &str) {
-    let _g = history_guard();
-    let Ok(p) = history_path_for(index) else { return };
-    if history_unreadable(&p) {
+/// 돌려준 기록들의 `refund_due` 를 내린다(본 파일, 거기 없는 건 보관 파일 — 파일마다 한 번에). 못 썼으면 다음 확인 때
+/// 한 번 더 돌려준다(기록 키로 한 번만이라 무해).
+pub(crate) fn clear_refund_due(index: u32, sigs: &[String]) {
+    if sigs.is_empty() {
         return;
     }
-    let mut list = read_history_at(&p);
-    let mut hit = false;
-    for e in list.iter_mut().filter(|e| e.detail == sig && e.refund_due) {
-        e.refund_due = false;
-        hit = true;
+    let _g = history_guard();
+    let Ok(p) = history_path_for(index) else { return };
+    let mut rest: Vec<&String> = sigs.iter().collect();
+    if !history_unreadable(&p) {
+        let mut list = read_history_at(&p);
+        let mut hit = false;
+        for e in list.iter_mut().filter(|e| e.refund_due && sigs.contains(&e.detail)) {
+            e.refund_due = false;
+            hit = true;
+            rest.retain(|s| **s != e.detail);
+        }
+        if hit {
+            let _ = write_json(p.clone(), &list);
+        }
     }
-    if hit {
-        let _ = write_json(p, &list);
+    if rest.is_empty() {
         return;
     }
     let _ = rewrite_archive(&p, |e| {
-        let due = e.detail == sig && e.refund_due;
+        let due = e.refund_due && rest.iter().any(|s| **s == e.detail);
         if due {
             e.refund_due = false;
         }
