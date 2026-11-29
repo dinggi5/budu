@@ -418,7 +418,15 @@ export function WalletScreen({
           loadHistory();
           notifySync();
         }
-      } catch {
+      } catch (e) {
+        // 위임장 밖 — 백엔드가 기록·알림하고 요청을 끝냈다. 창을 띄우지 않는다.
+        if (/^\[(위임장 밖|Outside mandate)\]/.test(String(e))) {
+          if (active) {
+            setPending(null);
+            loadHistory();
+          }
+          return;
+        }
         // 자율 불가(세션 잠김·한도 초과·자율 꺼짐) 또는 차단 → 사람 승인 모달.
         // ⚠️ `autoTried` 는 요청 id 당 영구라, **다른 결제가 마침 처리 중이라** 거절된 경우
         //에도 이 요청은 영영 수동이 된다. 일부러 그대로 둔다 — 자동

@@ -118,6 +118,10 @@ export type MandateView = {
   used_today: string;
   expired: boolean;
   note: SignedNote;
+  /** 예전 키에 묶인 판 — 다시 서명할 때까지 이 AI 의 결제를 모두 막는다. */
+  stale: boolean;
+  /** 사용액을 셌다. false 면 내역을 못 읽어 막는 중. */
+  usage_ok: boolean;
 };
 
 /** AI 한 곳 — 에이전트 키·사이드카 하트비트·위임장·최근 결제. */
@@ -128,6 +132,8 @@ export type AgentView = {
   alive: boolean;
   alive_keyed: boolean;
   mandate: MandateView | null;
+  /** 위임장 파일을 못 읽음 — 이 AI 의 결제를 막는 중. 빈 값 = 문제 없음. */
+  mandate_error: string;
   recent: HistoryEntry[];
 };
 

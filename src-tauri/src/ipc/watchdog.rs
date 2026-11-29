@@ -310,12 +310,10 @@ pub(super) fn refuse_over_limit() {
             })
             .and_then(|_| match &who {
                 Err(m) => Err((m.clone(), Refusal::Agent)),
-                Ok(w) => match &w.mandate {
-                    // 위임장 밖이면 창을 띄우지 않는다 — 대신 알림으로 사람에게 알린다(아래).
-                    Some((_, m)) => crate::agents::check(m, &req.to, crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX))
-                        .map_err(|why| (why, Refusal::Mandate)),
-                    None => Ok(()),
-                },
+                // 위임장 밖이면 창을 띄우지 않는다 — 대신 알림으로 사람에게 알린다(아래).
+                Ok(w) => w
+                    .check(&req.to, crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX))
+                    .map_err(|why| (why, Refusal::Mandate)),
             })
     };
     let Ok(_lock) = APPROVAL_ARBITER.lock() else {

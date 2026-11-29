@@ -341,7 +341,7 @@ export function PaymentApprovalModal({
                 ) : who.state === "bad" ? (
                   <span className="text-[var(--color-danger)]">{t("서명이 맞지 않아요 — 요청이 바뀌었어요", "Signature doesn't match — the request was altered")}</span>
                 ) : (
-                  <span className="text-[var(--color-danger)]">{t("옛 연결 — 키 없음, 다시 등록", "Old connection — no key, register again")}</span>
+                  <span className="text-[var(--color-ink-500)]">{t("키 없는 연결 — 자동 결제·위임장이 쓰이지 않아요", "No agent key — autopay and mandates don't apply")}</span>
                 )}
               </dd>
             </>
