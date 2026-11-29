@@ -298,24 +298,26 @@ pub(crate) async fn tick() {
 }
 
 /// `refund_due` 가 남은 기록을 돌려주고 표시를 내린다. 돌려주기는 기록 키(한도)·서명(예산)으로 한 번만이라 두 번 불려도 안전하다.
+/// 장부를 못 읽거나 못 써서 다 못 돌려줬으면 표시를 남겨 다음 차례에 다시 한다.
 async fn settle_refunds() {
     for (index, e) in crate::history::refunds_due() {
-        refund(&e).await;
-        crate::history::clear_refund_due(index, &e.detail);
+        if refund(&e).await {
+            crate::history::clear_refund_due(index, &e.detail);
+        }
     }
 }
 
 /// 「안 나감」 으로 닫힌 결제의 한도를 기록 하나당 한 번 돌려준다(예약한 날의 장부에만). 작업 예산도 돌려준다.
-async fn refund(e: &HistoryEntry) {
+/// 반환 = 끝났나(다시 할 일 없음). 금액을 못 읽는 기록은 다시 해도 못 읽으니 끝난 것으로 친다.
+async fn refund(e: &HistoryEntry) -> bool {
     let dec = active_chain().usdc_decimals;
     let Ok(value) = crate::limits::parse_usdc_nonneg(&e.amount, dec) else {
-        return;
+        return true;
     };
     let key = if e.id.is_empty() { e.detail.as_str() } else { e.id.as_str() };
-    if e.reserved_day != 0 {
-        crate::limits::refund_once("USDC", value, e.reserved_day, key).await;
-    }
-    crate::job::release_signature(&e.detail);
+    let limits_done = e.reserved_day == 0 || crate::limits::refund_once("USDC", value, e.reserved_day, key).await;
+    crate::job::release_signature(&e.detail); // 메모리 장부 — 서명을 빼며 돌려주니 두 번 불려도 한 번만
+    limits_done
 }
 
 /// 확인이 내역을 바꿨다는 표식 — 화면이 1초 폴링에서 가져가 내역·잔액을 다시 읽는다.

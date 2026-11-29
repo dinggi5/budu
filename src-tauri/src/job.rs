@@ -121,8 +121,10 @@ pub(crate) fn check_budget(job: &str, budget_usdc: &str, amount_usdc: &str) -> R
 /// `budget` = Some(사람이 고른 예산, base unit) 이면 열기/늘리기, None 이면 «이 결제만» — 같은 작업의 열린 예산이 있으면
 /// 그 사용액에만 더한다(판매자는 안 더한다: 사람이 «이번만» 이라고 했다).
 ///
-/// `seen` = 사람이 예산을 고를 때 본 열린 예산의 번호(generation — `seen_generation` 이 승인 직전에 확인한 그것, 없었으면 None).
-/// 봤는데 서명하는 사이 그 예산이 끝나거나 시간이 지났거나 다른 번호의 예산으로 바뀌었으면 **열기·늘리기를 하지 않는다** —
+/// `seen` = 사람이 예산을 고를 때 본 것(`seen_generation` 이 승인 직전에 확인한 그것). `Some(Some(n))` = 번호 n 의 열린 예산을 봤다,
+/// `Some(None)` = 열린 예산이 없는 걸 봤다, `None` = «이 결제만»(기준이 필요 없다).
+/// 본 것과 지금이 다르면 — 본 예산이 끝나거나 시간이 지났거나 다른 번호로 바뀌었거나, 없던 예산이 그 사이 «다시 열기» 로 생겼으면 —
+/// **열기·늘리기를 하지 않는다** —
 /// «총 0.23(쓴 0.18 포함)» 으로 고른 금액이 0.05 부터 새로 열리면 사람이 끝낸 예산이 되살아나 허락한 것보다 더 쓸 수 있다.
 /// 서명은 이미 나갔으니 이 결제는 «이 결제만» 으로 적는다(닫힌 쪽).
 /// 따로 알리지 않는다: 이 틈을 만드는 건 사람이 서명 중에 누른 «끝내기»(그가 원한 결과)나 시간 상한이고, 다음 결제의 승인 창이
@@ -137,7 +139,7 @@ pub(crate) fn after_human_approval(
     signature: &str,
     budget: Option<u64>,
     phrase: Option<Zeroizing<String>>,
-    seen: Option<u64>,
+    seen: Option<Option<u64>>,
 ) {
     let job = crate::policy::clip_job(job);
     if job.is_empty() {
@@ -151,8 +153,12 @@ pub(crate) fn after_human_approval(
         .as_ref()
         .is_some_and(|x| x.job == job && x.chain_id == chain_id && x.from == from.trim());
     // 본 예산이 사라졌거나 다른 번호로 바뀌었으면 열기·늘리기를 하지 않는다(위 설명). 키도 받지 않는다 — 아래 `_` 갈래로.
-    let seen_still_open = seen.is_none_or(|n| g.as_ref().is_some_and(|x| same && x.generation == n));
-    let (budget, phrase) = if seen_still_open { (budget, phrase) } else { (None, None) };
+    let as_seen = match seen {
+        None => true,
+        Some(None) => !same,
+        Some(Some(n)) => same && g.as_ref().is_some_and(|x| x.generation == n),
+    };
+    let (budget, phrase) = if as_seen { (budget, phrase) } else { (None, None) };
     match (budget, phrase) {
         (Some(budget), Some(mnemonic)) => {
             let now = now_secs();
@@ -480,7 +486,7 @@ mod tests {
 
     fn open(budget: &str) {
         let b = check_budget("오슬로호", budget, "0.01").unwrap();
-        after_human_approval("오슬로호", 103, ME, SELLER, "0.01", "SIG0", Some(b), Some(Zeroizing::new("k".into())), None);
+        after_human_approval("오슬로호", 103, ME, SELLER, "0.01", "SIG0", Some(b), Some(Zeroizing::new("k".into())), Some(None));
     }
 
     /// 🔴 시나리오 3~6: 예산을 연 작업의 같은 판매자·예산 안 결제만 덮고, 다른 판매자·다른 작업·예산 초과·다른 체인은 사람에게.
@@ -544,13 +550,13 @@ mod tests {
         assert!(!covers(&req("오슬로호", OTHER, "0.01")));
         assert_eq!(job_status().unwrap().spent, "0.06");
         let b = check_budget("다음 작업", "1", "0.5").unwrap();
-        after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGY", Some(b), Some(Zeroizing::new("k".into())), None);
+        after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGY", Some(b), Some(Zeroizing::new("k".into())), Some(None));
         // 🔴 1차 리뷰 P2: 앞 작업(같은 이름이 아니어도)의 서명이 만료돼도 새 예산의 사용액은 안 준다.
         release_signature("SIG0");
         assert_eq!(job_status().unwrap().spent, "0.5");
         // 떼어 둔 뒤 예산이 바뀌었으면 그 몫을 돌려줘도 새 예산은 그대로다.
         let (_, old) = claim(&req("다음 작업", OTHER, "0.5")).unwrap();
-        after_human_approval("다음 작업", 101, ME, OTHER, "0.5", "SIGZ", Some(b), Some(Zeroizing::new("k".into())), None);
+        after_human_approval("다음 작업", 101, ME, OTHER, "0.5", "SIGZ", Some(b), Some(Zeroizing::new("k".into())), Some(None));
         release_claim(old);
         assert_eq!(job_status().unwrap().spent, "0.5");
         assert!(!covers(&req("오슬로호", SELLER, "0.01")));
@@ -558,7 +564,7 @@ mod tests {
         // 2차 리뷰: **같은 이름**으로 새로 연 예산도 앞 예산 서명의 만료로 늘지 않는다.
         clear();
         let b = check_budget("다음 작업", "1", "0.5").unwrap();
-        after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGN", Some(b), Some(Zeroizing::new("k".into())), None);
+        after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGN", Some(b), Some(Zeroizing::new("k".into())), Some(None));
         release_signature("SIGZ");
         release_signature("SIGY");
         release_signature("");
@@ -687,14 +693,25 @@ mod tests {
         assert!(seen.is_some());
         end_job(); // 사람이 비번을 넣은 뒤, 서명이 도는 사이
         let b = usdc_units("0.23").unwrap();
-        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGE", Some(b), Some(Zeroizing::new("k".into())), seen);
+        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGE", Some(b), Some(Zeroizing::new("k".into())), Some(seen));
         assert!(guard().is_none(), "끝낸 예산이 새 예산으로 되살아나면 안 된다");
         assert!(ended().as_ref().is_some_and(|e| e.grant.spent == usdc_units("0.06").unwrap()));
 
         // 열린 예산이 없는 걸 보고 고른 새 예산은 그대로 연다.
         clear();
-        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGF", Some(b), Some(Zeroizing::new("k".into())), None);
+        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGF", Some(b), Some(Zeroizing::new("k".into())), Some(None));
         assert_eq!(job_status().unwrap().spent, "0.05");
+
+        // 없는 걸 보고 «총 0.50» 을 골랐는데 서명하는 사이 «다시 열기» 로 옛 예산(0.20, 옛 판매자)이 살아났다 —
+        // 그 예산을 0.50 으로 늘리지 않는다(사람은 새 예산·이 판매자로 골랐다). 이 결제는 사용액에만.
+        clear();
+        open("0.20"); // 쓴 0.01, 판매자 SELLER
+        end_job();
+        assert!(resume_job());
+        let half = usdc_units("0.50").unwrap();
+        after_human_approval("오슬로호", 103, ME, OTHER, "0.05", "SIGR", Some(half), Some(Zeroizing::new("k".into())), Some(None));
+        let v = job_status().unwrap();
+        assert_eq!((v.spent.as_str(), v.budget.as_str()), ("0.06", "0.2"), "되살아난 예산은 늘지 않는다");
         clear();
     }
 
