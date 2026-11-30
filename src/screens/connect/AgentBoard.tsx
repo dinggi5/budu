@@ -179,7 +179,7 @@ export function AgentBoard({
         {notice}
         {pick === "desktop" ? (
           <>
-            <PageTitle title={t("Claude 데스크톱", "Claude desktop")} sub={t("데스크톱 확장은 다음 버전에서 에이전트 키와 함께 다시 엽니다.", "The desktop extension returns with agent keys in a later version.")} />
+            <PageTitle title={t("Claude 데스크톱", "Claude desktop")} sub={t("데스크톱 확장 기능은 추가 예정입니다.", "The desktop extension is coming.")} />
           </>
         ) : (
           <>
