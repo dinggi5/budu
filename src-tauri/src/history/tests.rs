@@ -908,3 +908,12 @@ fn archive_damage_blocks_only_when_it_touches_the_mandate() {
     assert!(!damage_touches("garbage", &ids));
     assert!(!damage_touches("anything", &[String::new()]), "빈 id 는 아무 줄에나 맞지 않는다");
 }
+
+/// 덧붙이다 죽은 반쪽 줄 — 서명만 뽑아 온전한 줄에 다시 적혔는지 본다.
+#[test]
+fn damaged_line_detail_is_read_only_when_whole() {
+    assert_eq!(damaged_detail(r#"{"ts":1,"status":"signed","detail":"5abc","mandate":"m-1","am"#), Some("5abc"));
+    assert_eq!(damaged_detail(r#"{"ts":1,"status":"signed","detail":"5ab"#), None, "닫는 따옴표 전에 잘렸다");
+    assert_eq!(damaged_detail(r#"{"ts":1,"detail":"","mandate":"m-1""#), None);
+    assert_eq!(damaged_detail(r#"{"ts":1,"token":"USDC""#), None);
+}
