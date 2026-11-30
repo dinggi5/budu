@@ -1,49 +1,15 @@
-// 도움말 화면 — 팝오버는 섹션 카드 스택, 큰 창은 주제 목록 + 본문 2단.
+// 도움말 화면 — 큰 창 전용(팝오버엔 들어오는 길이 없다), 주제 목록 + 본문 2단.
 // 콘텐츠는 helpContent.tsx 한 곳에 있다.
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { HelpCircle } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { HELP_SECTIONS } from "@/lib/helpContent";
-import { cardBase, pageShell, ScreenHeader } from "@/components/ui";
 import { Eyebrow, PageTitle, Selectable, ink, inkSoft, sunken, useWidth } from "@/components/win";
-import { isWindow } from "@/lib/win";
 import { t } from "@/lib/i18n";
 
-export function HelpScreen({ onClose }: { onClose: () => void }) {
-  if (isWindow) return <HelpWindow />;
-  return (
-    <main className={cn(pageShell, "justify-start gap-4")}>
-      <ScreenHeader icon={<HelpCircle size={12} />} title={t("도움말", "Help")} onClose={onClose} />
-      <div className="w-full max-w-md flex flex-col gap-3 pb-4">
-        {HELP_SECTIONS.map((s, i) => (
-          <motion.section
-            key={s.id}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: i * 0.04, ease: [0.4, 0, 0.2, 1] }}
-            className={cn(cardBase, "px-6 py-5")}
-          >
-            <div>
-              <div className="min-w-0">
-                <h2 className="text-md tracking-tight text-[var(--color-ink-900)] dark:text-[#E8E5DD]">
-                  {s.title}
-                </h2>
-                <div className="mt-2 text-sm leading-relaxed text-[var(--color-ink-500)]">
-                  {s.body}
-                </div>
-              </div>
-            </div>
-          </motion.section>
-        ))}
-      </div>
-    </main>
-  );
-}
-
-/** 큰 창 — 왼쪽 단 = 주제 목록(고르면 회색 둥근 면), 오른쪽 = 고른 주제 하나(장부와 같은 2단). 본문 14px. */
-function HelpWindow() {
+/** 왼쪽 단 = 주제 목록(고르면 회색 둥근 면), 오른쪽 = 고른 주제 하나(장부와 같은 2단). 본문 14px. */
+export function HelpScreen() {
   // 창 폭이 아니라 실제 자리(레일 뺀 것) — 장부와 같은 기준.
   const [page, pageW] = useWidth<HTMLDivElement>();
   const wide = pageW >= 690;

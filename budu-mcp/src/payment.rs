@@ -228,8 +228,13 @@ fn write_atomic(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
         }
     }
     let tmp = unique_tmp(path);
-    write_file_private(&tmp, bytes)?;
-    fs::rename(&tmp, path).map_err(|e| tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}"))
+    // 실패하면 임시 파일을 치운다 — 이름이 매번 달라(unique_tmp) 남기면 ~/.budu 에 쌓인다.
+    let done = write_file_private(&tmp, bytes)
+        .and_then(|()| fs::rename(&tmp, path).map_err(|e| tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}")));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
 }
 
 /// 파일을 0600 으로 생성해 내용을 쓴다 (생성 후 chmod 사이의 노출 창 제거).

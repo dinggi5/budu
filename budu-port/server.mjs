@@ -22,11 +22,16 @@ const PORT = Number(process.env.PORT || 4021);
 const FACILITATOR = process.env.FACILITATOR_URL || "https://x402.org/facilitator";
 
 const sellerFile = new URL("./.seller-devnet.json", import.meta.url);
-if (!fs.existsSync(sellerFile)) {
+// PAY_TO 를 주면 파일은 없어도 된다 — 예전엔 파일 검사가 먼저라 PAY_TO 를 줘도 멈췄다.
+// 단위 테스트(BUDU_PORT_NO_LISTEN)는 주소가 필요 없다.
+const NO_LISTEN = process.env.BUDU_PORT_NO_LISTEN === "1";
+if (!process.env.PAY_TO && !NO_LISTEN && !fs.existsSync(sellerFile)) {
   console.error("판매자 주소가 없다 — 먼저 `npm run setup-seller` 를 실행하세요.");
   process.exit(1);
 }
-const PAY_TO = process.env.PAY_TO || JSON.parse(fs.readFileSync(sellerFile, "utf8")).address;
+const PAY_TO =
+  process.env.PAY_TO ||
+  (fs.existsSync(sellerFile) ? JSON.parse(fs.readFileSync(sellerFile, "utf8")).address : "11111111111111111111111111111111");
 
 const resourceServer = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR })).register(
   DEVNET,
@@ -48,8 +53,10 @@ const WAVE_STATIONS = [
 // 기상청 해양관측 명세(02-marine-obs/01-marine-integrated-obs.yml)의 출력 칸 순서.
 const SEA_OBS_COLS = ["TP", "TM", "STN_ID", "STN_KO", "LON", "LAT", "WH", "WD", "WS", "WS_GST", "TW", "TA", "PA", "HM"];
 
-/** 결측(-99 류)·숫자 아님 → null. 명세에 결측 표기가 없어 «-90 이하» 를 결측으로 본다. */
-function num(v) {
+/** 결측(-99 류)·빈 칸·숫자 아님 → null. 명세에 결측 표기가 없어 «-90 이하» 를 결측으로 본다.
+ *  `Number("")` 는 0 이라 빈 칸을 먼저 거른다 — 안 그러면 비어 있는 파고가 «0 m» 로 팔린다. */
+export function num(v) {
+  if (v == null || String(v).trim() === "") return null;
   const n = Number(v);
   return Number.isFinite(n) && n > -90 ? n : null;
 }
@@ -77,8 +84,9 @@ export function parseSeaObs(text) {
       continue;
     }
     const cells = line.includes(",") ? line.split(",").map((c) => c.trim()) : line.split(/\s+/);
-    // 기상청 typ01 응답은 줄 끝에 빈 칸·`=` 꼬리가 붙기도 한다 — 칸 수를 세기 전에 떼어 낸다.
-    while (cells.length && (cells.at(-1) === "" || cells.at(-1) === "=")) cells.pop();
+    // 기상청 typ01 응답은 줄 끝에 빈 칸·`=` 꼬리가 붙기도 한다 — 칸이 **넘칠 때만** 떼어 낸다.
+    // 칸 수가 맞는데 마지막이 비었으면 그건 꼬리가 아니라 비어 있는 마지막 칸(결측)이다 — 떼면 줄 전체를 버리게 된다.
+    while (cells.length > cols.length && (cells.at(-1) === "" || cells.at(-1) === "=")) cells.pop();
     // 칸 수가 정확히 맞는 줄만 — 지점명에 공백이 든 고정길이 줄은 칸이 **넘쳐** 값이 한 칸씩 밀린다.
     if (cells.length !== cols.length) continue;
     const row = Object.fromEntries(cols.map((c, i) => [c, cells[i]]));
@@ -197,7 +205,7 @@ app.get("/congestion", (_req, res) => {
   });
 });
 
-if (process.env.BUDU_PORT_NO_LISTEN !== "1") {
+if (!NO_LISTEN) {
   app.listen(PORT, () => {
     console.log(`budu-port: http://localhost:${PORT}  payTo=${PAY_TO}  facilitator=${FACILITATOR}  wave=${KMA_KEY ? "kma" : "sample"}`);
   });

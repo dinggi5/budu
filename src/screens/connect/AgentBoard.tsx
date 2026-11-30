@@ -90,6 +90,11 @@ export function AgentBoard({
     const h = setInterval(refresh, 3000);
     return () => clearInterval(h);
   }, [refresh]);
+  // 등록 상태(status)가 바뀌면 키 목록도 바로 — 안 그러면 막 등록한 AI 가 다음 3초 폴링까지 «키 없는 연결» 로 보였다.
+  const regSig = [status?.cli_registered, status?.cli_keyed, status?.codex_registered, status?.codex_keyed].join();
+  useEffect(() => {
+    refresh();
+  }, [regSig, refresh]);
 
   const view = (id: "claude-code" | "codex") => agents?.find((a) => a.id === id) ?? null;
   const reg = (id: "claude-code" | "codex") =>
@@ -477,7 +482,12 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
           )}
           {!m.usage_ok && (
             <p className="mt-3 text-sm text-[var(--color-danger)]">
-              {t("내역을 못 읽어 사용액을 셀 수 없어 이 AI 의 결제를 막고 있습니다. AI 예산을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
+              {m.usage_archive
+                ? t(
+                    `보관 파일(${m.usage_archive})에 깨진 줄이 있습니다. 그 줄을 고치거나 지우면 다시 셉니다 — 그때까지 이 AI 의 결제를 막습니다.`,
+                    `The history archive (${m.usage_archive}) has a damaged line. Fix or delete that line to count again — until then this AI's payments are blocked.`,
+                  )
+                : t("내역을 못 읽어 사용액을 셀 수 없어 이 AI 의 결제를 막고 있습니다. AI 예산을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
             </p>
           )}
           {m.expired && <p className="mt-3 text-sm text-[var(--color-danger)]">{t("기간이 끝났습니다 — 이 AI 의 결제는 지금 모두 막힙니다.", "It has expired — every payment from this AI is blocked now.")}</p>}

@@ -24,6 +24,8 @@ export type Scope = "all" | "nojob" | `job:${string}`;
 /** 결제 한 줄의 열쇠 — 서명(detail)이 결제마다 다르다. 차단·실패는 사유라 겹칠 수 있어 시각·금액·주소를 같이. */
 export function entryKey(e: HistoryEntry): string {
   // 상태는 넣지 않는다 — 보는 중에 «정산 대기» 가 «체인 확인» 으로 바뀌어도 상세가 닫히지 않게. detail 은 서명이라 정산 전후 같다.
+  // 고유 번호가 있으면 그것 — 같은 초·금액·받는 곳·사유인 두 기록(막힌 줄 등)이 한 줄처럼 같이 펼쳐지지 않게.
+  if (e.id) return e.id;
   return `${e.ts}|${e.amount}|${e.to}|${e.detail}`;
 }
 

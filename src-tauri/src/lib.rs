@@ -286,7 +286,6 @@ pub fn run() {
             settings::get_theme,
             settings::set_theme,
             connect::get_connect_status,
-            connect::get_connect_ready,
             connect::connect_claude_desktop,
             connect::connect_claude_code,
             connect::connect_codex,

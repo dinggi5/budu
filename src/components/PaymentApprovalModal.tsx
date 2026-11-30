@@ -19,6 +19,8 @@ function toBaseUnits(decimal: string, decimals: number): bigint | null {
   const s = decimal.trim();
   if (!/^\d+(\.\d+)?$/.test(s)) return null;
   const [whole, frac = ""] = s.split(".");
+  // 자릿수를 넘는 입력은 잘라 받지 않는다 — 잘리면 사람이 넣은 값과 백엔드에 가는 값이 달라진다.
+  if (frac.length > decimals) return null;
   const fracPadded = (frac + "0".repeat(decimals)).slice(0, decimals);
   try {
     return BigInt(whole + fracPadded);
@@ -172,7 +174,9 @@ export function PaymentApprovalModal({
             v &&
             v.job === job &&
             (!request.chain_id || v.chain_id === request.chain_id) &&
-            (!request.from || v.from.trim() === request.from.trim())
+            (!request.from || v.from.trim() === request.from.trim()) &&
+            // 예산은 연 AI 의 키에 묶인다(job.rs) — 다른 AI 의 예산을 «열린 같은 예산» 으로 보면 남의 사용액을 기준으로 보낸다.
+            (v.agent_key ?? null) === (request.agent?.pubkey ?? null)
               ? v
               : null;
           // 남은 시간(secs_left)은 매초 줄어 비교에서 뺀다 — 넣으면 매초 새 객체라 시트 전체가 다시 그려졌다.
@@ -189,7 +193,7 @@ export function PaymentApprovalModal({
       live = false;
       clearInterval(h);
     };
-  }, [job, request.chain_id, request.from]);
+  }, [job, request.chain_id, request.from, request.agent?.pubkey]);
   // 🔴 같은 작업에 다시 «이 작업 전체» 를 고르면 예산은 **총액으로 덮어써진다**(job.rs — 이미 쓴 돈은 그대로 남는다).
   // 그래서 이미 쓴 돈 + 이 결제가 최소이고, 기본값도 «지금 예산과 그 최소 중 큰 쪽» — 0.18 을 쓴 뒤 0.20 기본값으로 승인해
   // 남는 예산이 0.02 가 되는 일을 막는다.

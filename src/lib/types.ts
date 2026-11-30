@@ -52,20 +52,6 @@ export type Settings = {
   auto_learn_trusted: boolean;
 };
 
-/** 백엔드가 찾은 업데이트. 사람이 설치를 누르기 전에 보는 값 = 판단 근거 전부. */
-export type UpdateInfo = {
-  version: string;
-  current_version: string;
-  notes: string | null;
-  date: string | null;
-};
-
-/** `update://progress` 이벤트 payload. total 은 서버가 크기를 안 알려주면 null. */
-export type UpdateProgress = {
-  downloaded: number;
-  total: number | null;
-};
-
 /** 자율 결제 세션 상태 (메모리의 잠금 해제 키). */
 export type SessionStatus = {
   unlocked: boolean;
@@ -101,6 +87,8 @@ export type HistoryEntry = {
   mandate?: string;
   /** 에이전트 키가 서명한 조달 영수증(출처·시각·응답 해시). */
   receipt?: SignedNote;
+  /** 기록마다 고유한 번호. 옛 기록은 없음. */
+  id?: string;
 };
 
 /** 키가 서명한 문서 한 장 — 원문 JSON 그대로 + 서명자 + 서명(Solana offchain message v0). */
@@ -122,6 +110,8 @@ export type MandateView = {
   stale: boolean;
   /** 사용액을 셌다. false 면 내역을 못 읽어 막는 중. */
   usage_ok: boolean;
+  /** 보관 파일의 깨진 줄 때문에 못 셌으면 그 파일 경로(빈 값 = 그 이유 아님). */
+  usage_archive?: string;
 };
 
 /** AI 한 곳 — 에이전트 키·사이드카 하트비트·위임장·최근 결제. */
@@ -158,6 +148,8 @@ export type JobView = {
   chain_id: number;
   /** 예산을 연 계정 주소. */
   from: string;
+  /** 예산을 연 요청의 에이전트 공개키. null = 키 없는 연결이 연 예산. */
+  agent_key: string | null;
 };
 
 /** 대조 결과 하나 — 판정이 아니라 비교의 결과다.
@@ -184,6 +176,10 @@ export type PaymentRequest = {
   svm?: SvmTerms;
   /** 작업 이름표 — 있으면 승인 창이 «이 작업 전체를 N USDC 까지» 를 고르게 한다. */
   job?: string;
+  /** 사이드카가 기다리는 동안 켜 두는 표시(돈과 무관, 서명에서 빠진다). */
+  lease?: boolean;
+  /** 에이전트 키 서명 — 키 없는 연결·옛 요청은 없음. 판정(등록됨·틀림)은 백엔드가 한다. */
+  agent?: { id: string; pubkey: string; sig: string } | null;
 };
 
 /** MCP 가 402 에서 고른 솔라나 exact 조건 — 백엔드 `policy::SvmTerms` 와 같은 모양. */
