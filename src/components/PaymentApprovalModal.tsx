@@ -332,7 +332,7 @@ export function PaymentApprovalModal({
                   <>
                     <span className="text-[var(--color-ink-900)] dark:text-[#E8E5DD]">{agentName(who.id)}</span>
                     <span className="ml-2 font-mono text-sm text-[var(--color-ink-500)]">{t(`키 …${who.key_tail}`, `key …${who.key_tail}`)}</span>
-                    {who.mandate && <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· 위임장 안", "· within mandate")}</span>}
+                    {who.mandate && <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· AI 예산 안", "· within mandate")}</span>}
                   </>
                 ) : who.state === "unregistered" ? (
                   <span className="text-[var(--color-danger)]">
@@ -341,7 +341,7 @@ export function PaymentApprovalModal({
                 ) : who.state === "bad" ? (
                   <span className="text-[var(--color-danger)]">{t("서명이 맞지 않습니다 — 요청이 바뀌었습니다", "Signature doesn't match — the request was altered")}</span>
                 ) : (
-                  <span className="text-[var(--color-ink-500)]">{t("키 없는 연결 — 자동 결제·위임장이 쓰이지 않습니다", "No agent key — autopay and mandates don't apply")}</span>
+                  <span className="text-[var(--color-ink-500)]">{t("키 없는 연결 — 자동 결제·AI 예산이 쓰이지 않습니다", "No agent key — autopay and mandates don't apply")}</span>
                 )}
               </dd>
             </>

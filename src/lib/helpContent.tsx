@@ -186,7 +186,7 @@ export const HELP_SECTIONS: HelpSection[] = [
   },
   {
     id: "agents",
-    title: t("AI 키와 위임장은 뭔가요?", "What are AI keys and mandates?"),
+    title: t("AI 키와 AI 예산은 뭔가요?", "What are AI keys and mandates?"),
     // 사용자가 준 문장 그대로(개발 17). 사실 문제가 보이면 고치지 말고 묻는다.
     body: t(
       <div className="space-y-2">
@@ -196,8 +196,8 @@ export const HELP_SECTIONS: HelpSection[] = [
           요청은 키를 재등록할 때까지 매 결제마다 승인을 받습니다.
         </p>
         <p>
-          <b className={em}>위임장</b> — AI마다 쓸 수 있는 예산을 정해 두는 문서입니다. 예산·하루 한도·허용 판매자·기간을 정하고 지갑
-          비밀번호로 서명합니다. 위임장을 넘어선 결제는 자동으로 막습니다. 위임장이 없는 AI는 지갑 한도 내에서만 결제 가능합니다.
+          <b className={em}>AI 예산</b> — AI마다 쓸 수 있는 예산을 정해 두는 문서입니다. 예산·하루 한도·허용 판매자·기간을 정하고 지갑
+          비밀번호로 서명합니다. AI 예산을 넘어선 결제는 자동으로 막습니다. AI 예산이 없는 AI는 지갑 한도 내에서만 결제 가능합니다.
         </p>
       </div>,
       <div className="space-y-2">

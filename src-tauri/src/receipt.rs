@@ -69,7 +69,7 @@ fn receipt_csv(job: &str, entries: &[HistoryEntry], network: &str, explorer_suff
         ts!("네트워크", "Network"),
         ts!("비고", "Note"),
         ts!("AI", "AI"),
-        ts!("위임장", "Mandate"),
+        ts!("AI 예산", "Mandate"),
         ts!("응답 해시(SHA-256)", "Response hash (SHA-256)"),
         ts!("조달 영수증(서명)", "Procurement receipt (signed)"),
     ];

@@ -420,7 +420,7 @@ export function WalletScreen({
         }
       } catch (e) {
         // 위임장 밖 — 백엔드가 기록·알림하고 요청을 끝냈다. 창을 띄우지 않는다.
-        if (/^\[(위임장 밖|Outside mandate)\]/.test(String(e))) {
+        if (/^\[(AI 예산 밖|Outside mandate)\]/.test(String(e))) {
           if (active) {
             setPending(null);
             loadHistory();

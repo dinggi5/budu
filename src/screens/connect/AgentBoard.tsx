@@ -110,7 +110,7 @@ export function AgentBoard({
     if (d === "bad") return t("다시 등록 필요", "Re-register");
     if (d === "off") return t("꺼짐", "Off");
     const state = d === "live" ? t("쓰는 중", "In use") : t("연결됨", "Connected");
-    return m && !m.expired ? t(`${state} · 위임장`, `${state} · mandate`) : state;
+    return m && !m.expired ? t(`${state} · AI 예산`, `${state} · mandate`) : state;
   };
 
   const library = (
@@ -183,7 +183,7 @@ export function AgentBoard({
             <PageTitle
               title={t("기타 AI", "Other AIs")}
               sub={t(
-                "MCP 를 지원하는 프로그램(Cursor 등)에 아래 경로를 서버로 등록합니다. 에이전트 키가 없으니 결제는 늘 승인 창으로 가고, 자동 결제와 위임장은 쓰이지 않습니다.",
+                "MCP 를 지원하는 프로그램(Cursor 등)에 아래 경로를 서버로 등록합니다. 에이전트 키가 없으니 결제는 늘 승인 창으로 가고, 자동 결제와 AI 예산은 쓰이지 않습니다.",
                 "Register this path as a server in any MCP app (Cursor etc.). Without an agent key every payment goes to the approval window; autopay and mandates don't apply.",
               )}
             />
@@ -274,7 +274,7 @@ function AgentDetail({
     ? t("등록이 다른 경로(옛 설치 등)를 가리킵니다. 다시 등록 버튼을 눌러야 합니다.", "The entry points somewhere else (an older install). Press Re-register.")
     : keyless
       ? t(
-          "에이전트 키 없이 등록된 옛 연결입니다. 이 AI 의 결제는 늘 승인 창으로 가고 위임장이 쓰이지 않습니다 — 다시 등록하십시오.",
+          "에이전트 키 없이 등록된 옛 연결입니다. 이 AI 의 결제는 늘 승인 창으로 가고 AI 예산이 쓰이지 않습니다 — 다시 등록하십시오.",
           "An older registration without an agent key. Its payments always go to the approval window and no mandate applies — register again.",
         )
       : reg.on
@@ -291,7 +291,7 @@ function AgentDetail({
       <PageTitle title={name} />
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         <Tag tone={tone}>{label}</Tag>
-        {blocked > 0 && <Tag tone="bad">{t(`위임장 밖이라 막음 ${blocked}`, `Blocked outside mandate ${blocked}`)}</Tag>}
+        {blocked > 0 && <Tag tone="bad">{t(`AI 예산 밖이라 막음 ${blocked}`, `Blocked outside mandate ${blocked}`)}</Tag>}
       </div>
       <p className={cn("mt-3 text-md leading-relaxed max-w-[640px]", muted)}>{sub}</p>
 
@@ -419,10 +419,10 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
 
   return (
     <>
-      <Eyebrow className="mt-10 mb-1">{t("위임장", "Mandate")}</Eyebrow>
-      {view?.mandate_error && <p className="mb-3 text-sm text-[var(--color-danger)] break-words">{t(`위임장 파일을 못 읽어 이 AI 의 결제를 막고 있습니다 — ${view.mandate_error}`, `The mandate file can't be read, so this AI's payments are blocked — ${view.mandate_error}`)}</p>}
+      <Eyebrow className="mt-10 mb-1">{t("AI 예산", "Mandate")}</Eyebrow>
+      {view?.mandate_error && <p className="mb-3 text-sm text-[var(--color-danger)] break-words">{t(`AI 예산 파일을 못 읽어 이 AI 의 결제를 막고 있습니다 — ${view.mandate_error}`, `The mandate file can't be read, so this AI's payments are blocked — ${view.mandate_error}`)}</p>}
       {!view?.registered ? (
-        <p className={cn("text-md leading-relaxed", muted)}>{t("먼저 AI를 연결하십시오. 위임장은 AI 에이전트 키 안에 묶여 부여됩니다.", "Connect the AI first. The mandate is given bound to the AI's agent key.")}</p>
+        <p className={cn("text-md leading-relaxed", muted)}>{t("먼저 AI를 연결하십시오. AI 예산은 AI 에이전트 키 안에 묶여 부여됩니다.", "Connect the AI first. The mandate is given bound to the AI's agent key.")}</p>
       ) : editing ? (
         <div className="max-w-[480px] space-y-4">
           {!ending && (
@@ -443,17 +443,17 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
           )}
           {ending && (
             <p className={cn("text-md leading-relaxed", inkSoft)}>
-              {t("위임장을 끝내면 이 AI 는 위임장 없이 지갑 한도만 받습니다. 끝낸 기록도 서명해 남깁니다.", "Ending it leaves this AI with only the wallet limits. The end is signed and kept too.")}
+              {t("AI 예산을 끝내면 이 AI 는 AI 예산 없이 지갑 한도만 받습니다. 끝낸 기록도 서명해 남깁니다.", "Ending it leaves this AI with only the wallet limits. The end is signed and kept too.")}
             </p>
           )}
-          <Field label={t("지갑 암호 — 위임장에 지갑 키로 서명합니다", "Wallet password — signs the mandate with the wallet key")}>
+          <Field label={t("지갑 암호 — AI 예산에 지갑 키로 서명합니다", "Wallet password — signs the mandate with the wallet key")}>
             <PwInput value={pw} onChange={setPw} placeholder={t("암호", "Password")} onEnter={() => void sign()} autoFocus />
           </Field>
           {err && <p className="text-sm text-[var(--color-danger)] break-words">{err}</p>}
           <div className="flex items-center gap-2">
             <GhostButton onClick={() => void sign()} disabled={busy}>
               {busy ? <Loader2 size={13} className="animate-spin" /> : null}
-              {ending ? t("끝내기 서명", "Sign the end") : t("위임장 서명", "Sign mandate")}
+              {ending ? t("끝내기 서명", "Sign the end") : t("AI 예산 서명", "Sign mandate")}
             </GhostButton>
             <button type="button" onClick={close} className={cn("h-9 px-3 text-md", muted)}>
               {t("취소", "Cancel")}
@@ -470,12 +470,12 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
           </div>
           {m.stale && (
             <p className="mt-3 text-sm text-[var(--color-danger)]">
-              {t("다시 등록해 키가 바뀌었습니다. 이 위임장은 예전 키에 묶여 있어 이 AI 의 결제를 모두 막고 있습니다 — «고치기» 로 다시 서명하십시오.", "The key changed when you re-registered. This mandate is bound to the old key, so every payment from this AI is blocked — use Edit to re-sign it.")}
+              {t("다시 등록해 키가 바뀌었습니다. 이 AI 예산은 예전 키에 묶여 있어 이 AI 의 결제를 모두 막고 있습니다 — «고치기» 로 다시 서명하십시오.", "The key changed when you re-registered. This mandate is bound to the old key, so every payment from this AI is blocked — use Edit to re-sign it.")}
             </p>
           )}
           {!m.usage_ok && (
             <p className="mt-3 text-sm text-[var(--color-danger)]">
-              {t("내역을 못 읽어 사용액을 셀 수 없어 이 AI 의 결제를 막고 있습니다. 위임장을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
+              {t("내역을 못 읽어 사용액을 셀 수 없어 이 AI 의 결제를 막고 있습니다. AI 예산을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
             </p>
           )}
           {m.expired && <p className="mt-3 text-sm text-[var(--color-danger)]">{t("기간이 끝났습니다 — 이 AI 의 결제는 지금 모두 막힙니다.", "It has expired — every payment from this AI is blocked now.")}</p>}
@@ -489,7 +489,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
             </ul>
           )}
           <p className={cn("mt-4 text-sm", faint)}>
-            {t(`${m.id} · ${day(m.issued_at)} 서명 · 고쳐도 쓴 돈은 이어서 셉니다 · 위임장 밖은 창 없이 막고 알립니다`, `${m.id} · signed ${day(m.issued_at)} · edits keep the amount spent · outside it, payments are blocked with a notice`)}
+            {t(`${m.id} · ${day(m.issued_at)} 서명 · 고쳐도 쓴 돈은 이어서 셉니다 · AI 예산 밖은 창 없이 막고 알립니다`, `${m.id} · signed ${day(m.issued_at)} · edits keep the amount spent · outside it, payments are blocked with a notice`)}
           </p>
           <div className="mt-4 flex items-center gap-2">
             <GhostButton onClick={open}>{t("고치기", "Edit")}</GhostButton>
@@ -507,12 +507,12 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
         <>
           <p className={cn("text-md leading-relaxed max-w-[640px]", muted)}>
             {t(
-              "위임장이 없습니다. 이 AI 는 지갑 한도만 받습니다. 위임장을 주면 예산·하루 한도·판매자·기간 밖의 결제를 창 없이 막고 알립니다.",
+              "AI 예산이 없습니다. 이 AI 는 지갑 한도만 받습니다. AI 예산을 주면 예산·하루 한도·판매자·기간 밖의 결제를 창 없이 막고 알립니다.",
               "No mandate. This AI gets only the wallet limits. With a mandate, payments outside its budget, daily limit, sellers or period are blocked with a notice.",
             )}
           </p>
           <div className="mt-4">
-            <GhostButton onClick={open}>{t("위임장 주기", "Give a mandate")}</GhostButton>
+            <GhostButton onClick={open}>{t("AI 예산 주기", "Give a mandate")}</GhostButton>
           </div>
         </>
       )}
@@ -549,7 +549,7 @@ function Revoke({ id, name, onChanged }: { id: "claude-code" | "codex"; name: st
         <>
           <p className={cn("text-md leading-relaxed max-w-[640px]", inkSoft)}>
             {t(
-              `${name} 의 에이전트 키를 지우시겠습니까? 이 AI 의 결제는 다음 요청부터 키 없는 연결로 승인 창에 가고, 위임장과 그 키로 연 프로젝트 예산이 더는 쓰이지 않습니다. 다시 등록하면 새 키를 만듭니다.`,
+              `${name} 의 에이전트 키를 지우시겠습니까? 이 AI 의 결제는 다음 요청부터 키 없는 연결로 승인 창에 가고, AI 예산과 그 키로 연 프로젝트 예산이 더는 쓰이지 않습니다. 다시 등록하면 새 키를 만듭니다.`,
               `Delete ${name}'s agent key? From the next request its payments go to the approval window as keyless, and its mandate and project budgets stop applying. Registering again makes a new key.`,
             )}
           </p>
