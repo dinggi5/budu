@@ -238,9 +238,11 @@ pub(crate) fn mandate_usage(ids: &[String], since: u64, today: u64) -> Result<(u
     let arch = crate::policy::history_archive_path(&hot);
     // 보관 파일의 깨진 줄 — 이 줄기와 관련 있어 보이면 막는다(그 줄이 이 위임장으로 나간 결제였을 수 있다).
     // 관련 없어 보이면 건너뛴다: 한 줄 깨졌다고 모든 AI 예산을 멈추지 않는다. 판정 근거가 남지 않을 만큼 잘린 줄은 알 길이 없다.
-    let mut damaged = false;
+    let mut damaged: Vec<String> = Vec::new();
     let mut note = |line: &str| {
-        damaged |= damage_touches(line, ids);
+        if damage_touches(line, ids) {
+            damaged.push(line.to_string());
+        }
         false
     };
     // 보관 파일 끝(256KB)이 줄기 첫 판 시각보다 옛 기록까지 닿으면 그걸로 충분하고, 아니면 보관 파일 전체를 읽는다
@@ -249,18 +251,34 @@ pub(crate) fn mandate_usage(ids: &[String], since: u64, today: u64) -> Result<(u
     if whole || tail.first().is_some_and(|e| e.ts < since) {
         list.extend(tail);
     } else {
-        damaged = false; // 끝부분에서 본 줄은 아래 전체 읽기에서 다시 본다
+        damaged.clear(); // 끝부분에서 본 줄은 아래 전체 읽기에서 다시 본다
         for (raw, e) in read_archive_rows(&arch).map_err(|_| UsageError::Unreadable)? {
             match e {
                 Some(e) => list.push(e),
-                None => damaged |= damage_touches(&String::from_utf8_lossy(&raw), ids),
+                None => {
+                    let line = String::from_utf8_lossy(&raw);
+                    if damage_touches(&line, ids) {
+                        damaged.push(line.into_owned());
+                    }
+                }
             }
         }
     }
-    if damaged {
+    // 덧붙이다 죽은 반쪽 줄은 다음 덧붙이기가 온전한 줄로 다시 적는다(`append_archive`) — 그 서명이 온전한 줄에 있으면 봐준다.
+    // 서명(detail)은 직렬화에서 위임장 칸보다 앞이라, 위임장 칸이 보이는 반쪽 줄엔 서명이 통째로 들어 있다.
+    let recorded = |sig: &str| list.iter().any(|e| e.detail == sig);
+    if damaged.iter().any(|l| !damaged_detail(l).is_some_and(&recorded)) {
         return Err(UsageError::ArchiveDamaged(arch));
     }
     Ok(sum_mandate(&list, ids, today))
+}
+
+/// 깨진 줄에서 서명(detail) 값 — 닫는 따옴표까지 온전할 때만.
+fn damaged_detail(line: &str) -> Option<&str> {
+    let i = line.find("\"detail\":\"")? + "\"detail\":\"".len();
+    let rest = &line[i..];
+    let v = &rest[..rest.find('"')?];
+    (!v.is_empty() && !v.contains('\\')).then_some(v)
 }
 
 /// 깨진 보관 줄이 이 위임장 줄기와 관련 있어 보이나 — 줄기의 판 id 가 들어 있거나, 위임장 칸이 비어 있지 않다(다른 판이라도 닫힌 쪽).
