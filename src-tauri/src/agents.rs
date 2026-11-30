@@ -133,7 +133,9 @@ pub(crate) fn verdict(req: &PaymentRequest) -> Verdict {
 
 pub(crate) fn verdict_with(req: &PaymentRequest, reg: &a::Registry) -> Verdict {
     let Some(sig) = &req.agent else { return Verdict::Keyless };
-    if !a::verify_request(&req.agent_fields(), sig) {
+    // 키로 서명한 요청은 계정을 늘 각인한다(1.1 사이드카 `payment.rs`). 계정 없는 서명 요청은 만든 것이라 틀린 서명으로 친다 —
+    // 그대로 두면 `who` 가 빈 계정으로 위임장을 찾다 «위임장 없음» 이 되어, 계정 0 의 AI 예산을 건너뛰고 자율 결제·프로젝트 예산을 탔다.
+    if req.from.trim().is_empty() || !a::verify_request(&req.agent_fields(), sig) {
         return Verdict::BadSig;
     }
     if a::agent_id_ok(&sig.id) && reg.key_of(&sig.id) == Some(sig.pubkey.as_str()) {
@@ -324,14 +326,27 @@ pub(crate) fn check(c: &Current, to: &str, amount_units: u64) -> Result<(), Stri
         )
         .into());
     }
-    let usage = crate::history::mandate_usage(&c.ids, c.since, today()).map_err(|_| {
-        ts!(
+    let usage = crate::history::mandate_usage(&c.ids, c.since, today()).map_err(|e| usage_reason(&e))?;
+    check_at(&c.body, to, amount_units, now_secs(), usage)
+}
+
+/// 사용액을 못 센 이유 — AI 에게 가는 거절(«[AI 예산 밖] …» 뒤). 화면 문장은 AgentBoard 가 같은 뜻으로 쓴다.
+fn usage_reason(e: &crate::history::UsageError) -> String {
+    match e {
+        crate::history::UsageError::Unreadable => ts!(
             "내역을 못 읽어 AI 예산 사용액을 셀 수 없습니다(AI 예산을 끝내고 새로 주면 다시 셉니다)",
             "the history couldn't be read, so the mandate's spending can't be counted (end it and give a new one to start over)"
         )
-        .to_string()
-    })?;
-    check_at(&c.body, to, amount_units, now_secs(), usage)
+        .to_string(),
+        // 끝내고 새로 줘도 같은 보관 파일을 다시 읽어 또 막힌다 — 고칠 길은 그 줄뿐이다.
+        crate::history::UsageError::ArchiveDamaged(path) => {
+            let path = path.display();
+            tf!(
+                "보관 파일({path})에 깨진 줄이 있습니다 — 그 줄을 고치거나 지우면 AI 예산 사용액을 다시 셉니다",
+                "the history archive ({path}) has a damaged line — fix or delete that line to count the mandate's spending again"
+            )
+        }
+    }
 }
 
 fn check_at(m: &MandateBody, to: &str, amount: u64, now: u64, (used, used_today): (u64, u64)) -> Result<(), String> {
@@ -564,6 +579,8 @@ pub(crate) struct MandateView {
     stale: bool,
     /// 사용액을 셌다. false 면 내역을 못 읽어 막는 중.
     usage_ok: bool,
+    /// 보관 파일의 깨진 줄 때문에 못 셌으면 그 파일 경로(빈 값 = 그 이유 아님). 화면이 «그 줄을 고치거나 지우기» 를 보인다.
+    usage_archive: String,
 }
 
 #[derive(Serialize)]
@@ -604,7 +621,11 @@ fn view(id: &str, reg: &a::Registry, chain_id: u64, from: &str) -> AgentView {
     };
     let mandate = cur.map(|c| {
         let usage = crate::history::mandate_usage(&c.ids, c.since, today());
-        let (used, used_today) = usage.unwrap_or((0, 0));
+        let usage_archive = match &usage {
+            Err(crate::history::UsageError::ArchiveDamaged(p)) => p.display().to_string(),
+            _ => String::new(),
+        };
+        let (used, used_today) = usage.as_ref().copied().unwrap_or((0, 0));
         let (note, m) = (c.note, c.body);
         MandateView {
             id: m.id.clone(),
@@ -619,6 +640,7 @@ fn view(id: &str, reg: &a::Registry, chain_id: u64, from: &str) -> AgentView {
             note,
             stale: c.stale,
             usage_ok: usage.is_ok(),
+            usage_archive,
         }
     });
     AgentView {
@@ -812,6 +834,7 @@ mod tests {
         let k = SigningKey::from_bytes(&[9; 32]);
         let pk = bs58::encode(k.verifying_key().to_bytes()).into_string();
         let mut req = crate::ipc::tests::req_created(1);
+        req.from = "ME".into();
         assert_eq!(verdict_with(&req, &a::Registry::default()), Verdict::Keyless);
         let sig = k.sign(&a::request_signing_bytes(&req.agent_fields()).unwrap());
         req.agent = Some(a::AgentSig { id: "claude-code".into(), pubkey: pk.clone(), sig: bs58::encode(sig.to_bytes()).into_string() });
@@ -822,7 +845,15 @@ mod tests {
         let reg_codex = a::Registry { agents: vec![a::RegEntry { id: "codex".into(), pubkey: pk.clone(), registered_at: 0 }] };
         assert!(matches!(verdict_with(&req, &reg_codex), Verdict::Unregistered { .. }));
         // 서명 뒤에 금액을 바꾸면 틀린 서명
-        req.amount = "9.99".into();
-        assert_eq!(verdict_with(&req, &reg), Verdict::BadSig);
+        let mut tampered = req.clone();
+        tampered.amount = "9.99".into();
+        assert_eq!(verdict_with(&tampered, &reg), Verdict::BadSig);
+        // 계정 칸을 비운 채 서명한 요청 — 서명 자체는 맞아도 막는다(계정 0 의 AI 예산을 건너뛰는 길).
+        let mut blank = req.clone();
+        blank.from = String::new();
+        let sig = k.sign(&a::request_signing_bytes(&blank.agent_fields()).unwrap());
+        blank.agent = Some(a::AgentSig { id: "claude-code".into(), pubkey: pk.clone(), sig: bs58::encode(sig.to_bytes()).into_string() });
+        assert!(a::verify_request(&blank.agent_fields(), blank.agent.as_ref().unwrap()), "서명은 맞다");
+        assert_eq!(verdict_with(&blank, &reg), Verdict::BadSig);
     }
 }

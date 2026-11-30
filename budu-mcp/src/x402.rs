@@ -111,11 +111,6 @@ pub fn parse_required(header: Option<&str>, body: &str) -> Result<PaymentRequire
     Ok(PaymentRequired { raw, version })
 }
 
-/// accepts[] 중 우리가 처리할 수 있는 요구를 고른다(활성 클러스터 기준).
-pub fn pick_requirement(pr: &PaymentRequired) -> Result<Requirement, String> {
-    pick_requirement_for(pr, &active_chain())
-}
-
 
 /// 서버가 준 짧은 칸을 사람·AI 에게 보일 만큼만 — 제어문자·방향/서식 문자를 빼고 64자에서 자른다.
 fn clip(s: &str) -> String {

@@ -895,3 +895,16 @@ fn mandate_usage_sums_the_whole_chain_once() {
     let ids = vec!["a".to_string(), "b".to_string()];
     assert_eq!(sum_mandate(&list, &ids, 6), (300_000, 200_000));
 }
+
+/// 보관 파일의 깨진 줄 — 이 위임장 줄기와 관련 있어 보일 때만 사용액 세기를 막는다.
+#[test]
+fn archive_damage_blocks_only_when_it_touches_the_mandate() {
+    let ids = vec!["m-abc".to_string(), "m-def".to_string()];
+    assert!(damage_touches(r#"{"ts":1,"mandate":"m-def","amou"#, &ids), "줄기의 판 id 가 들어 있다");
+    assert!(damage_touches(r#"{"ts":1,"agent":"codex","mandate":"m-zzz","amou"#, &ids), "다른 판이라도 위임장 칸이 차 있으면 닫힌 쪽");
+    assert!(damage_touches(r#"{"ts":1, "mandate" : "m-zzz""#, &ids), "띄어 쓴 칸도 본다");
+    assert!(!damage_touches(r#"{"ts":1,"mandate":"","amou"#, &ids), "빈 위임장 칸 = 위임장 없는 결제");
+    assert!(!damage_touches(r#"{"ts":1,"token":"USDC","amou"#, &ids), "위임장 칸이 없다");
+    assert!(!damage_touches("garbage", &ids));
+    assert!(!damage_touches("anything", &[String::new()]), "빈 id 는 아무 줄에나 맞지 않는다");
+}

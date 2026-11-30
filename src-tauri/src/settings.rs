@@ -452,11 +452,8 @@ pub(crate) fn settings_file_broken() -> bool {
 pub(crate) fn set_lang(app: tauri::AppHandle, lang: String) -> Result<(), String> {
     let parsed = crate::i18n::parse(&lang);
     let mut s = read_settings_for_update().ok_or_else(|| {
-        crate::i18n::ts!(
-            ts!(
-                "설정 파일을 읽지 못해서 저장하지 않았습니다",
-                "Couldn't read the settings file, so nothing was saved."
-            ),
+        ts!(
+            "설정 파일을 읽지 못해서 저장하지 않았습니다",
             "Couldn't read the settings file, so nothing was saved."
         )
         .to_string()

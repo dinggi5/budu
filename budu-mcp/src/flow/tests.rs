@@ -405,3 +405,14 @@ fn payment_state_table() {
         assert_eq!(o.to_json()["paid"], *want != PAYMENT_NONE);
     }
 }
+
+/// 판매자 설명을 기본 메모로 쓸 때는 잘라 쓴다 — 판매자가 쓴 글의 길이를 믿지 않는다.
+#[test]
+fn seller_description_memo_is_clipped() {
+    assert_eq!(clip_seller_memo("  파고 1회  "), "파고 1회");
+    let long = "가".repeat(SELLER_MEMO_CHARS + 50);
+    let c = clip_seller_memo(&long);
+    assert_eq!(c.chars().count(), SELLER_MEMO_CHARS + 1);
+    assert!(c.ends_with('…'));
+    assert_eq!(clip_seller_memo(&"a".repeat(SELLER_MEMO_CHARS)).chars().count(), SELLER_MEMO_CHARS);
+}

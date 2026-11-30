@@ -687,12 +687,6 @@ pub fn attempt_path(dir: &Path, id: &str) -> Option<PathBuf> {
     attempt_id_ok(id).then(|| dir.join(APPROVALS_DIR).join(format!("{id}.json")))
 }
 
-/// MCP 가 쓰는 증거 재료 경로. (GUI 는 안 쓴다 — 디렉터리째 청소만 한다.)
-#[allow(dead_code)]
-pub fn proof_path(dir: &Path, id: &str) -> Option<PathBuf> {
-    attempt_id_ok(id).then(|| dir.join(APPROVALS_DIR).join(format!("{id}.proof.json")))
-}
-
 /// GUI 의 승인 처리 기록 1건 — `PaymentResult`(결과 파일)와 같은 필드를 싣는다. 결과 파일은 **한 칸뿐**이라
 /// 요청이 사라지면 GUI 가 결과를 안 쓴다(남의 결과를 덮지 않으려고). 이 기록은 id 마다 따로라
 /// 그 제약이 없다 — MCP 는 시간 초과 뒤에도 여기서 결말을 읽는다.
@@ -1266,10 +1260,6 @@ mod tests {
         assert_eq!(
             attempt_path(d, "1789").unwrap(),
             PathBuf::from("/h/.budu/approvals/1789.json")
-        );
-        assert_eq!(
-            proof_path(d, "1789").unwrap(),
-            PathBuf::from("/h/.budu/approvals/1789.proof.json")
         );
         for bad in ["", "../x", "a/b", "1.json", &"9".repeat(65)] {
             assert!(attempt_path(d, bad).is_none(), "{bad}");

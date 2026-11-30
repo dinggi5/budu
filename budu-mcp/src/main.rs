@@ -404,7 +404,7 @@ mod tests {
         assert_optional_is_plain::<HistoryArgs>("get_history", &["limit"]);
         assert_optional_is_plain::<X402Args>(
             "x402_fetch",
-            &["method", "headers", "body", "memo"],
+            &["method", "headers", "body", "memo", "job"],
         );
     }
 

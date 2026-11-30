@@ -604,24 +604,6 @@ fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), ConnectError> {
     })
 }
 
-/// 배지의 「준비됨」 — Claude 를 켜면 **이 앱으로** 붙는 등록이 하나라도 있는가.
-///
-/// 배지가 하트비트(MCP 가 지금 떠 있나)만 보던 시절엔 등록이 멀쩡해도 Claude 를 안 켠 동안 내내
-/// 「AI 연결 안 됨」이었다 — 사용자가 매일 「연결」을 다시 눌러야 했다. MCP 엔 상주 연결이 없으니
-/// 「연결돼 있다」의 정직한 뜻은 「켜면 붙는다」다.
-///   · Claude Code: 사용자 범위 등록이 **이 빌드의** budu-mcp 를 가리킨다(다른 경로면 아니다 — 옛 설치일 수 있다).
-///   · Claude 데스크톱: budu 확장이 깔려 있고 꺼 두지 않았다. 확장 런처는 설치된 Budu 를 스스로 찾는다.
-/// 전부 로컬 파일 읽기다(mdfind 같은 느린 감지는 안 탄다) — 배지가 몇 초마다 묻는다.
-#[tauri::command]
-pub(crate) fn get_connect_ready() -> bool {
-    let ours = registerable_mcp_path().0;
-    let is_ours = |cmd: Option<String>| match (cmd, &ours) {
-        (Some(cmd), Some(ours)) => std::path::Path::new(&cmd) == ours,
-        _ => false,
-    };
-    is_ours(registered_cli_command()) || is_ours(registered_codex_command()) || (desktop_ext_installed() && !desktop_ext_disabled())
-}
-
 // ── Codex ──────────────────────────────────────────────────────────────────────────────
 //
 // Claude Code 와 같은 방식: codex CLI 를 찾아 `codex mcp remove budu` → `codex mcp add budu --env BUDU_AGENT=codex -- <budu-mcp>` 를 대신 돌린다.

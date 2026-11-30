@@ -108,19 +108,6 @@ export function WalletScreen({
   const [pending, setPending] = useState<PaymentRequest | null>(null);
   // AI(MCP 클라이언트)가 지금 이 지갑에 연결돼 있는지 — 메인 화면 배지용.
   const [agent, setAgent] = useState<AgentStatus>({ connected: false, client: "" });
-  // 「준비됨」 — Claude 를 켜면 이 앱으로 붙는 등록이 있는가. null = 아직 모름.
-  // 하트비트(1초)와 따로 5초마다 — 설정 파일 읽기라 싸지만 매초 볼 만큼 자주 바뀌지 않는다.
-  const [ready, setReady] = useState<boolean | null>(null);
-  const loadReady = useCallback(() => {
-    invoke<boolean>("get_connect_ready")
-      .then(setReady)
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
-    loadReady();
-    const h = setInterval(loadReady, 5000);
-    return () => clearInterval(h);
-  }, [loadReady]);
   // 자율 결제 세션 상태(메모리의 잠금 해제 키). 잠금 해제 시 한도 이하는 비번 없이 자동 승인.
   const [session, setSession] = useState<SessionStatus>({ unlocked: false, remaining_secs: 0, auto_limit: "0" });
   // 사람이 연 작업 예산 — 1초 폴링.
@@ -353,29 +340,25 @@ export function WalletScreen({
           if (active && seq === jobSeq.current)
             setJobView((prev) =>
               prev && v && prev.job === v.job && prev.spent === v.spent && prev.budget === v.budget &&
-              prev.chain_id === v.chain_id && prev.from === v.from && prev.seller_addrs.join() === v.seller_addrs.join()
+              prev.chain_id === v.chain_id && prev.from === v.from && prev.agent_key === v.agent_key &&
+              prev.seller_addrs.join() === v.seller_addrs.join()
                 ? prev
                 : v,
             );
         })
         .catch(() => {});
       // 체인 확인이 내역을 바꿨으면(정산 확인·만료·한도 환불) 내역·한도·잔액을 다시 읽는다.
+      // 두 표식은 **가져가면 사라진다** — 두 창이 같이 묻다 한쪽이 가져가면 다른 창은 모른다. 그래서 가져간 창이
+      // 모든 창(자기 포함)에 알리고, 다시 읽기는 useSync 가 한다. 이 창이 막 언마운트됐어도 알림은 보낸다.
       invoke<boolean>("take_chain_updates")
         .then((changed) => {
-          if (active && changed) {
-            loadHistory();
-            loadLimits();
-            void refreshBalances();
-          }
+          if (changed) notifySync();
         })
         .catch(() => {});
-      // x402 정산 결과(MCP가 기록)를 내역에 반영. 반영됐으면 내역·잔액 새로고침.
+      // x402 정산 결과(MCP가 기록)를 내역에 반영.
       invoke<number>("apply_x402_settlements")
         .then((n) => {
-          if (active && n > 0) {
-            loadHistory();
-            void refreshBalances();
-          }
+          if (n > 0) notifySync();
         })
         .catch(() => {});
 
@@ -544,7 +527,6 @@ export function WalletScreen({
       loadLimits();
       notifySync();
     }
-    if (showConnect && p !== "connect") loadReady();
     setShowBackup(p === "backup");
     setShowSettings(p === "settings");
     setShowHelp(p === "help");
@@ -721,20 +703,13 @@ export function WalletScreen({
 
   // 도움말 화면.
   if (showHelp) {
-    return withModal(framed(<HelpScreen onClose={() => setShowHelp(false)} />));
+    return withModal(framed(<HelpScreen />));
   }
 
   // AI 연결 화면 — 연결 배지가 진입점.
   if (showConnect) {
     return withModal(framed(
-      <ConnectScreen
-        agent={agent}
-        ready={ready}
-        onClose={() => {
-          setShowConnect(false);
-          loadReady();
-        }}
-      />),
+      <ConnectScreen />),
 
     );
   }

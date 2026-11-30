@@ -12,19 +12,6 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { Tone } from "@/lib/ledger";
 
-/** 창 폭 조건 — 단을 접고 펼 때. 팝오버(420)는 늘 false 쪽. */
-export function useMedia(query: string): boolean {
-  const [on, setOn] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const f = () => setOn(mq.matches);
-    f();
-    mq.addEventListener("change", f);
-    return () => mq.removeEventListener("change", f);
-  }, [query]);
-  return on;
-}
-
 /** 요소의 실제 폭 — 창 폭이 아니라 레일·오른쪽 패널을 뺀 자리로 단을 접고 편다(패널을 열면 창 폭 기준이 거짓이 된다). */
 export function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
   // 콜백 ref — 이른 return 으로 요소가 나중에 생기거나 바뀌어도 다시 잰다. 그리기 전에 재서 첫 프레임이 튀지 않게.
@@ -127,7 +114,7 @@ export function Tag({ tone, children, className }: { tone: Tone | "accent"; chil
       className={cn(
         "inline-flex items-center gap-1 h-5 px-1.5 rounded-[6px] text-sm font-medium whitespace-nowrap",
         tone === "ok" && "text-[var(--color-ok)] bg-[var(--color-ok-tint)]",
-        tone === "bad" && "text-[var(--color-danger)] bg-[var(--color-danger-tint)]0/10",
+        tone === "bad" && "text-[var(--color-danger)] bg-[var(--color-danger-tint)]",
         tone === "idle" && "text-[var(--color-ink-500)] bg-[var(--color-ivory-300)]/60 dark:bg-[var(--color-night-600)] dark:text-[#B5AFA2]",
         tone === "accent" && "text-[var(--color-ok)] bg-[var(--color-ok-tint)] dark:bg-[var(--color-ok)]/15",
         className,
