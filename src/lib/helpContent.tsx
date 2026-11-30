@@ -196,7 +196,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           요청은 키를 재등록할 때까지 매 결제마다 승인을 받습니다.
         </p>
         <p>
-          <b className={em}>AI 예산</b> — AI마다 쓸 수 있는 예산을 정해 두는 문서입니다. 예산·하루 한도·허용 판매자·기간을 정하고 지갑
+          <b className={em}>AI 예산</b> — AI마다 쓸 수 있는 예산을 정해 두는 설정입니다. 예산·하루 한도·허용 판매자·기간을 정하고 지갑
           비밀번호로 서명합니다. AI 예산을 넘어선 결제는 자동으로 막습니다. AI 예산이 없는 AI는 지갑 한도 내에서만 결제 가능합니다.
         </p>
       </div>,
@@ -207,7 +207,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           with the wallet key. Press «Revoke key» and that AI's requests need approval on every payment until the key is registered again.
         </p>
         <p>
-          <b className={em}>Mandate</b> — a document that sets what each AI may spend: a budget, a daily limit, allowed sellers and a
+          <b className={em}>Mandate</b> — a setting for what each AI may spend: a budget, a daily limit, allowed sellers and a
           period, signed with your wallet password. Payments beyond the mandate are blocked automatically. An AI without a mandate can pay
           only within the wallet limits.
         </p>
