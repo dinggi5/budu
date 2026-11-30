@@ -148,6 +148,7 @@ export function AgentBoard({
 
   let head: React.ReactNode;
   let rows: HistoryEntry[] | null = null;
+  let footer: React.ReactNode = null;
   if (pick === "claude-code" || pick === "codex") {
     const v = view(pick);
     rows = agents == null ? null : (v?.recent ?? []);
@@ -169,6 +170,8 @@ export function AgentBoard({
         <Eyebrow className="mt-10">{t("이 AI 의 최근 결제", "Recent payments by this AI")}</Eyebrow>
       </>
     );
+    // 키 회수는 되돌리기 어려운 일이라 맨 밑에 둔다(최근 결제 아래).
+    if (v?.registered) footer = <Revoke id={pick} name={pick === "claude-code" ? "Claude Code" : "Codex"} onChanged={refresh} />;
   } else {
     head = (
       <>
@@ -202,7 +205,7 @@ export function AgentBoard({
           <div className="mx-auto max-w-[760px]">{head}</div>
         </section>
       ) : (
-        <PaymentList key={pick} head={head} entries={rows} />
+        <PaymentList key={pick} head={head} entries={rows} footer={footer} />
       )}
     </div>
   );
@@ -337,7 +340,6 @@ function AgentDetail({
 
       <Mandate id={id} view={view} onChanged={onChanged} />
 
-      {view?.registered && <Revoke id={id} name={name} onChanged={onChanged} />}
       {msg && <p className={cn("mt-3 text-sm", msg.ok ? muted : "text-[var(--color-danger)]")}>{msg.text}</p>}
 
       <Eyebrow className="mt-10 mb-1">{t("이 AI 가 쓰는 도구", "Tools this AI uses")}</Eyebrow>
@@ -507,8 +509,8 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
         <>
           <p className={cn("text-md leading-relaxed max-w-[640px]", muted)}>
             {t(
-              "AI 예산이 없습니다. 이 AI 는 지갑 한도만 받습니다. AI 예산을 주면 예산·하루 한도·판매자·기간 밖의 결제를 창 없이 막고 알립니다.",
-              "No mandate. This AI gets only the wallet limits. With a mandate, payments outside its budget, daily limit, sellers or period are blocked with a notice.",
+              "AI 예산이 없습니다. 필요에 따라 예산을 설정하십시오.",
+              "No mandate. Set a budget if you need one.",
             )}
           </p>
           <div className="mt-4">
