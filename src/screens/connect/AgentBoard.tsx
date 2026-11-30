@@ -281,7 +281,7 @@ function AgentDetail({
         ? view?.alive && !view.alive_keyed
           ? t("떠 있는 연결이 키를 못 읽었습니다. AI 를 다시 시작하십시오.", "The running connection couldn't read its key. Restart the AI.")
           : t(`이 AI 의 키 …${view?.key_tail ?? ""} 로 서명한 요청만 이 AI 의 것으로 봅니다.`, `Only requests signed with this AI's key …${view?.key_tail ?? ""} count as this AI's.`)
-        : t("연결하면 이 AI 에게만 쓰는 에이전트 키를 만들어 등록합니다.", "Connecting creates an agent key just for this AI and registers it.");
+        : t("AI를 연결하면 해당 AI에게 전용 에이전트 키를 부여합니다.", "Connecting an AI gives it an agent key of its own.");
 
   const blocked = (view?.recent ?? []).filter((e) => e.status === "blocked" && !!e.mandate).length;
 
@@ -422,7 +422,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
       <Eyebrow className="mt-10 mb-1">{t("위임장", "Mandate")}</Eyebrow>
       {view?.mandate_error && <p className="mb-3 text-sm text-[var(--color-danger)] break-words">{t(`위임장 파일을 못 읽어 이 AI 의 결제를 막고 있습니다 — ${view.mandate_error}`, `The mandate file can't be read, so this AI's payments are blocked — ${view.mandate_error}`)}</p>}
       {!view?.registered ? (
-        <p className={cn("text-md leading-relaxed", muted)}>{t("먼저 이 AI 를 연결하십시오. 위임장은 이 AI 의 키에 묶입니다.", "Connect this AI first. The mandate is bound to its key.")}</p>
+        <p className={cn("text-md leading-relaxed", muted)}>{t("먼저 AI를 연결하십시오. 위임장은 AI 에이전트 키 안에 묶여 부여됩니다.", "Connect the AI first. The mandate is given bound to the AI's agent key.")}</p>
       ) : editing ? (
         <div className="max-w-[480px] space-y-4">
           {!ending && (
