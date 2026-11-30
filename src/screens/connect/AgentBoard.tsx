@@ -183,7 +183,7 @@ export function AgentBoard({
             <PageTitle
               title={t("기타 AI", "Other AIs")}
               sub={t(
-                "MCP 를 지원하는 프로그램(Cursor 등)에 아래 경로를 서버로 등록합니다. 에이전트 키가 없으니 결제는 늘 승인 창으로 가고, 자동 결제와 위임장은 쓰이지 않아요.",
+                "MCP 를 지원하는 프로그램(Cursor 등)에 아래 경로를 서버로 등록합니다. 에이전트 키가 없으니 결제는 늘 승인 창으로 가고, 자동 결제와 위임장은 쓰이지 않습니다.",
                 "Register this path as a server in any MCP app (Cursor etc.). Without an agent key every payment goes to the approval window; autopay and mandates don't apply.",
               )}
             />
@@ -271,17 +271,17 @@ function AgentDetail({
           : t("연결됨", "Connected")
         : t("꺼짐", "Off");
   const sub = reg.other
-    ? t("budu 등록이 다른 경로(옛 설치 등)를 가리켜요. 다시 등록하면 이 앱과 이 AI 의 키로 바로잡아요.", "The budu entry points somewhere else. Registering again fixes it with this AI's key.")
+    ? t("budu 등록이 다른 경로(옛 설치 등)를 가리킵니다. 다시 등록하면 이 앱과 이 AI 의 키로 바로잡습니다.", "The budu entry points somewhere else. Registering again fixes it with this AI's key.")
     : keyless
       ? t(
-          "에이전트 키 없이 등록된 옛 연결이에요. 이 AI 의 결제는 늘 승인 창으로 가고 위임장이 쓰이지 않아요 — 다시 등록하세요.",
+          "에이전트 키 없이 등록된 옛 연결입니다. 이 AI 의 결제는 늘 승인 창으로 가고 위임장이 쓰이지 않습니다 — 다시 등록하십시오.",
           "An older registration without an agent key. Its payments always go to the approval window and no mandate applies — register again.",
         )
       : reg.on
         ? view?.alive && !view.alive_keyed
-          ? t("떠 있는 연결이 키를 못 읽었어요. AI 를 다시 시작하세요.", "The running connection couldn't read its key. Restart the AI.")
-          : t(`이 AI 의 키 …${view?.key_tail ?? ""} 로 서명한 요청만 이 AI 의 것으로 봐요.`, `Only requests signed with this AI's key …${view?.key_tail ?? ""} count as this AI's.`)
-        : t("연결하면 이 AI 에게만 쓰는 에이전트 키를 만들어 등록해요.", "Connecting creates an agent key just for this AI and registers it.");
+          ? t("떠 있는 연결이 키를 못 읽었습니다. AI 를 다시 시작하십시오.", "The running connection couldn't read its key. Restart the AI.")
+          : t(`이 AI 의 키 …${view?.key_tail ?? ""} 로 서명한 요청만 이 AI 의 것으로 봅니다.`, `Only requests signed with this AI's key …${view?.key_tail ?? ""} count as this AI's.`)
+        : t("연결하면 이 AI 에게만 쓰는 에이전트 키를 만들어 등록합니다.", "Connecting creates an agent key just for this AI and registers it.");
 
   const blocked = (view?.recent ?? []).filter((e) => e.status === "blocked" && !!e.mandate).length;
 
@@ -312,7 +312,7 @@ function AgentDetail({
       )}
       {status != null && !tempNoPath && (!cliPath || runner.error) && (
         <>
-          {!cliPath && <p className={cn("mt-3 text-sm", muted)}>{t("터미널에 이 명령을 붙여 넣으면 이 AI 의 키로 등록돼요.", "Paste this into Terminal to register with this AI's key.")}</p>}
+          {!cliPath && <p className={cn("mt-3 text-sm", muted)}>{t("터미널에 이 명령을 붙여 넣으면 이 AI 의 키로 등록됩니다.", "Paste this into Terminal to register with this AI's key.")}</p>}
           <Mono text={manualCmd} />
         </>
       )}
@@ -327,7 +327,7 @@ function AgentDetail({
           {runner.error.restore_command && (
             <>
               <p className={cn("pt-1 text-sm", inkSoft)}>
-                {t("위 명령의 remove 는 되돌려 둔 기존 등록도 지워요. add 가 또 실패하면 아래 명령으로 되돌릴 수 있어요.", "The remove above also deletes the entry we put back. If the add fails again, this restores it.")}
+                {t("위 명령의 remove 는 되돌려 둔 기존 등록도 지웁니다. add 가 또 실패하면 아래 명령으로 되돌릴 수 있습니다.", "The remove above also deletes the entry we put back. If the add fails again, this restores it.")}
               </p>
               <Mono text={runner.error.restore_command} />
             </>
@@ -387,12 +387,12 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
   const sign = async () => {
     if (busy) return;
     if (!pw) {
-      setErr(t("지갑 암호를 넣으세요.", "Enter your wallet password."));
+      setErr(t("지갑 암호를 넣으십시오.", "Enter your wallet password."));
       return;
     }
     const d = Number(days.trim() || "0");
     if (!Number.isInteger(d) || d < 0) {
-      setErr(t("기간은 0 이상의 정수(일)예요. 0 = 끝 없음.", "Days must be a whole number, 0 = no end."));
+      setErr(t("기간은 0 이상의 정수(일)입니다. 0 = 끝 없음.", "Days must be a whole number, 0 = no end."));
       return;
     }
     setBusy(true);
@@ -420,9 +420,9 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
   return (
     <>
       <Eyebrow className="mt-10 mb-1">{t("위임장", "Mandate")}</Eyebrow>
-      {view?.mandate_error && <p className="mb-3 text-sm text-[var(--color-danger)] break-words">{t(`위임장 파일을 못 읽어 이 AI 의 결제를 막고 있어요 — ${view.mandate_error}`, `The mandate file can't be read, so this AI's payments are blocked — ${view.mandate_error}`)}</p>}
+      {view?.mandate_error && <p className="mb-3 text-sm text-[var(--color-danger)] break-words">{t(`위임장 파일을 못 읽어 이 AI 의 결제를 막고 있습니다 — ${view.mandate_error}`, `The mandate file can't be read, so this AI's payments are blocked — ${view.mandate_error}`)}</p>}
       {!view?.registered ? (
-        <p className={cn("text-md leading-relaxed", muted)}>{t("먼저 이 AI 를 연결하세요. 위임장은 이 AI 의 키에 묶여요.", "Connect this AI first. The mandate is bound to its key.")}</p>
+        <p className={cn("text-md leading-relaxed", muted)}>{t("먼저 이 AI 를 연결하십시오. 위임장은 이 AI 의 키에 묶입니다.", "Connect this AI first. The mandate is bound to its key.")}</p>
       ) : editing ? (
         <div className="max-w-[480px] space-y-4">
           {!ending && (
@@ -443,10 +443,10 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
           )}
           {ending && (
             <p className={cn("text-md leading-relaxed", inkSoft)}>
-              {t("위임장을 끝내면 이 AI 는 위임장 없이 지갑 한도만 받아요. 끝낸 기록도 서명해 남겨요.", "Ending it leaves this AI with only the wallet limits. The end is signed and kept too.")}
+              {t("위임장을 끝내면 이 AI 는 위임장 없이 지갑 한도만 받습니다. 끝낸 기록도 서명해 남깁니다.", "Ending it leaves this AI with only the wallet limits. The end is signed and kept too.")}
             </p>
           )}
-          <Field label={t("지갑 암호 — 위임장에 지갑 키로 서명해요", "Wallet password — signs the mandate with the wallet key")}>
+          <Field label={t("지갑 암호 — 위임장에 지갑 키로 서명합니다", "Wallet password — signs the mandate with the wallet key")}>
             <PwInput value={pw} onChange={setPw} placeholder={t("암호", "Password")} onEnter={() => void sign()} autoFocus />
           </Field>
           {err && <p className="text-sm text-[var(--color-danger)] break-words">{err}</p>}
@@ -470,15 +470,15 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
           </div>
           {m.stale && (
             <p className="mt-3 text-sm text-[var(--color-danger)]">
-              {t("다시 등록해 키가 바뀌었어요. 이 위임장은 예전 키에 묶여 있어 이 AI 의 결제를 모두 막고 있어요 — «고치기» 로 다시 서명하세요.", "The key changed when you re-registered. This mandate is bound to the old key, so every payment from this AI is blocked — use Edit to re-sign it.")}
+              {t("다시 등록해 키가 바뀌었습니다. 이 위임장은 예전 키에 묶여 있어 이 AI 의 결제를 모두 막고 있습니다 — «고치기» 로 다시 서명하십시오.", "The key changed when you re-registered. This mandate is bound to the old key, so every payment from this AI is blocked — use Edit to re-sign it.")}
             </p>
           )}
           {!m.usage_ok && (
             <p className="mt-3 text-sm text-[var(--color-danger)]">
-              {t("내역을 못 읽어 사용액을 셀 수 없어 이 AI 의 결제를 막고 있어요. 위임장을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
+              {t("내역을 못 읽어 사용액을 셀 수 없어 이 AI 의 결제를 막고 있습니다. 위임장을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
             </p>
           )}
-          {m.expired && <p className="mt-3 text-sm text-[var(--color-danger)]">{t("기간이 끝났어요 — 이 AI 의 결제는 지금 모두 막혀요.", "It has expired — every payment from this AI is blocked now.")}</p>}
+          {m.expired && <p className="mt-3 text-sm text-[var(--color-danger)]">{t("기간이 끝났습니다 — 이 AI 의 결제는 지금 모두 막힙니다.", "It has expired — every payment from this AI is blocked now.")}</p>}
           {m.sellers.length > 0 && (
             <ul className="mt-4">
               {m.sellers.map((s) => (
@@ -489,7 +489,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
             </ul>
           )}
           <p className={cn("mt-4 text-sm", faint)}>
-            {t(`${m.id} · ${day(m.issued_at)} 서명 · 고쳐도 쓴 돈은 이어서 세요 · 위임장 밖은 창 없이 막고 알려요`, `${m.id} · signed ${day(m.issued_at)} · edits keep the amount spent · outside it, payments are blocked with a notice`)}
+            {t(`${m.id} · ${day(m.issued_at)} 서명 · 고쳐도 쓴 돈은 이어서 셉니다 · 위임장 밖은 창 없이 막고 알립니다`, `${m.id} · signed ${day(m.issued_at)} · edits keep the amount spent · outside it, payments are blocked with a notice`)}
           </p>
           <div className="mt-4 flex items-center gap-2">
             <GhostButton onClick={open}>{t("고치기", "Edit")}</GhostButton>
@@ -507,7 +507,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
         <>
           <p className={cn("text-md leading-relaxed max-w-[640px]", muted)}>
             {t(
-              "위임장이 없어요. 이 AI 는 지갑 한도만 받아요. 위임장을 주면 예산·하루 한도·판매자·기간 밖의 결제를 창 없이 막고 알려요.",
+              "위임장이 없습니다. 이 AI 는 지갑 한도만 받습니다. 위임장을 주면 예산·하루 한도·판매자·기간 밖의 결제를 창 없이 막고 알립니다.",
               "No mandate. This AI gets only the wallet limits. With a mandate, payments outside its budget, daily limit, sellers or period are blocked with a notice.",
             )}
           </p>
@@ -549,7 +549,7 @@ function Revoke({ id, name, onChanged }: { id: "claude-code" | "codex"; name: st
         <>
           <p className={cn("text-md leading-relaxed max-w-[640px]", inkSoft)}>
             {t(
-              `${name} 의 에이전트 키를 지울까요? 이 AI 의 결제는 다음 요청부터 키 없는 연결로 승인 창에 가고, 위임장과 그 키로 연 프로젝트 예산이 더는 쓰이지 않아요. 다시 등록하면 새 키를 만들어요.`,
+              `${name} 의 에이전트 키를 지우시겠습니까? 이 AI 의 결제는 다음 요청부터 키 없는 연결로 승인 창에 가고, 위임장과 그 키로 연 프로젝트 예산이 더는 쓰이지 않습니다. 다시 등록하면 새 키를 만듭니다.`,
               `Delete ${name}'s agent key? From the next request its payments go to the approval window as keyless, and its mandate and project budgets stop applying. Registering again makes a new key.`,
             )}
           </p>

@@ -20,7 +20,7 @@ export function BackupNag({ onBackup }: { onBackup: () => void }) {
       <AlertTriangle size={16} className="shrink-0 text-[var(--color-danger)]" />
       <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-danger)]">
         {t(
-          "시드 12단어를 백업하세요.",
+          "시드 12단어를 백업하십시오.",
           "Back up your 12-word seed.",
         )}
       </p>
@@ -60,7 +60,7 @@ export function SettingsBrokenBanner() {
       <AlertTriangle size={16} className="shrink-0 text-[var(--color-ink-500)]" />
       <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-ink-700)] dark:text-[#B5AFA2]">
         {t(
-          "설정 파일(~/.budu/settings.json)을 읽지 못했어요. 한도·옵션은 기본값이고, 체인과 RPC는 지금 화면에 보이는 대로예요. 파일을 고치거나 지우면 돌아와요.",
+          "설정 파일(~/.budu/settings.json)을 읽지 못했습니다. 한도·옵션은 기본값이고, 체인과 RPC는 지금 화면에 보이는 대로입니다. 파일을 고치거나 지우면 돌아옵니다.",
           "Couldn't read the settings file (~/.budu/settings.json). Limits and options are at their defaults; the chain and RPC are what the screens show. Fix or delete the file to get the rest back.",
         )}
       </p>
@@ -82,7 +82,7 @@ export function LockBanner({ onUnlock }: { onUnlock: () => void }) {
       <ShieldAlert size={16} className="shrink-0 text-[var(--color-danger)]" />
       <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-danger)]">
         {t(
-          "긴급 잠금이 켜져 있어요. 모든 결제가 차단돼요.",
+          "긴급 잠금이 켜져 있습니다. 모든 결제가 차단됩니다.",
           "Emergency lock is on. Every payment is blocked.",
         )}
       </p>
@@ -119,7 +119,7 @@ export function ApprovalElsewhereBanner() {
     >
       <Wallet size={16} className="shrink-0 text-[var(--color-ok)]" />
       <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-ink-500)]">
-        {t("결제 승인을 기다리는 요청이 있어요.", "A payment is waiting for your approval.")}
+        {t("결제 승인을 기다리는 요청이 있습니다.", "A payment is waiting for your approval.")}
       </p>
       <button
         type="button"

@@ -88,7 +88,7 @@ export function SessionBar({
         {t(
           <>
             자율 결제 잠김 — 해제하면 <span className="num">{limit}</span> USDC까지 AI가 비번 없이
-            결제해요.
+            결제합니다.
           </>,
           <>
             Autopay is locked — unlock it and AI can pay up to <span className="num">{limit}</span>{" "}
@@ -162,7 +162,7 @@ export function UnlockSessionModal({
           {t(
             <>
               비밀번호를 한 번 입력하면, <span className="num">{fmtExact(autoLimit)}</span> USDC
-              이하의 AI 결제는 비번 없이 자동 승인돼요.
+              이하의 AI 결제는 비번 없이 자동 승인됩니다.
             </>,
             <>
               Enter your password once, and AI payments of{" "}
@@ -174,7 +174,7 @@ export function UnlockSessionModal({
         <p className="mt-2 flex items-center gap-1.5 text-sm text-[var(--color-ink-300)]">
           <Clock size={11} />
           {t(
-            "앱 종료·긴급 잠금·유휴 시간이 지나면 자동으로 다시 잠겨요.",
+            "앱 종료·긴급 잠금·유휴 시간이 지나면 자동으로 다시 잠깁니다.",
             "It locks again when you quit the app, hit emergency lock, or leave it idle.",
           )}
         </p>

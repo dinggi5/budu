@@ -39,7 +39,7 @@ export function LegacyWalletScreen({ onDone }: { onDone: (s: WalletStatus) => vo
       const s = await invoke<WalletStatus>("repair_wallet_address", { password: pw });
       setPw("");
       if (s.legacy_address) {
-        setError(t("주소를 고치지 못했어요. 지갑 파일을 확인해주세요.", "Couldn't fix the address. Check the wallet file."));
+        setError(t("주소를 고치지 못했습니다. 지갑 파일을 확인해 주십시오.", "Couldn't fix the address. Check the wallet file."));
         setBusy(false);
         return;
       }
@@ -62,14 +62,14 @@ export function LegacyWalletScreen({ onDone }: { onDone: (s: WalletStatus) => vo
           <Wrench size={22} />
         </FlowIcon>
         <h1 className="mt-5 text-center text-lg tracking-tight">
-          {t("옛 형식 지갑이에요", "This wallet uses an old format")}
+          {t("옛 형식 지갑입니다", "This wallet uses an old format")}
         </h1>
         <p className="mt-2 text-center text-md leading-relaxed text-[var(--color-ink-500)]">
           {t(
             <>
-              이 지갑 파일엔 이더리움 주소가 적혀 있어요.
+              이 지갑 파일엔 이더리움 주소가 적혀 있습니다.
               <br />
-              비밀번호를 넣으면 같은 12단어로 솔라나 주소를 다시 적어요.
+              비밀번호를 넣으면 같은 12단어로 솔라나 주소를 다시 적습니다.
             </>,
             <>
               This wallet file still lists an Ethereum address.
@@ -92,7 +92,7 @@ export function LegacyWalletScreen({ onDone }: { onDone: (s: WalletStatus) => vo
 
         <p className="mt-3 text-center text-sm leading-relaxed text-[var(--color-ink-300)]">
           {t(
-            "12단어와 솔라나 쪽 돈은 그대로예요. 옛 이더리움 주소로 받은 것이 있다면 같은 12단어로 이더리움 지갑에서 계속 쓸 수 있어요.",
+            "12단어와 솔라나 쪽 돈은 그대로입니다. 옛 이더리움 주소로 받은 것이 있다면 같은 12단어로 이더리움 지갑에서 계속 쓸 수 있습니다.",
             "Your 12 words and Solana funds stay as they are. Anything sent to the old Ethereum address is still reachable with the same 12 words in an Ethereum wallet.",
           )}
         </p>

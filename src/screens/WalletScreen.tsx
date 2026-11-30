@@ -624,9 +624,9 @@ export function WalletScreen({
               exit={{ opacity: 0 }}
             >
               <div className={cn(modalCard, "px-6 py-6")} role="alertdialog" aria-modal="true">
-                <p className="text-md font-semibold">{t("저장하지 않은 변경이 있어요", "You have unsaved changes")}</p>
+                <p className="text-md font-semibold">{t("저장하지 않은 변경이 있습니다", "You have unsaved changes")}</p>
                 <p className="mt-2 text-md leading-relaxed text-[var(--color-ink-500)]">
-                  {t("지금 떠나면 바꾼 설정이 사라져요.", "Leaving now discards the settings you changed.")}
+                  {t("지금 떠나면 바꾼 설정이 사라집니다.", "Leaving now discards the settings you changed.")}
                 </p>
                 <div className="mt-5 grid grid-cols-2 gap-2">
                   <button type="button" autoFocus className={secondaryBtn} onClick={() => setLeaveTo(null)}>

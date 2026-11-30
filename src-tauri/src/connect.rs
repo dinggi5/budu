@@ -416,7 +416,7 @@ pub(crate) fn connect_claude_desktop(app: tauri::AppHandle) -> Result<(), String
     use tauri::Manager;
     if !desktop_installed() {
         return Err(ts!(
-            "Claude 데스크톱이 설치돼 있지 않아요. claude.ai/download 에서 먼저 설치하세요.",
+            "Claude 데스크톱이 설치돼 있지 않습니다. claude.ai/download 에서 먼저 설치하십시오.",
             "The Claude desktop app isn't installed. Get it from claude.ai/download first."
         )
         .into());
@@ -426,13 +426,13 @@ pub(crate) fn connect_claude_desktop(app: tauri::AppHandle) -> Result<(), String
         .resolve("budu.mcpb", BaseDirectory::Resource)
         .map_err(|e| {
             tf!(
-                "동봉된 확장을 찾지 못했어요: {e}",
+                "동봉된 확장을 찾지 못했습니다: {e}",
                 "Couldn't find the bundled extension: {e}"
             )
         })?;
     if !mcpb.is_file() {
         return Err(ts!(
-            "동봉된 확장(budu.mcpb)이 이 빌드에 없어요. 앱을 다시 설치해 보세요.",
+            "동봉된 확장(budu.mcpb)이 이 빌드에 없습니다. 앱을 다시 설치해 보십시오.",
             "This build has no bundled extension (budu.mcpb). Try reinstalling the app."
         )
         .into());
@@ -444,13 +444,13 @@ pub(crate) fn connect_claude_desktop(app: tauri::AppHandle) -> Result<(), String
         .output()
         .map_err(|e| {
             tf!(
-                "Claude 데스크톱을 열지 못했어요: {e}",
+                "Claude 데스크톱을 열지 못했습니다: {e}",
                 "Couldn't open the Claude desktop app: {e}"
             )
         })?;
     if !out.status.success() {
         return Err(tf!(
-            "Claude 데스크톱을 열지 못했어요: {}",
+            "Claude 데스크톱을 열지 못했습니다: {}",
             "Couldn't open the Claude desktop app: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ));
@@ -480,7 +480,7 @@ fn connect_claude_code_blocking() -> Result<(), ConnectError> {
     let Some(cli) = find_claude_cli() else {
         return Err(bare(
             ts!(
-                "claude 명령을 찾지 못했어요. 아래 수동 등록 명령을 터미널에서 실행하세요.",
+                "claude 명령을 찾지 못했습니다. 아래 수동 등록 명령을 터미널에서 실행하십시오.",
                 "Couldn't find the claude command. Run the manual command below in a terminal."
             )
             .into(),
@@ -493,8 +493,8 @@ fn connect_claude_code_blocking() -> Result<(), ConnectError> {
             // 서버를 못 띄우는 등록이 남는다 — 등록하느니 거부가 낫다.
             return Err(bare(
                 ts!(
-                    "앱이 임시 위치(디스크 이미지 등)에서 실행 중이라 등록할 경로가 없어요. \
-                     Budu 를 응용 프로그램 폴더로 옮겨서 실행한 뒤 다시 연결하세요.",
+                    "앱이 임시 위치(디스크 이미지 등)에서 실행 중이라 등록할 경로가 없습니다. \
+                     Budu 를 응용 프로그램 폴더로 옮겨서 실행한 뒤 다시 연결하십시오.",
                     "The app is running from a temporary location (a disk image, for example), so \
                      there's no path worth registering. Move Budu to your Applications folder, \
                      open it from there, and connect again."
@@ -504,7 +504,7 @@ fn connect_claude_code_blocking() -> Result<(), ConnectError> {
         }
         return Err(bare(
             ts!(
-                "이 빌드에 budu-mcp 가 없어요. 앱을 다시 설치해 보세요.",
+                "이 빌드에 budu-mcp 가 없습니다. 앱을 다시 설치해 보십시오.",
                 "This build has no budu-mcp. Try reinstalling the app."
             )
             .into(),
@@ -518,7 +518,7 @@ fn connect_claude_code_blocking() -> Result<(), ConnectError> {
         Err(std::sync::TryLockError::WouldBlock) => {
             return Err(bare(
                 ts!(
-                    "다른 등록 작업이 진행 중이에요. 잠시 뒤 다시 눌러 주세요.",
+                    "다른 등록 작업이 진행 중입니다. 잠시 뒤 다시 눌러 주십시오.",
                     "Another registration is in progress. Try again in a moment."
                 )
                 .into(),
@@ -580,11 +580,11 @@ fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), ConnectError> {
             let restored = output_within(back, 30).is_ok_and(|o| o.status.success());
             let note = if restored {
                 ts!(
-                    " 기존 등록은 그대로 되돌려 놨어요.",
+                    " 기존 등록은 그대로 되돌려 놨습니다.",
                     " Your previous entry was put back."
                 )
             } else {
-                ts!(" 기존 budu 등록을 복원하지 못했어요 — 아래 명령으로 직접 등록하세요.", " Couldn't restore your previous budu entry — register it yourself with the command below.")
+                ts!(" 기존 budu 등록을 복원하지 못했습니다 — 아래 명령으로 직접 등록하십시오.", " Couldn't restore your previous budu entry — register it yourself with the command below.")
             };
             // 원복이 성공했든 실패했든 이 명령을 준다. 성공했어도 아래 수동 시퀀스의
             // remove 가 그걸 다시 지울 수 있으니, 되돌릴 손잡이는 손에 쥐고 있어야 한다.
@@ -816,7 +816,7 @@ fn connect_codex_blocking() -> Result<(), ConnectError> {
     let Some(cli) = find_codex_cli() else {
         return Err(bare(
             ts!(
-                "codex 명령을 찾지 못했어요. 아래 명령을 터미널에 입력하세요.",
+                "codex 명령을 찾지 못했습니다. 아래 명령을 터미널에 입력하십시오.",
                 "Couldn't find the codex command. Run the command below in a terminal."
             )
             .into(),
@@ -826,7 +826,7 @@ fn connect_codex_blocking() -> Result<(), ConnectError> {
     let Some(mcp) = mcp else {
         return Err(bare(
             ts!(
-                "등록할 경로가 없어요. Budu 를 응용 프로그램 폴더로 옮겨 실행한 뒤 다시 연결하세요.",
+                "등록할 경로가 없습니다. Budu 를 응용 프로그램 폴더로 옮겨 실행한 뒤 다시 연결하십시오.",
                 "There's no path to register. Move Budu to Applications, open it from there, and connect again."
             )
             .into(),
@@ -925,7 +925,7 @@ fn heal_cli_registration() -> Option<String> {
     let mut next = entry.clone();
     next["command"] = serde_json::Value::String(ours.to_string_lossy().into_owned());
     Some(match reregister(&cli, AddWith::Json(next.to_string())) {
-        Ok(()) => format!("Claude Code 등록을 이 앱으로 고쳤어요: {old} → {}", ours.display()),
+        Ok(()) => format!("Claude Code 등록을 이 앱으로 고쳤습니다: {old} → {}", ours.display()),
         Err(e) => format!("Claude Code 등록 고치기 실패(옛 등록 유지 시도): {}", e.message),
     })
 }

@@ -46,7 +46,7 @@ pub(crate) fn resolve_terms(
         format!(
             "{} ({what})",
             ts!(
-                "결제 조건이 이 지갑과 맞지 않아 서명하지 않았어요. 아무것도 결제하지 않았습니다",
+                "결제 조건이 이 지갑과 맞지 않아 서명하지 않았습니다. 아무것도 결제하지 않았습니다",
                 "The payment terms don't match this wallet, so nothing was signed or paid"
             )
         )
@@ -166,7 +166,7 @@ fn lock_blocked(to: &str, amt: &str) -> String {
         ts!("긴급 잠금 (x402 서명)", "Emergency lock (x402 signature)"),
     );
     ts!(
-        "긴급 잠금이 켜져 있어 결제가 차단됐어요. 해제 후 다시 시도하세요.",
+        "긴급 잠금이 켜져 있어 결제가 차단됐습니다. 해제 후 다시 시도하십시오.",
         "Emergency lock is on, so the payment was blocked. Turn it off and try again."
     )
     .into()
@@ -186,7 +186,7 @@ async fn do_sign_x402_inner(
     let amt = amount_usdc.trim();
     let value: u128 = parse_usdc_nonneg(amt, dec)?;
     if value == 0 {
-        return Err(ts!("0보다 큰 금액이어야 해요", "The amount must be greater than 0").into());
+        return Err(ts!("0보다 큰 금액이어야 합니다", "The amount must be greater than 0").into());
     }
     let to_owned = parse_to_addr(&to)?;
     let to = to_owned.as_str();
@@ -256,7 +256,7 @@ async fn do_sign_x402_inner(
             let msg = format!(
                 "{} ({})",
                 ts!(
-                    "블록해시를 받지 못해 서명하지 않았어요. 아무것도 결제하지 않았습니다 — 네트워크를 확인하고 다시 시도하세요",
+                    "블록해시를 받지 못해 서명하지 않았습니다. 아무것도 결제하지 않았습니다 — 네트워크를 확인하고 다시 시도하십시오",
                     "Couldn't get a recent blockhash, so nothing was signed or paid — check the network and try again"
                 ),
                 redact_urls(&e)
@@ -275,7 +275,7 @@ async fn do_sign_x402_inner(
             let msg = format!(
                 "{} ({e})",
                 ts!(
-                    "결제 트랜잭션 자체 검증에 실패해 서명하지 않았어요. 아무것도 결제하지 않았습니다",
+                    "결제 트랜잭션 자체 검증에 실패해 서명하지 않았습니다. 아무것도 결제하지 않았습니다",
                     "The payment transaction failed its self-check, so nothing was signed or paid"
                 )
             );
@@ -303,7 +303,7 @@ async fn do_sign_x402_inner(
             refund_spend("USDC", value, reserved_day).await;
         }
         return Err(ts!(
-            "결제 기록을 저장하지 못해 서명을 보내지 않았어요. 아무것도 결제하지 않았습니다 — 디스크 공간을 확인하고 다시 시도하세요.",
+            "결제 기록을 저장하지 못해 서명을 보내지 않았습니다. 아무것도 결제하지 않았습니다 — 디스크 공간을 확인하고 다시 시도하십시오.",
             "Couldn't save the payment record, so the signature wasn't sent. Nothing was paid — check disk space and try again."
         )
         .into());

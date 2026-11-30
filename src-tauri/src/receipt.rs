@@ -151,11 +151,11 @@ fn slug(job: &str) -> String {
 pub(crate) fn export_job_receipt(job: String) -> Result<String, String> {
     let job = crate::policy::clip_job(&job);
     if job.is_empty() {
-        return Err(ts!("프로젝트 이름이 비어 있어요.", "The project name is empty.").into());
+        return Err(ts!("프로젝트 이름이 비어 있습니다.", "The project name is empty.").into());
     }
     let entries = crate::history::get_history(Some(100_000));
     if !entries.iter().any(|e| e.job == job) {
-        return Err(ts!("이 프로젝트의 기록이 없어요.", "There are no records for this project.").into());
+        return Err(ts!("이 프로젝트의 기록이 없습니다.", "There are no records for this project.").into());
     }
     let chain = crate::chain::active_chain();
     let (network, suffix) = if chain.chain_id == crate::policy::SOLANA_MAINNET_ID {
@@ -166,7 +166,7 @@ pub(crate) fn export_job_receipt(job: String) -> Result<String, String> {
     let body = receipt_csv(&job, &entries, network, suffix);
     let dir: PathBuf = dirs::download_dir()
         .or_else(dirs::home_dir)
-        .ok_or_else(|| ts!("저장할 폴더를 찾지 못했어요.", "Couldn't find a folder to save to.").to_string())?;
+        .ok_or_else(|| ts!("저장할 폴더를 찾지 못했습니다.", "Couldn't find a folder to save to.").to_string())?;
     let now = crate::store::now_secs();
     let stamp = utc_text(now).replace([' ', ':'], "").replace('-', "");
     let path = dir.join(format!("budu-receipt-{}-{stamp}.csv", slug(&job)));

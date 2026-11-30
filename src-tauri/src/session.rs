@@ -302,7 +302,7 @@ async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<PaymentResult, Str
         // await 를 지나기 전에 요청이 아직 그대로인지 본다(자율 경로와 같은 이유 — 상대가 거둬 간 뒤 서명하면 이중 결제).
         if read_request().map(|r| r.id).as_deref() != Some(req.id.as_str()) {
             return Err(ts!(
-                "결제 요청이 이미 취소됐거나 시간이 지났어요.",
+                "결제 요청이 이미 취소됐거나 시간이 지났습니다.",
                 "That payment request was already cancelled or timed out."
             )
             .to_string());
@@ -356,7 +356,7 @@ async fn auto_work(
     // 사라졌거나 다른 요청으로 바뀌었으면 여기서 멈춘다(아무도 승인하지 않은 자율 처리다).
     if read_request().map(|r| r.id).as_deref() != Some(req.id.as_str()) {
         return Err(ts!(
-            "결제 요청이 이미 취소됐거나 시간이 지났어요.",
+            "결제 요청이 이미 취소됐거나 시간이 지났습니다.",
             "That payment request was already cancelled or timed out."
         )
         .into());

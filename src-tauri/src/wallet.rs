@@ -160,12 +160,12 @@ fn legacy_path() -> Result<PathBuf, String> {
 pub(crate) fn signer_for_account(phrase: &str, index: u32) -> Result<SolKeypair, String> {
     keys::keypair_for_account(phrase, index).map_err(|e| match e {
         KeyError::InvalidPhrase => ts!(
-            "복구 문구가 올바르지 않아 키를 만들지 못했어요",
+            "복구 문구가 올바르지 않아 키를 만들지 못했습니다",
             "Couldn't derive the key: the recovery phrase isn't valid"
         )
         .to_string(),
         KeyError::IndexTooLarge => ts!(
-            "계정 번호가 너무 커요",
+            "계정 번호가 너무 큽니다",
             "That account number is too large"
         )
         .to_string(),
@@ -222,7 +222,7 @@ pub(crate) fn active_account() -> Result<Account, String> {
         .find(|a| a.index == index)
         .ok_or_else(|| {
             ts!(
-                "이 지갑에 없는 계정이에요",
+                "이 지갑에 없는 계정입니다",
                 "That account doesn't exist in this wallet"
             )
             .to_string()
@@ -255,7 +255,7 @@ fn derive_key(
     // 한 번에 할당하다 오류를 돌려주기 전에 프로세스가 죽는다. 우리가 쓰는 v2·v3 값보다 넉넉히 위에서 끊는다.
     if m > KDF_M_MAX || t > KDF_T_MAX || p > KDF_P_MAX {
         return Err(ts!(
-            "지갑 파일의 암호 설정이 비정상적으로 커요. 파일이 손상됐을 수 있습니다 — 복구 문구로 복원하세요.",
+            "지갑 파일의 암호 설정이 비정상적으로 큽니다. 파일이 손상됐을 수 있습니다 — 복구 문구로 복원하십시오.",
             "The wallet file's key-derivation settings are abnormally large. The file may be damaged — restore from your recovery phrase."
         )
         .into());
@@ -343,7 +343,7 @@ pub(crate) fn decrypt_wallet(
     // (`"nonce": ""` 등)가 잠금 해제·백업·결제에서 앱을 죽였다. 길이를 먼저 본다.
     if nonce_bytes.len() != 12 {
         return Err(ts!(
-            "지갑 파일이 손상됐어요(논스 길이).",
+            "지갑 파일이 손상됐습니다(논스 길이).",
             "The wallet file is damaged (nonce length)."
         )
         .into());
@@ -592,7 +592,7 @@ fn signer_matching_file(w: &EncryptedWallet, phrase: &str) -> Result<SolKeypair,
     match listed {
         Some(a) if a.address.trim() == signer.address() => Ok(signer),
         _ => Err(ts!(
-            "지갑 파일의 주소와 키가 맞지 않아요. 아무것도 서명하지 않았습니다.",
+            "지갑 파일의 주소와 키가 맞지 않습니다. 아무것도 서명하지 않았습니다.",
             "The wallet file's address doesn't match its key. Nothing was signed."
         )
         .into()),
@@ -670,7 +670,7 @@ fn ensure_no_pending_payment(target: Option<u32>) -> Result<(), String> {
     if let Some(req) = crate::ipc::live_request() {
         if target != Some(crate::ipc::request_account_index(&req)) {
             return Err(ts!(
-                "승인 대기 중인 결제가 있어요. 먼저 처리한 뒤 계정을 바꾸세요.",
+                "승인 대기 중인 결제가 있습니다. 먼저 처리한 뒤 계정을 바꾸십시오.",
                 "A payment is waiting for approval. Handle it first, then switch accounts."
             )
             .into());
@@ -722,7 +722,7 @@ pub(crate) fn switch_account(index: u32) -> Result<WalletStatus, String> {
     let mut w = read_encrypted()?;
     if !w.accounts().iter().any(|a| a.index == index) {
         return Err(ts!(
-            "이 지갑에 없는 계정이에요",
+            "이 지갑에 없는 계정입니다",
             "That account doesn't exist in this wallet"
         )
         .into());
@@ -754,7 +754,7 @@ pub(crate) fn rename_account(index: u32, label: String) -> Result<WalletStatus, 
     let mut accounts = w.accounts();
     let Some(a) = accounts.iter_mut().find(|a| a.index == index) else {
         return Err(ts!(
-            "이 지갑에 없는 계정이에요",
+            "이 지갑에 없는 계정입니다",
             "That account doesn't exist in this wallet"
         )
         .into());
@@ -831,7 +831,7 @@ pub(crate) fn migrate_wallet(password: String) -> Result<WalletInfo, String> {
     let again = decrypt_wallet(&back, &password)?;
     if *again != *mnemonic {
         return Err(ts!(
-            "암호화한 지갑을 다시 확인하지 못해 기존 파일을 남겼어요",
+            "암호화한 지갑을 다시 확인하지 못해 기존 파일을 남겼습니다",
             "Couldn't verify the encrypted wallet, so the existing file was kept"
         )
         .into());
@@ -877,7 +877,7 @@ fn build_imported_wallet(phrase: &str, password: &str) -> Result<EncryptedWallet
     let count = normalized.split_whitespace().count();
     if !matches!(count, 12 | 15 | 18 | 21 | 24) {
         return Err(tf!(
-            "복구 문구는 12·15·18·21·24단어 중 하나여야 해요 (지금 {count}개)",
+            "복구 문구는 12·15·18·21·24단어 중 하나여야 합니다 (지금 {count}개)",
             "A recovery phrase has 12, 15, 18, 21, or 24 words (this one has {count})"
         ));
     }
@@ -885,7 +885,7 @@ fn build_imported_wallet(phrase: &str, password: &str) -> Result<EncryptedWallet
     // (원시 파생 에러는 내부 정보라 노출하지 않고 사람 말 메시지로 바꾼다.)
     let address = derive_address(&normalized).map_err(|_| {
         ts!(
-            "복구 문구가 올바르지 않아요. 단어와 순서를 다시 확인해주세요.",
+            "복구 문구가 올바르지 않습니다. 단어와 순서를 다시 확인해 주십시오.",
             "That recovery phrase isn't valid. Check the words and their order."
         )
         .to_string()

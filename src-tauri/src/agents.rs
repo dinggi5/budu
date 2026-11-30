@@ -37,7 +37,7 @@ pub(crate) fn registry() -> a::Registry {
 /// 등록(«연결»·«다시 등록»)이 부른다. 이미 있으면 바꾸지 않는다 — 다시 등록할 때마다 키가 바뀌면 위임장이 풀린다.
 pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
     if !a::agent_id_ok(id) {
-        return Err(tf!("모르는 AI 이름이에요: {id}", "Unknown AI name: {id}"));
+        return Err(tf!("모르는 AI 이름입니다: {id}", "Unknown AI name: {id}"));
     }
     let _g = reg_lock();
     let dir = budu_dir()?;
@@ -68,10 +68,10 @@ pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
 fn read_registry_strict(dir: &std::path::Path) -> Result<a::Registry, String> {
     match std::fs::read_to_string(a::registry_path(dir)) {
         Ok(t) => serde_json::from_str(&t).map_err(|e| {
-            tf!("에이전트 등록부(agents.json)가 깨져 있어요 — 고치거나 지운 뒤 다시 등록하세요: {e}", "The agent registry (agents.json) is damaged — fix or delete it, then register again: {e}")
+            tf!("에이전트 등록부(agents.json)가 깨져 있습니다 — 고치거나 지운 뒤 다시 등록하십시오: {e}", "The agent registry (agents.json) is damaged — fix or delete it, then register again: {e}")
         }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(a::Registry::default()),
-        Err(e) => Err(tf!("에이전트 등록부를 읽지 못했어요: {e}", "Couldn't read the agent registry: {e}")),
+        Err(e) => Err(tf!("에이전트 등록부를 읽지 못했습니다: {e}", "Couldn't read the agent registry: {e}")),
     }
 }
 
@@ -96,7 +96,7 @@ pub(crate) fn prepare_agent_key(id: String) -> Result<String, String> {
 #[tauri::command]
 pub(crate) fn revoke_agent_key(id: String) -> Result<(), String> {
     if !a::agent_id_ok(&id) {
-        return Err(tf!("모르는 AI 이름이에요: {id}", "Unknown AI name: {id}"));
+        return Err(tf!("모르는 AI 이름입니다: {id}", "Unknown AI name: {id}"));
     }
     let _g = reg_lock();
     let dir = budu_dir()?;
@@ -107,7 +107,7 @@ pub(crate) fn revoke_agent_key(id: String) -> Result<(), String> {
         match std::fs::remove_file(&p) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(tf!("키 파일을 지우지 못했어요: {e}", "Couldn't delete the key file: {e}")),
+            Err(e) => return Err(tf!("키 파일을 지우지 못했습니다: {e}", "Couldn't delete the key file: {e}")),
         }
     }
     Ok(())
@@ -145,7 +145,7 @@ pub(crate) fn verdict_with(req: &PaymentRequest, reg: &a::Registry) -> Verdict {
 
 fn bad_sig_message() -> String {
     ts!(
-        "결제 요청의 에이전트 서명이 맞지 않아요 — 누가 요청을 고쳤을 수 있어 처리하지 않았습니다. 아무것도 결제하지 않았습니다.",
+        "결제 요청의 에이전트 서명이 맞지 않습니다 — 누가 요청을 고쳤을 수 있어 처리하지 않았습니다. 아무것도 결제하지 않았습니다.",
         "The payment request's agent signature doesn't match — it may have been altered, so it wasn't processed. Nothing was paid."
     )
     .into()
@@ -224,7 +224,7 @@ fn read_notes(chain_id: u64) -> Result<Vec<SignedNote>, String> {
     let text = match std::fs::read_to_string(&p) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(tf!("위임장 파일을 읽지 못했어요: {e}", "Couldn't read the mandate file: {e}")),
+        Err(e) => return Err(tf!("위임장 파일을 읽지 못했습니다: {e}", "Couldn't read the mandate file: {e}")),
     };
     parse_notes(&text).map_err(|()| damaged_message(chain_id))
 }
@@ -232,7 +232,7 @@ fn read_notes(chain_id: u64) -> Result<Vec<SignedNote>, String> {
 fn damaged_message(chain_id: u64) -> String {
     let path = mandates_path(chain_id).map(|p| p.display().to_string()).unwrap_or_default();
     tf!(
-        "위임장 파일에 깨진 줄이 있어 이 AI 의 결제를 막고 있어요. 파일({path})에서 깨진 줄을 고치거나, 파일을 지우면 모든 AI 의 위임장이 없어져요(그 뒤 다시 주기)",
+        "위임장 파일에 깨진 줄이 있어 이 AI 의 결제를 막고 있습니다. 파일({path})에서 깨진 줄을 고치거나, 파일을 지우면 모든 AI 의 위임장이 없어집니다(그 뒤 다시 주기)",
         "The mandate file has a damaged line, so this AI's payments are blocked. Fix the damaged line in {path}, or delete the file to drop every AI's mandate (then give them again)"
     )
 }
@@ -319,14 +319,14 @@ fn today() -> u64 {
 pub(crate) fn check(c: &Current, to: &str, amount_units: u64) -> Result<(), String> {
     if c.stale {
         return Err(ts!(
-            "위임장이 이 AI 의 예전 키에 묶여 있어요(다시 등록한 뒤 위임장을 다시 서명하지 않았어요)",
+            "위임장이 이 AI 의 예전 키에 묶여 있습니다(다시 등록한 뒤 위임장을 다시 서명하지 않았습니다)",
             "the mandate is bound to this AI's previous key (it was re-registered without re-signing the mandate)"
         )
         .into());
     }
     let usage = crate::history::mandate_usage(&c.ids, c.since, today()).map_err(|_| {
         ts!(
-            "내역을 못 읽어 위임장 사용액을 셀 수 없어요(위임장을 끝내고 새로 주면 다시 셉니다)",
+            "내역을 못 읽어 위임장 사용액을 셀 수 없습니다(위임장을 끝내고 새로 주면 다시 셉니다)",
             "the history couldn't be read, so the mandate's spending can't be counted (end it and give a new one to start over)"
         )
         .to_string()
@@ -336,15 +336,15 @@ pub(crate) fn check(c: &Current, to: &str, amount_units: u64) -> Result<(), Stri
 
 fn check_at(m: &MandateBody, to: &str, amount: u64, now: u64, (used, used_today): (u64, u64)) -> Result<(), String> {
     if m.expires_at > 0 && now > m.expires_at {
-        return Err(ts!("위임장 기간이 끝났어요", "the mandate has expired").into());
+        return Err(ts!("위임장 기간이 끝났습니다", "the mandate has expired").into());
     }
     if !m.sellers.is_empty() && !m.sellers.iter().any(|s| s == to.trim()) {
-        return Err(ts!("위임장이 허용하지 않은 판매자예요", "this seller isn't allowed by the mandate").into());
+        return Err(ts!("위임장이 허용하지 않은 판매자입니다", "this seller isn't allowed by the mandate").into());
     }
     let budget = units(&m.budget);
     if budget > 0 && used.saturating_add(amount) > budget {
         return Err(tf!(
-            "위임장 예산을 넘어요(남은 {} USDC)",
+            "위임장 예산을 넘습니다(남은 {} USDC)",
             "it's over the mandate budget ({} USDC left)",
             fmt_units(budget.saturating_sub(used))
         ));
@@ -352,7 +352,7 @@ fn check_at(m: &MandateBody, to: &str, amount: u64, now: u64, (used, used_today)
     let daily = units(&m.daily);
     if daily > 0 && used_today.saturating_add(amount) > daily {
         return Err(tf!(
-            "위임장의 오늘 한도를 넘어요(남은 {} USDC)",
+            "위임장의 오늘 한도를 넘습니다(남은 {} USDC)",
             "it's over the mandate's daily limit ({} USDC left today)",
             fmt_units(daily.saturating_sub(used_today))
         ));
@@ -395,7 +395,7 @@ fn append_note(chain_id: u64, note: &SignedNote) -> Result<(), String> {
                     .write(true)
                     .open(&path)
                     .and_then(|f| f.set_len(cut as u64).and_then(|_| f.sync_all()))
-                    .map_err(|e| tf!("위임장을 저장하지 못했어요: {e}", "Couldn't save the mandate: {e}"))?;
+                    .map_err(|e| tf!("위임장을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
             }
         }
     }
@@ -408,14 +408,14 @@ fn append_note(chain_id: u64, note: &SignedNote) -> Result<(), String> {
     }
     let mut f = opts
         .open(&path)
-        .map_err(|e| tf!("위임장을 저장하지 못했어요: {e}", "Couldn't save the mandate: {e}"))?;
+        .map_err(|e| tf!("위임장을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
     f.write_all(line.as_bytes())
         .and_then(|_| f.sync_all())
-        .map_err(|e| tf!("위임장을 저장하지 못했어요: {e}", "Couldn't save the mandate: {e}"))
+        .map_err(|e| tf!("위임장을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))
 }
 
 fn sign_note(signer: &crate::keys::SolKeypair, body: &str) -> Result<SignedNote, String> {
-    let msg = a::offchain_message(body.as_bytes()).ok_or(ts!("위임장이 너무 길어요", "The mandate is too long"))?;
+    let msg = a::offchain_message(body.as_bytes()).ok_or(ts!("위임장이 너무 깁니다", "The mandate is too long"))?;
     let sig = signer.sign(&msg);
     Ok(SignedNote {
         message: body.to_string(),
@@ -431,7 +431,7 @@ fn clean_sellers(list: &[String]) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
     for s in list.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
         if a::b58_32(s).is_none() {
-            return Err(tf!("판매자 주소가 올바르지 않아요: {s}", "That seller address isn't valid: {s}"));
+            return Err(tf!("판매자 주소가 올바르지 않습니다: {s}", "That seller address isn't valid: {s}"));
         }
         if !out.iter().any(|x| x == s) {
             out.push(s.to_string());
@@ -439,7 +439,7 @@ fn clean_sellers(list: &[String]) -> Result<Vec<String>, String> {
     }
     // 위임장은 결제 재요청 헤더(`X-Budu-Mandate`)로 판매자에게도 간다 — 목록이 길면 헤더가 커져 거절당할 수 있다.
     if out.len() > MAX_SELLERS {
-        return Err(tf!("허용 판매자는 {MAX_SELLERS}곳까지예요", "Up to {MAX_SELLERS} allowed sellers"));
+        return Err(tf!("허용 판매자는 {MAX_SELLERS}곳까지입니다", "Up to {MAX_SELLERS} allowed sellers"));
     }
     Ok(out)
 }
@@ -457,7 +457,7 @@ pub(crate) async fn set_mandate(
     let password = Zeroizing::new(password);
     let reg = registry();
     let Some(agent_key) = reg.key_of(&agent).map(String::from) else {
-        return Err(ts!("먼저 이 AI 를 등록하세요.", "Register this AI first.").into());
+        return Err(ts!("먼저 이 AI 를 등록하십시오.", "Register this AI first.").into());
     };
     let to_units = |s: &str| -> Result<String, String> {
         let s = s.trim();
@@ -466,13 +466,13 @@ pub(crate) async fn set_mandate(
         }
         crate::job::usdc_units(s)
             .map(|u| u.to_string())
-            .ok_or_else(|| tf!("금액이 올바르지 않아요: {s}", "That amount isn't valid: {s}"))
+            .ok_or_else(|| tf!("금액이 올바르지 않습니다: {s}", "That amount isn't valid: {s}"))
     };
     let budget = to_units(&budget)?;
     let daily = to_units(&daily)?;
     let sellers = clean_sellers(&sellers)?;
     if expires_days > 3650 {
-        return Err(ts!("기간이 너무 길어요", "That period is too long").into());
+        return Err(ts!("기간이 너무 깁니다", "That period is too long").into());
     }
     write_mandate(&password, &agent, &agent_key, budget, daily, sellers, expires_days, false)
 }
@@ -498,7 +498,7 @@ fn write_mandate(
     revoked: bool,
 ) -> Result<(), String> {
     if !a::agent_id_ok(agent) {
-        return Err(tf!("모르는 AI 이름이에요: {agent}", "Unknown AI name: {agent}"));
+        return Err(tf!("모르는 AI 이름입니다: {agent}", "Unknown AI name: {agent}"));
     }
     let chain_id = crate::chain::active_chain().chain_id;
     let account = crate::wallet::active_account()?;
@@ -506,7 +506,7 @@ fn write_mandate(
     let (signer, _phrase) = crate::wallet::unlock_signer_keep(password)?;
     let from = bs58::encode(signer.public_key()).into_string();
     if from != account.address.trim() {
-        return Err(ts!("계정이 바뀌었어요. 다시 시도하세요.", "The account changed. Try again.").into());
+        return Err(ts!("계정이 바뀌었습니다. 다시 시도하십시오.", "The account changed. Try again.").into());
     }
     let _w = MANDATE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let last = latest(agent, chain_id, &from)?;
@@ -534,7 +534,7 @@ fn write_mandate(
     let json = serde_json::to_string(&body).map_err(|e| e.to_string())?;
     let note = sign_note(&signer, &json)?;
     if a::parse_mandate(&note).is_none() {
-        return Err(ts!("위임장 서명을 확인하지 못했어요.", "Couldn't verify the mandate signature.").into());
+        return Err(ts!("위임장 서명을 확인하지 못했습니다.", "Couldn't verify the mandate signature.").into());
     }
     append_note(chain_id, &note)
 }
