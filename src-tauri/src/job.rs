@@ -390,6 +390,9 @@ pub(crate) struct JobView {
     chain_id: u64,
     /// 예산을 연 계정 주소 — 승인 시트·판매자 화면이 «같은 체인·같은 계정의 작업» 인지 맞춰 본다.
     from: String,
+    /// 예산을 연 요청의 에이전트 공개키(None = 키 없는 연결). 승인 시트가 «같은 AI 의 예산» 인지도 맞춰 본다 —
+    /// 안 보면 다른 AI 가 같은 이름표로 요청할 때 남의 «이미 쓴 돈» 을 기준으로 보내 `seen_generation` 이 늘 거절했다.
+    agent_key: Option<String>,
 }
 
 #[tauri::command]
@@ -413,6 +416,7 @@ pub(crate) fn job_status() -> Option<JobView> {
         seller_addrs: x.sellers.clone(),
         chain_id: x.chain_id,
         from: x.from.clone(),
+        agent_key: x.agent_key.clone(),
     })
 }
 

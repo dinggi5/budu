@@ -197,13 +197,21 @@ fn write_durable(path: &PathBuf, bytes: &[u8], replace: bool) -> Result<(), Dura
         return Err(not("주입된 실패".into()));
     }
     let tmp = unique_tmp(path);
-    write_file_private(&tmp, bytes).map_err(not)?;
-    fs::File::open(&tmp)
-        .and_then(|f| f.sync_all())
-        .map_err(|e| not(tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}")))?;
+    // 내걸기 전에 실패하면 임시 파일을 치운다 — 이름이 매번 달라 남기면 쌓이고, 지갑 파일이면 암호문 사본이 흩어진다.
+    let staged = write_file_private(&tmp, bytes).and_then(|()| {
+        fs::File::open(&tmp)
+            .and_then(|f| f.sync_all())
+            .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))
+    });
+    if let Err(e) = staged {
+        let _ = fs::remove_file(&tmp);
+        return Err(not(e));
+    }
     if replace {
-        fs::rename(&tmp, path)
-            .map_err(|e| not(tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}")))?;
+        if let Err(e) = fs::rename(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(not(tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}")));
+        }
     } else {
         let linked = fs::hard_link(&tmp, path);
         let _ = fs::remove_file(&tmp);

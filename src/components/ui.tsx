@@ -1,6 +1,6 @@
 // 공용 UI 프리미티브 — 셸/카드/버튼 스타일 + 작은 컴포넌트 (디자인 시스템의 실체).
 
-import { Bot, ChevronRight, X } from "lucide-react";
+import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { isWindow } from "@/lib/win";
@@ -327,103 +327,6 @@ export function FaucetButton({
       <span className="text-md tracking-tight">{label}</span>
       <span className="text-sm text-[var(--color-ink-300)]">{sub}</span>
     </button>
-  );
-}
-
-/** 클라이언트 이름을 보기 좋게. 모르면 "AI". */
-function prettyClient(c: string): string {
-  if (!c) return "AI";
-  const l = c.toLowerCase();
-  if (l.includes("claude")) return "Claude";
-  if (l.includes("cursor")) return "Cursor";
-  if (l.includes("cline")) return "Cline";
-  if (l.includes("windsurf")) return "Windsurf";
-  return c;
-}
-
-/** AI 연결 배지 — 제품 컨셉(AI 전용 지갑)의 시각화. 상태는 셋이다.
- *
- *   쓰는 중  — MCP 가 지금 떠 있다(하트비트). Claude 가 켜져 있고 Budu 를 물고 있다.
- *   준비됨   — 등록이 살아 있다. Claude 를 켜면 Claude 가 우리를 띄운다 — 사람이 할 일이 없다.
- *   연결 필요 — 등록이 없거나 다른 곳을 가리킨다. 이때만 「할 일」처럼 보인다.
- *
- *  🔴 예전엔 하트비트만 봐서 둘째를 셋째로 그렸다 — 등록이 멀쩡한데 Claude 를 안 켠 동안 내내
- *  「AI 연결 안 됨」. MCP 엔 상주 연결이 없으니 사람들은 매일 「연결」을 다시 누르게 됐다.
- *  ready 가 null 이면(첫 조회 전) 그 자리만 비워 둔다 — 「연결 필요」가 번쩍였다 사라지지 않게.
- *  onClick 을 주면 버튼이 된다 — AI 연결 화면 진입점. */
-export function AgentBadge({
-  connected,
-  ready,
-  client,
-  onClick,
-}: {
-  connected: boolean;
-  ready: boolean | null;
-  client: string;
-  onClick?: () => void;
-}) {
-  const name = prettyClient(client);
-  if (!connected && ready === null) return <span className="h-[26px]" aria-hidden />;
-  const state = connected ? "live" : ready ? "ready" : "needs";
-  const title =
-    state === "live"
-      ? t(
-          `${name}가 지금 이 지갑을 쓰고 있습니다. 결제를 요청하면 승인 창이 뜹니다.`,
-          `${name} is using this wallet right now. When it asks to pay, an approval window opens.`,
-        )
-      : state === "ready"
-        ? t(
-            "연결은 끝나 있습니다. Claude를 켜면 알아서 붙고, Budu가 꺼져 있어도 결제를 요청할 때 깨웁니다.",
-            "You're connected. Open Claude and it attaches on its own — it even wakes Budu when it needs to pay.",
-          )
-        : t(
-            "아직 이 앱과 연결된 AI가 없습니다. 누르면 한 번에 연결할 수 있습니다.",
-            "No AI is connected to this app yet. Tap to connect in one step.",
-          );
-  const className = cn(
-    "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full",
-    "text-sm tracking-tight border select-none",
-    "bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-800)]",
-    "transition-colors duration-[var(--duration-base)]",
-    state === "live"
-      ? "border-[var(--color-ok)] text-[var(--color-ok)]"
-      : state === "ready"
-        ? "border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)] text-[var(--color-ink-500)]"
-        : "border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)] text-[var(--color-ink-300)]",
-    onClick && "cursor-pointer hover:border-[var(--color-ok)] hover:text-[var(--color-ok)]",
-  );
-  const inner = (
-    <>
-      <Bot size={12} />
-      {state === "live" ? (
-        <>
-          <span>{t(`${name} 쓰는 중`, `${name} in use`)}</span>
-          <span className="relative flex w-1.5 h-1.5" aria-hidden>
-            <span className="absolute inline-flex w-full h-full rounded-full bg-[var(--color-ok)] opacity-60 animate-ping" />
-            <span className="relative inline-flex w-1.5 h-1.5 rounded-full bg-[var(--color-ok)]" />
-          </span>
-        </>
-      ) : state === "ready" ? (
-        <>
-          <span className="inline-flex w-1.5 h-1.5 rounded-full bg-[var(--color-ok)] opacity-70" aria-hidden />
-          <span>{t("준비됨 · Claude를 켜면 자동으로 연결됩니다", "Ready · connects when you open Claude")}</span>
-        </>
-      ) : (
-        <>
-          <span>{t("AI 연결 필요", "Connect an AI")}</span>
-          <ChevronRight size={12} aria-hidden />
-        </>
-      )}
-    </>
-  );
-  return onClick ? (
-    <button type="button" onClick={onClick} title={title} className={className}>
-      {inner}
-    </button>
-  ) : (
-    <span title={title} className={className}>
-      {inner}
-    </span>
   );
 }
 

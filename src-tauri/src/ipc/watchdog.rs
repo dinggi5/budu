@@ -287,7 +287,11 @@ pub(super) fn refuse_over_limit() {
     let who = crate::agents::who(&req);
     let agent = who.as_ref().map(|w| w.agent.clone()).unwrap_or_default();
     let mandate_id = who.as_ref().map(|w| w.mandate_id().to_string()).unwrap_or_default();
-    if req.kind != crate::policy::KIND_X402 || (!legacy && ensure_request_chain(&req).is_err()) {
+    // 계정도 같아야 판정한다 — 한도·위임장 사용액·«막힘» 기록이 모두 **활성 계정**의 파일을 본다. 다른 계정의 요청이면
+    // 남의 장부로 판정하고 남의 내역에 적게 된다. 그 요청은 승인 단계가 어차피 거부한다(`ensure_request_account`).
+    if req.kind != crate::policy::KIND_X402
+        || (!legacy && (ensure_request_chain(&req).is_err() || ensure_request_account(&req).is_err()))
+    {
         return;
     }
     // 지갑 파일이 옛 형식(`0x…` 주소)이면 승인 창 대신 「옛 형식 화면」 이 떠 있어 사람은 결제를 볼 수 없다

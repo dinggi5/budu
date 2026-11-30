@@ -395,7 +395,7 @@ pub async fn run_x402(
         .filter(|s| !s.is_empty())
         .map(String::from)
         .or_else(|| {
-            let d = required.description(&req);
+            let d = clip_seller_memo(&required.description(&req));
             (!d.is_empty()).then_some(d)
         })
         .unwrap_or_default();
@@ -640,6 +640,20 @@ struct Delivery<'a> {
 /// 위임장을 판매자에게 실어 보내는 헤더 — base64(JSON). 판매자는 무시해도 되고, 원하면 «사람이 서명한 범위 안의
 /// 결제» 를 RPC 없이 검증한다(`agent_shared::parse_mandate`). 결제 프로토콜 헤더는 건드리지 않는다.
 pub const MANDATE_HEADER: &str = "X-Budu-Mandate";
+
+/// 판매자 설명을 기본 메모로 쓸 때의 상한(글자). 판매자가 쓴 글이라 길이를 믿지 않는다 — 길면 승인 창을 덮고,
+/// 요청 전체가 에이전트 키 서명 형식 한도를 넘어 «메모를 줄이라» 는 엉뚱한 거절이 났다(AI 는 메모를 준 적이 없다).
+const SELLER_MEMO_CHARS: usize = 200;
+
+fn clip_seller_memo(d: &str) -> String {
+    let d = d.trim();
+    if d.chars().count() <= SELLER_MEMO_CHARS {
+        return d.to_string();
+    }
+    let mut out: String = d.chars().take(SELLER_MEMO_CHARS).collect();
+    out.push('…');
+    out
+}
 
 /// 조달 영수증 본문 — 내용을 끝까지 받은 결제만. 서명은 에이전트 키(`agent::sign_note`).
 #[allow(clippy::too_many_arguments)]

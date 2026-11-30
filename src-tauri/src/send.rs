@@ -516,17 +516,21 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-/// `getSignatureStatuses` 한 건 → Some(성공했나) · None(아직 없음). commitment 가 confirmed 이상일 때만 결말로 본다.
+/// `getSignatureStatuses` 한 건 → Some(성공했나) · None(아직 없음). 성공은 confirmed 부터, **실패는 finalized 에서만** 결말로 본다
+/// (`confirm.rs verdict_checked` 와 같은 기준). confirmed 블록은 갈래에서 떨어질 수 있다 — 그 실패를 «안 나감» 으로 확정하면
+/// 같은 tx 가 다른 갈래에서 성공해도 사람은 안 나간 줄 알고 다시 보낸다. 아직이면 «보내는 중» 으로 두고 다음 확인이 다시 본다.
 fn status_of(v: &Value) -> Option<bool> {
     let s = v.pointer("/value/0")?;
     if s.is_null() {
         return None;
     }
     let level = s.get("confirmationStatus").and_then(Value::as_str).unwrap_or("");
-    if level != "confirmed" && level != "finalized" {
-        return None;
+    let ok = s.get("err").is_none_or(Value::is_null);
+    match level {
+        "finalized" => Some(ok),
+        "confirmed" if ok => Some(true),
+        _ => None,
     }
-    Some(s.get("err").is_none_or(Value::is_null))
 }
 
 async fn signature_status(c: &reqwest::Client, rpc: &str, sig: &str) -> Result<Option<bool>, RpcError> {
@@ -1016,6 +1020,11 @@ mod tests {
         assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "processed", "err": null}]})), None);
         assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "confirmed", "err": null}]})), Some(true));
         assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "finalized", "err": {"InstructionError": [0, "x"]}}]})), Some(false));
+        assert_eq!(
+            status_of(&json!({"value": [{"confirmationStatus": "confirmed", "err": {"InstructionError": [0, "x"]}}]})),
+            None,
+            "confirmed 의 실패는 finalized 까지 기다린다"
+        );
     }
 
     #[test]
