@@ -186,8 +186,8 @@ export function AgentBoard({
             <PageTitle
               title={t("기타 AI", "Other AIs")}
               sub={t(
-                "MCP 를 지원하는 프로그램(Cursor 등)에 아래 경로를 서버로 등록합니다. 에이전트 키가 없으니 결제는 늘 승인 창으로 가고, 자동 결제와 AI 예산은 쓰이지 않습니다.",
-                "Register this path as a server in any MCP app (Cursor etc.). Without an agent key every payment goes to the approval window; autopay and mandates don't apply.",
+                "MCP를 지원하는 프로그램에 아래 경로를 직접 서버로 등록합니다. 에이전트 키가 따로 없어 자동 결제와 AI 예산 기능을 쓸 수 없습니다.",
+                "Register this path yourself as a server in any app that supports MCP. There's no agent key of its own, so autopay and mandates can't be used.",
               )}
             />
             {status != null && !tempNoPath && <PathCopy path={mcpPath} />}
