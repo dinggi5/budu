@@ -144,6 +144,8 @@ export function PaymentApprovalModal({
   // 달라진다. MCP 가 이미 거절하지만, 여기 왔다면 경고하고 승인을 막는다.
   const chainMemo = request.svm?.memo ?? "";
   const memoHidden = /[\p{C}]/u.test(chainMemo);
+  // AI 가 적은 사유 — 화면 표시용(트랜잭션엔 안 들어간다). 방향·서식 문자로 금액·받는 곳을 꾸며 보이지 않게 빼고 그린다.
+  const reason = (request.memo ?? "").replace(/[\p{C}]/gu, "").trim();
   // 작업 예산 — 작업 이름표가 있는 결제만 «이 작업 전체를 N USDC 까지» 를 고를 수 있다. 예산은 사람만 연다.
   const job = (request.job ?? "").trim();
   const jobNames = useJobNames();
@@ -386,8 +388,8 @@ export function PaymentApprovalModal({
             </>
           )}
           <dt className="text-[var(--color-ink-500)]">{t("메모", "Memo")}</dt>
-          <dd className={cn("break-words", request.memo ? "text-[var(--color-ink-900)] dark:text-[#E8E5DD]" : "text-[var(--color-ink-300)]")}>
-            {request.memo || t("AI 가 사유를 안 적었습니다", "No reason given")}
+          <dd className={cn("break-words", reason ? "text-[var(--color-ink-900)] dark:text-[#E8E5DD]" : "text-[var(--color-ink-300)]")}>
+            {reason || t("AI 가 사유를 안 적었습니다", "No reason given")}
           </dd>
           {/* 어느 계정에서 나가는지 — 계정이 둘 이상이거나 각인된 주소가 이 지갑 계정이 아닐 때만. */}
           {request.from && (multiAccount || !fromAccount) && (
