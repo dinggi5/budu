@@ -46,7 +46,7 @@ pub(crate) fn resolve_terms(
         format!(
             "{} ({what})",
             ts!(
-                "결제 조건이 이 지갑과 맞지 않아 서명하지 않았어요. 아무것도 결제하지 않았습니다",
+                "결제 조건이 이 지갑과 맞지 않아 서명하지 않았습니다. 아무것도 결제하지 않았습니다",
                 "The payment terms don't match this wallet, so nothing was signed or paid"
             )
         )
@@ -111,6 +111,7 @@ pub(crate) async fn sign_x402_payment(
     resource: String,
     job: String,
     keep_key: bool,
+    who: crate::agents::Who,
 ) -> Result<(SvmSigned, Option<Zeroizing<String>>), String> {
     let password = Zeroizing::new(password);
     // 진입 시 체인·계정을 한 번 고정 — 비번 복호화 사이에 설정이 바뀌어도 조건 대조·내역이 진입 때 것.
@@ -125,7 +126,7 @@ pub(crate) async fn sign_x402_payment(
                 }
             };
             let to_addr = to.clone();
-            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job).await?;
+            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, &who).await?;
             // 자동 학습은 사용자가 켰을 때만(기본 꺼짐, 개발 14) — 화이트리스트는 직접 넣은 주소가 기본이다.
             if crate::settings::read_settings().auto_learn_trusted {
                 record_trusted(&to_addr);
@@ -144,12 +145,13 @@ pub(crate) async fn do_sign_x402(
     terms: SvmTerms,
     resource: String,
     job: String,
+    who: &crate::agents::Who,
 ) -> Result<SvmSigned, String> {
     with_pinned_chain(
         active_chain().chain_id,
         with_pinned_account(
             active_account_index(),
-            do_sign_x402_inner(signer, to, amount_usdc, terms, resource, job),
+            Box::pin(do_sign_x402_inner(signer, to, amount_usdc, terms, resource, job, who)),
         ),
     )
     .await
@@ -164,7 +166,7 @@ fn lock_blocked(to: &str, amt: &str) -> String {
         ts!("긴급 잠금 (x402 서명)", "Emergency lock (x402 signature)"),
     );
     ts!(
-        "긴급 잠금이 켜져 있어 결제가 차단됐어요. 해제 후 다시 시도하세요.",
+        "긴급 잠금이 켜져 있어 결제가 차단됐습니다. 해제 후 다시 시도하십시오.",
         "Emergency lock is on, so the payment was blocked. Turn it off and try again."
     )
     .into()
@@ -177,13 +179,14 @@ async fn do_sign_x402_inner(
     terms: SvmTerms,
     resource: String,
     job: String,
+    who: &crate::agents::Who,
 ) -> Result<SvmSigned, String> {
     let chain = active_chain();
     let dec = chain.usdc_decimals;
     let amt = amount_usdc.trim();
     let value: u128 = parse_usdc_nonneg(amt, dec)?;
     if value == 0 {
-        return Err(ts!("0보다 큰 금액이어야 해요", "The amount must be greater than 0").into());
+        return Err(ts!("0보다 큰 금액이어야 합니다", "The amount must be greater than 0").into());
     }
     let to_owned = parse_to_addr(&to)?;
     let to = to_owned.as_str();
@@ -198,6 +201,25 @@ async fn do_sign_x402_inner(
     // 긴급 잠금: 켜져 있으면 결제를 가장 먼저 차단한다 (비상 스위치).
     if read_lock() {
         return Err(lock_blocked(to, amt));
+    }
+
+    // 🔴 위임장 울타리 — 위임장이 있는 에이전트의 결제가 그 밖이면 서명하지 않는다. 창 전 검사(`refuse_over_limit`)가
+    // 이미 막지만, 창이 뜬 뒤 다른 결제로 예산이 줄 수 있어 서명 직전에 한 번 더(돈의 경계는 여기다).
+    // 결제는 한 번에 한 건(`begin_approval`)이라 내역에서 센 사용액과 이 결제 사이에 다른 결제가 끼지 않는다.
+    if let Err(why) = who.check(to, pay.amount) {
+        crate::history::log_attempt_for_agent(
+            "USDC",
+            to,
+            amt,
+            "blocked",
+            &format!("{} — {why}", ts!("AI 예산 밖", "Outside the mandate")),
+            &resource,
+            &job,
+            &who.agent,
+            who.mandate_id(),
+        );
+        crate::agents::notify_blocked(&who.agent, &why, amt);
+        return Err(crate::agents::outside_message(&why));
     }
 
     // 한도 검사 + 예약. 락은 빠른 파일 I/O 구간만 잡는다. 한도 초과면 여기서 거부.
@@ -234,7 +256,7 @@ async fn do_sign_x402_inner(
             let msg = format!(
                 "{} ({})",
                 ts!(
-                    "블록해시를 받지 못해 서명하지 않았어요. 아무것도 결제하지 않았습니다 — 네트워크를 확인하고 다시 시도하세요",
+                    "블록해시를 받지 못해 서명하지 않았습니다. 아무것도 결제하지 않았습니다 — 네트워크를 확인하고 다시 시도하십시오",
                     "Couldn't get a recent blockhash, so nothing was signed or paid — check the network and try again"
                 ),
                 redact_urls(&e)
@@ -253,7 +275,7 @@ async fn do_sign_x402_inner(
             let msg = format!(
                 "{} ({e})",
                 ts!(
-                    "결제 트랜잭션 자체 검증에 실패해 서명하지 않았어요. 아무것도 결제하지 않았습니다",
+                    "결제 트랜잭션 자체 검증에 실패해 서명하지 않았습니다. 아무것도 결제하지 않았습니다",
                     "The payment transaction failed its self-check, so nothing was signed or paid"
                 )
             );
@@ -273,13 +295,15 @@ async fn do_sign_x402_inner(
         job: &job,
         valid_until: latest.last_valid_block_height,
         sign_slot: latest.slot,
+        agent: &who.agent,
+        mandate: who.mandate_id(),
     };
     if let Err(row) = crate::history::log_signed("USDC", to, amt, &signature, extra) {
         if row.is_none() {
             refund_spend("USDC", value, reserved_day).await;
         }
         return Err(ts!(
-            "결제 기록을 저장하지 못해 서명을 보내지 않았어요. 아무것도 결제하지 않았습니다 — 디스크 공간을 확인하고 다시 시도하세요.",
+            "결제 기록을 저장하지 못해 서명을 보내지 않았습니다. 아무것도 결제하지 않았습니다 — 디스크 공간을 확인하고 다시 시도하십시오.",
             "Couldn't save the payment record, so the signature wasn't sent. Nothing was paid — check disk space and try again."
         )
         .into());

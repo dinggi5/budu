@@ -111,7 +111,7 @@ fn check_chain(chain_id: Option<u64>) -> Result<u64, String> {
     let active = crate::chain::active_chain().chain_id;
     match chain_id {
         Some(c) if c != active => Err(crate::i18n::ts!(
-            "네트워크가 바뀌었어요. 설정을 다시 열어 주세요.",
+            "네트워크가 바뀌었습니다. 설정을 다시 열어 주십시오.",
             "The network changed. Reopen Settings."
         )
         .to_string()),
@@ -141,7 +141,7 @@ pub(crate) fn add_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), 
     let a = normalize_addr(&to);
     if crate::solana::parse_pubkey(&a).is_none() {
         return Err(crate::i18n::ts!(
-            "솔라나 주소가 아니에요",
+            "솔라나 주소가 아닙니다",
             "That isn't a Solana address"
         )
         .to_string());
@@ -149,7 +149,7 @@ pub(crate) fn add_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), 
     let _g = trusted_guard();
     let mut list = read_trusted_for(chain).map_err(|e| {
         tf!(
-            "화이트리스트를 읽지 못해 추가하지 않았어요: {e}",
+            "화이트리스트를 읽지 못해 추가하지 않았습니다: {e}",
             "Couldn't read the whitelist, so nothing was added: {e}"
         )
     })?;
@@ -174,7 +174,7 @@ pub(crate) fn remove_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(
     let _g = trusted_guard();
     let mut list = read_trusted_for(chain).map_err(|e| {
         tf!(
-            "화이트리스트를 읽지 못해 지우지 못했어요: {e}",
+            "화이트리스트를 읽지 못해 지우지 못했습니다: {e}",
             "Couldn't read the whitelist, so nothing was removed: {e}"
         )
     })?;

@@ -497,7 +497,7 @@ export function SettingsScreen({
               </div>
               {!chain.testnet && (
                 <p className="mt-2.5 text-sm text-[var(--color-danger)]">
-                  {t("메인넷은 실제 자금이 오가요.", "Mainnet moves real funds.")}
+                  {t("메인넷은 실제 자금이 오갑니다.", "Mainnet moves real funds.")}
                 </p>
               )}
             </Section>
@@ -510,7 +510,7 @@ export function SettingsScreen({
             >
               <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
                 {t(
-                  "메인넷이나 프라이버시가 중요하면 본인 엔드포인트(Helius·QuickNode 등)를 넣으세요.",
+                  "메인넷이나 프라이버시가 중요하면 본인 엔드포인트(Helius·QuickNode 등)를 넣으십시오.",
                   "On mainnet, or if privacy matters, use your own endpoint (Helius, QuickNode and so on).",
                 )}
               </p>

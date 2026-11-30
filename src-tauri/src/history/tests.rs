@@ -18,7 +18,7 @@ fn signed_row(status: &str) -> HistoryEntry {
 #[test]
 fn undelivered_marker_only_marks() {
     let mut list = vec![signed_row("signed")];
-    let mark = Settlement { nonce: SIG.into(), tx: String::new(), success: false, undelivered: true, delivered: false };
+    let mark = Settlement { nonce: SIG.into(), tx: String::new(), success: false, undelivered: true, delivered: false, receipt: None };
     assert!(apply_settlement(&mut list, &mark));
     assert_eq!(list[0].status, "signed");
     assert!(list[0].undelivered);
@@ -27,7 +27,7 @@ fn undelivered_marker_only_marks() {
     assert!(apply_settlement(&mut done, &mark));
     assert_eq!(done[0].status, "expired");
     let mut list = vec![signed_row("signed")];
-    let ok = Settlement { nonce: SIG.into(), tx: "TX".into(), success: true, undelivered: true, delivered: false };
+    let ok = Settlement { nonce: SIG.into(), tx: "TX".into(), success: true, undelivered: true, delivered: false, receipt: None };
     assert!(apply_settlement(&mut list, &ok));
     assert_eq!((list[0].status.as_str(), list[0].undelivered), ("settled", true));
 }
@@ -314,13 +314,13 @@ fn late_settlement_after_chain_check_keeps_delivery_facts() {
         ..Default::default()
     };
     let mut list = vec![chain_settled()];
-    let late_lost = Settlement { nonce: "SIG".into(), tx: "SELLERTX".into(), success: true, undelivered: true, delivered: false };
+    let late_lost = Settlement { nonce: "SIG".into(), tx: "SELLERTX".into(), success: true, undelivered: true, delivered: false, receipt: None };
     assert!(apply_settlement(&mut list, &late_lost));
     assert!(list[0].undelivered && !list[0].delivered);
     assert_eq!((list[0].status.as_str(), list[0].settle_tx.as_str()), ("settled", "CHAINTX"));
 
     let mut list = vec![chain_settled()];
-    let late_ok = Settlement { nonce: "SIG".into(), tx: "SELLERTX".into(), success: true, undelivered: false, delivered: true };
+    let late_ok = Settlement { nonce: "SIG".into(), tx: "SELLERTX".into(), success: true, undelivered: false, delivered: true, receipt: None };
     assert!(apply_settlement(&mut list, &late_ok));
     assert!(list[0].delivered && !list[0].undelivered);
 
@@ -332,7 +332,7 @@ fn late_settlement_after_chain_check_keeps_delivery_facts() {
     assert!(apply_settlement(&mut list, &late_ok));
     assert!(list[0].delivered);
     let mut list = vec![signed];
-    let both = Settlement { nonce: "SIG".into(), tx: "T".into(), success: true, undelivered: true, delivered: true };
+    let both = Settlement { nonce: "SIG".into(), tx: "T".into(), success: true, undelivered: true, delivered: true, receipt: None };
     assert!(apply_settlement(&mut list, &both));
     assert!(!list[0].delivered && list[0].undelivered);
 }
@@ -532,7 +532,7 @@ fn settlement_reaches_archived_signed_entry() {
         nonce: "0xnonce".into(),
         tx: "0xsettle".into(),
         success: true,
-        undelivered: false, delivered: false,
+        undelivered: false, delivered: false, receipt: None,
     };
     let mut pending = vec![&s];
     assert_eq!(settle_in_archive(&archive, &mut pending).unwrap(), 1);
@@ -622,7 +622,7 @@ fn apply_settlement_updates_matching_signed_entry() {
         nonce: "0xNONCE".into(),
         tx: "0xSETTLE".into(),
         success: true,
-        undelivered: false, delivered: false,
+        undelivered: false, delivered: false, receipt: None,
     };
     assert!(apply_settlement(&mut list, &ok));
     assert_eq!(list[0].status, "settled");
@@ -637,7 +637,7 @@ fn apply_settlement_updates_matching_signed_entry() {
         nonce: "0xZZZ".into(),
         tx: "0xT".into(),
         success: true,
-        undelivered: false, delivered: false,
+        undelivered: false, delivered: false, receipt: None,
     };
     assert!(!apply_settlement(&mut list, &miss));
 
@@ -656,7 +656,7 @@ fn apply_settlement_updates_matching_signed_entry() {
         nonce: "0xN2".into(),
         tx: "0xT2".into(),
         success: false,
-        undelivered: false, delivered: false,
+        undelivered: false, delivered: false, receipt: None,
     };
     assert!(apply_settlement(&mut list2, &fail));
     assert_eq!(list2[0].status, "settle_failed");
@@ -810,4 +810,88 @@ fn archive_candidates_refresh_dedupe_and_age() {
     fs::write(&archive, body).unwrap();
     assert!(chain_candidates().is_empty(), "오래된 보관 기록은 RPC 를 부르지 않는다");
     assert_eq!(refunds_due().len(), 1);
+}
+
+/// 조달 영수증은 «이 줄의 결제·이 AI·이 위임장·등록된 키» 가 다 맞을 때만 붙는다. 한 번 붙으면 안 바뀐다.
+#[test]
+fn receipt_attaches_only_when_everything_matches() {
+    use ed25519_dalek::{Signer as _, SigningKey};
+    let k = SigningKey::from_bytes(&[5; 32]);
+    let pk = bs58::encode(k.verifying_key().to_bytes()).into_string();
+    let note = |sig: &str, agent: &str, mandate: &str| {
+        let body = crate::agent_shared::ReceiptBody {
+            v: 1,
+            kind: crate::agent_shared::RECEIPT_KIND.into(),
+            chain_id: 103,
+            payment_sig: sig.into(),
+            settle_tx: "TX".into(),
+            pay_to: "S".into(),
+            amount: "10000".into(),
+            method: "GET".into(),
+            url: "https://x/y".into(),
+            received_at: 1,
+            sha256: "ab".repeat(32),
+            bytes: 3,
+            content_type: "application/json".into(),
+            job: String::new(),
+            mandate: mandate.into(),
+            agent: agent.into(),
+        };
+        let message = serde_json::to_string(&body).unwrap();
+        let bytes = crate::agent_shared::offchain_message(message.as_bytes()).unwrap();
+        crate::agent_shared::SignedNote { message, signer: pk.clone(), sig: bs58::encode(k.sign(&bytes).to_bytes()).into_string() }
+    };
+    let settle = |n| Settlement { nonce: SIG.into(), tx: "TX".into(), success: true, undelivered: false, delivered: true, receipt: Some(n) };
+    let row = || HistoryEntry { agent: "claude-code".into(), mandate: "m-1".into(), to: "S".into(), ..signed_row("signed") };
+
+    let mut e = row();
+    assert!(take_receipt_with(&mut e, &settle(note(SIG, "claude-code", "m-1")), Some(&pk)));
+    assert!(e.receipt.is_some());
+    // 이미 붙었으면 다른 영수증으로 안 바뀐다
+    assert!(!take_receipt_with(&mut e, &settle(note(SIG, "claude-code", "m-1")), Some(&pk)));
+
+    for (n, key) in [
+        (note("OTHER", "claude-code", "m-1"), Some(pk.as_str())), // 다른 결제
+        (note(SIG, "codex", "m-1"), Some(pk.as_str())),           // 다른 AI
+        (note(SIG, "claude-code", "m-2"), Some(pk.as_str())),     // 다른 위임장
+        (note(SIG, "claude-code", "m-1"), Some("NOTREG")),        // 등록부의 키와 다름
+        (note(SIG, "claude-code", "m-1"), None),                  // 키가 회수됨
+    ] {
+        let mut e = row();
+        assert!(!take_receipt_with(&mut e, &settle(n), key));
+        assert!(e.receipt.is_none());
+    }
+    // 받는 곳·금액이 이 줄과 다르면 안 붙는다
+    let mut e = HistoryEntry { to: "OTHER".into(), ..row() };
+    assert!(!take_receipt_with(&mut e, &settle(note(SIG, "claude-code", "m-1")), Some(&pk)));
+    let mut e = HistoryEntry { amount: "0.02".into(), ..row() };
+    assert!(!take_receipt_with(&mut e, &settle(note(SIG, "claude-code", "m-1")), Some(&pk)));
+    // 서명이 깨진 영수증
+    let mut bad = note(SIG, "claude-code", "m-1");
+    bad.message = bad.message.replace("https://x/y", "https://x/z");
+    let mut e = row();
+    assert!(!take_receipt_with(&mut e, &settle(bad), Some(&pk)));
+}
+
+/// 위임장 사용액 — 줄기의 id 전부를 세고, «안 나감» 은 빼고, 본 파일·보관 파일에 겹친 같은 서명은 한 번만.
+#[test]
+fn mandate_usage_sums_the_whole_chain_once() {
+    let row = |sig: &str, m: &str, status: &str, amount: &str, day: u64| HistoryEntry {
+        detail: sig.into(),
+        mandate: m.into(),
+        status: status.into(),
+        amount: amount.into(),
+        reserved_day: day,
+        ..Default::default()
+    };
+    let list = vec![
+        row("S1", "a", "settled", "0.10", 5),
+        row("S2", "b", "signed", "0.20", 6),
+        row("S2", "b", "signed", "0.20", 6), // 보관 파일과 겹침
+        row("S3", "b", "expired", "0.40", 6), // 안 나감
+        row("S4", "z", "settled", "1.00", 6), // 다른 위임장
+        row("S5", "", "settled", "1.00", 6),
+    ];
+    let ids = vec!["a".to_string(), "b".to_string()];
+    assert_eq!(sum_mandate(&list, &ids, 6), (300_000, 200_000));
 }

@@ -60,7 +60,7 @@ export function ReceiveCard({ address, onClose }: { address: string; onClose: ()
             {t(
               // 조사를 체인 이름 뒤에 붙이지 않는다 — 이름이 바뀌면 받침이 갈려 고정 조사가 틀린다.
               // 이름을 문장 끝으로 빼서 조사를 아예 안 타게 했다.
-              `주소가 복사돼요. 열리는 페이지에 붙여넣고 네트워크를 고르세요 — ${chain.name}.`,
+              `주소가 복사됩니다. 열리는 페이지에 붙여넣고 네트워크를 고르십시오 — ${chain.name}.`,
               `Your address is copied. Paste it on the page that opens and pick ${chain.name}.`,
             )}
           </p>
@@ -80,7 +80,7 @@ export function ReceiveCard({ address, onClose }: { address: string; onClose: ()
           <p className="mt-1.5 text-sm leading-relaxed text-[var(--color-ink-300)]">
             {t(
               <>
-                거래소나 다른 지갑에서 보낼 때는 반드시 <b>솔라나</b> 네트워크를 고르세요.
+                거래소나 다른 지갑에서 보낼 때는 반드시 <b>솔라나</b> 네트워크를 고르십시오.
               </>,
               <>
                 When sending from an exchange or another wallet, always pick the <b>{chain.depositNetwork ?? chain.name}</b> network.

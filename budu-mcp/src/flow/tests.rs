@@ -192,6 +192,9 @@ async fn paid_retry_repeats_method_headers_and_body() {
         amount: "0.007".into(),
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: url.clone(),
+        mandate: None,
+        job: String::new(),
+        units: "7000".into(),
     })
     .await
     .unwrap();
@@ -235,6 +238,9 @@ async fn paid_retry_does_not_follow_redirects() {
         amount: "0.007".into(),
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: url.clone(),
+        mandate: None,
+        job: String::new(),
+        units: "7000".into(),
     })
     .await
     .unwrap();
@@ -276,6 +282,9 @@ async fn paid_response_cut_short_is_not_plain_success() {
         amount: "0.03".into(),
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: url.clone(),
+        mandate: None,
+        job: String::new(),
+        units: "7000".into(),
     })
     .await
     .unwrap();

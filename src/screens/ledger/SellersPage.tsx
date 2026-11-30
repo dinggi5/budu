@@ -80,7 +80,7 @@ export function SellersPage({
       <div ref={page} className="h-screen min-w-0 flex-1 overflow-y-auto px-6 min-[1100px]:px-10 pt-14 pb-10">
         <PageTitle title={t("데이터 구매처", "Data sources")} />
         <div className="mt-7">
-          <Empty title={t("아직 거래한 판매자가 없어요.", "No sellers yet.")} />
+          <Empty title={t("아직 거래한 판매자가 없습니다.", "No sellers yet.")} />
         </div>
       </div>
     );
@@ -138,7 +138,7 @@ export function SellersPage({
               {s.payTos.length > 1 && (
                 <Tag tone="bad">
                   <AlertTriangle size={10} />
-                  {t("여러 주소로 돈을 받았어요", "Paid at more than one address")}
+                  {t("여러 주소로 돈을 받았습니다", "Paid at more than one address")}
                 </Tag>
               )}
             </div>

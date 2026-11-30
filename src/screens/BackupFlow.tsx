@@ -25,8 +25,8 @@ import { ink, muted } from "@/components/win";
 /** 큰 창 백업 왼쪽 단 — 12단어를 지키는 법 둘. */
 function BackupGuide() {
   const items: [string, string][] = [
-    [t("종이에 적기", "Write it on paper"), t("종이에 적은 후 안전한 금고에 보관하세요.", "Write it on paper, then keep it in a safe.")],
-    [t("외부 저장 금지", "Never store it elsewhere"), t("스크린샷·메모 앱·메일 등에 시드 기록을 남기지 마세요.", "Don't leave your seed in screenshots, notes apps, email or anywhere else.")],
+    [t("종이에 적기", "Write it on paper"), t("종이에 적은 후 안전한 금고에 보관하십시오.", "Write it on paper, then keep it in a safe.")],
+    [t("외부 저장 금지", "Never store it elsewhere"), t("스크린샷·메모 앱·메일 등에 시드 기록을 남기지 마십시오.", "Don't leave your seed in screenshots, notes apps, email or anywhere else.")],
   ];
   // 최소 폭 — 옆 판이 폭을 먹어도 글자가 한 자씩 세로로 떨어지지 않게.
   return (
@@ -151,7 +151,7 @@ export function BackupFlow({
               {t("시드 키 보기", "Show your seed")}
             </h1>
             <p className="mt-2 text-center text-md leading-relaxed text-[var(--color-ink-500)]">
-              {t("키를 복호화하려면 비밀번호가 필요해요.", "Your password is needed to decrypt the key.")}
+              {t("키를 복호화하려면 비밀번호가 필요합니다.", "Your password is needed to decrypt the key.")}
             </p>
             <div className="mt-7">
               <PwInput
@@ -191,8 +191,8 @@ export function BackupFlow({
                 <>
                   이 {n}단어가 자산의{" "}
                   <b className="text-[var(--color-ink-700)] dark:text-[#E8E5DD]">진짜 소유 증명</b>
-                  이에요. 비밀번호를 잊어도 이 단어만 있으면 가져오기나 다른 표준 지갑에서 자산을
-                  되찾을 수 있어요.
+                  입니다. 비밀번호를 잊어도 이 단어만 있으면 가져오기나 다른 표준 지갑에서 자산을
+                  되찾을 수 있습니다.
                 </>,
                 <>
                   These {n} words are{" "}
@@ -205,9 +205,9 @@ export function BackupFlow({
               )}
             </p>
             <ul className="mt-5 space-y-2 text-sm leading-relaxed text-[var(--color-ink-500)]">
-              <li>{t("• 종이에 적어 안전한 곳에 보관하세요.", "• Write them on paper and keep it somewhere safe.")}</li>
-              <li>{t("• 누구에게도 보여주지 마세요 — 단어 = 자산.", "• Never show them to anyone — the words are the money.")}</li>
-              <li>{t("• 스크린샷·캡처는 피하세요.", "• Avoid screenshots and screen recordings.")}</li>
+              <li>{t("• 종이에 적어 안전한 곳에 보관하십시오.", "• Write them on paper and keep it somewhere safe.")}</li>
+              <li>{t("• 누구에게도 보여주지 마십시오 — 단어 = 자산.", "• Never show them to anyone — the words are the money.")}</li>
+              <li>{t("• 스크린샷·캡처는 피하십시오.", "• Avoid screenshots and screen recordings.")}</li>
             </ul>
             <button type="button" onClick={() => setStep("words")} className={cn(primaryBtn, "mt-7")}>
               <Eye size={15} />
@@ -268,7 +268,7 @@ export function BackupFlow({
 
             <p className="mt-4 text-center text-sm leading-relaxed text-[var(--color-ink-300)]">
               {t(
-                "번호 순서대로 종이에 적어 주세요 — 복구엔 순서까지 맞아야 해요.",
+                "번호 순서대로 종이에 적어 주십시오 — 복구엔 순서까지 맞아야 합니다.",
                 "Write them on paper in numbered order — recovery needs the order too.",
               )}
             </p>
@@ -282,11 +282,11 @@ export function BackupFlow({
                 }}
                 className={cn(primaryBtn, "mt-5")}
               >
-                {t("적었어요, 확인하기", "I wrote them down — check me")}
+                {t("적었습니다, 확인하기", "I wrote them down — check me")}
               </button>
             ) : (
               <button type="button" onClick={finish} className={cn(primaryBtn, "mt-5")}>
-                <Check size={15} /> {t("확인했어요", "Done")}
+                <Check size={15} /> {t("확인했습니다", "Done")}
               </button>
             )}
           </>
@@ -380,7 +380,7 @@ function BackupQuiz({
 
       {wrong && (
         <p className="mt-4 text-center text-sm text-[var(--color-danger)]">
-          {t("틀렸어요. 다시 확인하고 골라주세요.", "Not that one. Check your notes and pick again.")}
+          {t("틀렸습니다. 다시 확인하고 골라 주십시오.", "Not that one. Check your notes and pick again.")}
         </p>
       )}
     </div>

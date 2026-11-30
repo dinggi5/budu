@@ -61,6 +61,31 @@ pub struct PaymentRequest {
     /// 예산을 열면 같은 이름표의 다음 결제가 그 예산 안에서 비번 없이 나간다. 빈 값 = 작업 없음(칸째 안 쓴다).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub job: String,
+    /// 이 AI 의 에이전트 키 서명(위 칸 전부, `agent_shared::request_message`). 키가 없으면 칸째 안 쓴다 —
+    /// GUI 는 «키 없는 연결» 로 보고 늘 사람에게 묻는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<crate::agent_shared::AgentSig>,
+}
+
+impl PaymentRequest {
+    /// 서명하는 칸 — GUI 의 `ipc::PaymentRequest::agent_fields` 와 같은 순서·같은 값이어야 한다.
+    pub fn agent_fields(&self) -> crate::agent_shared::ReqFields<'_> {
+        crate::agent_shared::ReqFields {
+            id: &self.id,
+            created: self.created,
+            kind: &self.kind,
+            token: &self.token,
+            to: &self.to,
+            amount: &self.amount,
+            memo: &self.memo,
+            resource: &self.resource,
+            chain_id: self.chain_id,
+            account: self.account,
+            from: &self.from,
+            job: &self.job,
+            svm: self.svm.as_ref(),
+        }
+    }
 }
 
 /// GUI가 쓰는 처리 결과.
@@ -73,6 +98,9 @@ pub struct PaymentResult {
     /// x402 승인일 때 GUI 가 부분 서명해 돌려준 트랜잭션. 그 밖엔 None.
     #[serde(default)]
     pub x402: Option<crate::policy::SvmSigned>,
+    /// 이 결제를 덮은 위임장(지갑 키로 서명). 있으면 결제 재요청에 `X-Budu-Mandate` 로 실어 보내고 영수증에 id 를 적는다.
+    #[serde(default)]
+    pub mandate: Option<crate::agent_shared::SignedNote>,
 }
 
 impl PaymentResult {
@@ -84,6 +112,7 @@ impl PaymentResult {
             tx_hash: r.tx_hash,
             detail: r.detail,
             x402: r.x402.and_then(|v| serde_json::from_value(v).ok()),
+            mandate: r.mandate.and_then(|v| serde_json::from_value(v).ok()),
         }
     }
 
@@ -99,6 +128,7 @@ impl PaymentResult {
             )
             .into(),
             x402: None,
+            mandate: None,
         }
     }
 }
@@ -161,6 +191,9 @@ struct Settlement {
     /// 정산된 응답의 내용을 끝까지 받아 저장까지 했다 — 앱의 작업 예산이 «같은 결제 10분» 예외를 이 긍정 신호로만 연다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     delivered: bool,
+    /// 조달 영수증(에이전트 키 서명) — 내용을 끝까지 받았을 때만. GUI 가 내역 줄에 옮긴다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    receipt: Option<crate::agent_shared::SignedNote>,
 }
 
 /// 원자 쓰기의 임시 파일 경로 — **작성자마다 다르다**.
@@ -230,6 +263,7 @@ pub fn record_settlement(
     success: bool,
     undelivered: bool,
     delivered: bool,
+    receipt: Option<crate::agent_shared::SignedNote>,
 ) -> Result<(), String> {
     let path = settlements_path(chain_id)?;
     // 🔴 **읽기-덧붙이기-쓰기를 프로세스 사이에서 한 줄로**. AI 클라이언트마다 MCP
@@ -275,6 +309,7 @@ pub fn record_settlement(
         success,
         undelivered,
         delivered,
+        receipt,
     });
     let json = serde_json::to_string(&list).map_err(|e| {
         tf!(
@@ -298,6 +333,11 @@ fn set_aside(path: &Path) -> Result<(), String> {
             "Couldn't read the settlement record or set it aside: {e}"
         )
     })
+}
+
+/// `write_atomic` 을 다른 모듈(에이전트 하트비트)이 쓰게.
+pub fn write_atomic_pub(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_atomic(&path.to_path_buf(), bytes)
 }
 
 /// MCP(=AI 클라이언트) 생존 표시를 쓴다. GUI가 이걸 보고 "AI 연결됨" 배지를 띄운다.
@@ -506,7 +546,19 @@ fn write_request(
         lease: true,
         svm,
         job: crate::policy::clip_job(job),
+        agent: None,
     };
+    let mut req = req;
+    req.agent = crate::agent::sign_request(&req.agent_fields());
+    // 🔴 키가 있는데 서명을 못 만들면(요청이 너무 길어 서명 형식 한도를 넘는 등) 키 없이 보내지 않는다 — 키 없는 요청은
+    // 위임장 검사를 건너뛰고 키 없이 연 프로젝트 예산을 탈 수 있어, 서명 실패가 울타리를 벗어나는 길이 된다.
+    if req.agent.is_none() && crate::agent::current().is_some() {
+        return Err(ts!(
+            "결제 요청이 너무 길어 에이전트 키로 서명하지 못했어요(메모나 URL 이 너무 깁니다). 아무것도 결제하지 않았습니다 — 메모를 줄여 다시 시도하세요.",
+            "The payment request was too long to sign with the agent key (the memo or URL is too long). Nothing was paid — shorten the memo and try again."
+        )
+        .into());
+    }
     let json = serde_json::to_string_pretty(&req)
         .map_err(|e| tf!("직렬화 실패: {e}", "Couldn't serialize the request: {e}"))?;
 

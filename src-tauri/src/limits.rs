@@ -40,7 +40,7 @@ pub(crate) async fn reserve_spend(
     // 프로세스 안에서만 통해, 잠금 파일을 못 만든 채(권한 등) 앱이 둘 뜨면 장부를 서로 덮고 같은 요청을 두 번 보낼 수 있다.
     if !crate::store::app_lock_held() {
         return Err(ts!(
-            "다른 Budu 가 같은 지갑을 쓰고 있지 않은지 확인하지 못해 결제를 막았어요. ~/.budu/app.lock 을 만들 수 있는지(권한) 확인하고 앱을 다시 시작해 주세요.",
+            "다른 Budu 가 같은 지갑을 쓰고 있지 않은지 확인하지 못해 결제를 막았습니다. ~/.budu/app.lock 을 만들 수 있는지(권한) 확인하고 앱을 다시 시작해 주십시오.",
             "Payments are blocked because Budu couldn't confirm it's the only copy using this wallet. Check that ~/.budu/app.lock can be created (permissions), then restart the app."
         )
         .into());
@@ -48,7 +48,7 @@ pub(crate) async fn reserve_spend(
     let _g = SPEND_LOCK.lock().await;
     let mut spend = spend_for_reserve().ok_or_else(|| {
         ts!(
-            "오늘 쓴 금액 장부를 읽지 못해 결제를 막았어요. 한도를 지킬 수 없어서예요 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다.",
+            "오늘 쓴 금액 장부를 읽지 못해 결제를 막았습니다. 한도를 지킬 수 없어서입니다 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다.",
             "Couldn't read today's spending ledger, so the payment was blocked — the limits can't be enforced without it. It clears with a fresh ledger tomorrow (UTC), or once the file is fixed."
         )
         .to_string()
@@ -135,7 +135,7 @@ pub(crate) fn parse_limit_usdc(s: &str, dec: u8) -> Result<u128, String> {
 fn limit_known(s: &str) -> Result<(), String> {
     if s.trim() == LIMIT_UNKNOWN {
         return Err(ts!(
-            "설정에서 한도를 읽지 못해 결제를 막았어요. 설정에서 한도를 다시 저장해 주세요.",
+            "설정에서 한도를 읽지 못해 결제를 막았습니다. 설정에서 한도를 다시 저장해 주십시오.",
             "Payments are blocked because your limits couldn't be read. Save your limits again in Settings."
         )
         .into());
@@ -154,12 +154,12 @@ fn check_decimals(s: &str, dec: u8) -> Result<(), String> {
         || !body.bytes().all(|b| b.is_ascii_digit() || b == b'.')
         || body.matches('.').count() > 1
     {
-        return Err(ts!("숫자로 입력해 주세요", "Enter a number").into());
+        return Err(ts!("숫자로 입력해 주십시오", "Enter a number").into());
     }
     let frac = t.split_once('.').map(|(_, f)| f.trim_end_matches('0')).unwrap_or("");
     if frac.len() > dec as usize {
         return Err(tf!(
-            "소수점 아래는 {dec}자리까지만 쓸 수 있어요",
+            "소수점 아래는 {dec}자리까지만 쓸 수 있습니다",
             "Use at most {dec} digits after the decimal point"
         ));
     }
@@ -169,7 +169,7 @@ fn check_decimals(s: &str, dec: u8) -> Result<(), String> {
     let int = t.split_once('.').map_or(t, |(i, _)| i);
     let int = int.trim_start_matches(['+', '-']).trim_start_matches('0');
     if int.len() + dec as usize > 38 {
-        return Err(ts!("금액이 너무 커요", "That amount is too large").into());
+        return Err(ts!("금액이 너무 큽니다", "That amount is too large").into());
     }
     Ok(())
 }
@@ -192,7 +192,7 @@ fn parse_units(s: &str, dec: u8) -> Result<u128, String> {
     };
     let (int, frac) = body.split_once('.').unwrap_or((body, ""));
     let frac = frac.trim_end_matches('0');
-    let too_large = || ts!("금액이 너무 커요", "That amount is too large").to_string();
+    let too_large = || ts!("금액이 너무 큽니다", "That amount is too large").to_string();
     let int_v: u128 = if int.is_empty() {
         0
     } else {
@@ -338,7 +338,7 @@ pub(crate) fn enforce_caps(
 pub(crate) fn get_today_spend() -> Result<SpendView, String> {
     let s = spend_for_reserve().ok_or_else(|| {
         ts!(
-            "오늘 쓴 금액 기록을 읽지 못했어요.",
+            "오늘 쓴 금액 기록을 읽지 못했습니다.",
             "Couldn't read today's spending record."
         )
         .to_string()
@@ -419,7 +419,7 @@ pub(crate) fn precheck_usdc(amount_usdc: &str) -> Result<LimitRoom, Precheck> {
     let spend = spend_for_reserve().map(Ok).unwrap_or_else(|| Err(Precheck::Unreadable(
 
         ts!(
-            "오늘 쓴 금액 장부를 읽지 못해 결제를 막았어요. 한도를 지킬 수 없어서예요 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다.",
+            "오늘 쓴 금액 장부를 읽지 못해 결제를 막았습니다. 한도를 지킬 수 없어서입니다 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다.",
             "Couldn't read today's spending ledger, so the payment was blocked — the limits can't be enforced without it. It clears with a fresh ledger tomorrow (UTC), or once the file is fixed."
         )
         .to_string(),
