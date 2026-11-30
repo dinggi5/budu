@@ -1,0 +1,5 @@
+# 릴리스(서명·공증)에 닿는 파일은 저장소 주인 승인 없이 바뀌지 않는다.
+# main 보호 규칙의 «코드 오너 승인 필요» 와 같이 동작한다 — 다른 파일은 승인 없이 머지된다.
+/.github/workflows/   @dinggi5
+/scripts/release.sh   @dinggi5
+/.github/CODEOWNERS   @dinggi5
