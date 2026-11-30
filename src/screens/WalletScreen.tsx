@@ -352,13 +352,18 @@ export function WalletScreen({
       // 모든 창(자기 포함)에 알리고, 다시 읽기는 useSync 가 한다. 이 창이 막 언마운트됐어도 알림은 보낸다.
       invoke<boolean>("take_chain_updates")
         .then((changed) => {
-          if (changed) notifySync();
+          if (!changed) return;
+          notifySync();
+          // useSync 의 잔액 읽기는 조용한 쪽이라 이미 도는 조회가 있으면 건너뛴다 — 정산 뒤 잔액은 여기서 확실히.
+          if (active) void refreshBalances();
         })
         .catch(() => {});
       // x402 정산 결과(MCP가 기록)를 내역에 반영.
       invoke<number>("apply_x402_settlements")
         .then((n) => {
-          if (n > 0) notifySync();
+          if (n <= 0) return;
+          notifySync();
+          if (active) void refreshBalances();
         })
         .catch(() => {});
 
