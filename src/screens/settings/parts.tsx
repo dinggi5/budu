@@ -148,7 +148,7 @@ export function TrustedList({
   }
 
   const summary =
-    addrs === null ? t("불러오는 중…", "Loading…") : addrs.length === 0 ? t("아직 없어요", "None yet") : t(`${addrs.length}개`, `${addrs.length}`);
+    addrs === null ? t("불러오는 중…", "Loading…") : addrs.length === 0 ? t("아직 없습니다", "None yet") : t(`${addrs.length}개`, `${addrs.length}`);
 
   return (
     <RowGroup>
@@ -168,7 +168,7 @@ export function TrustedList({
         <div className="px-4 pb-4 win:pt-0">
           {locked && (
             <p className="mb-3 text-sm text-[var(--color-ink-500)]">
-              {t("네트워크를 저장한 뒤 바꿀 수 있어요.", "Save the network first, then edit the list.")}
+              {t("네트워크를 저장한 뒤 바꿀 수 있습니다.", "Save the network first, then edit the list.")}
             </p>
           )}
           <fieldset disabled={locked} className={cn("border-0 p-0 m-0 min-w-0", locked && "opacity-40")}>
@@ -447,8 +447,8 @@ export function LanguageRow({ dirty }: { dirty: boolean }) {
             )}
           >
             {failed
-              ? t("언어를 저장하지 못했어요. 그대로 뒀어요.", "Couldn't save the language, so nothing changed.")
-              : t("저장 안 한 변경이 있어요. 먼저 저장한 뒤에 바꿔주세요.", "You have unsaved changes. Save them first, then switch.")}
+              ? t("언어를 저장하지 못했습니다. 그대로 뒀습니다.", "Couldn't save the language, so nothing changed.")
+              : t("저장 안 한 변경이 있습니다. 먼저 저장한 뒤에 바꿔 주십시오.", "You have unsaved changes. Save them first, then switch.")}
           </p>
         )}
       </div>

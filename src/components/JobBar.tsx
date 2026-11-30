@@ -28,7 +28,7 @@ export function JobBar({ job, ended, onEnd, onResume }: { job: JobView; ended: b
         </p>
         <p className="mt-0.5 text-sm text-[var(--color-ink-300)] num">
           {ended
-            ? t("끝냈어요", "Ended")
+            ? t("끝냈습니다", "Ended")
             : t(
                 `프로젝트 예산 ${money(job.spent)} / ${money(job.budget)} USDC`,
                 `Project budget ${money(job.spent)} / ${money(job.budget)} USDC`,

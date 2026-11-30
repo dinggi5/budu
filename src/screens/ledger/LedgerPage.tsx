@@ -98,7 +98,7 @@ export function LedgerPage({
       {entries == null ? (
         <p className={cn("px-3 text-sm", faint)}>…</p>
       ) : past.length === 0 ? (
-        <p className={cn("px-3 text-sm", faint)}>{t("아직 없어요", "None yet")}</p>
+        <p className={cn("px-3 text-sm", faint)}>{t("아직 없습니다", "None yet")}</p>
       ) : (
         <ul className="flex flex-col gap-0.5">
           {past.map((g) => (
@@ -160,7 +160,7 @@ export function LedgerPage({
     head = (
       <PageTitle
         title={t("프로젝트 없음", "No project")}
-        sub={t("AI 가 프로젝트 이름표를 붙이지 않은 결제예요.", "Payments the AI didn't tag with a project.")}
+        sub={t("AI 가 프로젝트 이름표를 붙이지 않은 결제입니다.", "Payments the AI didn't tag with a project.")}
       />
     );
   } else {

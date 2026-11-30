@@ -7,7 +7,7 @@ import { AlertTriangle, FileSignature, Loader2, Lock, ShieldAlert } from "lucide
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { accountName, fmtAmount, fmtCountdown, fmtExact, secsLeft, shortenAddress } from "@/lib/format";
-import type { Account, Balances, JobView, LimitRoom, PaymentRequest } from "@/lib/types";
+import type { Account, Balances, JobView, LimitRoom, PaymentRequest, RequestAgentView } from "@/lib/types";
 import { inputBase, modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { money } from "@/lib/ledger";
@@ -96,6 +96,15 @@ export function PaymentApprovalModal({
     const h = setInterval(load, 5000);
     return () => clearInterval(h);
   }, [request.amount]);
+
+  // 누가 요청했나 — 에이전트 키 서명으로 가른다(AI 이름은 키가 증명한 것만 보인다).
+  const [who, setWho] = useState<RequestAgentView | null>(null);
+  useEffect(() => {
+    invoke<RequestAgentView | null>("get_request_agent", { id: request.id })
+      .then(setWho)
+      .catch(() => setWho(null));
+  }, [request.id]);
+  const agentName = (id: string) => (id === "claude-code" ? "Claude Code" : id === "codex" ? "Codex" : id);
 
   // 같은 곳으로 같은 금액이 방금(10분 안) 나갔는가 — 자율 결제가 이 창으로 넘어온 흔한 이유이고,
   // AI 가 응답을 놓치고 다시 요청한 중복 결제를 사람이 알아보는 유일한 자리다. 몇 초 전인지, 없으면 null.
@@ -285,8 +294,8 @@ export function PaymentApprovalModal({
         <div className="flex items-center justify-between text-sm text-[var(--color-ink-500)]">
           <span className="truncate">
             {client
-              ? t(`${client} 가 결제를 요청했어요`, `${client} is asking to pay`)
-              : t("AI 가 결제를 요청했어요", "An AI is asking to pay")}
+              ? t(`${client} 가 결제를 요청했습니다`, `${client} is asking to pay`)
+              : t("AI 가 결제를 요청했습니다", "An AI is asking to pay")}
           </span>
           <span className="num shrink-0 ml-3">{fmtCountdown(remaining)}</span>
         </div>
@@ -315,6 +324,28 @@ export function PaymentApprovalModal({
 
         {/* 사실 표 — 사람이 승인 전에 맞춰 볼 것. */}
         <dl className="mt-5 grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-md">
+          {who && (
+            <>
+              <dt className="text-[var(--color-ink-500)]">{t("요청한 AI", "Requested by")}</dt>
+              <dd className="min-w-0">
+                {who.state === "registered" ? (
+                  <>
+                    <span className="text-[var(--color-ink-900)] dark:text-[#E8E5DD]">{agentName(who.id)}</span>
+                    <span className="ml-2 font-mono text-sm text-[var(--color-ink-500)]">{t(`키 …${who.key_tail}`, `key …${who.key_tail}`)}</span>
+                    {who.mandate && <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· AI 예산 안", "· within mandate")}</span>}
+                  </>
+                ) : who.state === "unregistered" ? (
+                  <span className="text-[var(--color-danger)]">
+                    {t(`등록되지 않은 키 (${agentName(who.id)} …${who.key_tail})`, `Unregistered key (${agentName(who.id)} …${who.key_tail})`)}
+                  </span>
+                ) : who.state === "bad" ? (
+                  <span className="text-[var(--color-danger)]">{t("서명이 맞지 않습니다 — 요청이 바뀌었습니다", "Signature doesn't match — the request was altered")}</span>
+                ) : (
+                  <span className="text-[var(--color-ink-500)]">{t("키 없는 연결 — 자동 결제·AI 예산이 쓰이지 않습니다", "No agent key — autopay and mandates don't apply")}</span>
+                )}
+              </dd>
+            </>
+          )}
           {isX402 && request.resource && (
             <>
               <dt className="text-[var(--color-ink-500)]">{t("결제 대상", "Paying for")}</dt>
@@ -344,7 +375,7 @@ export function PaymentApprovalModal({
                 {jobNames.renamed(job) && <span className="block text-sm text-[var(--color-ink-500)]">{t(`AI 이름표 ${job}`, `AI label ${job}`)}</span>}
                 {!jobNames.renamed(job) && jobNames.collides(job) && (
                   <span className="block text-sm text-[var(--color-danger)]">
-                    {t("다른 프로젝트에 붙인 별명과 글자가 같지만 그 프로젝트와는 다른 프로젝트예요.", "Same text as another project's display name, but it is a different project.")}
+                    {t("다른 프로젝트에 붙인 별명과 글자가 같지만 그 프로젝트와는 다른 프로젝트입니다.", "Same text as another project's display name, but it is a different project.")}
                   </span>
                 )}
               </dd>
@@ -352,7 +383,7 @@ export function PaymentApprovalModal({
           )}
           <dt className="text-[var(--color-ink-500)]">{t("메모", "Memo")}</dt>
           <dd className={cn("break-words", request.memo ? "text-[var(--color-ink-900)] dark:text-[#E8E5DD]" : "text-[var(--color-ink-300)]")}>
-            {request.memo || t("AI 가 사유를 안 적었어요", "No reason given")}
+            {request.memo || t("AI 가 사유를 안 적었습니다", "No reason given")}
           </dd>
           {/* 어느 계정에서 나가는지 — 계정이 둘 이상이거나 각인된 주소가 이 지갑 계정이 아닐 때만. */}
           {request.from && (multiAccount || !fromAccount) && (
@@ -385,8 +416,8 @@ export function PaymentApprovalModal({
               <dt className="text-[var(--color-ink-500)]">{t("수수료", "Fee")}</dt>
               <dd className="text-[var(--color-ink-500)]">
                 {feePayer
-                  ? t(`서명만 해요 · 페이실리테이터(${shortenAddress(feePayer)})가 내요`, `Signature only · the facilitator (${shortenAddress(feePayer)}) pays`)
-                  : t("서명만 해요 · 페이실리테이터가 내요", "Signature only · the facilitator pays")}
+                  ? t(`서명만 합니다 · 페이실리테이터(${shortenAddress(feePayer)})가 냅니다`, `Signature only · the facilitator (${shortenAddress(feePayer)}) pays`)
+                  : t("서명만 합니다 · 페이실리테이터가 냅니다", "Signature only · the facilitator pays")}
               </dd>
             </>
           )}
@@ -407,7 +438,7 @@ export function PaymentApprovalModal({
             {openJob && (
               <p className="text-sm leading-snug text-[var(--color-ink-500)] num">
                 {t(
-                  `이 프로젝트 예산 ${money(openJob.spent)} / ${money(openJob.budget)} USDC 사용 중 — 예산을 넘거나 처음 보는 판매자, 또는 앞의 같은 결제가 내용을 못 받아 다시 물어요`,
+                  `이 프로젝트 예산 ${money(openJob.spent)} / ${money(openJob.budget)} USDC 사용 중 — 예산을 넘거나 처음 보는 판매자, 또는 앞의 같은 결제가 내용을 못 받아 다시 묻습니다`,
                   `Project budget ${money(openJob.spent)} / ${money(openJob.budget)} USDC used — asking again: over budget, a new seller, or the same payment earlier didn't deliver`,
                 )}
               </p>
@@ -416,7 +447,7 @@ export function PaymentApprovalModal({
               <p className={caution}>
                 <AlertTriangle size={12} className="shrink-0 mt-px" />
                 {t(
-                  `${Math.max(1, Math.round(repeatSecs / 60))}분 전에도 같은 곳에 같은 금액 결제가 있었어요`,
+                  `${Math.max(1, Math.round(repeatSecs / 60))}분 전에도 같은 곳에 같은 금액 결제가 있었습니다`,
                   `A payment of the same amount to this address was made ${Math.max(1, Math.round(repeatSecs / 60))} min ago`,
                 )}
               </p>
@@ -424,14 +455,14 @@ export function PaymentApprovalModal({
             {locked && (
               <p className={warn}>
                 <ShieldAlert size={12} className="shrink-0 mt-px" />
-                {t("긴급 잠금 중 — 승인해도 차단돼요. 먼저 잠금을 해제하세요.", "Emergency lock is on — approving won't send. Turn the lock off first.")}
+                {t("긴급 잠금 중 — 승인해도 차단됩니다. 먼저 잠금을 해제하십시오.", "Emergency lock is on — approving won't send. Turn the lock off first.")}
               </p>
             )}
             {!tokenOk && <p className={warn}>{t(`알 수 없는 토큰: ${request.token}`, `Unknown token: ${request.token}`)}</p>}
             {memoHidden && (
               <p className={warn}>
                 <AlertTriangle size={12} className="shrink-0 mt-px" />
-                {t("온체인 메모에 보이지 않는 문자가 섞여 있어 승인할 수 없어요.", "The on-chain memo contains hidden characters, so it can't be approved.")}
+                {t("온체인 메모에 보이지 않는 문자가 섞여 있어 승인할 수 없습니다.", "The on-chain memo contains hidden characters, so it can't be approved.")}
               </p>
             )}
             {roomError && (
@@ -445,7 +476,7 @@ export function PaymentApprovalModal({
                 <AlertTriangle size={12} className="shrink-0 mt-px" />
                 <span>
                   {t(
-                    `${request.token} 잔액이 부족해요 · 보유 ${fmtAmount(haveStr ?? "0", 6)} / 필요 ${fmtAmount(request.amount, 6)}`,
+                    `${request.token} 잔액이 부족합니다 · 보유 ${fmtAmount(haveStr ?? "0", 6)} / 필요 ${fmtAmount(request.amount, 6)}`,
                     `Not enough ${request.token} · you have ${fmtAmount(haveStr ?? "0", 6)}, this needs ${fmtAmount(request.amount, 6)}`,
                   )}
                   {isX402Sign && t(" (정산 시 실패)", " (settlement would fail)")}
@@ -486,7 +517,7 @@ export function PaymentApprovalModal({
                       )}
                     >
                       {m === "once"
-                        ? t("다음 결제도 다시 물어요", "Asks again next time")
+                        ? t("다음 결제도 다시 묻습니다", "Asks again next time")
                         : openJob
                           ? t(
                               `총 ${budgetUnits != null ? money(budget.trim()) : "—"} 까지 · 쓴 ${money(openJob.spent)} 포함`,
@@ -520,14 +551,14 @@ export function PaymentApprovalModal({
                   {budgetBad
                     ? openJob
                       ? t(
-                          `이미 쓴 ${money(openJob.spent)} 와 이 결제를 합친 금액 이상을 넣어 주세요.`,
+                          `이미 쓴 ${money(openJob.spent)} 와 이 결제를 합친 금액 이상을 넣어 주십시오.`,
                           `Enter at least what's already spent (${money(openJob.spent)}) plus this payment.`,
                         )
-                      : t("이 결제 금액 이상인 USDC 금액을 넣어 주세요.", "Enter a USDC amount at least this payment.")
+                      : t("이 결제 금액 이상인 USDC 금액을 넣어 주십시오.", "Enter a USDC amount at least this payment.")
                     : budgetReset
                     ? t("그 사이 예산이 바뀌어 기본값으로 되돌렸습니다.", "The budget changed, so this was reset to the default.")
                     : t(
-                        "이 결제를 포함해 예산 안에서, 이 판매자에게 같은 프로젝트로 오는 결제는 비번 없이 나가요. 한도·긴급 잠금은 그대로예요.",
+                        "이 결제를 포함해 예산 안에서, 이 판매자에게 같은 프로젝트로 오는 결제는 비번 없이 나갑니다. 한도·긴급 잠금은 그대로입니다.",
                         "Within this budget (this payment included), payments for this project to this seller go through without a password. Limits and the emergency lock still apply.",
                       )}
                 </p>

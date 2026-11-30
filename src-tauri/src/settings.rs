@@ -454,7 +454,7 @@ pub(crate) fn set_lang(app: tauri::AppHandle, lang: String) -> Result<(), String
     let mut s = read_settings_for_update().ok_or_else(|| {
         crate::i18n::ts!(
             ts!(
-                "설정 파일을 읽지 못해서 저장하지 않았어요",
+                "설정 파일을 읽지 못해서 저장하지 않았습니다",
                 "Couldn't read the settings file, so nothing was saved."
             ),
             "Couldn't read the settings file, so nothing was saved."
@@ -475,7 +475,7 @@ pub(crate) fn set_lang(app: tauri::AppHandle, lang: String) -> Result<(), String
 pub(crate) fn set_menubar(app: tauri::AppHandle, on: bool) -> Result<(), String> {
     let mut s = read_settings_for_update().ok_or_else(|| {
         ts!(
-            "설정 파일을 읽지 못해서 저장하지 않았어요",
+            "설정 파일을 읽지 못해서 저장하지 않았습니다",
             "Couldn't read the settings file, so nothing was saved."
         )
         .to_string()
@@ -512,11 +512,11 @@ pub(crate) fn set_theme(app: tauri::AppHandle, theme: String) -> Result<(), Stri
     let value = match theme.as_str() {
         "light" | "dark" => Some(theme),
         "system" => None,
-        _ => return Err(ts!("알 수 없는 화면 모드예요", "Unknown appearance").into()),
+        _ => return Err(ts!("알 수 없는 화면 모드입니다", "Unknown appearance").into()),
     };
     let mut s = read_settings_for_update().ok_or_else(|| {
         ts!(
-            "설정 파일을 읽지 못해서 저장하지 않았어요",
+            "설정 파일을 읽지 못해서 저장하지 않았습니다",
             "Couldn't read the settings file, so nothing was saved."
         )
         .to_string()
@@ -583,7 +583,7 @@ pub(crate) fn set_settings(mut settings: Settings) -> Result<(), String> {
         // 빈 칸 = 「모름」(깨진 설정 파일에서 살리지 못한 값) 또는 사람이 비운 칸 — «올바르지 않음» 대신 무엇을 하면 되는지 말한다.
         if l.single_usdc.trim() == crate::limits::LIMIT_UNKNOWN || l.daily_usdc.trim() == crate::limits::LIMIT_UNKNOWN {
             return Err(ts!(
-                "이 네트워크의 한도가 비어 있습니다. 한도를 입력하세요.",
+                "이 네트워크의 한도가 비어 있습니다. 한도를 입력하십시오.",
                 "This network's limits are empty. Enter the limits."
             )
             .into());
@@ -592,7 +592,7 @@ pub(crate) fn set_settings(mut settings: Settings) -> Result<(), String> {
     }
     settings.auto_lock_mins.trim().parse::<u64>().map_err(|_| {
         ts!(
-            "자동 잠금(분)은 정수로 입력하세요",
+            "자동 잠금(분)은 정수로 입력하십시오",
             "Auto-lock minutes must be a whole number"
         )
         .to_string()
@@ -670,12 +670,12 @@ fn merge_edit(
 ) -> Result<Settings, String> {
     if !changed.iter().any(|k| k == "chain_id") && cur.chain_id != base_chain_id {
         return Err(ts!(
-            "설정을 연 뒤 다른 창에서 네트워크가 바뀌었어요. 저장하지 않았습니다 — 설정을 닫았다 다시 열어 주세요.",
+            "설정을 연 뒤 다른 창에서 네트워크가 바뀌었습니다. 저장하지 않았습니다 — 설정을 닫았다 다시 열어 주십시오.",
             "The network was changed in another window after you opened Settings. Nothing was saved — close and reopen Settings."
         )
         .into());
     }
-    let bad = || ts!("설정을 합치지 못했어요", "Couldn't merge the settings").to_string();
+    let bad = || ts!("설정을 합치지 못했습니다", "Couldn't merge the settings").to_string();
     let mut out = serde_json::to_value(cur).map_err(|_| bad())?;
     let src = serde_json::to_value(form).map_err(|_| bad())?;
     let (Some(o), Some(f)) = (out.as_object_mut(), src.as_object()) else {

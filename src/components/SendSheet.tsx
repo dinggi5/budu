@@ -51,7 +51,7 @@ function stateOf(status: string): { tone: "ok" | "bad" | "idle"; text: string } 
       // RPC 가 그 무렵 기록을 안 갖고 있어 결말을 못 정했다 — 나갔을 수 있다.
       return { tone: "bad", text: t("결말 모름 · 탐색기에서 확인", "unknown · check the explorer") };
     default:
-      return { tone: "idle", text: t("확인 중 · 다시 보내지 마세요", "checking · don't resend") };
+      return { tone: "idle", text: t("확인 중 · 다시 보내지 마십시오", "checking · don't resend") };
   }
 }
 
@@ -137,7 +137,7 @@ export function SendSheet({
       setSeen(null);
       setPw("");
       setError(null);
-      setResetNote(t("네트워크나 계정이 바뀌어 처음으로 돌아왔어요.", "The network or account changed, so this started over."));
+      setResetNote(t("네트워크나 계정이 바뀌어 처음으로 돌아왔습니다.", "The network or account changed, so this started over."));
     }
   }, [step, busy, seen, chain.id, from]);
 
@@ -155,14 +155,14 @@ export function SendSheet({
   if (token === "SOL") {
     max = solHave != null && solHave > fee ? solHave - fee : null;
     if (amount.trim() !== "") {
-      if (units == null || units === 0n) amountErr = t("금액을 숫자로 적어 주세요", "Enter an amount");
-      else if (solHave != null && units + fee > solHave) amountErr = t("수수료까지 SOL 이 모자라요", "Not enough SOL including the fee");
+      if (units == null || units === 0n) amountErr = t("금액을 숫자로 적어 주십시오", "Enter an amount");
+      else if (solHave != null && units + fee > solHave) amountErr = t("수수료까지 SOL 이 모자랍니다", "Not enough SOL including the fee");
     }
   } else {
     max = usdcHave != null && usdcHave > 0n ? usdcHave : null;
     if (amount.trim() !== "") {
-      if (units == null || units === 0n) amountErr = t("금액을 숫자로 적어 주세요", "Enter an amount");
-      else if (usdcHave != null && units > usdcHave) amountErr = t("USDC 가 모자라요", "Not enough USDC");
+      if (units == null || units === 0n) amountErr = t("금액을 숫자로 적어 주십시오", "Enter an amount");
+      else if (usdcHave != null && units > usdcHave) amountErr = t("USDC 가 모자랍니다", "Not enough USDC");
     }
     if (q && "q" in q && solHave != null) {
       const need = BigInt(q.q.sol_need);
@@ -170,7 +170,7 @@ export function SendSheet({
       if (rest < 0n || (rest > 0n && rest < BigInt(q.q.rent_exempt_min))) {
         const min = rest < 0n ? need : need + BigInt(q.q.rent_exempt_min);
         solErr = t(
-          `USDC 를 보내려면 SOL 이 ${fromUnits(min, 9)} 필요해요 — 받기로 SOL 을 채우세요`,
+          `USDC 를 보내려면 SOL 이 ${fromUnits(min, 9)} 필요합니다 — 받기로 SOL 을 채우십시오`,
           `Sending USDC needs ${fromUnits(min, 9)} SOL — top up SOL with Receive`,
         );
       }
@@ -293,20 +293,20 @@ export function SendSheet({
             <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
               {token === "SOL"
                 ? t(
-                    `수수료 ${fromUnits(fee, 9)} SOL 이 따로 나가요. 처음 쓰는 주소엔 ${fromUnits(BigInt(rules.rent_exempt_min), 9)} SOL 이상 보내야 해요.`,
+                    `수수료 ${fromUnits(fee, 9)} SOL 이 따로 나갑니다. 처음 쓰는 주소엔 ${fromUnits(BigInt(rules.rent_exempt_min), 9)} SOL 이상 보내야 합니다.`,
                     `A ${fromUnits(fee, 9)} SOL network fee is added. A brand-new address needs at least ${fromUnits(BigInt(rules.rent_exempt_min), 9)} SOL.`,
                   )
                 : q && "q" in q && !q.q.ata_exists
                   ? t(
-                      `받는 쪽에 아직 USDC 계좌가 없어 만들어 줘요 — 수수료 ${fromUnits(fee, 9)} SOL 에 계좌 값 ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL 이 더 들어요.`,
+                      `받는 쪽에 아직 USDC 계좌가 없어 만들어 줍니다 — 수수료 ${fromUnits(fee, 9)} SOL 에 계좌 값 ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL 이 더 듭니다.`,
                       `The recipient has no USDC account yet, so this opens one — ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL on top of the ${fromUnits(fee, 9)} SOL fee.`,
                     )
                   : t(
-                      `수수료 ${fromUnits(fee, 9)} SOL 은 SOL 로 내요.`,
+                      `수수료 ${fromUnits(fee, 9)} SOL 은 SOL 로 냅니다.`,
                       `The ${fromUnits(fee, 9)} SOL network fee is paid in SOL.`,
                     )}
             </p>
-            {addr !== "" && !addrOk && <p className="text-sm text-[var(--color-danger)]">{t("솔라나 주소 모양이 아니에요", "That doesn't look like a Solana address")}</p>}
+            {addr !== "" && !addrOk && <p className="text-sm text-[var(--color-danger)]">{t("솔라나 주소 모양이 아닙니다", "That doesn't look like a Solana address")}</p>}
             {quoteErr && <p className="text-sm text-[var(--color-danger)] break-all">{quoteErr}</p>}
             {amountErr && <p className="text-sm text-[var(--color-danger)]">{amountErr}</p>}
             {solErr && <p className="text-sm text-[var(--color-danger)]">{solErr}</p>}
@@ -353,7 +353,7 @@ export function SendSheet({
             </dl>
             {!chain.testnet && (
               <p className="mt-4 text-sm text-[var(--color-danger)]">
-                {t(`메인넷 — 실제 ${token} 가 나가요. 보낸 뒤엔 되돌릴 수 없어요.`, `Mainnet — real ${token}. This can't be undone.`)}
+                {t(`메인넷 — 실제 ${token} 가 나갑니다. 보낸 뒤엔 되돌릴 수 없습니다.`, `Mainnet — real ${token}. This can't be undone.`)}
               </p>
             )}
             <div className="mt-5">
@@ -377,11 +377,11 @@ export function SendSheet({
             <Tag tone={stateOf(result.status).tone}>{stateOf(result.status).text}</Tag>
             <p className="mt-3 text-md leading-relaxed text-[var(--color-ink-700)] dark:text-[#B5AFA2]">
               {result.status === "confirmed"
-                ? t("체인에서 확인했어요.", "Confirmed on-chain.")
+                ? t("체인에서 확인했습니다.", "Confirmed on-chain.")
                 : result.status === "failed"
-                  ? t(`체인에서 실패했어요. ${token} 는 나가지 않았어요(수수료만).`, `It failed on-chain. The ${token} didn't move (only the fee).`)
+                  ? t(`체인에서 실패했습니다. ${token} 는 나가지 않았습니다(수수료만).`, `It failed on-chain. The ${token} didn't move (only the fee).`)
                   : t(
-                      "보냈지만 아직 체인에서 확인하지 못했어요. 나갔을 수 있으니 다시 보내지 말고, 잠시 뒤 이 시트를 다시 열어 확인하세요.",
+                      "보냈지만 아직 체인에서 확인하지 못했습니다. 나갔을 수 있으니 다시 보내지 말고, 잠시 뒤 이 시트를 다시 열어 확인하십시오.",
                       "Sent, but not confirmed yet. It may have gone through — don't send again; reopen this sheet in a moment to check.",
                     )}
             </p>

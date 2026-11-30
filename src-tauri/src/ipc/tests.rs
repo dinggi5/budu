@@ -160,7 +160,7 @@ fn rec(id: &str, state: &str, status: &str, tx: &str) -> crate::policy::AttemptR
         status: status.into(),
         tx_hash: tx.into(),
         detail: String::new(),
-        x402: None,
+        x402: None, mandate: None,
     }
 }
 
@@ -314,7 +314,7 @@ pub(crate) fn req_created(created: u64) -> PaymentRequest {
         from: String::new(),
         lease: false,
         svm: None,
-        job: String::new(),
+        job: String::new(), agent: None,
     }
 }
 
@@ -484,7 +484,7 @@ fn payment_request_roundtrip() {
         from: "0xF39f".into(),
         lease: false,
         svm: None,
-        job: String::new(),
+        job: String::new(), agent: None,
     };
     let json = serde_json::to_string(&r).unwrap();
     let back: PaymentRequest = serde_json::from_str(&json).unwrap();
@@ -533,6 +533,7 @@ fn payment_result_roundtrip() {
         tx_hash: "0xdeadbeef".into(),
         detail: String::new(),
         x402: None,
+        mandate: None,
     };
     let json = serde_json::to_string(&r).unwrap();
     let back: PaymentResult = serde_json::from_str(&json).unwrap();
@@ -557,6 +558,7 @@ fn x402_payment_result_roundtrip() {
             blockhash: "EZ3rST5dvHmbanh75jc4PuLfV96vp9fEYBVeNk4FfM1k".into(),
             last_valid_block_height: 291_470_237,
         }),
+        mandate: None,
     };
     let json = serde_json::to_string(&r).unwrap();
     assert!(json.contains("\"x402\""));

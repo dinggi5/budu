@@ -95,6 +95,54 @@ export type HistoryEntry = {
   undelivered?: boolean;
   /** MCP 가 정산된 응답의 내용을 끝까지 받았다고 알렸다(긍정 신호). 없으면 «모름». */
   delivered?: boolean;
+  /** 이 결제를 요청한 AI(에이전트 키 이름 — claude-code · codex). 키 없는 요청·옛 기록은 없음. */
+  agent?: string;
+  /** 이 결제를 덮은 위임장 id. 위임장 밖이라 막은 줄에도 붙는다. */
+  mandate?: string;
+  /** 에이전트 키가 서명한 조달 영수증(출처·시각·응답 해시). */
+  receipt?: SignedNote;
+};
+
+/** 키가 서명한 문서 한 장 — 원문 JSON 그대로 + 서명자 + 서명(Solana offchain message v0). */
+export type SignedNote = { message: string; signer: string; sig: string };
+
+/** AI 연결 화면의 위임장(금액은 USDC 십진, "0" = 없음). */
+export type MandateView = {
+  id: string;
+  budget: string;
+  daily: string;
+  sellers: string[];
+  expires_at: number;
+  issued_at: number;
+  used: string;
+  used_today: string;
+  expired: boolean;
+  note: SignedNote;
+  /** 예전 키에 묶인 판 — 다시 서명할 때까지 이 AI 의 결제를 모두 막는다. */
+  stale: boolean;
+  /** 사용액을 셌다. false 면 내역을 못 읽어 막는 중. */
+  usage_ok: boolean;
+};
+
+/** AI 한 곳 — 에이전트 키·사이드카 하트비트·위임장·최근 결제. */
+export type AgentView = {
+  id: "claude-code" | "codex";
+  registered: boolean;
+  key_tail: string;
+  alive: boolean;
+  alive_keyed: boolean;
+  mandate: MandateView | null;
+  /** 위임장 파일을 못 읽음 — 이 AI 의 결제를 막는 중. 빈 값 = 문제 없음. */
+  mandate_error: string;
+  recent: HistoryEntry[];
+};
+
+/** 승인 창의 «누가 요청했나». */
+export type RequestAgentView = {
+  state: "registered" | "unregistered" | "keyless" | "bad";
+  id: string;
+  key_tail: string;
+  mandate: string;
 };
 
 /** 열린 작업 예산(백엔드 `job::JobView`) — 사람이 승인 창에서 연 것. */
@@ -171,6 +219,9 @@ export type ConnectStatus = {
   cli_registered: boolean;
   /** budu 등록은 있는데 다른 경로를 가리킴(옛 설치 등) — 재등록 안내 대상. */
   cli_registered_other: boolean;
+  /** budu 등록에 에이전트 이름(BUDU_AGENT)이 실려 있다 — 없으면 키 없는 옛 연결. */
+  cli_keyed: boolean;
+  codex_keyed: boolean;
   /** 등록·안내용 budu-mcp 경로. 임시 위치 실행 중이면 설치본으로 해석된 값. */
   mcp_path: string | null;
   /** 임시 위치(App Translocation·DMG)에서 실행 중 — mcp_path 까지 없으면 이전 안내. */

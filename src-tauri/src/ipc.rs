@@ -65,6 +65,30 @@ pub(crate) struct PaymentRequest {
     /// 이름표일 뿐 권한이 아니다 — 작업 예산은 사람이 승인 창에서만 연다(`job.rs`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) job: String,
+    /// 에이전트 키 서명(`agent_shared::AgentSig`). 없으면 키 없는 연결 — 늘 사람에게 묻는다(`agents.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) agent: Option<crate::agent_shared::AgentSig>,
+}
+
+impl PaymentRequest {
+    /// 에이전트 서명이 덮는 칸 — budu-mcp `PaymentRequest::agent_fields` 와 같은 순서·같은 값.
+    pub(crate) fn agent_fields(&self) -> crate::agent_shared::ReqFields<'_> {
+        crate::agent_shared::ReqFields {
+            id: &self.id,
+            created: self.created,
+            kind: &self.kind,
+            token: &self.token,
+            to: &self.to,
+            amount: &self.amount,
+            memo: &self.memo,
+            resource: &self.resource,
+            chain_id: self.chain_id,
+            account: self.account,
+            from: &self.from,
+            job: &self.job,
+            svm: self.svm.as_ref(),
+        }
+    }
 }
 
 /// 대기 요청이 만들어진 체인과 현재 활성 체인이 같은지 검사한다. 다르면 거부 —
@@ -72,7 +96,7 @@ pub(crate) struct PaymentRequest {
 pub(crate) fn ensure_request_chain(req: &PaymentRequest) -> Result<(), String> {
     if req.chain_id != 0 && req.chain_id != crate::chain::active_chain().chain_id {
         return Err(
-            ts!("결제 요청이 만들어진 네트워크와 현재 네트워크가 달라요 — 네트워크를 확인하고 다시 요청하세요.", "This request was made on a different network than the one you're on now — check the network and ask again.")
+            ts!("결제 요청이 만들어진 네트워크와 현재 네트워크가 다릅니다 — 네트워크를 확인하고 다시 요청하십시오.", "This request was made on a different network than the one you're on now — check the network and ask again.")
                 .into(),
         );
     }
@@ -92,7 +116,7 @@ pub(crate) fn ensure_request_account(req: &PaymentRequest) -> Result<(), String>
         if let Ok(w) = crate::wallet::read_encrypted() {
             if w.active_account().index != 0 {
                 return Err(ts!(
-                    "이 결제 요청엔 계정 정보가 없어요(옛 AI 연결). 계정 1로 바꾸거나, AI 연결을 다시 한 뒤 요청하세요.",
+                    "이 결제 요청엔 계정 정보가 없습니다(옛 AI 연결). 계정 1로 바꾸거나, AI 연결을 다시 한 뒤 요청하십시오.",
                     "This request carries no account (an older AI connection made it). Switch to Account 1, or reconnect the AI and ask again."
                 )
                 .into());
@@ -104,7 +128,7 @@ pub(crate) fn ensure_request_account(req: &PaymentRequest) -> Result<(), String>
     // base58 은 대소문자를 가린다 — 정확히 같아야 같은 계정.
     if active.index != req.account || active.address.trim() != req.from.trim() {
         return Err(ts!(
-            "결제 요청이 만들어진 계정과 지금 계정이 달라요 — 계정을 확인하고 다시 요청하세요.",
+            "결제 요청이 만들어진 계정과 지금 계정이 다릅니다 — 계정을 확인하고 다시 요청하십시오.",
             "This request was made for a different account than the one that's active now — check the account and ask again."
         )
         .into());
@@ -135,6 +159,9 @@ pub(crate) struct PaymentResult {
     /// x402 승인일 때 부분 서명한 트랜잭션(MCP 가 PAYMENT-SIGNATURE 헤더로 조립). 그 밖엔 None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) x402: Option<SvmSigned>,
+    /// 이 결제를 덮은 위임장 — MCP 가 결제 재요청에 실어 보낸다(`X-Budu-Mandate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mandate: Option<crate::agent_shared::SignedNote>,
 }
 
 /// GUI 생존 표시(하트비트). MCP는 이게 신선해야만 요청을 띄운다(앱 꺼져 있으면 5분 안 기다림).
@@ -340,7 +367,7 @@ pub(crate) fn same_request(a: &PaymentRequest, b: &PaymentRequest) -> bool {
 
 fn changed_message() -> String {
     ts!(
-        "승인하는 사이 결제 요청 내용이 바뀌었어요. 아무것도 결제하지 않았습니다 — 다시 확인해 주세요.",
+        "승인하는 사이 결제 요청 내용이 바뀌었습니다. 아무것도 결제하지 않았습니다 — 다시 확인해 주십시오.",
         "The payment request changed while you were approving. Nothing was paid — check it again."
     )
     .into()
@@ -349,7 +376,7 @@ fn changed_message() -> String {
 pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, String> {
     let _lock = APPROVAL_ARBITER.lock().map_err(|_| {
         ts!(
-            "승인을 시작할 수 없어요. 앱을 다시 시작해 주세요.",
+            "승인을 시작할 수 없습니다. 앱을 다시 시작해 주십시오.",
             "Couldn't start the approval. Please restart the app."
         )
     })?;
@@ -369,7 +396,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
     // 기록이 있는데 못 읽으면 다시 승인하지 않는다 — 깨진 게 `sending`·`done` 이었으면 두 번째 결제다.
     let Ok(prev) = read_attempt(&req.id) else {
         return Err(ts!(
-            "이 결제의 처리 기록을 읽지 못했어요. 이미 나갔을 수 있어 다시 승인하지 않습니다 — 내역을 확인하세요.",
+            "이 결제의 처리 기록을 읽지 못했습니다. 이미 나갔을 수 있어 다시 승인하지 않습니다 — 내역을 확인하십시오.",
             "Couldn't read this payment's processing record. It may already have gone out, so it won't be approved again — check the history."
         )
         .into());
@@ -377,7 +404,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
     if !crate::policy::attempt_allows_retry(prev.as_ref()) {
         // 이미 나갔거나(done·unknown) 앱이 전송 중에 죽은(sending) 요청 — 다시 승인하면 두 번째 결제다.
         return Err(ts!(
-            "이 결제는 이미 처리됐거나, 나갔는지 확인하지 못한 상태예요. 다시 승인하지 않습니다 — 내역을 확인하세요.",
+            "이 결제는 이미 처리됐거나, 나갔는지 확인하지 못한 상태입니다. 다시 승인하지 않습니다 — 내역을 확인하십시오.",
             "This payment was already processed, or its outcome couldn't be confirmed. It won't be approved again — check the history."
         )
         .into());
@@ -395,6 +422,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
         tx_hash: String::new(),
         detail: String::new(),
         x402: None,
+        mandate: None,
     })?; // 기록을 못 남기면 시작하지 않는다 — MCP 가 시간 초과 뒤 이 승인을 못 보게 된다.
          // 임대가 끊긴 요청은 「없는 요청」과 같다 — 기다리는 AI 가 없다. 파일에서 다시 읽은 값으로 본다.
     let pending = read_request().filter(|r| !lease_lapsed(r)).map(|r| r.id);
@@ -412,7 +440,7 @@ fn in_flight_message() -> String {
     // 🔴 이 거절은 예전엔 **앱이 살아 있는 동안 안 풀릴 수도** 있었다(전송에 시간 상한이 없었다).
     // 개발 66 부터 전송은 상한이 있고 넘기면 「불명」으로 끝나므로 곧 풀린다 — 그래도 문구는 남긴다.
     ts!(
-        "결제를 아직 처리하는 중이에요. 끝난 뒤 다시 시도하세요. 한참 이대로면 앱을 다시 시작해 주세요.",
+        "결제를 아직 처리하는 중입니다. 끝난 뒤 다시 시도하십시오. 한참 이대로면 앱을 다시 시작해 주십시오.",
         "A payment is still being processed. Try again once it finishes — and if it stays this way, restart the app."
     )
     .into()
@@ -446,6 +474,7 @@ pub(crate) fn finish_approval(
         tx_hash: String::new(),
         detail: String::new(),
         x402: None,
+        mandate: None,
     };
     match outcome {
         Ok(r) => {
@@ -459,6 +488,7 @@ pub(crate) fn finish_approval(
             rec.tx_hash = r.tx_hash.clone();
             rec.detail = r.detail.clone();
             rec.x402 = r.x402.as_ref().and_then(|p| serde_json::to_value(p).ok());
+            rec.mandate = r.mandate.as_ref().and_then(|m| serde_json::to_value(m).ok());
             let _ = write_attempt(&rec);
             // 결과 파일만 못 썼어도 결제는 끝났다 — 오류로 돌리면 화면이 「실패」로 보인다.
             // MCP 는 결과가 안 오면 시간 초과 뒤 위 기록을 읽고, 남은 요청의 거부·감시 실패는 `settled_attempt_result` 가 막는다.
@@ -478,9 +508,61 @@ pub(crate) fn finish_approval(
             rec.status = "failed".into();
             rec.detail = e.clone();
             let _ = write_attempt(&rec);
+            // 위임장 밖(서명 직전 검사, 기록·알림은 거기서 함) — 승인 창으로 넘기지 않고 요청을 끝내 AI 가 이유를 바로 받게.
+            if crate::agents::is_outside(&e) {
+                let _ = resolve_request(&PaymentResult {
+                    id: req.id.clone(),
+                    status: "failed".into(),
+                    tx_hash: String::new(),
+                    detail: e.clone(),
+                    x402: None,
+                    mandate: None,
+                });
+            }
             Err(e)
         }
     }
+}
+
+/// 승인 창이 떠 있는 사이 위임장 밖이 된 결제(예산이 줄었거나 기간이 끝남) — 창 전 거절(`refuse_over_limit`)과 같은 모양으로
+/// 끝낸다: 중재 잠금 안에서, 다른 승인이 진행 중이 아니고, 같은 요청이고, 시도 기록에 결말이 없을 때만 «막힘» 기록·알림 후
+/// 실패로 끝낸다. 🔴 이미 나간 결제(결과 파일만 못 써 요청이 남음)는 사용액에 잡혀 이 검사에 걸리는데, 그걸 «안 나감» 으로
+/// 덮으면 AI 가 다시 결제한다 — 결말이 있으면 그 결과를 다시 전한다. 돌려주는 값 = 창에 보일 문장.
+fn refuse_outside_mandate(req: &PaymentRequest, who: &crate::agents::Who, why: &str) -> String {
+    let msg = crate::agents::outside_message(why);
+    let Ok(_lock) = APPROVAL_ARBITER.lock() else { return msg };
+    if approval_in_flight() || read_request().map(|r| r.id) != Some(req.id.clone()) {
+        return msg;
+    }
+    match settled_attempt_result(&req.id) {
+        Ok(None) => {}
+        Ok(Some(r)) => {
+            let _ = resolve_request(&r);
+            return msg;
+        }
+        Err(()) => return msg,
+    }
+    crate::history::log_attempt_for_agent(
+        "USDC",
+        req.to.trim(),
+        req.amount.trim(),
+        "blocked",
+        &format!("{} — {why}", ts!("AI 예산 밖", "Outside the mandate")),
+        &req.resource,
+        &req.job,
+        &who.agent,
+        who.mandate_id(),
+    );
+    crate::agents::notify_blocked(&who.agent, why, req.amount.trim());
+    let _ = resolve_request(&PaymentResult {
+        id: req.id.clone(),
+        status: "failed".into(),
+        tx_hash: String::new(),
+        detail: msg.clone(),
+        x402: None,
+        mandate: None,
+    });
+    msg
 }
 
 /// 거부·「실패」로 덮어도 되는 요청인가. 결과 파일만 못 쓴 승인 뒤엔 요청이 남는데, 그 칸에 거부나
@@ -502,6 +584,7 @@ fn settled_attempt_result(id: &str) -> Result<Option<PaymentResult>, ()> {
         tx_hash: rec.tx_hash,
         detail: rec.detail,
         x402: rec.x402.and_then(|v| serde_json::from_value(v).ok()),
+        mandate: rec.mandate.and_then(|v| serde_json::from_value(v).ok()),
     }))
 }
 
@@ -518,11 +601,12 @@ fn dead_window_result(id: String) -> Option<(PaymentResult, bool)> {
                 status: "failed".into(),
                 tx_hash: String::new(),
                 detail: ts!(
-                    "지갑 앱 화면이 응답하지 않아 승인 창을 띄우지 못했어요. 앱을 다시 시작한 뒤 다시 요청하세요.",
+                    "지갑 앱 화면이 응답하지 않아 승인 창을 띄우지 못했습니다. 앱을 다시 시작한 뒤 다시 요청하십시오.",
                     "The wallet app's window isn't responding, so the approval prompt couldn't be shown. Restart the app and try again."
                 )
                 .into(),
                 x402: None,
+                mandate: None,
             },
             true,
         )),
@@ -536,7 +620,7 @@ fn read_attempt(id: &str) -> Result<Option<crate::policy::AttemptRecord>, ()> {
 
 fn write_attempt(rec: &crate::policy::AttemptRecord) -> Result<(), String> {
     let path = crate::policy::attempt_path(&budu_dir()?, &rec.id).ok_or(ts!(
-        "결제 요청 번호가 올바르지 않아요.",
+        "결제 요청 번호가 올바르지 않습니다.",
         "That payment request id isn't valid."
     ))?;
     write_json(path, rec)
@@ -590,7 +674,7 @@ fn prune_attempts() {
 fn admit_approval(pending_id: Option<&str>, id: &str, in_flight: bool) -> Result<(), String> {
     if pending_id != Some(id) {
         return Err(ts!(
-            "결제 요청이 이미 취소됐거나 시간이 지났어요.",
+            "결제 요청이 이미 취소됐거나 시간이 지났습니다.",
             "That payment request was already cancelled or timed out."
         )
         .into());
@@ -672,6 +756,21 @@ pub(crate) async fn approve_payment(
     }
     ensure_request_chain(&req)?; // 요청 시점 체인 ≠ 현재 체인이면 거부(메인넷 오발사 차단)
     ensure_request_account(&req)?; // 요청 시점 계정 ≠ 현재 계정이면 거부
+    // 누가 보냈나 — 서명이 틀리면 거절. 위임장 밖이면(창이 뜬 뒤 예산이 줄었을 수 있다) 서명하지 않는다 — 서명 직전에도 다시 본다.
+    let who = crate::agents::who(&req)?;
+    let units = crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX);
+    if let Err(why) = who.check(&req.to, units) {
+        return Err(refuse_outside_mandate(&req, &who, &why));
+    }
+    // 프로젝트 예산은 그 예산을 연 에이전트 키에 묶인다 — 등록 안 된 키로는 예산을 열지 않는다(이 결제만은 된다).
+    let agent_key = crate::agents::grant_key(&req).ok().flatten();
+    if job_budget.is_some() && crate::agents::grant_key(&req).is_err() {
+        return Err(ts!(
+            "등록되지 않은 AI 에이전트 키라 프로젝트 예산을 열 수 없습니다. «이 결제만» 으로 승인하거나, AI 연결 화면에서 이 AI 를 다시 등록하십시오.",
+            "This agent key isn't registered, so a project budget can't be opened. Approve «this payment only», or re-register the AI in Connect an AI."
+        )
+        .into());
+    }
     // 작업 예산은 **서명 전에** 검사한다 — 틀린 예산이면 아무것도 서명하지 않는다.
     let budget = job_budget
         .as_deref()
@@ -694,11 +793,11 @@ pub(crate) async fn approve_payment(
     // «총 0.20(쓴 0.18 포함)» 으로 고른 예산이 0 부터 새로 열려 사람이 허락한 것보다 더 쓸 수 있었다.
     let seen = match budget {
         None => None, // «이 결제만» — 예산을 열지 않으니 기준이 필요 없다
-        Some(_) => match crate::job::seen_generation(&req.job, chain, &req.from, job_base.as_deref()) {
+        Some(_) => match crate::job::seen_generation(&req.job, chain, &req.from, agent_key.as_deref(), job_base.as_deref()) {
             Some(n) => Some(n),
             None => {
                 return Err(ts!(
-                    "그 사이 프로젝트 예산이 바뀌었어요. 바뀐 예산을 확인하고 다시 승인해 주세요. 아무것도 결제하지 않았습니다.",
+                    "그 사이 프로젝트 예산이 바뀌었습니다. 바뀐 예산을 확인하고 다시 승인해 주십시오. 아무것도 결제하지 않았습니다.",
                     "The project budget changed in the meantime. Check the updated budget and approve again. Nothing was paid."
                 )
                 .into())
@@ -708,7 +807,7 @@ pub(crate) async fn approve_payment(
     let pinned = request_account_index(&req);
     crate::chain::with_pinned_chain(
         chain,
-        crate::wallet::with_pinned_account(pinned, approve_pinned(req, password, budget, seen)),
+        crate::wallet::with_pinned_account(pinned, Box::pin(approve_pinned(req, password, budget, seen, who, agent_key))),
     )
     .await
 }
@@ -719,11 +818,13 @@ async fn approve_pinned(
     password: String,
     budget: Option<u64>,
     seen: Option<Option<u64>>,
+    who: crate::agents::Who,
+    agent_key: Option<String>,
 ) -> Result<PaymentResult, String> {
     // 여기서부터는 돈이 나갈 수 있는 구간 — 감시 스레드가 이 요청을 실패로 끝내면 안 된다.
     // (감시 스레드가 이미 끝낸 뒤면 여기서 거절된다 — 그 경우 상대는 재시도했을 수 있다.)
     let _in_flight = begin_approval(&req)?;
-    let outcome = approve_kind(&req, password, budget.is_some()).await;
+    let outcome = approve_kind(&req, password, budget.is_some(), who).await;
     // 작업 예산 — 서명이 됐을 때만 연다/더한다. 키는 메모리에만(`job.rs`).
     let outcome = outcome.map(|(r, phrase)| {
         if r.status == "approved" {
@@ -737,6 +838,7 @@ async fn approve_pinned(
                 budget,
                 phrase,
                 seen,
+                agent_key.clone(),
             );
         }
         r
@@ -750,6 +852,7 @@ async fn approve_kind(
     req: &PaymentRequest,
     password: String,
     keep_key: bool,
+    who: crate::agents::Who,
 ) -> Result<(PaymentResult, Option<zeroize::Zeroizing<String>>), String> {
     use crate::policy::KIND_X402;
     match req.kind.as_str() {
@@ -759,13 +862,13 @@ async fn approve_kind(
             // (자율·작업 예산 경로는 이미 USDC 만 받는다).
             if req.token != "USDC" {
                 return Err(ts!(
-                    "USDC 가 아닌 결제 요청이라 서명하지 않았어요. 아무것도 결제하지 않았습니다.",
+                    "USDC 가 아닌 결제 요청이라 서명하지 않았습니다. 아무것도 결제하지 않았습니다.",
                     "This request isn't in USDC, so nothing was signed or paid."
                 )
                 .into());
             }
             let terms = req.svm.clone().ok_or(ts!(
-                "결제 조건이 비어 있어 서명하지 않았어요. 아무것도 결제하지 않았습니다.",
+                "결제 조건이 비어 있어 서명하지 않았습니다. 아무것도 결제하지 않았습니다.",
                 "The payment terms are missing, so nothing was signed or paid."
             ))?;
             let (payment, phrase) = sign_x402_payment(
@@ -776,6 +879,7 @@ async fn approve_kind(
                 req.resource.clone(),
                 req.job.clone(),
                 keep_key,
+                who.clone(),
             )
             .await?;
             Ok((
@@ -785,13 +889,14 @@ async fn approve_kind(
                     tx_hash: String::new(),
                     detail: String::new(),
                     x402: Some(payment),
+                    mandate: who.note(),
                 },
                 phrase,
             ))
         }
         // 🔴 모르는 kind 는 거절하고 이유를 말한다 — 송금 등으로 떨어뜨리지 않는다.
         other => Err(tf!(
-            "이 앱이 모르는 결제 방식이에요({other}). 지갑 앱을 최신 버전으로 업데이트해 주세요.",
+            "이 앱이 모르는 결제 방식입니다({other}). 지갑 앱을 최신 버전으로 업데이트해 주십시오.",
             "This app doesn't know that payment kind ({other}). Please update the wallet app."
         )),
     }
@@ -824,13 +929,13 @@ pub(crate) fn reject_payment(id: String, reason: Option<String>) -> Result<(), S
     // 겹쳐 잠길 일이 없다.
     let _lock = APPROVAL_ARBITER.lock().map_err(|_| {
         ts!(
-            "거부를 처리할 수 없어요. 앱을 다시 시작해 주세요.",
+            "거부를 처리할 수 없습니다. 앱을 다시 시작해 주십시오.",
             "Couldn't process the rejection. Please restart the app."
         )
     })?;
     if approval_in_flight() {
         return Err(ts!(
-            "결제를 처리하는 중이라 지금은 거부할 수 없어요. 한참 이대로면 앱을 다시 시작해 주세요.",
+            "결제를 처리하는 중이라 지금은 거부할 수 없습니다. 한참 이대로면 앱을 다시 시작해 주십시오.",
             "That payment is being processed right now, so it can't be rejected — and if it stays this way, restart the app."
         )
         .into());
@@ -840,14 +945,14 @@ pub(crate) fn reject_payment(id: String, reason: Option<String>) -> Result<(), S
         Ok(Some(r)) => {
             resolve_request(&r)?;
             return Err(ts!(
-                "이 결제는 이미 처리돼서 거부할 수 없어요. 처리 결과를 AI 에게 다시 전했어요 — 내역을 확인하세요.",
+                "이 결제는 이미 처리돼서 거부할 수 없습니다. 처리 결과를 AI 에게 다시 전했습니다 — 내역을 확인하십시오.",
                 "This payment was already processed, so it can't be rejected. Its result was passed to the AI again — check the history."
             )
             .into());
         }
         Err(()) => {
             return Err(ts!(
-                "이 결제는 나갔는지 확인하지 못한 상태라 거부할 수 없어요 — 내역을 확인하세요.",
+                "이 결제는 나갔는지 확인하지 못한 상태라 거부할 수 없습니다 — 내역을 확인하십시오.",
                 "This payment's outcome couldn't be confirmed, so it can't be rejected — check the history."
             )
             .into());
@@ -860,6 +965,7 @@ pub(crate) fn reject_payment(id: String, reason: Option<String>) -> Result<(), S
         detail: reason
             .unwrap_or_else(|| ts!("사용자가 거부했습니다", "Rejected by the user").into()),
         x402: None,
+        mandate: None,
     })
 }
 

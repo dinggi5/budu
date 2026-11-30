@@ -51,7 +51,7 @@ export function useReceipt() {
   }
   function note(job: string): React.ReactNode {
     if (err?.job === job) return <span className="text-[var(--color-danger)]">{err.msg}</span>;
-    if (saved === job) return t("영수증을 다운로드 폴더에 저장했어요", "Receipt saved to Downloads");
+    if (saved === job) return t("영수증을 다운로드 폴더에 저장했습니다", "Receipt saved to Downloads");
     return null;
   }
   return { save, note };
@@ -80,7 +80,7 @@ export function PartialNote({ n, onMore }: { n?: number; onMore?: () => void }) 
   if (!n) return null;
   return (
     <p className={cn("text-sm leading-relaxed", muted)}>
-      {t(`최근 ${n}건 기준이에요. 영수증 CSV 는 전체로 셉니다.`, `Based on the latest ${n} records. Receipt CSVs count everything.`)}{" "}
+      {t(`최근 ${n}건 기준입니다. 영수증 CSV 는 전체로 셉니다.`, `Based on the latest ${n} records. Receipt CSVs count everything.`)}{" "}
       {onMore && (
         <button type="button" onClick={onMore} className="underline underline-offset-2 hover:text-[var(--color-ink-900)] dark:hover:text-[#E8E5DD]">
           {t("더 오래된 기록 읽기", "Load older")}
@@ -225,9 +225,9 @@ export function PaymentDetail({ entry }: { entry: HistoryEntry }) {
         )}
         <FactRow name={t("확인", "Checked")}>
           {entry.checked
-            ? t("체인에서 확인했어요", "Confirmed on-chain")
+            ? t("체인에서 확인했습니다", "Confirmed on-chain")
             : entry.status === "settled"
-              ? t("판매자 보고뿐이에요. 체인 확인을 기다려요", "Seller's word only, waiting for the chain")
+              ? t("판매자 보고뿐입니다. 체인 확인을 기다립니다", "Seller's word only, waiting for the chain")
               : t("해당 없음", "n/a")}
         </FactRow>
       </dl>
@@ -271,7 +271,7 @@ export function PaymentList({
           {entries == null ? (
             <Loading />
           ) : entries.length === 0 ? (
-            <Empty title={t("아직 결제가 없어요.", "No payments yet.")} />
+            <Empty title={t("아직 결제가 없습니다.", "No payments yet.")} />
           ) : (
             <ul className="-mx-3">
               {entries.map((e, i) => {

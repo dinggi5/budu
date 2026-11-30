@@ -114,26 +114,26 @@ function cap(s: string): string {
 export function journalLine(e: HistoryEntry): string {
   const n = nounOf(e);
   const undelivered = !!e.undelivered && ["settled", "signed", "settle_failed"].includes(e.status);
-  if (undelivered) return t(`${n} — 내용을 못 받았어요`, `${cap(n)} — content never arrived`);
+  if (undelivered) return t(`${n} — 내용을 못 받았습니다`, `${cap(n)} — content never arrived`);
   switch (e.status) {
     case "settled":
       // «받았어요» 는 MCP 가 응답 내용을 끝까지 받았다고 알린 기록(delivered)에만 — 체인 확인(confirm.rs)으로만
       // 정산된 기록은 돈이 나간 것만 확실하다. 작업 예산의 «같은 결제 10분» 예외와 같은 긍정 신호다.
-      return e.delivered && e.resource ? t(`${n}${objParticle(n)} 받았어요`, `Received ${n}`) : t(`${n} 결제 완료`, `Paid for ${n}`);
+      return e.delivered && e.resource ? t(`${n}${objParticle(n)} 받았습니다`, `Received ${n}`) : t(`${n} 결제 완료`, `Paid for ${n}`);
     case "signed":
       return t(`${n} — 정산 기다리는 중`, `${cap(n)} — awaiting settlement`);
     case "settle_failed":
       return t(`${n} — 정산 실패`, `${cap(n)} — settlement failed`);
     case "blocked":
-      return t(`${n} 결제를 막았어요`, `Blocked a payment for ${n}`);
+      return t(`${n} 결제를 막았습니다`, `Blocked a payment for ${n}`);
     case "failed":
-      return t(`${n} 결제가 안 됐어요`, `Payment for ${n} failed`);
+      return t(`${n} 결제가 안 됐습니다`, `Payment for ${n} failed`);
     case "expired":
     case "reverted":
-      return t(`${n} 결제가 안 나갔어요`, `Payment for ${n} didn't go through`);
+      return t(`${n} 결제가 안 나갔습니다`, `Payment for ${n} didn't go through`);
     default:
       // 모르는 상태에 «안 나감» 을 쓰지 않는다 — 나갔을 수 있다.
-      return t(`${n} — 결과를 몰라요, 다시 내지 마세요`, `${cap(n)} — outcome unknown, don't pay again`);
+      return t(`${n} — 결과를 모릅니다, 다시 내지 마십시오`, `${cap(n)} — outcome unknown, don't pay again`);
   }
 }
 
@@ -169,8 +169,8 @@ export function entryFacts(e: HistoryEntry): {
   // 돈이 나갔거나 나갔을 수 있는데 내용을 못 받았다 — 상태와 무관하게 이 경고가 먼저다.
   const lost =
     e.status === "signed"
-      ? t("결과를 몰라요 — 다시 내지 마세요", "Outcome unknown — don't pay again")
-      : t("돈은 나갔을 수 있는데 내용을 못 받았어요", "May have paid, but the content never arrived");
+      ? t("결과를 모릅니다 — 다시 내지 마십시오", "Outcome unknown — don't pay again")
+      : t("돈은 나갔을 수 있는데 내용을 못 받았습니다", "May have paid, but the content never arrived");
   const base = { what, place, link, undelivered };
   switch (e.status) {
     case "settled":
@@ -182,7 +182,7 @@ export function entryFacts(e: HistoryEntry): {
         // 체인에서 확인된 정산이면 돈은 확실히 나갔다 — «나갔을 수 있는데» 가 아니다.
         why: undelivered
           ? e.checked
-            ? t("돈은 나갔는데 내용을 못 받았어요", "Paid, but the content never arrived")
+            ? t("돈은 나갔는데 내용을 못 받았습니다", "Paid, but the content never arrived")
             : lost
           : [place, tx].filter(Boolean).join(" · "),
         struck: false,

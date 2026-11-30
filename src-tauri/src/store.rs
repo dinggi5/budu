@@ -209,7 +209,7 @@ fn write_durable(path: &PathBuf, bytes: &[u8], replace: bool) -> Result<(), Dura
         let _ = fs::remove_file(&tmp);
         linked.map_err(|e| {
             not(if e.kind() == std::io::ErrorKind::AlreadyExists {
-                ts!("이미 파일이 있어요", "The file already exists").into()
+                ts!("이미 파일이 있습니다", "The file already exists").into()
             } else {
                 tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}")
             })
