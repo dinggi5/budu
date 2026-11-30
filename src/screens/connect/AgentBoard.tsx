@@ -186,8 +186,8 @@ export function AgentBoard({
             <PageTitle
               title={t("기타 AI", "Other AIs")}
               sub={t(
-                "MCP를 지원하는 프로그램에 아래 경로를 직접 서버로 등록합니다. 에이전트 키가 따로 없어 자동 결제와 AI 예산 기능을 쓸 수 없습니다.",
-                "Register this path yourself as a server in any app that supports MCP. There's no agent key of its own, so autopay and mandates can't be used.",
+                "MCP를 지원하는 프로그램에 아래 경로를 직접 서버로 등록합니다. AI 에이전트 키가 따로 없어 자동 결제와 AI 예산 기능을 쓸 수 없습니다.",
+                "Register this path yourself as a server in any app that supports MCP. There's no AI agent key of its own, so autopay and mandates can't be used.",
               )}
             />
             {status != null && !tempNoPath && <PathCopy path={mcpPath} />}
@@ -277,14 +277,14 @@ function AgentDetail({
     ? t("등록이 다른 경로(옛 설치 등)를 가리킵니다. 다시 등록 버튼을 눌러야 합니다.", "The entry points somewhere else (an older install). Press Re-register.")
     : keyless
       ? t(
-          "에이전트 키 없이 등록된 옛 연결입니다. 이 AI 의 결제는 늘 승인 창으로 가고 AI 예산이 쓰이지 않습니다 — 다시 등록하십시오.",
+          "AI 에이전트 키 없이 등록된 옛 연결입니다. 이 AI 의 결제는 늘 승인 창으로 가고 AI 예산이 쓰이지 않습니다 — 다시 등록하십시오.",
           "An older registration without an agent key. Its payments always go to the approval window and no mandate applies — register again.",
         )
       : reg.on
         ? view?.alive && !view.alive_keyed
           ? t("떠 있는 연결이 키를 못 읽었습니다. AI 를 다시 시작하십시오.", "The running connection couldn't read its key. Restart the AI.")
           : t(`이 AI 의 키 …${view?.key_tail ?? ""} 로 서명한 요청만 이 AI 의 것으로 봅니다.`, `Only requests signed with this AI's key …${view?.key_tail ?? ""} count as this AI's.`)
-        : t("AI를 연결하면 해당 AI에게 전용 에이전트 키를 부여합니다.", "Connecting an AI gives it an agent key of its own.");
+        : t("AI를 연결하면 해당 AI에게 전용 AI 에이전트 키를 부여합니다.", "Connecting an AI gives it an AI agent key of its own.");
 
   const blocked = (view?.recent ?? []).filter((e) => e.status === "blocked" && !!e.mandate).length;
 
@@ -546,13 +546,13 @@ function Revoke({ id, name, onChanged }: { id: "claude-code" | "codex"; name: st
   };
   return (
     <div className="mt-10">
-      <Eyebrow className="mb-1">{t("키", "Key")}</Eyebrow>
+      <Eyebrow className="mb-1">{t("AI 에이전트 키", "AI agent key")}</Eyebrow>
       {ask ? (
         <>
           <p className={cn("text-md leading-relaxed max-w-[640px]", inkSoft)}>
             {t(
-              `${name} 의 에이전트 키를 지우시겠습니까? 이 AI 의 결제는 다음 요청부터 키 없는 연결로 승인 창에 가고, AI 예산과 그 키로 연 프로젝트 예산이 더는 쓰이지 않습니다. 다시 등록하면 새 키를 만듭니다.`,
-              `Delete ${name}'s agent key? From the next request its payments go to the approval window as keyless, and its mandate and project budgets stop applying. Registering again makes a new key.`,
+              `${name} 의 AI 에이전트 키를 지우시겠습니까? 이 AI 의 결제는 다음 요청부터 키 없는 연결로 승인 창에 가고, AI 예산과 그 키로 연 프로젝트 예산이 더는 쓰이지 않습니다. 다시 등록하면 새 키를 만듭니다.`,
+              `Delete ${name}'s AI agent key? From the next request its payments go to the approval window as keyless, and its mandate and project budgets stop applying. Registering again makes a new key.`,
             )}
           </p>
           <div className="mt-3 flex items-center gap-2">

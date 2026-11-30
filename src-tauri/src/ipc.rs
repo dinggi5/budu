@@ -766,7 +766,7 @@ pub(crate) async fn approve_payment(
     let agent_key = crate::agents::grant_key(&req).ok().flatten();
     if job_budget.is_some() && crate::agents::grant_key(&req).is_err() {
         return Err(ts!(
-            "등록되지 않은 에이전트 키라 프로젝트 예산을 열 수 없습니다. «이 결제만» 으로 승인하거나, AI 연결 화면에서 이 AI 를 다시 등록하십시오.",
+            "등록되지 않은 AI 에이전트 키라 프로젝트 예산을 열 수 없습니다. «이 결제만» 으로 승인하거나, AI 연결 화면에서 이 AI 를 다시 등록하십시오.",
             "This agent key isn't registered, so a project budget can't be opened. Approve «this payment only», or re-register the AI in Connect an AI."
         )
         .into());
