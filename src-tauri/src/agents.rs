@@ -224,7 +224,7 @@ fn read_notes(chain_id: u64) -> Result<Vec<SignedNote>, String> {
     let text = match std::fs::read_to_string(&p) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(tf!("위임장 파일을 읽지 못했습니다: {e}", "Couldn't read the mandate file: {e}")),
+        Err(e) => return Err(tf!("AI 예산 파일을 읽지 못했습니다: {e}", "Couldn't read the mandate file: {e}")),
     };
     parse_notes(&text).map_err(|()| damaged_message(chain_id))
 }
@@ -232,7 +232,7 @@ fn read_notes(chain_id: u64) -> Result<Vec<SignedNote>, String> {
 fn damaged_message(chain_id: u64) -> String {
     let path = mandates_path(chain_id).map(|p| p.display().to_string()).unwrap_or_default();
     tf!(
-        "위임장 파일에 깨진 줄이 있어 이 AI 의 결제를 막고 있습니다. 파일({path})에서 깨진 줄을 고치거나, 파일을 지우면 모든 AI 의 위임장이 없어집니다(그 뒤 다시 주기)",
+        "AI 예산 파일에 깨진 줄이 있어 이 AI 의 결제를 막고 있습니다. 파일({path})에서 깨진 줄을 고치거나, 파일을 지우면 모든 AI 예산이 없어집니다(그 뒤 다시 주기)",
         "The mandate file has a damaged line, so this AI's payments are blocked. Fix the damaged line in {path}, or delete the file to drop every AI's mandate (then give them again)"
     )
 }
@@ -319,14 +319,14 @@ fn today() -> u64 {
 pub(crate) fn check(c: &Current, to: &str, amount_units: u64) -> Result<(), String> {
     if c.stale {
         return Err(ts!(
-            "위임장이 이 AI 의 예전 키에 묶여 있습니다(다시 등록한 뒤 위임장을 다시 서명하지 않았습니다)",
+            "AI 예산이 이 AI 의 예전 키에 묶여 있습니다(다시 등록한 뒤 AI 예산을 다시 서명하지 않았습니다)",
             "the mandate is bound to this AI's previous key (it was re-registered without re-signing the mandate)"
         )
         .into());
     }
     let usage = crate::history::mandate_usage(&c.ids, c.since, today()).map_err(|_| {
         ts!(
-            "내역을 못 읽어 위임장 사용액을 셀 수 없습니다(위임장을 끝내고 새로 주면 다시 셉니다)",
+            "내역을 못 읽어 AI 예산 사용액을 셀 수 없습니다(AI 예산을 끝내고 새로 주면 다시 셉니다)",
             "the history couldn't be read, so the mandate's spending can't be counted (end it and give a new one to start over)"
         )
         .to_string()
@@ -336,15 +336,15 @@ pub(crate) fn check(c: &Current, to: &str, amount_units: u64) -> Result<(), Stri
 
 fn check_at(m: &MandateBody, to: &str, amount: u64, now: u64, (used, used_today): (u64, u64)) -> Result<(), String> {
     if m.expires_at > 0 && now > m.expires_at {
-        return Err(ts!("위임장 기간이 끝났습니다", "the mandate has expired").into());
+        return Err(ts!("AI 예산 기간이 끝났습니다", "the mandate has expired").into());
     }
     if !m.sellers.is_empty() && !m.sellers.iter().any(|s| s == to.trim()) {
-        return Err(ts!("위임장이 허용하지 않은 판매자입니다", "this seller isn't allowed by the mandate").into());
+        return Err(ts!("AI 예산이 허용하지 않은 판매자입니다", "this seller isn't allowed by the mandate").into());
     }
     let budget = units(&m.budget);
     if budget > 0 && used.saturating_add(amount) > budget {
         return Err(tf!(
-            "위임장 예산을 넘습니다(남은 {} USDC)",
+            "AI 예산을 넘습니다(남은 {} USDC)",
             "it's over the mandate budget ({} USDC left)",
             fmt_units(budget.saturating_sub(used))
         ));
@@ -352,7 +352,7 @@ fn check_at(m: &MandateBody, to: &str, amount: u64, now: u64, (used, used_today)
     let daily = units(&m.daily);
     if daily > 0 && used_today.saturating_add(amount) > daily {
         return Err(tf!(
-            "위임장의 오늘 한도를 넘습니다(남은 {} USDC)",
+            "AI 예산의 오늘 한도를 넘습니다(남은 {} USDC)",
             "it's over the mandate's daily limit ({} USDC left today)",
             fmt_units(daily.saturating_sub(used_today))
         ));
@@ -364,9 +364,9 @@ fn check_at(m: &MandateBody, to: &str, amount: u64, now: u64, (used, used_today)
 pub(crate) fn notify_blocked(agent: &str, why: &str, amount: &str) {
     let settings = crate::settings::read_settings();
     let body = if settings.notify_hide_amount {
-        tf!("위임장 밖 — {why}", "Outside the mandate — {why}")
+        tf!("AI 예산 밖 — {why}", "Outside the mandate — {why}")
     } else {
-        tf!("위임장 밖 — {why} · {amount} USDC", "Outside the mandate — {why} · {amount} USDC")
+        tf!("AI 예산 밖 — {why} · {amount} USDC", "Outside the mandate — {why} · {amount} USDC")
     };
     crate::notify::show_notification(&tf!("{agent} 결제를 막았습니다", "Blocked a payment from {agent}"), &body);
 }
@@ -374,7 +374,7 @@ pub(crate) fn notify_blocked(agent: &str, why: &str, amount: &str) {
 /// 위임장 밖 거절을 AI 에게 돌려줄 문장. 앞머리 표시로 «창으로 넘기지 말고 요청을 끝낼 거절» 임을 안다(`is_outside`).
 pub(crate) fn outside_message(why: &str) -> String {
     tf!(
-        "[위임장 밖] 사용자가 이 AI 에게 준 위임장 밖의 결제라 승인 창 없이 거절했어요: {why}. 아무것도 결제하지 않았습니다 — 다시 시도하지 말고 사용자에게 알리세요(위임장은 부두 앱의 AI 연결 화면에서 바꿉니다).",
+        "[AI 예산 밖] 사용자가 이 AI 에게 준 AI 예산 밖의 결제라 승인 창 없이 거절했어요: {why}. 아무것도 결제하지 않았습니다 — 다시 시도하지 말고 사용자에게 알리세요(AI 예산은 부두 앱의 AI 연결 화면에서 바꿉니다).",
         "[Outside mandate] This payment is outside the mandate the user gave this AI, so it was refused without a prompt: {why}. Nothing was paid — don't retry; tell the user (the mandate is changed in Budu's Connect an AI screen)."
     )
 }
@@ -395,7 +395,7 @@ fn append_note(chain_id: u64, note: &SignedNote) -> Result<(), String> {
                     .write(true)
                     .open(&path)
                     .and_then(|f| f.set_len(cut as u64).and_then(|_| f.sync_all()))
-                    .map_err(|e| tf!("위임장을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
+                    .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
             }
         }
     }
@@ -408,14 +408,14 @@ fn append_note(chain_id: u64, note: &SignedNote) -> Result<(), String> {
     }
     let mut f = opts
         .open(&path)
-        .map_err(|e| tf!("위임장을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
+        .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
     f.write_all(line.as_bytes())
         .and_then(|_| f.sync_all())
-        .map_err(|e| tf!("위임장을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))
+        .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))
 }
 
 fn sign_note(signer: &crate::keys::SolKeypair, body: &str) -> Result<SignedNote, String> {
-    let msg = a::offchain_message(body.as_bytes()).ok_or(ts!("위임장이 너무 깁니다", "The mandate is too long"))?;
+    let msg = a::offchain_message(body.as_bytes()).ok_or(ts!("AI 예산이 너무 깁니다", "The mandate is too long"))?;
     let sig = signer.sign(&msg);
     Ok(SignedNote {
         message: body.to_string(),
@@ -534,14 +534,14 @@ fn write_mandate(
     let json = serde_json::to_string(&body).map_err(|e| e.to_string())?;
     let note = sign_note(&signer, &json)?;
     if a::parse_mandate(&note).is_none() {
-        return Err(ts!("위임장 서명을 확인하지 못했습니다.", "Couldn't verify the mandate signature.").into());
+        return Err(ts!("AI 예산 서명을 확인하지 못했습니다.", "Couldn't verify the mandate signature.").into());
     }
     append_note(chain_id, &note)
 }
 
 /// `outside_message` 로 만든 거절인가 — 자율·예산 경로에서 이 거절은 승인 창으로 넘기지 않고 요청을 끝낸다.
 pub(crate) fn is_outside(e: &str) -> bool {
-    e.starts_with("[위임장 밖]") || e.starts_with("[Outside mandate]")
+    e.starts_with("[AI 예산 밖]") || e.starts_with("[Outside mandate]")
 }
 
 // ── 화면 ──────────────────────────────────────────────────────────────────────────────────

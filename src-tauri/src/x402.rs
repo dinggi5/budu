@@ -212,7 +212,7 @@ async fn do_sign_x402_inner(
             to,
             amt,
             "blocked",
-            &format!("{} — {why}", ts!("위임장 밖", "Outside the mandate")),
+            &format!("{} — {why}", ts!("AI 예산 밖", "Outside the mandate")),
             &resource,
             &job,
             &who.agent,

@@ -547,7 +547,7 @@ fn refuse_outside_mandate(req: &PaymentRequest, who: &crate::agents::Who, why: &
         req.to.trim(),
         req.amount.trim(),
         "blocked",
-        &format!("{} — {why}", ts!("위임장 밖", "Outside the mandate")),
+        &format!("{} — {why}", ts!("AI 예산 밖", "Outside the mandate")),
         &req.resource,
         &req.job,
         &who.agent,
