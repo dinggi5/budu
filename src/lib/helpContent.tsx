@@ -191,7 +191,7 @@ export const HELP_SECTIONS: HelpSection[] = [
     body: t(
       <div className="space-y-2">
         <p>
-          AI 연결에서 클로드나 코덱스 등을 등록하면 그 AI만 쓰는 키를 하나 부여합니다. AI가 보내는 결제 요청에는 해당 키의 서명이 붙고,
+          <b className={em}>AI 키</b> — AI 연결에서 클로드나 코덱스 등을 등록하면 그 AI만 쓰는 키를 하나 부여합니다. AI가 보내는 결제 요청에는 해당 키의 서명이 붙고,
           부두 지갑은 서명을 통해 어느 AI의 요청인지 가립니다. 이후 지갑 키를 통해 결제 서명을 합니다. «키 회수»를 누르면 해당 AI의
           요청은 키를 재등록할 때까지 매 결제마다 승인을 받습니다.
         </p>
@@ -202,7 +202,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       </div>,
       <div className="space-y-2">
         <p>
-          When you register Claude, Codex or another AI in Connect an AI, it gets a key of its own. Every payment request the AI sends
+          <b className={em}>AI key</b> — When you register Claude, Codex or another AI in Connect an AI, it gets a key of its own. Every payment request the AI sends
           carries that key's signature, and the Budu wallet uses the signature to tell which AI asked. The payment itself is then signed
           with the wallet key. Press «Revoke key» and that AI's requests need approval on every payment until the key is registered again.
         </p>
