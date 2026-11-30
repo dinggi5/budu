@@ -161,10 +161,6 @@ fn request_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join("payment_request.json"))
 }
 
-fn result_path() -> Result<PathBuf, String> {
-    Ok(budu_dir()?.join("payment_result.json"))
-}
-
 fn heartbeat_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join("app_alive.json"))
 }
@@ -571,10 +567,9 @@ fn write_request(
     // has_pending() 사전검사와 파일 쓰기 사이의 경합(동시 호출 둘 다 통과해 한쪽 유실)을 닫는다.
     claim_request_file(&request_path()?, json.as_bytes())?;
 
-    // 슬롯을 확보한 뒤에야 이전 요청의 결과 파일 잔재를 치운다(새 폴링이 옛 결과를 잡지 않게).
-    if let Ok(p) = result_path() {
-        let _ = fs::remove_file(p);
-    }
+    // 옛 결과 파일은 치우지 않는다 — 받는 쪽(`take_result`)이 id 로 거르니 남아 있어도 잡히지 않는다. 예전엔 여기서 지웠는데,
+    // GUI 가 앞 요청의 결과를 쓰고 요청 파일을 치운 직후(앞 MCP 가 700ms 폴링으로 읽기 전) 이 요청이 슬롯을 잡으면
+    // **앞 요청의 결과를 지워** 그 결제가 5분 기다린 뒤 만료된 서명으로 «나갔을 수 있음» 이 됐다.
     Ok(id)
 }
 
