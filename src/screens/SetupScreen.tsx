@@ -128,7 +128,7 @@ export function SetupScreen({
             t(
               <>
                 다른 지갑의 복구 문구(12~24단어)를 입력하면
-                <br />그 지갑을 Budu로 가져와요. 새 비밀번호로 이 기기에 암호화돼요.
+                <br />그 지갑을 Budu로 가져옵니다. 새 비밀번호로 이 기기에 암호화됩니다.
               </>,
               <>
                 Enter another wallet's recovery phrase (12–24 words)
@@ -138,9 +138,9 @@ export function SetupScreen({
           ) : isLegacy ? (
             t(
               <>
-                지금은 키가 잠금 없이 저장돼 있어요.
+                지금은 키가 잠금 없이 저장돼 있습니다.
                 <br />
-                비밀번호로 암호화하면 이 비번이 있어야만 결제할 수 있어요.
+                비밀번호로 암호화하면 이 비번이 있어야만 결제할 수 있습니다.
               </>,
               <>
                 Right now your key is stored unlocked.
@@ -151,8 +151,8 @@ export function SetupScreen({
           ) : (
             t(
               <>
-                결제를 승인할 때마다 입력할 비밀번호를 정하세요.
-                <br />이 비번으로 키가 암호화돼 저장돼요.
+                결제를 승인할 때마다 입력할 비밀번호를 정하십시오.
+                <br />이 비번으로 키가 암호화돼 저장됩니다.
               </>,
               <>
                 Choose the password you'll type for every payment.
@@ -172,7 +172,7 @@ export function SetupScreen({
               autoCapitalize="none"
               autoCorrect="off"
               placeholder={t(
-                "복구 문구를 공백으로 구분해 입력하세요",
+                "복구 문구를 공백으로 구분해 입력하십시오",
                 "Type your recovery phrase, words separated by spaces",
               )}
               className={cn(
@@ -188,7 +188,7 @@ export function SetupScreen({
             />
             <div className="mt-1.5 flex items-center justify-between text-sm">
               <span className="text-[var(--color-ink-300)]">
-                {t("주변에 보는 사람이 없는 곳에서 입력하세요.", "Type this where nobody can see your screen.")}
+                {t("주변에 보는 사람이 없는 곳에서 입력하십시오.", "Type this where nobody can see your screen.")}
               </span>
               {wordCount > 0 && (
                 <span
@@ -207,7 +207,7 @@ export function SetupScreen({
         {!isImport && !isLegacy && (
           <p className="mt-3 text-center text-sm leading-relaxed text-[var(--color-ink-300)]">
             {t(
-              "다음 단계에서 복구용 12단어를 백업해요. 비밀번호를 잊으면 이 12단어로만 되찾을 수 있어요 — Budu 가져오기나 팬텀·솔플레어 같은 솔라나 지갑에서.",
+              "다음 단계에서 복구용 12단어를 백업합니다. 비밀번호를 잊으면 이 12단어로만 되찾을 수 있습니다 — Budu 가져오기나 팬텀·솔플레어 같은 솔라나 지갑에서.",
               "Next you'll back up your 12 recovery words. If you forget your password, those words are the only way back — through Import here, or a Solana wallet like Phantom or Solflare.",
             )}
           </p>
@@ -224,7 +224,7 @@ export function SetupScreen({
             }
             onEnter={() => document.getElementById("pw2")?.focus()}
           />
-          {tooShort && <FieldHint>{t("8자 이상으로 정해주세요.", "Use at least 8 characters.")}</FieldHint>}
+          {tooShort && <FieldHint>{t("8자 이상으로 정해 주십시오.", "Use at least 8 characters.")}</FieldHint>}
           <PwInput
             id="pw2"
             value={pw2}
@@ -232,7 +232,7 @@ export function SetupScreen({
             placeholder={t("비밀번호 확인", "Confirm password")}
             onEnter={isImport ? submitImport : submit}
           />
-          {mismatch && <FieldHint>{t("비밀번호가 서로 달라요.", "These don't match.")}</FieldHint>}
+          {mismatch && <FieldHint>{t("비밀번호가 서로 다릅니다.", "These don't match.")}</FieldHint>}
         </div>
 
         {error && (
@@ -277,7 +277,7 @@ export function SetupScreen({
                 disabled={busy}
                 className="text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] transition-colors disabled:opacity-50"
               >
-                {t("이미 복구 문구가 있나요?", "Already have a recovery phrase?")}{" "}
+                {t("이미 복구 문구가 있습니까?", "Already have a recovery phrase?")}{" "}
                 <span className="text-[var(--color-ok)]">{t("가져오기", "Import it")}</span>
               </button>
             )}

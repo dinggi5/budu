@@ -24,7 +24,7 @@ pub(crate) fn describe(e: BalanceError, want_genesis: &str) -> String {
     match e {
         // 실제로 본 원인은 EVM 시절 파일의 `0x…` 주소 — 앱의 「옛 형식 지갑」 화면이 비번 한 번으로 고친다.
         BalanceError::BadAddress => ts!(
-            "지갑 주소가 올바르지 않아요 — 옛 형식 지갑이면 부두 앱을 열어 비밀번호를 넣으면 고쳐져요",
+            "지갑 주소가 올바르지 않습니다 — 옛 형식 지갑이면 부두 앱을 열어 비밀번호를 넣으면 고쳐집니다",
             "The wallet address isn't valid — if it's an old-format wallet, open the Budu app and enter your password to fix it"
         )
         .to_string(),
@@ -32,13 +32,13 @@ pub(crate) fn describe(e: BalanceError, want_genesis: &str) -> String {
             let got_name = solana::cluster_name_of(&got).unwrap_or("?");
             let want_name = solana::cluster_name_of(want_genesis).unwrap_or("?");
             tf!(
-                "지정한 RPC 가 다른 클러스터({got_name})에 연결되어 있어요 — 고른 네트워크({want_name})와 달라서 잔액을 보여주지 않아요. 설정에서 RPC 를 비우거나 맞는 주소로 바꾸세요.",
+                "지정한 RPC 가 다른 클러스터({got_name})에 연결되어 있습니다 — 고른 네트워크({want_name})와 달라서 잔액을 보여주지 않습니다. 설정에서 RPC 를 비우거나 맞는 주소로 바꾸십시오.",
                 "The custom RPC is on a different cluster ({got_name}) than the network you picked ({want_name}), so the balance isn't shown. Clear the RPC in Settings or point it at the right cluster."
             )
         }
         // getGenesisHash 를 모르는 서버 = 솔라나 RPC 가 아니다(옛 EVM RPC 등) — «연결 실패» 로 부르면 오해한다.
         BalanceError::Genesis(solana::RpcError::Rpc { code: -32601, .. }) => ts!(
-            "지정한 RPC 가 솔라나 RPC 가 아니에요. 설정에서 RPC 를 비우거나 솔라나 주소로 바꾸세요.",
+            "지정한 RPC 가 솔라나 RPC 가 아닙니다. 설정에서 RPC 를 비우거나 솔라나 주소로 바꾸십시오.",
             "The custom RPC isn't a Solana RPC. Clear it in Settings or use a Solana RPC address."
         )
         .to_string(),
@@ -92,7 +92,7 @@ pub(crate) fn parse_to_addr(to: &str) -> Result<String, String> {
     let t = to.trim();
     if solana::parse_pubkey(t).is_none() {
         return Err(ts!(
-            "받는 주소가 올바른 솔라나 주소가 아니에요",
+            "받는 주소가 올바른 솔라나 주소가 아닙니다",
             "That recipient isn't a valid Solana address"
         )
         .into());
@@ -131,7 +131,7 @@ mod tests {
             BalanceError::Genesis(RpcError::Rpc { code: -32601, message: "Method not found".into() }),
             solana::GENESIS_DEVNET,
         );
-        assert!(m.contains("솔라나 RPC 가 아니") || m.contains("isn't a Solana RPC"), "{m}");
+        assert!(m.contains("솔라나 RPC 가 아닙") || m.contains("isn't a Solana RPC"), "{m}");
     }
 
     // 라이브 — 데브넷 공개 RPC 에 실제로 묻는다. `cargo test -- --ignored live_` 로만.

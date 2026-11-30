@@ -53,7 +53,7 @@ export function JobPanel({
           <RenameField size="sm" key={shown.job} value={names.label(shown.job)} placeholder={shown.job} onSave={(n) => renameJob(shown.job, n)} />
           <p className={cn("mt-1 text-sm num", muted)}>
             {!job
-              ? t("끝냈어요", "Ended")
+              ? t("끝냈습니다", "Ended")
               : (receipt.note(shown.job) ??
                 (locked
                   ? t("긴급 잠금 중, 결제 멈춤", "Emergency lock on, payments paused")
@@ -74,7 +74,7 @@ export function JobPanel({
         </div>
       ) : (
         <p className={cn("text-md leading-relaxed", muted)}>
-          {locked ? t("긴급 잠금 중이에요.", "Emergency lock is on.") : t("진행 중인 프로젝트가 없어요.", "No project in progress.")}
+          {locked ? t("긴급 잠금 중입니다.", "Emergency lock is on.") : t("진행 중인 프로젝트가 없습니다.", "No project in progress.")}
         </p>
       )}
 
@@ -105,7 +105,7 @@ export function JobPanel({
             {entries == null ? (
               <p className={cn("text-md", faint)}>{t("불러오는 중…", "Loading…")}</p>
             ) : rows.length === 0 ? (
-              <p className={cn("text-md leading-relaxed", muted)}>{t("아직 결제가 없어요.", "No payments yet.")}</p>
+              <p className={cn("text-md leading-relaxed", muted)}>{t("아직 결제가 없습니다.", "No payments yet.")}</p>
             ) : (
               <ol>
                 {rows.map((e, i) => (
@@ -153,7 +153,7 @@ function JournalRow({ e }: { e: HistoryEntry }) {
             {money(e.amount)}
           </span>
         </span>
-        {/* «다시 내지 마세요» 같은 경고는 누르지 않아도 보인다. */}
+        {/* «다시 내지 마십시오» 같은 경고는 누르지 않아도 보인다. */}
         {f.undelivered && !open && <span className="mt-0.5 block text-sm text-[var(--color-danger)]">{f.why}</span>}
       </button>
       {open && (

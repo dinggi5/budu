@@ -59,9 +59,9 @@ function StaleInstallNote({ installed, running }: { installed: string; running: 
       <p className="text-sm leading-relaxed text-[var(--color-ink-700)] dark:text-[#B5AFA2]">
         {t(
           <>
-            지금 이 앱은 <b>{running}</b> 버전인데, 이 맥에 설치된 Budu는 <b>{installed}</b> 버전이에요.
-            어느 쪽으로 연결하든 AI는 <b>설치본</b>의 MCP를 실행해요 — 이 앱을{" "}
-            <b>응용 프로그램</b> 폴더에 덮어써서 두 버전을 맞춘 뒤 쓰는 게 좋아요.
+            지금 이 앱은 <b>{running}</b> 버전인데, 이 맥에 설치된 Budu는 <b>{installed}</b> 버전입니다.
+            어느 쪽으로 연결하든 AI는 <b>설치본</b>의 MCP를 실행합니다 — 이 앱을{" "}
+            <b>응용 프로그램</b> 폴더에 덮어써서 두 버전을 맞춘 뒤 쓰는 게 좋습니다.
           </>,
           <>
             This app is <b>{running}</b>, but the Budu installed on this Mac is <b>{installed}</b>.
@@ -167,7 +167,7 @@ export function ConnectScreen({
       setDesktopMsg({
         ok: true,
         text: t(
-          "Claude 데스크톱에 설치 창이 떴어요 — 거기서 '설치'를 누르면 끝나요.",
+          "Claude 데스크톱에 설치 창이 떴습니다 — 거기서 '설치'를 누르면 끝납니다.",
           "Claude desktop opened its installer — press Install there and you're done.",
         ),
       });
@@ -266,7 +266,7 @@ export function ConnectScreen({
             )}
             {tempNoPath && (
               <p className={cn("mb-6 text-md", inkSoft)}>
-                {t("디스크 이미지에서 실행 중이에요. Budu 를 응용 프로그램 폴더로 옮긴 뒤 연결하세요.", "Running from a disk image. Move Budu to Applications first, then connect.")}
+                {t("디스크 이미지에서 실행 중입니다. Budu 를 응용 프로그램 폴더로 옮긴 뒤 연결하십시오.", "Running from a disk image. Move Budu to Applications first, then connect.")}
               </p>
             )}
           </>
@@ -280,7 +280,7 @@ export function ConnectScreen({
       <ScreenHeader
         icon={<Plug size={12} />}
         title={t("AI 연결", "Connect an AI")}
-        sub={t("Claude 가 이 지갑으로 결제를 요청할 수 있게 등록해요. 키는 이 맥을 떠나지 않아요.", "Register Budu so Claude can ask this wallet to pay. The key never leaves this Mac.")}
+        sub={t("Claude 가 이 지갑으로 결제를 요청할 수 있게 등록합니다. 키는 이 맥을 떠나지 않습니다.", "Register Budu so Claude can ask this wallet to pay. The key never leaves this Mac.")}
         onClose={onClose}
       />
 
@@ -296,7 +296,7 @@ export function ConnectScreen({
               <p className="text-md text-[var(--color-ink-700)] dark:text-[#E8E5DD]">
                 {t(
                   <>
-                    <b className={em}>연결돼 있어요.</b> AI가 결제를 요청하면 승인 팝업이 떠요.
+                    <b className={em}>연결돼 있습니다.</b> AI가 결제를 요청하면 승인 팝업이 뜹니다.
                   </>,
                   <>
                     <b className={em}>Connected.</b> When the AI asks to pay, an approval window
@@ -314,8 +314,8 @@ export function ConnectScreen({
               <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
                 {t(
                   <>
-                    <b className={em}>준비돼 있어요.</b> 다시 누를 건 없어요 — Claude를 켜면 알아서
-                    붙고, Budu가 꺼져 있어도 결제를 요청할 때 깨워요.
+                    <b className={em}>준비돼 있습니다.</b> 다시 누를 건 없습니다 — Claude를 켜면 알아서
+                    붙고, Budu가 꺼져 있어도 결제를 요청할 때 깨웁니다.
                   </>,
                   <>
                     <b className={em}>You're set.</b> Nothing to press again — open Claude and it
@@ -328,9 +328,9 @@ export function ConnectScreen({
             <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
               {t(
                 <>
-                  <b className={em}>아직 연결된 AI가 없어요.</b> 아래에서 쓰는 앱을 골라 연결하면,
-                  AI가 잔액을 읽고 결제를 <b className={em}>요청</b>할 수 있어요. 승인은 언제나 이
-                  앱에서 해요.
+                  <b className={em}>아직 연결된 AI가 없습니다.</b> 아래에서 쓰는 앱을 골라 연결하면,
+                  AI가 잔액을 읽고 결제를 <b className={em}>요청</b>할 수 있습니다. 승인은 언제나 이
+                  앱에서 합니다.
                 </>,
                 <>
                   <b className={em}>No AI is connected yet.</b> Pick the app you use below, and it
@@ -366,7 +366,7 @@ export function ConnectScreen({
             <div className="space-y-2.5">
               <p>
                 {t(
-                  "Claude 데스크톱 앱이 이 맥에 없어요. 먼저 설치하고 다시 오세요.",
+                  "Claude 데스크톱 앱이 이 맥에 없습니다. 먼저 설치하고 다시 오십시오.",
                   "The Claude desktop app isn't on this Mac. Install it first, then come back.",
                 )}
               </p>
@@ -383,7 +383,7 @@ export function ConnectScreen({
             // «동봉된 확장이 없어요» 로 실패하고, 재설치로도 안 고쳐진다 — 그래서 사실만 말한다.
             <p className="text-[var(--color-ink-500)]">
               {t(
-                "Claude 데스크톱 연결은 준비 중이에요. 지금은 아래 Claude Code 연결을 써 주세요.",
+                "Claude 데스크톱 연결은 준비 중입니다. 지금은 아래 Claude Code 연결을 써 주십시오.",
                 "Connecting Claude desktop isn't ready yet. For now, use the Claude Code connection below.",
               )}
             </p>
@@ -392,11 +392,11 @@ export function ConnectScreen({
               <p>
                 {status?.desktop_ext_disabled
                   ? t(
-                      "확장은 깔려 있는데 꺼져 있어요. Claude 설정 → 확장 프로그램에서 Budu를 켜면 돼요.",
+                      "확장은 깔려 있는데 꺼져 있습니다. Claude 설정 → 확장 프로그램에서 Budu를 켜면 됩니다.",
                       "The extension is installed but turned off. Turn Budu on in Claude's Settings → Extensions.",
                     )
                   : t(
-                      "버튼을 누르면 Claude에 확장 설치 창이 떠요. 거기서 '설치'만 누르면 돼요.",
+                      "버튼을 누르면 Claude에 확장 설치 창이 뜹니다. 거기서 '설치'만 누르면 됩니다.",
                       "Press the button and Claude opens its extension installer. Press Install there.",
                     )}
               </p>
@@ -450,8 +450,8 @@ export function ConnectScreen({
             <p>
               {t(
                 <>
-                  등록돼 있어요. 아무 폴더에서나 <b className={em}>claude</b>를 실행하면 자동으로
-                  연결돼요.
+                  등록돼 있습니다. 아무 폴더에서나 <b className={em}>claude</b>를 실행하면 자동으로
+                  연결됩니다.
                 </>,
                 <>
                   Registered. Run <b className={em}>claude</b> in any folder and it connects on its
@@ -464,8 +464,8 @@ export function ConnectScreen({
             <p>
               {t(
                 <>
-                  앱이 임시 위치(디스크 이미지 등)에서 실행 중이에요. Budu를{" "}
-                  <b className={em}>응용 프로그램</b> 폴더로 옮겨서 실행한 뒤 다시 연결하세요.
+                  앱이 임시 위치(디스크 이미지 등)에서 실행 중입니다. Budu를{" "}
+                  <b className={em}>응용 프로그램</b> 폴더로 옮겨서 실행한 뒤 다시 연결하십시오.
                 </>,
                 <>
                   The app is running from a temporary location (a disk image, for example). Move
@@ -478,11 +478,11 @@ export function ConnectScreen({
               <p>
                 {status.cli_registered_other
                   ? t(
-                      "budu 등록이 있지만 다른 경로(옛 설치 등)를 가리키고 있어요. 다시 등록하면 이 앱으로 바로잡아요.",
+                      "budu 등록이 있지만 다른 경로(옛 설치 등)를 가리키고 있습니다. 다시 등록하면 이 앱으로 바로잡습니다.",
                       "A budu entry exists, but it points somewhere else (an older install). Registering again points it at this app.",
                     )
                   : t(
-                      "버튼 한 번으로 등록돼요. 다음 claude 실행부터 어느 폴더에서든 연결돼요.",
+                      "버튼 한 번으로 등록됩니다. 다음 claude 실행부터 어느 폴더에서든 연결됩니다.",
                       "One button registers it. From the next claude run on, it works in any folder.",
                     )}
               </p>
@@ -521,8 +521,8 @@ export function ConnectScreen({
                       <p className="text-sm leading-relaxed text-[var(--color-ink-700)] dark:text-[#B5AFA2]">
                         {t(
                           <>
-                            위 명령의 <b>remove</b>는 되돌려 둔 기존 budu 등록도 지워요. 뒤의 add가
-                            또 실패하면 아래 명령으로 원래대로 되돌릴 수 있어요.
+                            위 명령의 <b>remove</b>는 되돌려 둔 기존 budu 등록도 지웁니다. 뒤의 add가
+                            또 실패하면 아래 명령으로 원래대로 되돌릴 수 있습니다.
                           </>,
                           <>
                             The <b>remove</b> above also deletes the budu entry we put back. If the
@@ -548,7 +548,7 @@ export function ConnectScreen({
             <div className="space-y-2.5">
               <p>
                 {t(
-                  "claude 명령을 찾지 못했어요. Claude Code를 쓰고 있다면 터미널에서 직접 등록하세요:",
+                  "claude 명령을 찾지 못했습니다. Claude Code를 쓰고 있다면 터미널에서 직접 등록하십시오:",
                   "Couldn't find the claude command. If you use Claude Code, register it yourself in a terminal:",
                 )}
               </p>
@@ -572,8 +572,8 @@ export function ConnectScreen({
             <p>
               {t(
                 <>
-                  앱이 임시 위치(디스크 이미지 등)에서 실행 중이에요. Budu를{" "}
-                  <b className={em}>응용 프로그램</b> 폴더로 옮겨서 실행하면 등록할 경로가 생겨요.
+                  앱이 임시 위치(디스크 이미지 등)에서 실행 중입니다. Budu를{" "}
+                  <b className={em}>응용 프로그램</b> 폴더로 옮겨서 실행하면 등록할 경로가 생깁니다.
                 </>,
                 <>
                   The app is running from a temporary location (a disk image, for example). Move
@@ -586,7 +586,7 @@ export function ConnectScreen({
           <div className="space-y-2.5">
             <p>
               {t(
-                "MCP를 지원하는 앱이면 어디든 연결돼요. 서버로 이 경로를 등록하면 돼요:",
+                "MCP를 지원하는 앱이면 어디든 연결됩니다. 서버로 이 경로를 등록하면 됩니다:",
                 "Any app that speaks MCP can use this. Register this path as the server:",
               )}
             </p>
