@@ -271,7 +271,7 @@ function AgentDetail({
           : t("연결됨", "Connected")
         : t("꺼짐", "Off");
   const sub = reg.other
-    ? t("budu 등록이 다른 경로(옛 설치 등)를 가리킵니다. 다시 등록하면 이 앱과 이 AI 의 키로 바로잡습니다.", "The budu entry points somewhere else. Registering again fixes it with this AI's key.")
+    ? t("등록이 다른 경로(옛 설치 등)를 가리킵니다. 다시 등록 버튼을 눌러야 합니다.", "The entry points somewhere else (an older install). Press Re-register.")
     : keyless
       ? t(
           "에이전트 키 없이 등록된 옛 연결입니다. 이 AI 의 결제는 늘 승인 창으로 가고 위임장이 쓰이지 않습니다 — 다시 등록하십시오.",

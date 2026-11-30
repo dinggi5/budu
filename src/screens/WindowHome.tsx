@@ -257,7 +257,7 @@ export function WindowHome({
         </div>
         <p className="mt-4 text-md text-[var(--color-ink-500)] num">
           {balanceError ? (
-            <span className="text-[var(--color-danger)]">{t("잔액을 못 읽었습니다 — ", "Couldn't read the balance — ")}{balanceError}</span>
+            <span className="text-[var(--color-danger)]">{t("잔액을 읽지 못했습니다 — ", "Couldn't read the balance — ")}{balanceError}</span>
           ) : spent == null ? (
             t("오늘 쓴 돈을 못 읽었습니다 · 결제는 한도 확인이 막습니다", "Couldn't read today's spending · payments stay blocked by the limit check")
           ) : (
