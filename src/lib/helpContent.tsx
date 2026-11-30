@@ -185,6 +185,36 @@ export const HELP_SECTIONS: HelpSection[] = [
     ),
   },
   {
+    id: "agents",
+    title: t("AI 키와 위임장은 뭔가요?", "What are AI keys and mandates?"),
+    // 사용자가 준 문장 그대로(개발 17). 사실 문제가 보이면 고치지 말고 묻는다.
+    body: t(
+      <div className="space-y-2">
+        <p>
+          AI 연결에서 클로드나 코덱스 등을 등록하면 그 AI만 쓰는 키를 하나 부여합니다. AI가 보내는 결제 요청에는 해당 키의 서명이 붙고,
+          부두 지갑은 서명을 통해 어느 AI의 요청인지 가립니다. 이후 지갑 키를 통해 결제 서명을 합니다. «키 회수»를 누르면 해당 AI의
+          요청은 키를 재등록할 때까지 매 결제마다 승인을 받습니다.
+        </p>
+        <p>
+          <b className={em}>위임장</b> — AI마다 쓸 수 있는 예산을 정해 두는 문서입니다. 예산·하루 한도·허용 판매자·기간을 정하고 지갑
+          비밀번호로 서명합니다. 위임장을 넘어선 결제는 자동으로 막습니다. 위임장이 없는 AI는 지갑 한도 내에서만 결제 가능합니다.
+        </p>
+      </div>,
+      <div className="space-y-2">
+        <p>
+          When you register Claude, Codex or another AI in Connect an AI, it gets a key of its own. Every payment request the AI sends
+          carries that key's signature, and the Budu wallet uses the signature to tell which AI asked. The payment itself is then signed
+          with the wallet key. Press «Revoke key» and that AI's requests need approval on every payment until the key is registered again.
+        </p>
+        <p>
+          <b className={em}>Mandate</b> — a document that sets what each AI may spend: a budget, a daily limit, allowed sellers and a
+          period, signed with your wallet password. Payments beyond the mandate are blocked automatically. An AI without a mandate can pay
+          only within the wallet limits.
+        </p>
+      </div>,
+    ),
+  },
+  {
     id: "backup",
     title: t("시드 백업", "Seed backup"),
     body: t(
