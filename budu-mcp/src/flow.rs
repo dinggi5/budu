@@ -892,7 +892,9 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
     let ok = http_ok && !x402::settlement_says_failed(&settlement);
     // 리다이렉트를 따라 다른 주소가 판 내용이면 보관하지 않는다 — 처음 부른 주소의 이름으로 남의 데이터를 내지 않게.
     if let (Some(key), Some(ttl)) = (&cache_key, cache_ttl) {
-        if key.url == url && crate::saving::storable(ok, &body) {
+        // 승인 창이 떠 있는 사이 계정이 바뀌었으면 보관하지 않는다 — 열쇠의 계정이 실제로 산 계정이 아닐 수 있다.
+        let same_account = crate::wallet::active_account().is_ok_and(|a| a.address == key.account);
+        if key.url == url && same_account && crate::saving::storable(ok, &body) {
             crate::saving::store(chain_id, key, ttl, &body, &amount, &pay_to);
         }
     }
