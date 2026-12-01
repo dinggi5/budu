@@ -793,6 +793,37 @@ pub fn attempt_prunable(age_secs: u64) -> bool {
     age_secs > APPROVAL_KEEP_SECS
 }
 
+// ── 절약 기록(응답 캐시가 막은 중복 결제) ─────────────────────────────────────────────────────────
+
+/// 캐시로 돌려준 응답 한 건 — MCP 가 `savings[-체인].jsonl` 에 덧붙이고 GUI 가 «오늘 중복 n건 · x 절약» 으로 센다.
+/// 돈이 안 나간 기록이라 한도·예산·정산 어디에도 쓰지 않는다(표시용). 금액은 그때 다시 냈을 값(USDC 십진수).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct SavingEntry {
+    pub ts: u64,
+    /// 캐시가 답한 URL(`clip_resource` 로 자른 값).
+    pub url: String,
+    pub amount: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pay_to: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub job: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent: String,
+}
+
+/// 절약 기록 파일 이름 — 체인별(`savings.jsonl` · `savings-101.jsonl`). 계정과는 상관없다(돈이 안 나갔다).
+pub fn savings_file_name(chain_id: u64) -> String {
+    format!("{}l", chain_file_name(chain_id, "savings"))
+}
+
+/// 절약 기록 텍스트에서 `since`(유닉스 초) 이후 줄만 — 깨진 줄은 건너뛴다(표시용이라 막을 까닭이 없다).
+pub fn read_savings_since(text: &str, since: u64) -> Vec<SavingEntry> {
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<SavingEntry>(l).ok())
+        .filter(|e| e.ts >= since)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1252,6 +1283,17 @@ mod tests {
         std::fs::write(attempt_path(&d, "1789").unwrap(), "{\"v\":1,\"id\":").unwrap();
         assert!(read_attempt_at(&d, "1789").is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn savings_file_and_reader() {
+        assert_eq!(savings_file_name(SOLANA_DEVNET_ID), "savings.jsonl");
+        assert_eq!(savings_file_name(SOLANA_MAINNET_ID), "savings-101.jsonl");
+        let text = "{\"ts\":5,\"url\":\"u\",\"amount\":\"0.01\"}\nbroken\n{\"ts\":20,\"url\":\"v\",\"amount\":\"0.05\",\"job\":\"j\"}\n";
+        let got = read_savings_since(text, 10);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].url, "v");
+        assert_eq!(got[0].job, "j");
     }
 
     #[test]

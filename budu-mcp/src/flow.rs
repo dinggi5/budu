@@ -120,6 +120,15 @@ fn app_unavailable() -> String {
 pub enum X402Outcome {
     /// 402 가 아니었다 — 결제 불필요, 본문 그대로.
     NotPaid { http_status: u16, body: FetchedBody },
+    /// 전에 결제한 같은 응답을 판매자가 허락한 신선도 안에서 다시 돌려줬다 — 판매자에게 묻지 않았고 0원이다.
+    Cached {
+        body: FetchedBody,
+        /// 그때 낸 금액 = 이번에 아낀 금액(USDC).
+        saved: String,
+        pay_to: String,
+        cached_at: u64,
+        expires_at: u64,
+    },
     /// 결제가 필요했지만 사용자가 승인하지 않았다(rejected | failed).
     Declined { status: String, detail: String },
     /// 🔴 **돈이 나갔을 수 있는데 콘텐츠를 못 받았다** — 서명이 서버에 닿은 뒤 연결이 끊긴 경우("unknown").
@@ -174,7 +183,9 @@ impl X402Outcome {
     /// 두면 한쪽이 뒤처진다).
     pub fn payment_state(&self) -> &'static str {
         match self {
-            X402Outcome::NotPaid { .. } | X402Outcome::Declined { .. } => PAYMENT_NONE,
+            X402Outcome::NotPaid { .. }
+            | X402Outcome::Declined { .. }
+            | X402Outcome::Cached { .. } => PAYMENT_NONE,
             X402Outcome::PaidNoContent { reason, .. } => match reason.as_str() {
                 // 체인이 거절했다 — 가스만 나갔고 결제액은 그대로다.
                 "reverted" => PAYMENT_NONE,
@@ -207,6 +218,20 @@ impl X402Outcome {
             X402Outcome::NotPaid { http_status, body } => serde_json::json!({
                 "paid": paid, "payment": payment, "status": "ok",
                 "http_status": http_status, "body": body.text,
+            }),
+            X402Outcome::Cached {
+                body,
+                saved,
+                pay_to,
+                cached_at,
+                expires_at,
+            } => serde_json::json!({
+                "paid": paid, "payment": payment, "status": "cached",
+                "cached": true,
+                // 이 호출로 아낀 금액 — 같은 응답을 이미 샀다. `fresh: true` 로 부르면 새로 산다.
+                "saved": saved, "asset": "USDC", "pay_to": pay_to,
+                "cached_at": cached_at, "expires_at": expires_at,
+                "body": body.text,
             }),
             X402Outcome::Declined { status, detail } => serde_json::json!({
                 "paid": paid, "payment": payment,
@@ -277,7 +302,9 @@ impl X402Outcome {
     /// 받은 응답(본문이 있는 갈래만).
     pub fn body(&self) -> Option<&FetchedBody> {
         match self {
-            X402Outcome::NotPaid { body, .. } | X402Outcome::Paid { body, .. } => Some(body),
+            X402Outcome::NotPaid { body, .. }
+            | X402Outcome::Paid { body, .. }
+            | X402Outcome::Cached { body, .. } => Some(body),
             _ => None,
         }
     }
@@ -287,14 +314,32 @@ impl X402Outcome {
 ///
 /// `memo` = 호출자가 준 결제 사유(없으면 서버 설명으로 폴백).
 /// `request` = 보낼 method·headers·body. **첫 요청과 결제 재요청이 이 값 하나를 쓴다.**
+/// `fresh` = 캐시를 건너뛰고 새로 산다(AI 가 최신 값을 꼭 원할 때).
 /// `Err` = 진행 불가(요청/파싱 실패·앱 꺼짐·대기 중·시간 초과·서명 누락·재요청 실패).
 pub async fn run_x402(
     url: &str,
     request: &FetchRequest,
     memo: Option<&str>,
     job: Option<&str>,
+    fresh: bool,
 ) -> Result<X402Outcome, String> {
     let url = url.trim().to_string();
+    // 0) 같은 URL 을 이미 샀고 판매자가 허락한 신선도 안이면 묻지 않고 0원으로 돌려준다(saving.rs 머리).
+    // 인자 없는 GET 만 — method·헤더·본문이 있으면 같은 요청인지 URL 만으론 모른다.
+    let cache_url = (request.is_plain_get()).then(|| url.clone());
+    if let (Some(key), false) = (&cache_url, fresh) {
+        let chain_id = active_chain().chain_id;
+        if let Some(c) = crate::saving::lookup(chain_id, key) {
+            crate::saving::record_saving(chain_id, &c, job.unwrap_or_default());
+            return Ok(X402Outcome::Cached {
+                body: c.body(),
+                saved: c.amount.clone(),
+                pay_to: c.pay_to.clone(),
+                cached_at: c.stored_at,
+                expires_at: c.expires_at,
+            });
+        }
+    }
     // 인자 없는 GET 만 예전처럼 리다이렉트를 따라간다(위 `http_client` 주석).
     let follow = request.is_plain_get();
     let client = if follow {
@@ -414,9 +459,18 @@ pub async fn run_x402(
         .into());
     }
 
+    // 3-0) 같은 판매자에게 1분 동안 너무 많이 내려 하면 창을 띄우기 전에 멈춘다(saving.rs — 되풀이 구매 고리 끊기).
+    if crate::saving::seller_rate_exceeded(req.pay_to.trim()) {
+        return Err(tf!(
+            "이 판매자에게 1분 안에 {}건을 이미 결제했어요. 같은 데이터를 되풀이 사고 있지 않은지 확인하고 잠시 뒤 다시 시도하세요. 아무것도 결제하지 않았습니다.",
+            "Already {} payments to this seller within a minute. Check you aren't buying the same data in a loop, then try again shortly. Nothing was paid.",
+            crate::saving::SELLER_PER_MIN
+        ));
+    }
+
     // 3-1) 판매자 토큰 계정(ATA)이 있는지 — 승인 창 **전에**. 없으면 사람이 비번을 넣어 봐야 정산이 실패한다.
-    // 못 확인하면(RPC 오류) 결제하지 않는다(닫힌 쪽).
-    {
+    // 못 확인하면(RPC 오류) 결제하지 않는다(닫힌 쪽). «있음» 은 잠시 기억한다(saving.rs) — «없음»·오류는 매번 다시 본다.
+    if !crate::saving::ata_known(picked.chain_id, req.pay_to.trim(), picked.usdc_mint) {
         let client = http_client()?;
         let rpc = crate::wallet::effective_rpc();
         match crate::solana::token_account_exists(
@@ -429,7 +483,7 @@ pub async fn run_x402(
         )
         .await
         {
-            Ok(true) => {}
+            Ok(true) => crate::saving::remember_ata(picked.chain_id, req.pay_to.trim(), picked.usdc_mint),
             Ok(false) => {
                 return Err(ts!(
                     "판매자의 USDC 계정이 아직 체인에 없어 결제할 수 없어요. 아무것도 결제하지 않았습니다 — 판매자에게 알려 주세요.",
@@ -553,6 +607,7 @@ pub async fn run_x402(
         mandate,
         job: crate::policy::clip_job(job.unwrap_or_default()),
         units: req.terms.amount.clone(),
+        cache_url,
     })
     .await
 }
@@ -635,6 +690,8 @@ struct Delivery<'a> {
     job: String,
     /// 결제 금액 base unit(영수증용).
     units: String,
+    /// 응답을 보관할 열쇠(처음 부른 URL) — 인자 없는 GET 일 때만.
+    cache_url: Option<String>,
 }
 
 /// 위임장을 판매자에게 실어 보내는 헤더 — base64(JSON). 판매자는 무시해도 되고, 원하면 «사람이 서명한 범위 안의
@@ -710,6 +767,7 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         mandate,
         job,
         units,
+        cache_url,
     } = d;
     // 결제 헤더(서명된 인가)는 리다이렉트를 따라가지 않는 클라이언트로 최종 URL 에만 보낸다.
     let pay_client = http_client_no_redirect_for(PAID_SIGNED_TIMEOUT)?;
@@ -759,6 +817,13 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         .find_map(|v| v.to_str().ok())
         .map(String::from)
         .unwrap_or_default();
+    // 판매자가 허락한 보관 시간 — 본문을 읽기 전에 헤더에서.
+    let cache_ttl = crate::saving::ttl_from_cache_control(
+        paid_resp
+            .headers()
+            .get(reqwest::header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+    );
     let body = fetch::read_response(paid_resp).await;
 
     // 정산 tx 해시를 뽑아 GUI 내역에 반영되도록 기록(우리 서명으로 "signed" 항목과 매칭).
@@ -822,6 +887,11 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
     // 예전엔 HTTP 2xx 만 보고 `payment:"confirmed"` 로 말했고, 같은 응답을 GUI 내역은 「정산 실패」로 적었다. 서명은 서버 손에
     // 있으니 나중에 정산될 수도 있다 → `ok=false` 로 두면 `payment_state` 가 「모름」으로 말한다.
     let ok = http_ok && !x402::settlement_says_failed(&settlement);
+    if let (Some(key), Some(ttl)) = (&cache_url, cache_ttl) {
+        if crate::saving::storable(ok, &body) {
+            crate::saving::store(chain_id, key, ttl, &body, &amount, &pay_to);
+        }
+    }
 
     let notice = if body.save_failed {
         // 결제 뒤 받은 파일을 못 남겼다 — 바이트는 사라졌고, 다시 받으려면 또 결제된다.
@@ -866,7 +936,7 @@ mod future_size_guard {
     #[test]
     fn x402_flow_future_stays_small() {
         let req = crate::fetch::FetchRequest::default();
-        let f = super::run_x402("http://localhost/", &req, None, None);
+        let f = super::run_x402("http://localhost/", &req, None, None, false);
         let n = std::mem::size_of_val(&f);
         eprintln!("run_x402 future = {n} bytes");
         assert!(n < 16 * 1024, "run_x402 future = {n} bytes");

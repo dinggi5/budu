@@ -1,4 +1,4 @@
-// 큰 창의 «작업 내역» — 2단: 왼쪽 = 작업 목록(한눈에 보기 · 진행 중인 작업 · 지난 작업 · 작업 없음) /
+// 큰 창의 «결제 내역» — 2단: 왼쪽 = «프로젝트» 한 묶음(전체 결제 내역 · 진행 중인 프로젝트 · 지난 프로젝트 · 프로젝트 없음 — 같은 위계) /
 // 오른쪽 = 고른 범위의 결제. 결제를 누르면 그 줄 아래로 세부가 펼쳐진다(옆에 셋째 단을 만들지 않는다).
 // 고른 항목은 회색 둥근 면, 목록 사이 선은 아주 옅게, 묶음 머리엔 선이 없다.
 
@@ -8,8 +8,9 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { renameJob, useJobNames } from "@/lib/jobNames";
 import { fromUnits, groupEntries, money, ratio, type Group } from "@/lib/ledger";
+import { paidToday, todayStart, useSavingsToday } from "@/lib/savings";
 import type { HistoryEntry, JobView } from "@/lib/types";
-import { Eyebrow, Gauge, GhostButton, IconButton, PageTitle, RenameField, faint, ink, muted, usePref, useWidth } from "@/components/win";
+import { Eyebrow, Gauge, GhostButton, IconButton, PageTitle, RenameField, ink, muted, usePref, useWidth } from "@/components/win";
 import { Fact, Library, LibraryItem, PartialNote, PaymentList, groupMeta, useReceipt, type Scope } from "./parts";
 
 // ── 왼쪽 단 ───────────────────────────────────────────────────────────────────────────
@@ -44,6 +45,7 @@ export function LedgerPage({
 }) {
   const names = useJobNames();
   const receipt = useReceipt();
+  const savings = useSavingsToday();
   const [page, pageW] = useWidth<HTMLDivElement>();
   const wide = pageW >= 690;
   const [lib, setLib] = usePref<"open" | "closed">("ledger.lib", "open");
@@ -70,52 +72,39 @@ export function LedgerPage({
 
   const jobMeta = (g?: Group) => (g ? t(`${g.rows.length}건 · ${fromUnits(g.paid)} USDC`, `${g.rows.length} · ${fromUnits(g.paid)} USDC`) : t("아직 결제 없음", "No payments yet"));
 
+  // 다른 화면(데이터 구매처 · AI 연결)처럼 왼쪽 위에 묶음 이름 하나, 그 아래 줄들은 모두 같은 위계.
+  // 진행 중인 프로젝트는 초록 가방 아이콘으로 가른다.
   const library = (
     <Library onCollapse={() => setLib("closed")}>
+      <Eyebrow className="px-3 mb-1">{t("프로젝트", "Projects")}</Eyebrow>
       <ul className="flex flex-col gap-0.5">
         <LibraryItem
           on={scope === "all"}
           onPick={() => onScope("all")}
-          name={t("한눈에 보기", "Overview")}
+          name={t("전체 결제 내역", "All payments")}
           meta={entries ? t(`${entries.length}건 · ${fromUnits(paidAll)} USDC`, `${entries.length} · ${fromUnits(paidAll)} USDC`) : "…"}
         />
-      </ul>
-      {openLabel && (
-        <>
-          <Eyebrow className="px-3 mt-6 mb-1">{t("진행 중인 프로젝트", "Project in progress")}</Eyebrow>
-          <ul>
-            <LibraryItem
-              accent={!locked}
-              on={scope === `job:${openLabel}`}
-              onPick={() => onScope(`job:${openLabel}`)}
-              name={names.label(openLabel)}
-              meta={locked ? t("긴급 잠금 중", "Emergency lock on") : t(`${money(job!.left)} 남음`, `${money(job!.left)} left`)}
-            />
-          </ul>
-        </>
-      )}
-      <Eyebrow className="px-3 mt-6 mb-1">{t("지난 프로젝트", "Past projects")}</Eyebrow>
-      {entries == null ? (
-        <p className={cn("px-3 text-sm", faint)}>…</p>
-      ) : past.length === 0 ? (
-        <p className={cn("px-3 text-sm", faint)}>{t("아직 없습니다", "None yet")}</p>
-      ) : (
-        <ul className="flex flex-col gap-0.5">
-          {past.map((g) => (
-            <LibraryItem key={g.key} on={scope === `job:${g.job}`} onPick={() => onScope(`job:${g.job}`)} name={names.label(g.job)} meta={jobMeta(g)} />
-          ))}
-        </ul>
-      )}
-      {noJob.length > 0 && (
-        <ul className="mt-6">
+        {openLabel && (
+          <LibraryItem
+            accent={!locked}
+            on={scope === `job:${openLabel}`}
+            onPick={() => onScope(`job:${openLabel}`)}
+            name={names.label(openLabel)}
+            meta={locked ? t("긴급 잠금 중", "Emergency lock on") : t(`${money(job!.left)} 남음`, `${money(job!.left)} left`)}
+          />
+        )}
+        {past.map((g) => (
+          <LibraryItem key={g.key} on={scope === `job:${g.job}`} onPick={() => onScope(`job:${g.job}`)} name={names.label(g.job)} meta={jobMeta(g)} />
+        ))}
+        {noJob.length > 0 && (
           <LibraryItem
             on={scope === "nojob"}
             onPick={() => onScope("nojob")}
             name={t("프로젝트 없음", "No project")}
             meta={t(`${noJob.length}건 · ${fromUnits(paidNoJob)} USDC`, `${noJob.length} · ${fromUnits(paidNoJob)} USDC`)}
           />
-        </ul>
-      )}
+        )}
+      </ul>
     </Library>
   );
 
@@ -137,7 +126,7 @@ export function LedgerPage({
           ink,
         )}
       >
-        <option value="all">{t("한눈에 보기", "Overview")}</option>
+        <option value="all">{t("전체 결제 내역", "All payments")}</option>
         {openLabel && <option value={`job:${openLabel}`}>{names.label(openLabel)}</option>}
         {past.map((g) => (
           <option key={g.key} value={`job:${g.job}`}>
@@ -151,9 +140,21 @@ export function LedgerPage({
 
   let head: React.ReactNode;
   if (scope === "all") {
+    // 오늘의 사용량과 캐시가 막은 중복 결제 — 같은 데이터를 두 번째 부르면 0원이다.
+    const paid = paidToday(entries, todayStart());
     head = (
       <PageTitle
-        title={t("한눈에 보기", "Overview")}
+        title={t("전체 결제 내역", "All payments")}
+        sub={
+          <span className="num">
+            {savings.count > 0
+              ? t(
+                  `오늘 결제 ${paid}건 · 중복 ${savings.count}건 · ${fromUnits(savings.saved)} USDC 절약`,
+                  `Today: ${paid} paid · ${savings.count} repeats · ${fromUnits(savings.saved)} USDC saved`,
+                )
+              : t(`오늘 결제 ${paid}건 · 중복 없음`, `Today: ${paid} paid · no repeats`)}
+          </span>
+        }
       />
     );
   } else if (scope === "nojob") {

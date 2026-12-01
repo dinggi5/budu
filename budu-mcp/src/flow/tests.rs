@@ -172,7 +172,7 @@ async fn paid_retry_repeats_method_headers_and_body() {
     let url = format!("{base}/search");
     let request = sample_request();
 
-    let first = run_x402(&url, &request, None, None).await.unwrap();
+    let first = run_x402(&url, &request, None, None, false).await.unwrap();
     assert!(matches!(
         first,
         X402Outcome::NotPaid {
@@ -195,6 +195,7 @@ async fn paid_retry_repeats_method_headers_and_body() {
         mandate: None,
         job: String::new(),
         units: "7000".into(),
+        cache_url: None,
     })
     .await
     .unwrap();
@@ -241,6 +242,7 @@ async fn paid_retry_does_not_follow_redirects() {
         mandate: None,
         job: String::new(),
         units: "7000".into(),
+        cache_url: None,
     })
     .await
     .unwrap();
@@ -285,6 +287,7 @@ async fn paid_response_cut_short_is_not_plain_success() {
         mandate: None,
         job: String::new(),
         units: "7000".into(),
+        cache_url: None,
     })
     .await
     .unwrap();
@@ -305,14 +308,14 @@ async fn probe_redirect_location_is_resolved() {
         "Location: /v2/search\r\n",
         "",
     )]);
-    let err = match run_x402(&format!("{base}/search"), &sample_request(), None, None).await {
+    let err = match run_x402(&format!("{base}/search"), &sample_request(), None, None, false).await {
         Err(e) => e,
         Ok(_) => panic!("리다이렉트를 따라갔다"),
     };
     assert!(err.contains(&format!("{base}/v2/search")), "{err}");
 
     let (base, _rx) = spawn_mock(vec![http("304 Not Modified", "", "")]);
-    let out = run_x402(&format!("{base}/x"), &sample_request(), None, None)
+    let out = run_x402(&format!("{base}/x"), &sample_request(), None, None, false)
         .await
         .unwrap();
     assert!(matches!(
@@ -334,7 +337,7 @@ async fn probe_with_body_stops_at_redirect() {
         &format!("Location: {elsewhere}/new\r\n"),
         "",
     )]);
-    let err = match run_x402(&format!("{base}/old"), &sample_request(), None, None).await {
+    let err = match run_x402(&format!("{base}/old"), &sample_request(), None, None, false).await {
         Err(e) => e,
         Ok(_) => panic!("리다이렉트를 따라갔다"),
     };
@@ -415,4 +418,21 @@ fn seller_description_memo_is_clipped() {
     assert_eq!(c.chars().count(), SELLER_MEMO_CHARS + 1);
     assert!(c.ends_with('…'));
     assert_eq!(clip_seller_memo(&"a".repeat(SELLER_MEMO_CHARS)).chars().count(), SELLER_MEMO_CHARS);
+}
+
+#[test]
+fn cached_outcome_says_nothing_was_paid() {
+    let out = X402Outcome::Cached {
+        body: FetchedBody::text("{\"wave\":1}"),
+        saved: "0.01".into(),
+        pay_to: "P".into(),
+        cached_at: 10,
+        expires_at: 20,
+    };
+    assert_eq!(out.payment_state(), PAYMENT_NONE);
+    let v = out.to_json();
+    assert_eq!(v["status"], "cached");
+    assert_eq!(v["paid"], false);
+    assert_eq!(v["saved"], "0.01");
+    assert_eq!(v["body"], "{\"wave\":1}");
 }

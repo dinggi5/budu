@@ -20,31 +20,28 @@ import {
 } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { isWindow } from "@/lib/win";
-import { RailPage, ink, muted } from "@/components/win";
+import { RailPage, ink } from "@/components/win";
 
 /** 큰 창 백업 왼쪽 단 — 12단어를 지키는 법 둘. */
 function BackupGuide() {
-  const items: [string, string][] = [
-    [t("종이에 적기", "Write it on paper"), t("종이에 적은 후 안전한 금고에 보관하십시오.", "Write it on paper, then keep it in a safe.")],
-    [t("외부 저장 금지", "Never store it elsewhere"), t("스크린샷·메모 앱·메일 등에 시드 기록을 남기지 마십시오.", "Don't leave your seed in screenshots, notes apps, email or anywhere else.")],
+  // 설명 문장 없이 번호와 짧은 한 줄만 — 지키는 법은 이 넷이다.
+  const items = [
+    t("종이에 적기", "Write it on paper"),
+    t("스크린샷 저장 금지", "No screenshots"),
+    t("클립보드 복사 금지", "No copying to the clipboard"),
+    t("금고에 보관", "Keep it in a safe"),
   ];
-  // 최소 폭 — 옆 판이 폭을 먹어도 글자가 한 자씩 세로로 떨어지지 않게.
   return (
-    <div>
-      <ol className="flex flex-col gap-6">
-        {items.map(([h, b], i) => (
-          <li key={h} className="flex gap-4">
-            <span className="num w-7 h-7 shrink-0 rounded-full grid place-items-center text-md font-semibold bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
-              {i + 1}
-            </span>
-            <div className="min-w-0">
-              <p className={cn("text-md font-semibold", ink)}>{h}</p>
-              <p className={cn("mt-1 text-md leading-relaxed", muted)}>{b}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
+    <ol className="flex flex-col gap-4">
+      {items.map((h, i) => (
+        <li key={h} className="flex items-center gap-4">
+          <span className="num w-7 h-7 shrink-0 rounded-full grid place-items-center text-md font-semibold bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
+            {i + 1}
+          </span>
+          <p className={cn("min-w-0 text-md font-semibold", ink)}>{h}</p>
+        </li>
+      ))}
+    </ol>
   );
 }
 
