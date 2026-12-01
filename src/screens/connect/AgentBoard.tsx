@@ -125,7 +125,7 @@ export function AgentBoard({
 
   const library = (
     <Library onCollapse={() => setLib("closed")}>
-      <Eyebrow className="px-3 mb-1">{t("AI", "AIs")}</Eyebrow>
+      <Eyebrow className="px-3 mb-1">{t("AI 연결", "Connect AI")}</Eyebrow>
       <ul className="flex flex-col gap-0.5">
         {IDS.map((id) => (
           <Row key={id} on={pick === id} onPick={() => setPick(id)} name={NAME[id]} meta={metaOf(id)} dot={dotOf(id)} />
@@ -307,7 +307,7 @@ function AgentDetail({
 
   return (
     <>
-      <Eyebrow className="mb-1">{t("AI", "AI")}</Eyebrow>
+      <Eyebrow className="mb-1">{t("AI 연결", "Connect AI")}</Eyebrow>
       <PageTitle title={name} />
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         <Tag tone={tone}>{label}</Tag>

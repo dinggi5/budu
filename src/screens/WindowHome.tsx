@@ -300,9 +300,9 @@ export function WindowHome({
         </div>
 
         {/* 맨 아래 — 띠(잠금·자율 결제·백업·설정 고장, 있을 때만) 그리고 SOL · 받는 주소.
-            띠는 가운데 떠 있지 않게 바닥 줄 바로 위에 붙이고, 폭은 게이지 줄과 맞춘다. */}
+            띠는 가운데 떠 있지 않게 바닥 줄 바로 위에 붙인다. 폭은 게이지보다 넓게(NOTICE_W) — 자율 결제 잠김 문장이 한 줄에 들어가게. */}
         <div className="mt-auto pt-10">
-          {notices && <div className={cn("mb-6 flex flex-col gap-3 [&>*]:max-w-none", GAUGE_W)}>{notices}</div>}
+          {notices && <div className={cn("mb-6 flex flex-col gap-3 [&>*]:max-w-none", NOTICE_W)}>{notices}</div>}
           <div>
             <AddressLine sol={balances?.sol} onReceive={onReceive} onSend={onSend} />
           </div>
@@ -327,6 +327,8 @@ export function WindowHome({
 
 /** 홈의 게이지 단과 띠가 함께 쓰는 폭. */
 const GAUGE_W = "w-full max-w-[520px]";
+/** 띠 폭 — 잠금 해제 버튼까지 한 줄에 들어가는 폭. 창이 이보다 좁으면 문장은 줄을 바꾼다. */
+const NOTICE_W = "w-full max-w-[680px]";
 
 function AddressLine({
   sol,
