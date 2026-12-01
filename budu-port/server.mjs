@@ -142,6 +142,9 @@ async function liveWave() {
 }
 
 const app = express();
+// ETag 를 끈다 — 구매자가 If-None-Match 를 보내면 Express 가 304(빈 본문)를 내고, 304 는 400 미만이라 결제 미들웨어가
+// 정산한다. 빈 본문에 돈을 받지 않게.
+app.set("etag", false);
 
 // 무료 카탈로그 — 에이전트가 무엇을 얼마에 살 수 있는지 먼저 본다.
 app.get("/", (_req, res) => {
