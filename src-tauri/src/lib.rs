@@ -50,6 +50,7 @@ mod notify;
 #[path = "../../shared/policy.rs"]
 mod policy;
 mod receipt;
+mod savings;
 mod session;
 mod settings;
 mod send;
@@ -267,6 +268,7 @@ pub fn run() {
             job::can_resume_job,
             job_names::get_job_names,
             job_names::rename_job,
+            savings::get_savings,
             receipt::export_job_receipt,
             trusted::is_trusted_addr,
             trusted::get_trusted_addrs,

@@ -29,3 +29,13 @@ assert.equal(num("-99.0"), null);
 assert.equal(num("0"), 0);
 assert.equal(num("1.3"), 1.3);
 console.log("parseSeaObs ok");
+
+// 신선도·값 — 묶음은 따로 사는 합보다 싸고, 신선도는 가장 짧은 것을 따른다.
+const { FRESH_SECS, PRICES, arrivalBrief } = await import("./server.mjs");
+const usd = (p) => Number(p.replace("$", ""));
+assert.ok(usd(PRICES["/busan-arrival-brief"]) < usd(PRICES["/wave"]) + usd(PRICES["/tide"]) + usd(PRICES["/congestion"]));
+assert.equal(FRESH_SECS["/busan-arrival-brief"], Math.min(FRESH_SECS["/wave"], FRESH_SECS["/tide"], FRESH_SECS["/congestion"]));
+const brief = await arrivalBrief();
+assert.ok(brief.wave.source && brief.tide.source && brief.congestion.source);
+await assert.rejects(arrivalBrief(async () => { throw new Error("down"); }));
+console.log("brief ok");
