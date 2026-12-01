@@ -81,7 +81,7 @@ export type HistoryEntry = {
   undelivered?: boolean;
   /** MCP 가 정산된 응답의 내용을 끝까지 받았다고 알렸다(긍정 신호). 없으면 «모름». */
   delivered?: boolean;
-  /** 이 결제를 요청한 AI(에이전트 키 이름 — claude-code · codex). 키 없는 요청·옛 기록은 없음. */
+  /** 이 결제를 요청한 AI(에이전트 키 이름 — claude-code · codex · antigravity). 키 없는 요청·옛 기록은 없음. */
   agent?: string;
   /** 이 결제를 덮은 위임장 id. 위임장 밖이라 막은 줄에도 붙는다. */
   mandate?: string;
