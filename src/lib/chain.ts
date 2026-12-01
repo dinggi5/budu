@@ -67,6 +67,11 @@ export function explorerTxUrl(chain: ChainConfig, sig: string): string {
   return chain.explorerTx + sig + chain.explorerTxSuffix;
 }
 
+/** 계정 주소 → 익스플로러 URL. 트랜잭션 URL 의 `/tx/` 자리만 `/address/` 로 — 클러스터 꼬리는 같다. */
+export function explorerAddrUrl(chain: ChainConfig, addr: string): string {
+  return chain.explorerTx.replace(/\/tx\/$/, "/address/") + addr + chain.explorerTxSuffix;
+}
+
 /** 선택 가능한 클러스터 (설정 토글 순서). 대회 데모 단계라 데브넷이 왼쪽·기본. */
 export const CHAINS: ChainConfig[] = [SOLANA_MAINNET, SOLANA_DEVNET]; // 설정 화면 순서 — 메인넷 먼저(새 설치 기본)
 

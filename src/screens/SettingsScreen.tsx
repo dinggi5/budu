@@ -10,7 +10,7 @@ import { CHAINS, chainFromId, type ChainConfig } from "@/lib/chain";
 import type { NetLimits, Settings } from "@/lib/types";
 import { cardBase, inputBase, pageColumn, pageShell, primaryBtn, ScreenHeader , enter } from "@/components/ui";
 import { isWindow } from "@/lib/win";
-import { Selectable, ink, inkSoft } from "@/components/win";
+import { RailPage, Selectable, ink, inkSoft } from "@/components/win";
 import { holdLangReload, t } from "@/lib/i18n";
 import {
   NavCtx,
@@ -328,32 +328,8 @@ export function SettingsScreen({
   const groups = [t("한도", "Limits"), t("자율 결제", "Autopay"), t("네트워크", "Network"), t("RPC 서버", "RPC server"), t("앱", "App"), t("정보", "About")];
   // «앱» = 언어를 바꿔 다시 읽은 뒤 그 묶음으로 돌아올 때(WalletScreen).
   const [navSel, setNavSel] = useState(() => (initialGroup === "app" ? Math.max(0, groups.indexOf(t("앱", "App"))) : 0));
-  return (
-    <NavCtx.Provider value={isWindow ? groups[navSel] : null}>
-    <main className={pageShell}>
-      <div className={cn(pageColumn, "flex flex-col gap-3 win:gap-8")}>
-        <ScreenHeader
-          icon={<SettingsIcon size={12} />}
-          title={t("설정", "Settings")}
-          onClose={close}
-          closeDisabled={busy}
-        />
-
-        <div className="win:flex win:gap-10 min-[1100px]:win:gap-14 win:items-start">
-        {isWindow && (
-          <nav className="w-[200px] shrink-0 sticky top-14" aria-label={t("설정 묶음", "Settings groups")}>
-            <ul className="flex flex-col gap-0.5">
-              {groups.map((g, i) => (
-                <li key={g}>
-                  <Selectable on={navSel === i} onClick={() => setNavSel(i)} className="px-3 py-2">
-                    <span className={cn("text-md", navSel === i ? cn(ink, "font-semibold") : inkSoft)}>{g}</span>
-                  </Selectable>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
-        <div className="flex flex-col gap-3 win:flex-1 win:min-w-0 win:max-w-[680px]">
+  const body = (
+    <>
         {!s ? (
           <motion.section {...enter} className={cn(cardBase, "px-6 py-10")}>
             <div className="flex flex-col items-center">
@@ -444,7 +420,7 @@ export function SettingsScreen({
                     />
                   )}
                   <ToggleRow
-                    title={t("화이트리스트에만 자율 결제", "Autopay to the whitelist only")}
+                    title={t("화이트리스트 자율 결제", "Whitelist autopay")}
                     desc={t(
                       "화이트리스트로 등록한 주소에만 자율 결제를 허용합니다.",
                       "Autopay only goes to addresses on your whitelist.",
@@ -481,9 +457,9 @@ export function SettingsScreen({
                       type="button"
                       onClick={() => selectChain(c.id)}
                       className={cn(
-                        "rounded-[var(--radius-card)] border px-2 py-3 text-sm tracking-tight transition-colors",
+                        "rounded-[var(--radius-card)] border px-2 py-3 text-sm transition-colors",
                         active
-                          ? "border-[var(--color-ok)] bg-[var(--color-ok)]/10 text-[var(--color-ok)] font-medium"
+                          ? "border-[var(--color-ok)] bg-[var(--color-ok)]/10 text-[var(--color-ok)] font-semibold"
                           : "border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)] text-[var(--color-ink-500)] hover:border-[var(--color-ink-300)]",
                       )}
                     >
@@ -541,7 +517,7 @@ export function SettingsScreen({
                   placeholder="https://…"
                   spellCheck={false}
                   autoCapitalize="off"
-                  className={cn(inputBase, "mt-2 font-mono text-sm")}
+                  className={cn(inputBase, "mt-2 text-sm")}
                 />
               )}
             </Section>
@@ -568,7 +544,7 @@ export function SettingsScreen({
               </RowGroup>
             </Section>
 
-            {error && <p className="text-sm text-[var(--color-danger)] font-mono break-all win:mb-3">{error}</p>}
+            {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
 
             <div className={cn("mt-2 flex items-center gap-3", isWindow && navSel === groups.length - 1 && "hidden")}>
               <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "win:w-auto win:px-8")}>
@@ -598,11 +574,39 @@ export function SettingsScreen({
             설정이 안 열리는 상황일수록 오히려 더 필요하다. */}
         {/* 폴백 false = 신규 기본. 실제 값은 백엔드 설정이 로드되면 그걸 따른다. */}
         <AboutSection />
+    </>
+  );
+  // 큰 창 — 도움말과 같은 틀: 왼쪽 끝까지 깔린 회색 단(묶음 목록, 늘 열림) / 오른쪽 고른 묶음 하나.
+  if (isWindow) {
+    return (
+      <NavCtx.Provider value={groups[navSel]}>
+        <RailPage
+          title={t("설정", "Settings")}
+          nav={
+            <ul className="flex flex-col gap-0.5" aria-label={t("설정 묶음", "Settings groups")}>
+              {groups.map((g, i) => (
+                <li key={g}>
+                  <Selectable on={navSel === i} onClick={() => setNavSel(i)} className="px-3 py-2">
+                    <span className={cn("text-md", navSel === i ? cn(ink, "font-semibold") : inkSoft)}>{g}</span>
+                  </Selectable>
+                </li>
+              ))}
+            </ul>
+          }
+        >
+          <div className="flex flex-col max-w-[680px]">{body}</div>
+        </RailPage>
+      </NavCtx.Provider>
+    );
+  }
+  return (
+    <NavCtx.Provider value={null}>
+      <main className={pageShell}>
+        <div className={cn(pageColumn, "flex flex-col gap-3")}>
+          <ScreenHeader icon={<SettingsIcon size={12} />} title={t("설정", "Settings")} onClose={close} closeDisabled={busy} />
+          <div className="flex flex-col gap-3">{body}</div>
         </div>
-        </div>
-      </div>
-
-    </main>
+      </main>
     </NavCtx.Provider>
   );
 }

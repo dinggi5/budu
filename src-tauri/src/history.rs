@@ -189,8 +189,8 @@ pub(crate) fn log_attempt(token: &str, to: &str, amount: &str, status: &str, det
     log_entry(token, to, amount, status, detail);
 }
 
-/// `log_attempt` + 결제 대상 URL·에이전트·위임장 — 승인 창 전에 막은 x402 결제처럼 무엇을, 어느 AI 가 사려 했는지가
-/// 남아야 할 때(위임장 밖이면 AI 연결 화면이 그 AI 의 «막힘» 으로 보인다).
+/// `log_attempt` + 결제 대상 URL·에이전트·위임장 — 승인 창 전에 막은 x402 결제처럼 무엇을, 어느 AI가 사려 했는지가
+/// 남아야 할 때(위임장 밖이면 AI 연결 화면이 그 AI의 «막힘» 으로 보인다).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn log_attempt_for_agent(
     token: &str,
@@ -213,7 +213,7 @@ pub(crate) fn log_attempt_for_agent(
     let _ = log_entry_with(token, to, amount, status, detail, false, extra);
 }
 
-/// 위임장 사용액을 못 센 이유 — 화면·AI 에게 고칠 길을 다르게 말한다(`agents.rs usage_reason`).
+/// 위임장 사용액을 못 센 이유 — 화면·AI에게 고칠 길을 다르게 말한다(`agents.rs usage_reason`).
 #[derive(Debug, PartialEq)]
 pub(crate) enum UsageError {
     /// 본 파일을 못 읽음·위임장을 준 뒤 깨져 옆으로 치움·보관 파일을 못 읽음.
@@ -596,7 +596,7 @@ fn last_same_payment(
         // 작업 예산: 앞의 같은 결제가 **정산됐고 내용도 받았으면** 재시도가 아니라 새로 사는 것이다.
         // «받았다» 는 MCP 의 긍정 신호(`delivered`)로만 안다 — 표시가 없는 걸 받음으로 읽지 않는다.
         // (입항 직전 /wave 를 5분마다 새로 사는 정상 반복). 그건 창 없이 통과 — 무한 반복은 작업 예산 상한이 막는다(시간 제한은 마지막 사용부터라 꾸준한 반복엔 안 걸린다).
-        // 내용 못 받음·정산 대기(서명만)·정산 실패·결과 모름은 «아까 실패했다» 고 믿은 AI 의 재시도일 수 있어 지금처럼 사람에게.
+        // 내용 못 받음·정산 대기(서명만)·정산 실패·결과 모름은 «아까 실패했다» 고 믿은 AI의 재시도일 수 있어 지금처럼 사람에게.
         // 자율 결제(resource 없음)는 이 예외가 없다 — 그쪽은 사람이 금액 상한만 정했지 «이 일» 을 승인한 게 아니다.
         .filter(|e| !(job_path && e.status == "settled" && e.delivered && !e.undelivered))
         .filter(|e| resource.as_deref().is_none_or(|r| e.resource == r))
@@ -634,7 +634,7 @@ fn same_payment_in(
 }
 
 /// 본 파일 + **보관 파일 끝부분**에서 같은 결제(승인 창의 「N분 전에…」 줄 — 보여 주기용이라 못 읽으면 없음).
-/// 「10분 창이면 본 파일(최신 200건)로 충분하다」는 가정이었다 — AI 가 차단당하는 시도를
+/// 「10분 창이면 본 파일(최신 200건)로 충분하다」는 가정이었다 — AI가 차단당하는 시도를
 /// 10분 안에 200번 넘게 쌓으면 방금 나간 결제가 보관 파일로 밀려나, 같은 결제가 다시 자율로 나갔다.
 pub(crate) fn recent_same_payment(token: &str, to: &str, amount: &str) -> Option<u64> {
     let hot = history_path().ok()?;

@@ -1,8 +1,8 @@
 // 보내기 시트 — USDC 또는 SOL.
 //
-// x402 결제와 다른 길이다 — AI 는 여기 닿지 못하고, 언제나 사람이 비밀번호로 보낸다(백엔드 `send.rs`).
+// x402 결제와 다른 길이다 — AI는 여기 닿지 못하고, 언제나 사람이 비밀번호로 보낸다(백엔드 `send.rs`).
 // 순서: 토큰 · 받는 주소 · 금액 → 확인(수수료까지 다시 보여 줌) + 비밀번호 → 결과.
-// 결제 한도는 «AI 가 쓰는 돈» 의 장치라 사람 송금엔 걸리지 않는다 — 시트가 그 사실을 말한다.
+// 결제 한도는 «AI가 쓰는 돈» 의 장치라 사람 송금엔 걸리지 않는다 — 시트가 그 사실을 말한다.
 // USDC 도 수수료(와 받는 쪽 USDC 계좌가 없으면 그 계좌 렌트)는 SOL 로 낸다 — 모자라면 «다음» 전에 막는다.
 
 import { useEffect, useState } from "react";
@@ -278,7 +278,7 @@ export function SendSheet({
                 <span className={label}>{t(`금액 (${token})`, `Amount (${token})`)}</span>
                 {max != null && (
                   <button type="button" onClick={() => setAmount(fromUnits(max, dec))} className="text-sm text-[var(--color-ok)]">
-                    {t("전부", "Max")}
+                    {t("전체", "Max")}
                   </button>
                 )}
               </span>
@@ -292,21 +292,27 @@ export function SendSheet({
             </label>
             <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
               {token === "SOL"
-                ? t(
-                    `수수료 ${fromUnits(fee, 9)} SOL 이 따로 나갑니다. 처음 쓰는 주소엔 ${fromUnits(BigInt(rules.rent_exempt_min), 9)} SOL 이상 보내야 합니다.`,
-                    `A ${fromUnits(fee, 9)} SOL network fee is added. A brand-new address needs at least ${fromUnits(BigInt(rules.rent_exempt_min), 9)} SOL.`,
-                  )
+                ? t(`수수료 ${fromUnits(fee, 9)} SOL이 발생합니다.`, `A ${fromUnits(fee, 9)} SOL network fee applies.`)
                 : q && "q" in q && !q.q.ata_exists
                   ? t(
                       `받는 쪽에 아직 USDC 계좌가 없어 만들어 줍니다 — 수수료 ${fromUnits(fee, 9)} SOL 에 계좌 값 ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL 이 더 듭니다.`,
                       `The recipient has no USDC account yet, so this opens one — ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL on top of the ${fromUnits(fee, 9)} SOL fee.`,
                     )
                   : t(
-                      `수수료 ${fromUnits(fee, 9)} SOL 은 SOL 로 냅니다.`,
-                      `The ${fromUnits(fee, 9)} SOL network fee is paid in SOL.`,
+                      `수수료 ${fromUnits(fee, 9)} SOL이 발생합니다.`,
+                      `A ${fromUnits(fee, 9)} SOL network fee applies.`,
                     )}
             </p>
             {addr !== "" && !addrOk && <p className="text-sm text-[var(--color-danger)]">{t("솔라나 주소 모양이 아닙니다", "That doesn't look like a Solana address")}</p>}
+            {/* 받는 주소가 처음인지는 보내 봐야 안다(백엔드가 최종 판정) — 그 한도 밑으로 적었을 때만 미리 경고. */}
+            {token === "SOL" && units != null && units > 0n && units < BigInt(rules.rent_exempt_min) && (
+              <p className="text-sm text-[var(--color-danger)]">
+                {t(
+                  `처음 보내는 주소엔 ${fromUnits(BigInt(rules.rent_exempt_min), 9)} SOL 이상 보내야 합니다.`,
+                  `A brand-new address needs at least ${fromUnits(BigInt(rules.rent_exempt_min), 9)} SOL.`,
+                )}
+              </p>
+            )}
             {quoteErr && <p className="text-sm text-[var(--color-danger)] break-all">{quoteErr}</p>}
             {amountErr && <p className="text-sm text-[var(--color-danger)]">{amountErr}</p>}
             {solErr && <p className="text-sm text-[var(--color-danger)]">{solErr}</p>}
@@ -329,7 +335,7 @@ export function SendSheet({
         {step === "confirm" && units != null && (
           <div className="mt-6">
             <div className="flex items-baseline gap-1.5">
-              <span className="num text-lg font-bold">{fromUnits(units, dec)}</span>
+              <span className="num text-lg font-semibold">{fromUnits(units, dec)}</span>
               <span className="text-lg font-semibold text-[var(--color-ink-500)]">{token}</span>
             </div>
             <dl className="mt-4 flex flex-col gap-2 text-md">
@@ -375,7 +381,7 @@ export function SendSheet({
         {step === "done" && result && (
           <div className="mt-6">
             <Tag tone={stateOf(result.status).tone}>{stateOf(result.status).text}</Tag>
-            <p className="mt-3 text-md leading-relaxed text-[var(--color-ink-700)] dark:text-[#B5AFA2]">
+            <p className="mt-3 text-md leading-relaxed text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
               {result.status === "confirmed"
                 ? t("체인에서 확인했습니다.", "Confirmed on-chain.")
                 : result.status === "failed"

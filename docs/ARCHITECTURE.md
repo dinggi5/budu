@@ -41,7 +41,8 @@
 
 화면 이름은 «AI 예산», 코드·파일·헤더 이름은 mandate(이 문서의 «위임장»). AI 에게 가는 거절 표시는 «[AI 예산 밖]» / «[Outside mandate]».
 
-AI 마다 등록할 때 다른 **에이전트 키**(ed25519)를 준다 — Claude Code 는 `claude-code`, Codex 는 `codex`.
+AI 마다 등록할 때 다른 **에이전트 키**(ed25519)를 준다 — Claude Code 는 `claude-code`, Codex 는 `codex`, Antigravity 는 `antigravity`.
+Claude Code·Codex 는 CLI 등록을 대행하고, Antigravity 는 CLI 를 부르지 않고 `~/.gemini/config/mcp_config.json` 의 `mcpServers.budu` 를 직접 고친다(다른 항목은 그대로).
 GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키를 `agents.json` 에 적고, MCP 등록에 `BUDU_AGENT=<이름>` 을 싣는다.
 다른 MCP 서버는 설치하지도 지우지도 않는다. 이 키는 돈을 못 옮긴다 — 결제 서명은 여전히 GUI 의 지갑 키만 한다.
 

@@ -20,7 +20,7 @@ import {
 } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { isWindow } from "@/lib/win";
-import { ink, muted } from "@/components/win";
+import { RailPage, ink, muted } from "@/components/win";
 
 /** 큰 창 백업 왼쪽 단 — 12단어를 지키는 법 둘. */
 function BackupGuide() {
@@ -30,11 +30,11 @@ function BackupGuide() {
   ];
   // 최소 폭 — 옆 판이 폭을 먹어도 글자가 한 자씩 세로로 떨어지지 않게.
   return (
-    <div className="min-w-[220px]">
+    <div>
       <ol className="flex flex-col gap-6">
         {items.map(([h, b], i) => (
           <li key={h} className="flex gap-4">
-            <span className="num w-7 h-7 shrink-0 rounded-full grid place-items-center text-md font-semibold bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-700)] dark:text-[#B5AFA2]">
+            <span className="num w-7 h-7 shrink-0 rounded-full grid place-items-center text-md font-semibold bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
               {i + 1}
             </span>
             <div className="min-w-0">
@@ -122,32 +122,13 @@ export function BackupFlow({
   }
 
   const wideReview = isWindow && mode === "review";
-  return (
-    <main className={mode === "review" ? pageShell : shell}>
-      <ScreenHeader
-        icon={<KeyRound size={12} />}
-        title={t("시드 백업", "Back up your words")}
-        onClose={onExit}
-        closeLabel={mode === "onboard" ? t("나중에", "Later") : t("닫기", "Close")}
-        railed={mode === "review"}
-      />
-
-      {/* 큰 창 — 왼쪽 = 지키는 법 안내, 오른쪽 = 단계 판(가라앉은 둥근 면). 넓은 판에 칸 하나만 떠 있던 «폰 화면을 아이패드에 띄운» 모양을 걷는다. */}
-      <div className={cn(wideReview ? "w-full grid" : "contents", wideReview && " grid-cols-1 min-[820px]:grid-cols-[minmax(220px,1fr)_minmax(0,440px)] gap-10 min-[1100px]:gap-16 items-start")}>
-      {wideReview && <BackupGuide />}
-      <motion.section {...enter} className={cn(
-          mode === "review" ? flatCard : cardBase,
-          "max-w-md px-8 py-9",
-          // 큰 창 — 페이지 제목이 이미 위에 있으니 가운데 아이콘을 빼고 단계 제목·설명을 왼쪽 선에 맞춘다.
-          mode === "review" &&
-            "win:max-w-none win:[&_.flow-icon]:hidden win:[&_h1]:mt-0 win:[&_h1]:text-left win:[&_h1]:text-lg win:[&_h1]:font-semibold win:[&_p]:text-left",
-          wideReview && "win:!bg-[var(--color-ivory-200)]/60 win:dark:!bg-[var(--color-night-800)] win:!rounded-[20px] win:!px-7 win:!py-7",
-        )}>
+  const steps = (
+    <>
         {/* 0) 비번 입력 (review 진입 시) */}
         {step === "password" && (
           <>
             <FlowIcon><KeyRound size={22} /></FlowIcon>
-            <h1 className="mt-5 text-center text-lg tracking-tight">
+            <h1 className="mt-5 text-center text-lg">
               {t("시드 키 보기", "Show your seed")}
             </h1>
             <p className="mt-2 text-center text-md leading-relaxed text-[var(--color-ink-500)]">
@@ -162,7 +143,7 @@ export function BackupFlow({
                 onEnter={() => pw && reveal(pw)}
               />
             </div>
-            {error && <p className="mt-4 text-sm text-[var(--color-danger)] font-mono break-all">{error}</p>}
+            {error && <p className="mt-4 text-sm text-[var(--color-danger)] break-all">{error}</p>}
             <button type="button" onClick={() => reveal(pw)} disabled={!pw || busy} className={cn(primaryBtn, "mt-6")}>
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Eye size={15} />}
               {t("단어 보기", "Show words")}
@@ -175,7 +156,7 @@ export function BackupFlow({
           <div className="flex flex-col items-center py-10">
             <Loader2 size={26} className="animate-spin text-[var(--color-ok)]" />
             <p className="mt-4 text-md text-[var(--color-ink-500)]">{t("시드 준비 중…", "Getting your words…")}</p>
-            {error && <p className="mt-4 text-sm text-[var(--color-danger)] font-mono break-all">{error}</p>}
+            {error && <p className="mt-4 text-sm text-[var(--color-danger)] break-all">{error}</p>}
           </div>
         )}
 
@@ -183,32 +164,9 @@ export function BackupFlow({
         {step === "intro" && (
           <>
             <FlowIcon><KeyRound size={22} /></FlowIcon>
-            <h1 className="mt-5 text-center text-lg tracking-tight">
+            <h1 className="mt-5 text-center text-lg">
               {t("복구 시드 백업", "Back up your recovery words")}
             </h1>
-            <p className="mt-3 text-center text-md leading-relaxed text-[var(--color-ink-500)]">
-              {t(
-                <>
-                  이 {n}단어가 자산의{" "}
-                  <b className="text-[var(--color-ink-700)] dark:text-[#E8E5DD]">진짜 소유 증명</b>
-                  입니다. 비밀번호를 잊어도 이 단어만 있으면 가져오기나 다른 표준 지갑에서 자산을
-                  되찾을 수 있습니다.
-                </>,
-                <>
-                  These {n} words are{" "}
-                  <b className="text-[var(--color-ink-700)] dark:text-[#E8E5DD]">
-                    the real proof the funds are yours
-                  </b>
-                  . Even if you forget your password, they bring the funds back — here through
-                  Import, or in any standard wallet.
-                </>,
-              )}
-            </p>
-            <ul className="mt-5 space-y-2 text-sm leading-relaxed text-[var(--color-ink-500)]">
-              <li>{t("• 종이에 적어 안전한 곳에 보관하십시오.", "• Write them on paper and keep it somewhere safe.")}</li>
-              <li>{t("• 누구에게도 보여주지 마십시오 — 단어 = 자산.", "• Never show them to anyone — the words are the money.")}</li>
-              <li>{t("• 스크린샷·캡처는 피하십시오.", "• Avoid screenshots and screen recordings.")}</li>
-            </ul>
             <button type="button" onClick={() => setStep("words")} className={cn(primaryBtn, "mt-7")}>
               <Eye size={15} />
               {t(`${n}단어 보기`, `Show the ${n} words`)}
@@ -220,13 +178,13 @@ export function BackupFlow({
         {step === "words" && words && (
           <>
             <div className="flex items-center justify-between">
-              <p className="text-sm tracking-[0.04em] text-[var(--color-ink-500)]">
+              <p className="text-sm text-[var(--color-ink-500)]">
                 {t(`복구 시드 (${n}단어)`, `Recovery phrase (${n} words)`)}
               </p>
               <button
                 type="button"
                 onClick={() => setRevealed((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] dark:hover:text-[#E8E5DD] transition-colors"
+                className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)] transition-colors"
               >
                 {revealed ? <EyeOff size={13} /> : <Eye size={13} />}
                 {revealed ? t("가리기", "Hide") : t("보기", "Show")}
@@ -249,7 +207,7 @@ export function BackupFlow({
                     )}
                   >
                     <span className="w-4 text-right num text-sm text-[var(--color-ink-300)]">{i + 1}</span>
-                    <span className="font-mono text-md text-[var(--color-ink-900)] dark:text-[#E8E5DD]">{w}</span>
+                    <span className="text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{w}</span>
                   </div>
                 ))}
               </div>
@@ -257,7 +215,7 @@ export function BackupFlow({
                 <button
                   type="button"
                   onClick={() => setRevealed(true)}
-                  className="absolute inset-0 flex items-center justify-center text-md text-[var(--color-ink-700)] dark:text-[#B5AFA2]"
+                  className="absolute inset-0 flex items-center justify-center text-md text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]"
                 >
                   <span className="inline-flex items-center gap-2 px-4 py-2 rounded-[var(--radius-pill)] bg-[var(--color-ivory-50)]/80 dark:bg-[var(--color-night-800)]/80 border border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)]">
                     <Eye size={14} /> {t("탭해서 보기", "Tap to reveal")}
@@ -268,8 +226,8 @@ export function BackupFlow({
 
             <p className="mt-4 text-center text-sm leading-relaxed text-[var(--color-ink-300)]">
               {t(
-                "번호 순서대로 종이에 적어 주십시오 — 복구엔 순서까지 맞아야 합니다.",
-                "Write them on paper in numbered order — recovery needs the order too.",
+                "번호 순서대로 종이에 적어 안전한 곳에 보관하세요.",
+                "Write them on paper in numbered order and keep it somewhere safe.",
               )}
             </p>
 
@@ -296,9 +254,41 @@ export function BackupFlow({
         {step === "verify" && challenges && (
           <BackupQuiz challenges={challenges} onPass={finish} onBack={() => setStep("words")} />
         )}
+    </>
+  );
+  // 큰 창 — 설정·도움말과 같은 틀: 왼쪽 회색 단 = 지키는 법, 오른쪽 = 단계. 카드·가운데 아이콘 없이 왼쪽 선에 맞춘다.
+  if (wideReview) {
+    return (
+      <RailPage title={t("시드 백업", "Back up your words")} nav={<div className="px-3 pt-2"><BackupGuide /></div>}>
+        <motion.div
+          {...enter}
+          className="max-w-[440px] [&_.flow-icon]:hidden [&_h1]:mt-0 [&_h1]:text-left [&_h1]:text-lg [&_h1]:font-semibold [&_p]:text-left"
+        >
+          {steps}
+        </motion.div>
+      </RailPage>
+    );
+  }
+  return (
+    <main className={mode === "review" ? pageShell : shell}>
+      <ScreenHeader
+        icon={<KeyRound size={12} />}
+        title={t("시드 백업", "Back up your words")}
+        onClose={onExit}
+        closeLabel={mode === "onboard" ? t("나중에", "Later") : t("닫기", "Close")}
+        railed={mode === "review"}
+      />
+      <motion.section
+        {...enter}
+        className={cn(
+          mode === "review" ? flatCard : cardBase,
+          "max-w-md px-8 py-9",
+          mode === "review" &&
+            "win:max-w-none win:[&_.flow-icon]:hidden win:[&_h1]:mt-0 win:[&_h1]:text-left win:[&_h1]:text-lg win:[&_h1]:font-semibold win:[&_p]:text-left",
+        )}
+      >
+        {steps}
       </motion.section>
-      </div>
-
       <div />
     </main>
   );
@@ -338,7 +328,7 @@ function BackupQuiz({
         >
           <ArrowLeft size={16} />
         </button>
-        <p className="text-sm tracking-[0.04em] text-[var(--color-ink-500)]">
+        <p className="text-sm text-[var(--color-ink-500)]">
           {t(
             `백업 확인 (${qi + 1}/${challenges.length})`,
             `Backup check (${qi + 1}/${challenges.length})`,
@@ -346,7 +336,7 @@ function BackupQuiz({
         </p>
       </div>
 
-      <p className="mt-6 text-center text-md tracking-tight">
+      <p className="mt-6 text-center text-md">
         {t(
           <>
             <span className="num text-[var(--color-ok)]">{c.index + 1}</span>번째 단어는?
@@ -364,10 +354,10 @@ function BackupQuiz({
             type="button"
             onClick={() => pick(opt)}
             className={cn(
-              "h-11 rounded-[var(--radius-card)] font-mono text-md",
+              "h-11 rounded-[var(--radius-card)] text-md",
               "border border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)]",
               "bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]",
-              "text-[var(--color-ink-900)] dark:text-[#E8E5DD]",
+              "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]",
               "transition-all duration-[var(--duration-base)] ease-[cubic-bezier(0.4,0,0.2,1)]",
               "hover:border-[var(--color-ok)] hover:translate-y-[-1px]",
               "active:translate-y-0",

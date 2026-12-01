@@ -33,7 +33,7 @@ export function SessionBar({
       >
         <Zap size={16} className="shrink-0 text-[var(--color-ok)]" />
         <div className="flex-1 min-w-0">
-          <p className="text-sm leading-snug tracking-tight text-[var(--color-ink-900)] dark:text-[#E8E5DD]">
+          <p className="text-sm leading-snug text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
             {t(
               <>
                 자율 결제 켜짐 · 한도 <span className="num">{limit}</span> USDC
@@ -61,9 +61,9 @@ export function SessionBar({
           type="button"
           onClick={onLock}
           className={cn(
-            "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm tracking-tight",
+            "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm",
             "border border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)]",
-            "text-[var(--color-ink-500)] dark:text-[#B5AFA2]",
+            "text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]",
             "hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)]",
             "transition-colors duration-[var(--duration-base)]",
           )}
@@ -84,7 +84,7 @@ export function SessionBar({
       )}
     >
       <Zap size={16} className="shrink-0 text-[var(--color-ink-300)]" />
-      <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-ink-500)] dark:text-[#B5AFA2]">
+      <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]">
         {t(
           <>
             자율 결제 잠김 — 해제하면 <span className="num">{limit}</span> USDC까지 AI가 비번 없이
@@ -100,7 +100,7 @@ export function SessionBar({
         type="button"
         onClick={onUnlock}
         className={cn(
-          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm tracking-tight inline-flex items-center gap-1.5",
+          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm inline-flex items-center gap-1.5",
           "bg-[var(--color-ok)] text-white hover:opacity-90",
           "transition-opacity duration-[var(--duration-base)]",
         )}
@@ -154,11 +154,11 @@ export function UnlockSessionModal({
         transition={{ type: "spring", stiffness: 340, damping: 24 }}
         className={cn(modalCard, "px-8 py-7")}
       >
-        <span className="flex items-center gap-1.5 text-sm tracking-[0.04em] text-[var(--color-ok)]">
+        <span className="flex items-center gap-1.5 text-sm text-[var(--color-ok)]">
           <Zap size={13} />
           {t("자율 결제 잠금 해제", "Unlock autopay")}
         </span>
-        <p className="mt-4 text-md leading-relaxed text-[var(--color-ink-700)] dark:text-[#B5AFA2]">
+        <p className="mt-4 text-md leading-relaxed text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
           {t(
             <>
               비밀번호를 한 번 입력하면, <span className="num">{fmtExact(autoLimit)}</span> USDC
@@ -189,7 +189,7 @@ export function UnlockSessionModal({
           />
         </div>
 
-        {error && <p className="mt-3 text-sm text-[var(--color-danger)] font-mono break-all">{error}</p>}
+        {error && <p className="mt-3 text-sm text-[var(--color-danger)] break-all">{error}</p>}
 
         <div className="mt-5 grid grid-cols-[1fr_1.8fr] gap-2">
           <button type="button" onClick={onClose} disabled={busy} className={cn(secondaryBtn, "w-full")}>

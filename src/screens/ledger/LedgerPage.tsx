@@ -160,7 +160,7 @@ export function LedgerPage({
     head = (
       <PageTitle
         title={t("프로젝트 없음", "No project")}
-        sub={t("AI 가 프로젝트 이름표를 붙이지 않은 결제입니다.", "Payments the AI didn't tag with a project.")}
+        sub={t("AI가 프로젝트 이름표를 붙이지 않은 결제입니다.", "Payments the AI didn't tag with a project.")}
       />
     );
   } else {
