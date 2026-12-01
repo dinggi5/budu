@@ -918,7 +918,12 @@ pub(crate) fn antigravity_config_with_budu(old: &str, mcp: &std::path::Path) -> 
 fn write_replace(path: &std::path::Path, text: &str) -> Result<(), String> {
     use std::io::Write;
     // 심볼릭 링크(dotfiles 관리 등)면 링크가 아니라 그 끝의 실제 파일을 바꾼다.
-    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    // 끊어진 링크(대상 파일이 아직 없음)는 canonicalize 가 실패한다 — 그때도 링크가 가리키는 자리에 쓴다.
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| match std::fs::read_link(path) {
+        Ok(t) if t.is_absolute() => t,
+        Ok(t) => path.parent().map(|d| d.join(&t)).unwrap_or(t),
+        Err(_) => path.to_path_buf(),
+    });
     let path = real.as_path();
     let dir = path.parent().ok_or_else(|| "no parent".to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
