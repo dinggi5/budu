@@ -330,7 +330,7 @@ pub(crate) fn refresh_icon<R: Runtime>(app: &AppHandle<R>) {
     };
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         // 아이콘과 템플릿 지정을 한 번에 — 따로 하면 macOS 에서 한 프레임 깜빡인다.
-        let _ = tray.set_icon_with_as_template(Some(icon), true);
+        let _ = tray.set_icon_templated(Some(icon));
         let _ = tray.set_tooltip(Some(if locked {
             ts!("Budu — 긴급 잠금", "Budu — emergency lock")
         } else {
@@ -370,8 +370,7 @@ pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let menu = menu(app)?;
 
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(Image::from_bytes(ICON_NORMAL)?)
-        .icon_as_template(true)
+        .icon_templated(Image::from_bytes(ICON_NORMAL)?)
         .tooltip("Budu")
         .menu(&menu)
         // 좌클릭은 팝오버 토글로 쓰므로 메뉴는 우클릭에만.
