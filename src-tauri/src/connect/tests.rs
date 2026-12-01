@@ -320,6 +320,12 @@ fn antigravity_config_merge() {
     assert_eq!(v["mcpServers"]["figma"]["serverUrl"], "http://127.0.0.1:1");
     assert_eq!(v["mcpServers"]["budu"]["env"]["K"], "v");
     assert_eq!(v["mcpServers"]["budu"]["env"]["BUDU_AGENT"], "antigravity");
+    // 옛 항목의 다른 칸(disabled 등)은 남고, 키 순서도 파일 그대로.
+    let old = r#"{"zeta":0,"mcpServers":{"budu":{"command":"/old","disabled":true}},"alpha":1}"#;
+    let out = antigravity_config_with_budu(old, mcp).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["mcpServers"]["budu"]["disabled"], true);
+    assert!(out.find("zeta").unwrap() < out.find("alpha").unwrap(), "키 순서를 바꾸지 않는다");
     // 깨진 JSON·이상한 모양은 덮어쓰지 않고 거절.
     assert!(antigravity_config_with_budu("{not json", mcp).is_err());
     assert!(antigravity_config_with_budu("[1,2]", mcp).is_err());
