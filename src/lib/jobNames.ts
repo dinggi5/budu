@@ -1,4 +1,4 @@
-// 작업 별명 — AI 가 붙인 작업 이름표는 예산 판정의 열쇠라 그대로 두고, 사람이 읽는 이름만 따로 단다(src-tauri/src/job_names.rs).
+// 작업 별명 — AI가 붙인 작업 이름표는 예산 판정의 열쇠라 그대로 두고, 사람이 읽는 이름만 따로 단다(src-tauri/src/job_names.rs).
 //
 // 여러 화면(홈 패널·장부·판매자·승인 시트·팝오버 작업 바)이 같은 표를 본다 — 모듈 하나가 표를 들고 구독자에게 알린다.
 // 바꾼 창은 `notifySync()` 로 다른 창에 알리고, 다른 창은 useSync 로 다시 읽는다.
@@ -23,7 +23,7 @@ export function reloadJobNames(): void {
     .catch(() => {});
 }
 
-/** 별명을 바꾼다 — 빈 값이면 AI 가 붙인 이름표로 돌아간다. 실패는 부르는 쪽이 보여 준다. */
+/** 별명을 바꾼다 — 빈 값이면 AI가 붙인 이름표로 돌아간다. 실패는 부르는 쪽이 보여 준다. */
 export async function renameJob(job: string, name: string): Promise<void> {
   const next = await invoke<Names>("rename_job", { job, name });
   set(next);

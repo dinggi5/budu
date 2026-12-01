@@ -110,8 +110,8 @@ pub(crate) fn ensure_request_chain(req: &PaymentRequest) -> Result<(), String> {
 pub(crate) fn ensure_request_account(req: &PaymentRequest) -> Result<(), String> {
     if req.from.is_empty() {
         // 각인이 없는 요청은 **계정 0 의 요청**이다. 이 앱보다 먼저 떠 있던
-        // 옛 사이드카는 계정을 모르고 `address` 필드(= 계정 0)의 주소·잔액을 AI 에게 말해 왔다 —
-        // 그 정보로 만든 결제를 지금 활성인 다른 계정에서 내보내면 AI 가 본 계정과 돈이 나가는
+        // 옛 사이드카는 계정을 모르고 `address` 필드(= 계정 0)의 주소·잔액을 AI에게 말해 왔다 —
+        // 그 정보로 만든 결제를 지금 활성인 다른 계정에서 내보내면 AI가 본 계정과 돈이 나가는
         // 계정이 갈린다. 지갑을 못 읽으면(옛 평문 지갑) 예전 동작 그대로 — 어차피 승인은 못 한다.
         if let Ok(w) = crate::wallet::read_encrypted() {
             if w.active_account().index != 0 {
@@ -348,12 +348,12 @@ impl Drop for ApprovalGuard {
 ///    승인 처리는 한 번에 하나다. 예전엔 같은 요청에 `approve_payment` 가 겹쳐 들어오면(자율 시도와
 ///    수동 승인, 혹은 버튼 연타) 둘 다 여기를 통과해 **둘 다 체인으로 나갈 수 있었다** — 프론트가
 ///    버튼을 잠그고 자율 처리 중엔 모달을 안 띄우지만, 돈의 경계는 프론트가 아니라 여기다.
-///    그리고 이 거절이 있어야 MCP 쪽 「대기 중 AI 가 죽으면 요청을 거둔다」(payment.rs
+///    그리고 이 거절이 있어야 MCP 쪽 「대기 중 AI가 죽으면 요청을 거둔다」(payment.rs
 ///    `CancelOnDrop`)가 안전하다: A 의 전송 중에 요청 파일이 사라져 새 요청 B 가 생겨도, A 가
 ///    끝날 때까지 B 의 승인은 여기서 거절된다.
 ///
 /// ⚠️ **이 거절이 닫는 것은 「겹치는 창」뿐이다.** A 가 끝나 카운터가 내려온 뒤에 오는 B
-/// (다시 켜진 AI 가 「아까 실패했다」고 알고 재요청한 것)는 여기서 못 막는다 — 그건 순차
+/// (다시 켜진 AI가 「아까 실패했다」고 알고 재요청한 것)는 여기서 못 막는다 — 그건 순차
 /// 재시도이고, 막는 것은 한도·신뢰 주소·사람이 보는 승인 창이다. 자율 승인이 켜져 있고
 /// 한도 안이면 B 도 조용히 나간다. 그 갈래는 이 함수가 아니라 「같은 결제를 짧은 시간에
 /// 두 번」을 보는 규칙이 필요하다.
@@ -424,7 +424,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
         x402: None,
         mandate: None,
     })?; // 기록을 못 남기면 시작하지 않는다 — MCP 가 시간 초과 뒤 이 승인을 못 보게 된다.
-         // 임대가 끊긴 요청은 「없는 요청」과 같다 — 기다리는 AI 가 없다. 파일에서 다시 읽은 값으로 본다.
+         // 임대가 끊긴 요청은 「없는 요청」과 같다 — 기다리는 AI가 없다. 파일에서 다시 읽은 값으로 본다.
     let pending = read_request().filter(|r| !lease_lapsed(r)).map(|r| r.id);
     if let Err(e) = admit_approval(pending.as_deref(), &req.id, false) {
         // 요청이 그새 사라졌다(상대가 거둬감) — 우리가 쓴 기록을 되돌린다. MCP 가 그 사이 `sending` 을
@@ -508,7 +508,7 @@ pub(crate) fn finish_approval(
             rec.status = "failed".into();
             rec.detail = e.clone();
             let _ = write_attempt(&rec);
-            // 위임장 밖(서명 직전 검사, 기록·알림은 거기서 함) — 승인 창으로 넘기지 않고 요청을 끝내 AI 가 이유를 바로 받게.
+            // 위임장 밖(서명 직전 검사, 기록·알림은 거기서 함) — 승인 창으로 넘기지 않고 요청을 끝내 AI가 이유를 바로 받게.
             if crate::agents::is_outside(&e) {
                 let _ = resolve_request(&PaymentResult {
                     id: req.id.clone(),
@@ -527,7 +527,7 @@ pub(crate) fn finish_approval(
 /// 승인 창이 떠 있는 사이 위임장 밖이 된 결제(예산이 줄었거나 기간이 끝남) — 창 전 거절(`refuse_over_limit`)과 같은 모양으로
 /// 끝낸다: 중재 잠금 안에서, 다른 승인이 진행 중이 아니고, 같은 요청이고, 시도 기록에 결말이 없을 때만 «막힘» 기록·알림 후
 /// 실패로 끝낸다. 🔴 이미 나간 결제(결과 파일만 못 써 요청이 남음)는 사용액에 잡혀 이 검사에 걸리는데, 그걸 «안 나감» 으로
-/// 덮으면 AI 가 다시 결제한다 — 결말이 있으면 그 결과를 다시 전한다. 돌려주는 값 = 창에 보일 문장.
+/// 덮으면 AI가 다시 결제한다 — 결말이 있으면 그 결과를 다시 전한다. 돌려주는 값 = 창에 보일 문장.
 fn refuse_outside_mandate(req: &PaymentRequest, who: &crate::agents::Who, why: &str) -> String {
     let msg = crate::agents::outside_message(why);
     let Ok(_lock) = APPROVAL_ARBITER.lock() else { return msg };
@@ -766,7 +766,7 @@ pub(crate) async fn approve_payment(
     let agent_key = crate::agents::grant_key(&req).ok().flatten();
     if job_budget.is_some() && crate::agents::grant_key(&req).is_err() {
         return Err(ts!(
-            "등록되지 않은 AI 에이전트 키라 프로젝트 예산을 열 수 없습니다. «이 결제만» 으로 승인하거나, AI 연결 화면에서 이 AI 를 다시 등록하십시오.",
+            "등록되지 않은 AI 에이전트 키라 프로젝트 예산을 열 수 없습니다. «이 결제만» 으로 승인하거나, AI 연결 화면에서 이 AI를 다시 등록하십시오.",
             "This agent key isn't registered, so a project budget can't be opened. Approve «this payment only», or re-register the AI in Connect an AI."
         )
         .into());
@@ -945,7 +945,7 @@ pub(crate) fn reject_payment(id: String, reason: Option<String>) -> Result<(), S
         Ok(Some(r)) => {
             resolve_request(&r)?;
             return Err(ts!(
-                "이 결제는 이미 처리돼서 거부할 수 없습니다. 처리 결과를 AI 에게 다시 전했습니다 — 내역을 확인하십시오.",
+                "이 결제는 이미 처리돼서 거부할 수 없습니다. 처리 결과를 AI에게 다시 전했습니다 — 내역을 확인하십시오.",
                 "This payment was already processed, so it can't be rejected. Its result was passed to the AI again — check the history."
             )
             .into());

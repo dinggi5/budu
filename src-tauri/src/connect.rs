@@ -50,7 +50,7 @@ pub(crate) struct ConnectStatus {
     /// 임시 위치에서 실행 중이라 **설치본** 경로를 등록하게 되는데, 그 설치본이 지금
     /// 실행 중인 이 앱과 **다른 버전**일 때 그 버전 문자열.
     /// 등록될 budu-mcp 는 그 설치본 안의 것이라, 사용자가 보고 있는 화면(이 앱)과
-    /// 실제로 AI 에 붙을 바이너리가 갈린다 — 파일 IPC(~/.budu)가 어긋날 수 있다.
+    /// 실제로 AI에 붙을 바이너리가 갈린다 — 파일 IPC(~/.budu)가 어긋날 수 있다.
     /// 같거나·임시 실행이 아니거나·버전을 못 읽으면 None.
     pub(crate) installed_version_mismatch: Option<String>,
     /// 찾아낸 codex CLI 절대경로. 없으면 None → 명령 복사로 안내.
@@ -63,6 +63,13 @@ pub(crate) struct ConnectStatus {
     pub(crate) codex_keyed: bool,
     /// budu 항목은 있는데 다른 경로(옛 설치 등)를 가리킨다.
     pub(crate) codex_registered_other: bool,
+    /// Antigravity 가 이 맥에 있다 — 설정 폴더(`~/.gemini/config`)가 있으면 있는 것으로 본다.
+    pub(crate) ag_installed: bool,
+    /// `~/.gemini/config/mcp_config.json` 의 budu command 가 이 빌드의 budu-mcp 와 같다.
+    pub(crate) ag_registered: bool,
+    pub(crate) ag_registered_other: bool,
+    /// 그 등록 env 에 `BUDU_AGENT=antigravity` 가 있다.
+    pub(crate) ag_keyed: bool,
 }
 
 /// 등록 대행 실패를 프론트에 넘기는 모양.
@@ -341,6 +348,12 @@ pub(crate) fn get_connect_status() -> ConnectStatus {
         (Some(cmd), Some(ours)) => cmd == ours,
         _ => false,
     };
+    let ag_entry = antigravity_entry();
+    let ag_cmd = ag_entry.entry.as_ref().and_then(|e| e.get("command")).and_then(|c| c.as_str()).map(str::to_string);
+    let ag_matches = match (&ag_cmd, &mcp_path) {
+        (Some(cmd), Some(ours)) => cmd == ours,
+        _ => false,
+    };
     ConnectStatus {
         desktop_installed: desktop_installed(),
         desktop_ext_installed: desktop_ext_installed(),
@@ -359,6 +372,10 @@ pub(crate) fn get_connect_status() -> ConnectStatus {
         codex_keyed: codex_home()
             .and_then(|h| std::fs::read_to_string(h.join("config.toml")).ok())
             .is_some_and(|t| codex_toml_budu_keyed(&t)),
+        ag_installed: ag_entry.installed,
+        ag_registered: ag_matches,
+        ag_registered_other: ag_cmd.is_some() && !ag_matches,
+        ag_keyed: ag_entry.entry.as_ref().is_some_and(|e| entry_has_agent(e, "antigravity")),
     }
 }
 
@@ -460,7 +477,7 @@ pub(crate) fn connect_claude_desktop(app: tauri::AppHandle) -> Result<(), String
 
 /// claude CLI 에 사용자 범위 MCP 등록을 대행한다:
 ///   claude mcp add-json --scope user budu '{"command":<이 번들의 budu-mcp>,"env":{"BUDU_AGENT":"claude-code"}}'
-/// (env 의 이름으로 사이드카가 이 AI 의 에이전트 키를 찾는다 — `agents::ensure_key` 가 등록 전에 만든다)
+/// (env 의 이름으로 사이드카가 이 AI의 에이전트 키를 찾는다 — `agents::ensure_key` 가 등록 전에 만든다)
 /// --scope user 인 이유: 기본(local)은 "지금 폴더"에만 살아서, GUI 앱이 대신 등록하면
 /// 앱의 cwd 라는 아무 데도 아닌 곳에 등록된다. 지갑은 어느 폴더에서든 쓰는 도구다.
 /// 프로세스를 기다리는 동안 화면이 얼지 않게 블로킹 스레드에서 돈다(Codex 와 같은 모양).
@@ -525,7 +542,7 @@ fn connect_claude_code_blocking() -> Result<(), ConnectError> {
             ))
         }
     };
-    // 이 AI 의 에이전트 키를 준비하고(이미 있으면 그대로) 등록에 이름을 넣는다 — 사이드카가 그 이름의 키로 요청에 서명한다.
+    // 이 AI의 에이전트 키를 준비하고(이미 있으면 그대로) 등록에 이름을 넣는다 — 사이드카가 그 이름의 키로 요청에 서명한다.
     crate::agents::ensure_key("claude-code").map_err(bare)?;
     let json = claude_entry_json(&mcp, registered_cli_entry().as_ref());
     reregister(&cli, AddWith::Json(json))
@@ -839,6 +856,110 @@ fn connect_codex_blocking() -> Result<(), ConnectError> {
         format!("codex mcp add budu -- {}", shell_single_quote(&cmd))
     });
     Err(ConnectError { message: failure, restore_command })
+}
+
+// ── Antigravity ───────────────────────────────────────────────────────────────────────
+// CLI 를 부르지 않고 설정 파일에 직접 쓴다. Antigravity(Gemini 앱에 든 것 포함)는 MCP 서버를
+// `~/.gemini/config/mcp_config.json` 의 `mcpServers` 에서 읽는다(앱 바이너리의 문자열로 확인 — 2026-12).
+// 형식은 Claude 와 같은 `{ command, args, env }`. 다른 서버 항목·다른 최상위 키는 그대로 둔다.
+
+fn antigravity_config_dir() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| h.join(".gemini/config"))
+}
+
+struct AgEntry {
+    installed: bool,
+    entry: Option<serde_json::Value>,
+}
+
+fn antigravity_entry() -> AgEntry {
+    let Some(dir) = antigravity_config_dir() else { return AgEntry { installed: false, entry: None } };
+    let installed = dir.is_dir();
+    let entry = std::fs::read_to_string(dir.join("mcp_config.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("mcpServers")?.get("budu").cloned());
+    AgEntry { installed, entry }
+}
+
+/// mcp_config.json 본문에 budu 등록을 넣은 새 본문 — 순수 함수(테스트 대상).
+/// 빈 파일은 빈 설정으로 본다. 최상위나 `mcpServers` 가 객체가 아니면 **덮어쓰지 않고** 거절한다 — 남의 설정을 날리지 않게.
+/// 옛 budu 항목의 env(사용자가 손으로 붙인 값)는 두고 `BUDU_AGENT` 만 넣는다.
+pub(crate) fn antigravity_config_with_budu(old: &str, mcp: &std::path::Path) -> Result<String, String> {
+    let mut root: serde_json::Value = if old.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(old).map_err(|e| tf!("mcp_config.json 을 읽지 못했습니다: {e}", "Couldn't parse mcp_config.json: {e}"))?
+    };
+    let Some(obj) = root.as_object_mut() else {
+        return Err(ts!("mcp_config.json 의 모양이 예상과 다릅니다(객체가 아님).", "mcp_config.json isn't a JSON object.").into());
+    };
+    let servers = obj.entry("mcpServers").or_insert_with(|| serde_json::json!({}));
+    let Some(servers) = servers.as_object_mut() else {
+        return Err(ts!("mcp_config.json 의 mcpServers 가 객체가 아닙니다.", "mcpServers in mcp_config.json isn't an object.").into());
+    };
+    let mut env = servers
+        .get("budu")
+        .and_then(|e| e.get("env"))
+        .and_then(|e| e.as_object())
+        .cloned()
+        .unwrap_or_default();
+    env.insert(crate::agent_shared::AGENT_ENV.into(), serde_json::Value::String("antigravity".into()));
+    servers.insert(
+        "budu".into(),
+        serde_json::json!({ "command": mcp.to_string_lossy(), "args": [], "env": env }),
+    );
+    serde_json::to_string_pretty(&root).map_err(|e| e.to_string())
+}
+
+/// 같은 폴더의 임시 파일에 쓰고 rename — 쓰다 죽어도 원래 설정이 반쯤 깨지지 않게. 폴더·파일 권한은 건드리지 않는다
+/// (`store::write_atomic` 은 ~/.budu 용이라 폴더를 0700 으로 좁힌다 — 남의 설정 폴더엔 쓰면 안 된다).
+fn write_replace(path: &std::path::Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let dir = path.parent().ok_or_else(|| "no parent".to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!(".mcp_config.json.budu.{}.tmp", std::process::id()));
+    let res = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        if let Ok(meta) = std::fs::metadata(path) {
+            let _ = f.set_permissions(meta.permissions());
+        }
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res.map_err(|e| e.to_string())
+}
+
+/// Antigravity 에 budu 를 등록한다 — 설정 파일 하나를 고친다. 이미 떠 있는 Antigravity 는 다시 시작해야 읽는다.
+#[tauri::command]
+pub(crate) fn connect_antigravity() -> Result<(), ConnectError> {
+    let bare = |message: String| ConnectError { message, restore_command: None };
+    let (mcp, _temp) = registerable_mcp_path();
+    let Some(mcp) = mcp else {
+        return Err(bare(
+            ts!(
+                "등록할 경로가 없습니다. Budu 를 응용 프로그램 폴더로 옮겨 실행한 뒤 다시 연결하십시오.",
+                "There's no path to register. Move Budu to Applications, open it from there, and connect again."
+            )
+            .into(),
+        ));
+    };
+    let Some(dir) = antigravity_config_dir().filter(|d| d.is_dir()) else {
+        return Err(bare(ts!("이 맥에서 Antigravity 를 찾지 못했습니다.", "Couldn't find Antigravity on this Mac.").into()));
+    };
+    let path = dir.join("mcp_config.json");
+    let old = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(bare(tf!("mcp_config.json 을 읽지 못했습니다: {e}", "Couldn't read mcp_config.json: {e}"))),
+    };
+    let next = antigravity_config_with_budu(&old, &mcp).map_err(bare)?;
+    crate::agents::ensure_key("antigravity").map_err(bare)?;
+    write_replace(&path, &next).map_err(|e| bare(tf!("mcp_config.json 을 쓰지 못했습니다: {e}", "Couldn't write mcp_config.json: {e}")))
 }
 
 /// 정식 설치본(…/X.app/Contents/MacOS/budu)에서 도는가. dev(`target/debug`)는 아니다.

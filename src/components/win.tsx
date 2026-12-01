@@ -7,7 +7,8 @@
 //   - 열 폭에 상한을 두지 않는다 — 넓어지면 목록·상세 단이 늘어난다(기본 960×720 의 모습은 그대로).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, Pencil, X } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Check, Copy, ExternalLink, Pencil, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { Tone } from "@/lib/ledger";
@@ -47,8 +48,8 @@ export function usePref<T extends string>(key: string, fallback: T): [T, (v: T) 
   return [v, save];
 }
 
-export const ink = "text-[var(--color-ink-900)] dark:text-[#E8E5DD]";
-export const inkSoft = "text-[var(--color-ink-700)] dark:text-[#B5AFA2]";
+export const ink = "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]";
+export const inkSoft = "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]";
 export const muted = "text-[var(--color-ink-500)]";
 export const faint = "text-[var(--color-ink-300)]";
 /** 가라앉은 판(왼쪽 목록 단·오른쪽 패널) — 홈의 일지 판과 같은 색. */
@@ -61,7 +62,7 @@ export function PageTitle({ title, sub, aside }: { title: React.ReactNode; sub?:
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <h1 className={cn("text-lg leading-tight font-bold tracking-[-0.01em]", ink)}>{title}</h1>
+        <h1 className={cn("text-lg leading-tight font-semibold", ink)}>{title}</h1>
         {sub && <p className={cn("mt-1.5 text-md leading-relaxed", muted)}>{sub}</p>}
       </div>
       {aside && <div className="shrink-0 flex items-center gap-1.5">{aside}</div>}
@@ -71,7 +72,7 @@ export function PageTitle({ title, sub, aside }: { title: React.ReactNode; sub?:
 
 /** 작은 묶음 이름 — 선 없이 글자 위계로만(12px, 회색). */
 export function Eyebrow({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("text-sm font-medium", muted, className)}>{children}</div>;
+  return <div className={cn("text-sm font-semibold", muted, className)}>{children}</div>;
 }
 
 /** 고를 수 있는 줄 — 고르면 회색 둥근 면. */
@@ -112,10 +113,10 @@ export function Tag({ tone, children, className }: { tone: Tone | "accent"; chil
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 h-5 px-1.5 rounded-[6px] text-sm font-medium whitespace-nowrap",
+        "inline-flex items-center gap-1 h-5 px-1.5 rounded-[6px] text-sm font-semibold whitespace-nowrap",
         tone === "ok" && "text-[var(--color-ok)] bg-[var(--color-ok-tint)]",
         tone === "bad" && "text-[var(--color-danger)] bg-[var(--color-danger-tint)]",
-        tone === "idle" && "text-[var(--color-ink-500)] bg-[var(--color-ivory-300)]/60 dark:bg-[var(--color-night-600)] dark:text-[#B5AFA2]",
+        tone === "idle" && "text-[var(--color-ink-500)] bg-[var(--color-ivory-300)]/60 dark:bg-[var(--color-night-600)] dark:text-[var(--color-night-ink-soft)]",
         tone === "accent" && "text-[var(--color-ok)] bg-[var(--color-ok-tint)] dark:bg-[var(--color-ok)]/15",
         className,
       )}
@@ -147,8 +148,8 @@ export function IconButton({
       className={cn(
         "w-8 h-8 shrink-0 rounded-full grid place-items-center transition-colors duration-[var(--duration-fast)]",
         on
-          ? "bg-[var(--color-ivory-300)]/70 text-[var(--color-ink-900)] dark:bg-[var(--color-night-600)] dark:text-[#E8E5DD]"
-          : "text-[var(--color-ink-500)] hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)] dark:hover:bg-[var(--color-night-700)] dark:hover:text-[#E8E5DD]",
+          ? "bg-[var(--color-ivory-300)]/70 text-[var(--color-ink-900)] dark:bg-[var(--color-night-600)] dark:text-[var(--color-night-ink)]"
+          : "text-[var(--color-ink-500)] hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)] dark:hover:bg-[var(--color-night-700)] dark:hover:text-[var(--color-night-ink)]",
       )}
     >
       {children}
@@ -165,7 +166,7 @@ export function RenameField({
   size = "lg",
 }: {
   value: string;
-  /** 빈 값으로 저장하면 돌아갈 이름(AI 가 붙인 이름표). */
+  /** 빈 값으로 저장하면 돌아갈 이름(AI가 붙인 이름표). */
   placeholder: string;
   onSave: (next: string) => Promise<void>;
   className?: string;
@@ -179,7 +180,7 @@ export function RenameField({
   useEffect(() => {
     if (editing) input.current?.select();
   }, [editing]);
-  const text = size === "lg" ? "text-lg font-bold leading-tight tracking-[-0.01em]" : "text-md font-semibold";
+  const text = size === "lg" ? "text-lg font-semibold leading-tight" : "text-md font-semibold";
   async function save() {
     if (busy) return;
     setBusy(true);
@@ -297,7 +298,7 @@ export function Gauge({
             ? "text-[var(--color-danger)] text-md"
             : muted
               ? "text-[var(--color-ink-300)]"
-              : "text-[var(--color-ink-900)] dark:text-[#E8E5DD]",
+              : "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]",
         )}
       >
         {value}
@@ -343,14 +344,65 @@ export function GhostButton({
       disabled={disabled}
       className={cn(
         "disabled:opacity-50 disabled:pointer-events-none",
-        "inline-flex items-center text-md font-medium",
+        "inline-flex items-center text-md font-semibold",
         size === "lg" ? "h-11 min-w-[132px] px-5 justify-center gap-2 rounded-[12px]" : "h-9 px-3.5 gap-1.5 rounded-[10px]",
         "bg-white text-[var(--color-ink-700)] shadow-[inset_0_0_0_1px_var(--color-ivory-300)] hover:text-[var(--color-ink-900)]",
-        "dark:bg-[var(--color-night-800)] dark:text-[#B5AFA2] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] dark:hover:text-[#E8E5DD]",
+        "dark:bg-[var(--color-night-800)] dark:text-[var(--color-night-ink-soft)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] dark:hover:text-[var(--color-night-ink)]",
         "transition-colors duration-[var(--duration-fast)]",
       )}
     >
       {children}
     </button>
+  );
+}
+
+/** 주소·서명 한 줄 — 평소엔 축약(앞 6 · 뒤 4), 누르면 그 자리에서 전체로 펼친다. 옆에 복사, 있으면 탐색기.
+ *  목록·제목 같은 좁은 자리는 축약이 맞지만, 전체를 확인하고 싶은 사람에게 길이 하나는 있어야 한다. */
+export function Addr({ value, explorer, className }: { value: string; explorer?: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const short = value.length < 12 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`;
+  const copy = () => {
+    navigator.clipboard
+      ?.writeText(value)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1400);
+      })
+      .catch(() => {});
+  };
+  return (
+    <span className={cn("inline-flex items-center gap-0.5 min-w-0 max-w-full align-middle", className)}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        title={open ? t("줄이기", "Shorten") : t("전체 보기", "Show full")}
+        aria-expanded={open}
+        className={cn("font-mono text-sm text-left select-text rounded-md px-1 -mx-1 hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)]", open && "break-all")}
+      >
+        {open ? value : short}
+      </button>
+      <IconButton label={t("복사", "Copy")} onClick={copy}>
+        {copied ? <Check size={13} className="text-[var(--color-ok)]" /> : <Copy size={13} />}
+      </IconButton>
+      {explorer && (
+        <IconButton label={t("탐색기에서 보기", "View in explorer")} onClick={() => void openUrl(explorer).catch(() => {})}>
+          <ExternalLink size={13} />
+        </IconButton>
+      )}
+    </span>
+  );
+}
+
+/** 큰 창 하위 화면의 2단 틀 — 왼쪽 끝까지 깔린 회색 단(목록, 여닫이 없이 늘 열림) / 오른쪽 본문. 도움말·설정·백업이 같이 쓴다. */
+export function RailPage({ title, nav, children }: { title: React.ReactNode; nav: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="flex h-screen min-w-0 flex-1 bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]">
+      <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-14 pb-6", sunken)}>
+        <Eyebrow className="px-3 mb-2">{title}</Eyebrow>
+        {nav}
+      </nav>
+      <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 pb-12">{children}</section>
+    </div>
   );
 }

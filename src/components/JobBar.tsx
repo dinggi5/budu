@@ -23,7 +23,7 @@ export function JobBar({ job, ended, onEnd, onResume }: { job: JobView; ended: b
     >
       <Briefcase size={16} className="shrink-0 text-[var(--color-ok)]" />
       <div className="flex-1 min-w-0">
-        <p className="text-sm leading-snug tracking-tight text-[var(--color-ink-900)] dark:text-[#E8E5DD] truncate" title={job.job}>
+        <p className="text-sm leading-snug text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] truncate" title={job.job}>
           {names.label(job.job)}
         </p>
         <p className="mt-0.5 text-sm text-[var(--color-ink-300)] num">
@@ -39,9 +39,9 @@ export function JobBar({ job, ended, onEnd, onResume }: { job: JobView; ended: b
         type="button"
         onClick={ended ? onResume : onEnd}
         className={cn(
-          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm tracking-tight",
+          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm",
           "border border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)]",
-          "text-[var(--color-ink-500)] dark:text-[#B5AFA2]",
+          "text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]",
           "hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)]",
           "transition-colors duration-[var(--duration-base)]",
         )}

@@ -121,7 +121,7 @@ export function SetupScreen({
       <motion.section {...enter} className={cn(cardBase, "max-w-md px-8 py-10")}>
         <FlowIcon>{isImport ? <KeyRound size={22} /> : <ShieldCheck size={22} />}</FlowIcon>
 
-        <h1 className="mt-5 text-center text-lg tracking-tight">{title}</h1>
+        <h1 className="mt-5 text-center text-lg">{title}</h1>
 
         <p className="mt-2 text-center text-md leading-relaxed text-[var(--color-ink-500)]">
           {isImport ? (
@@ -179,11 +179,11 @@ export function SetupScreen({
                 "w-full px-3.5 py-3 rounded-[var(--radius-card)] resize-none",
                 "bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]",
                 "border border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)]",
-                "text-[var(--color-ink-900)] dark:text-[#E8E5DD]",
+                "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]",
                 "placeholder:text-[var(--color-ink-300)]",
                 "outline-none transition-colors duration-[var(--duration-base)]",
                 "focus:border-[var(--color-ok)]",
-                "text-md leading-relaxed font-mono tracking-wide",
+                "text-md leading-relaxed",
               )}
             />
             <div className="mt-1.5 flex items-center justify-between text-sm">
@@ -236,7 +236,7 @@ export function SetupScreen({
         </div>
 
         {error && (
-          <p className="mt-4 text-sm text-[var(--color-danger)] font-mono break-all">{error}</p>
+          <p className="mt-4 text-sm text-[var(--color-danger)] break-all">{error}</p>
         )}
 
         <button

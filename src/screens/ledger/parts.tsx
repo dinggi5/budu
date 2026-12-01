@@ -5,16 +5,14 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, Briefcase, Check, Copy, ExternalLink, PanelLeft } from "lucide-react";
+import { AlertTriangle, Briefcase, ExternalLink, PanelLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { explorerTxUrl, useChain } from "@/lib/chain";
-import { shortenAddress } from "@/lib/format";
+import { explorerAddrUrl, explorerTxUrl, useChain } from "@/lib/chain";
 import { locale, t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
 import { dayLabel, entryFacts, hhmm, money, shortReason, type Group } from "@/lib/ledger";
-import { useCopy } from "@/lib/useCopy";
 import type { HistoryEntry } from "@/lib/types";
-import { FactRow, IconButton, Selectable, Tag, faint, hairline, ink, inkSoft, muted, sunken } from "@/components/win";
+import { Addr, FactRow, IconButton, Selectable, Tag, faint, hairline, ink, inkSoft, muted, sunken } from "@/components/win";
 
 // ── 공용 ──────────────────────────────────────────────────────────────────────────────
 
@@ -84,7 +82,7 @@ export function PartialNote({ n, onMore }: { n?: number; onMore?: () => void }) 
     <p className={cn("text-sm leading-relaxed", muted)}>
       {t(`최근 ${n}건 기준입니다. 영수증 CSV 는 전체로 셉니다.`, `Based on the latest ${n} records. Receipt CSVs count everything.`)}{" "}
       {onMore && (
-        <button type="button" onClick={onMore} className="underline underline-offset-2 hover:text-[var(--color-ink-900)] dark:hover:text-[#E8E5DD]">
+        <button type="button" onClick={onMore} className="underline underline-offset-2 hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]">
           {t("더 오래된 기록 읽기", "Load older")}
         </button>
       )}
@@ -120,7 +118,7 @@ export function PaymentRow({
     <li className={cn("border-b last:border-b-0", hairline)}>
       <Selectable on={on} onClick={onPick} className="px-3 py-3 my-0.5">
         <span className="flex items-baseline justify-between gap-3">
-          <span className={cn("min-w-0 truncate text-md font-medium", ink)}>{f.what}</span>
+          <span className={cn("min-w-0 truncate text-md font-semibold", ink)}>{f.what}</span>
           <span
             className={cn(
               "num shrink-0 text-md",
@@ -167,8 +165,6 @@ export function PaymentDetail({ entry }: { entry: HistoryEntry }) {
   const chain = useChain();
   const names = useJobNames();
   const f = entryFacts(entry);
-  const [addrCopied, copyAddr] = useCopy();
-  const [txCopied, copyTx] = useCopy();
   const reason = entry.status === "blocked" || entry.status === "failed" ? entry.detail : "";
   const job = (entry.job ?? "").trim();
   const full = new Date(entry.ts * 1000).toLocaleString(locale(), {
@@ -193,16 +189,11 @@ export function PaymentDetail({ entry }: { entry: HistoryEntry }) {
         </FactRow>
         {entry.resource && (
           <FactRow name={t("결제 대상", "Paid for")}>
-            <span className="font-mono text-sm break-all">{entry.resource}</span>
+            <span className="text-sm break-all">{entry.resource}</span>
           </FactRow>
         )}
         <FactRow name={t("받는 주소", "Paid to")}>
-          <span className="flex items-center gap-1">
-            <span className="font-mono text-sm break-all">{entry.to}</span>
-            <IconButton label={t("주소 복사", "Copy address")} onClick={() => copyAddr(entry.to)}>
-              {addrCopied ? <Check size={13} className="text-[var(--color-ok)]" /> : <Copy size={13} />}
-            </IconButton>
-          </span>
+          <Addr value={entry.to} explorer={explorerAddrUrl(chain, entry.to)} />
         </FactRow>
         {job && (
           <FactRow name={t("프로젝트", "Project")}>
@@ -212,25 +203,28 @@ export function PaymentDetail({ entry }: { entry: HistoryEntry }) {
         )}
         {entry.settle_tx && (
           <FactRow name={t("정산 거래", "Settlement tx")}>
-            <span className="flex items-center gap-1">
-              <span className="font-mono text-sm">{shortenAddress(entry.settle_tx)}</span>
-              <IconButton label={t("거래 복사", "Copy tx")} onClick={() => copyTx(entry.settle_tx!)}>
-                {txCopied ? <Check size={13} className="text-[var(--color-ok)]" /> : <Copy size={13} />}
-              </IconButton>
-              {f.link && (
-                <IconButton label={t("탐색기에서 보기", "View in explorer")} onClick={() => void openUrl(explorerTxUrl(chain, f.link)).catch(() => {})}>
-                  <ExternalLink size={13} />
-                </IconButton>
-              )}
-            </span>
+            <Addr value={entry.settle_tx} explorer={f.link ? explorerTxUrl(chain, f.link) : undefined} />
           </FactRow>
         )}
         <FactRow name={t("확인", "Checked")}>
-          {entry.checked
-            ? t("체인에서 확인했습니다", "Confirmed on-chain")
-            : entry.status === "settled"
-              ? t("판매자 보고뿐입니다. 체인 확인을 기다립니다", "Seller's word only, waiting for the chain")
-              : t("해당 없음", "n/a")}
+          {entry.checked ? (
+            f.link ? (
+              <button
+                type="button"
+                onClick={() => void openUrl(explorerTxUrl(chain, f.link)).catch(() => {})}
+                className="inline-flex items-center gap-1 hover:underline underline-offset-2"
+              >
+                {t("체인에서 확인했습니다", "Confirmed on-chain")}
+                <ExternalLink size={12} className={muted} />
+              </button>
+            ) : (
+              t("체인에서 확인했습니다", "Confirmed on-chain")
+            )
+          ) : entry.status === "settled" ? (
+            t("판매자 보고뿐입니다. 체인 확인을 기다립니다", "Seller's word only, waiting for the chain")
+          ) : (
+            t("해당 없음", "n/a")
+          )}
         </FactRow>
       </dl>
     </div>
@@ -304,7 +298,7 @@ export function FragmentWithDay({ day, first, children }: { day: string | null; 
   return (
     <>
       {day && (
-        <li aria-hidden className={cn("px-3 pb-1 text-sm font-medium", muted, first ? "pt-0" : "pt-6")}>
+        <li aria-hidden className={cn("px-3 pb-1 text-sm font-semibold", muted, first ? "pt-0" : "pt-6")}>
           {day}
         </li>
       )}

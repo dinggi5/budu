@@ -121,8 +121,8 @@ function RailButton({
       className={cn(
         "group relative w-10 h-10 rounded-[10px] grid place-items-center transition-colors duration-[var(--duration-fast)]",
         on
-          ? "bg-[var(--color-ivory-200)] text-[var(--color-ink-900)] dark:bg-[var(--color-night-700)] dark:text-[#E8E5DD]"
-          : "text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] dark:hover:text-[#E8E5DD]",
+          ? "bg-[var(--color-ivory-200)] text-[var(--color-ink-900)] dark:bg-[var(--color-night-700)] dark:text-[var(--color-night-ink)]"
+          : "text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
         danger && "text-[var(--color-danger)] hover:text-[var(--color-danger-active)]",
       )}
     >
@@ -133,8 +133,8 @@ function RailButton({
         aria-hidden
         className={cn(
           "pointer-events-none absolute left-full ml-2.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap",
-          "rounded-[8px] px-2.5 py-1.5 text-sm font-medium shadow-[var(--shadow-lift)]",
-          "bg-[var(--color-ink-900)] text-white dark:bg-[#E8E5DD] dark:text-[var(--color-ink-900)]",
+          "rounded-[8px] px-2.5 py-1.5 text-sm font-semibold shadow-[var(--shadow-lift)]",
+          "bg-[var(--color-ink-900)] text-white dark:bg-[var(--color-night-ink)] dark:text-[var(--color-ink-900)]",
           "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-[var(--duration-fast)] group-hover:delay-300",
         )}
       >
@@ -217,11 +217,11 @@ export function WindowHome({
         </IconButton>
       </div>
       <section className="min-w-0 flex flex-col px-8 min-[880px]:px-14 pt-[72px] pb-10 min-[880px]:overflow-y-auto">
-        {/* 눈썹 — 지금 어느 계정·어느 체인인지, AI 가 붙어 있는지. 잔액보다 먼저 읽혀야 하는 사실. */}
+        {/* 눈썹 — 지금 어느 계정·어느 체인인지, AI가 붙어 있는지. 잔액보다 먼저 읽혀야 하는 사실. */}
         <div className="flex items-center gap-2 text-md text-[var(--color-ink-500)] min-w-0">
-          <span className="truncate text-[var(--color-ink-700)] dark:text-[#B5AFA2]">{accountName(account)}</span>
+          <span className="truncate text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">{accountName(account)}</span>
           <span aria-hidden>·</span>
-          <span className={cn("shrink-0", !chain.testnet && "text-[var(--color-ink-900)] dark:text-[#E8E5DD] font-medium")}>{chain.name}</span>
+          <span className={cn("shrink-0", !chain.testnet && "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] font-semibold")}>{chain.name}</span>
           <span aria-hidden>·</span>
           <button
             type="button"
@@ -241,7 +241,7 @@ export function WindowHome({
 
         {/* 잔액 — 이 화면의 주인공 하나. */}
         <div className="mt-3.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="balance num text-hero leading-none font-bold tracking-[-0.03em] text-[var(--color-ink-900)] dark:text-[#E8E5DD]">
+          <span className="balance num text-hero leading-none font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
             {balanceText(balances)}
           </span>
           <span className="text-lg font-semibold text-[var(--color-ink-500)]">USDC</span>
@@ -344,7 +344,7 @@ function AddressLine({
         {/* SOL — 결제엔 필요 없지만 솔라나 지갑이라 받고 보낼 수는 있다. */}
         <div className="min-w-0">
           <span className="block text-sm text-[var(--color-ink-500)]">SOL</span>
-          <span className="block mt-0.5 num text-md text-[var(--color-ink-700)] dark:text-[#B5AFA2]">{sol != null ? fmtExact(sol) : "—"}</span>
+          <span className="block mt-0.5 num text-md text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">{sol != null ? fmtExact(sol) : "—"}</span>
         </div>
       </div>
       <div className="flex items-center gap-2">

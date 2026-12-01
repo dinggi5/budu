@@ -41,10 +41,10 @@ export function BalanceCard({
           aria-label={t("잔액 새로고침", "Refresh balance")}
           className={cn(
             "inline-flex items-center justify-center w-7 h-7 rounded-full",
-            "text-[var(--color-ink-500)] dark:text-[#B5AFA2]",
+            "text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]",
             "bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]",
             "border border-[var(--color-ivory-300)] dark:border-[var(--color-night-600)]",
-            "hover:text-[var(--color-ink-900)] dark:hover:text-[#E8E5DD]",
+            "hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
             "hover:bg-[var(--color-ivory-300)] dark:hover:bg-[var(--color-night-600)]",
             "transition-colors duration-[var(--duration-base)]",
             "disabled:opacity-40 disabled:cursor-not-allowed",
@@ -59,7 +59,7 @@ export function BalanceCard({
           {/* 큰 창과 같은 표기 — 자르고, 1 미만 소액은 정확히(lib/ledger). 반올림하면 4.999999 가 5.00 으로 보였다. */}
           {balanceError ? "—" : balanceText(balances)}
         </span>
-        <span className="text-md text-[var(--color-ink-500)] tracking-tight">USDC</span>
+        <span className="text-md text-[var(--color-ink-500)]">USDC</span>
       </div>
 
       <p className="mt-2 flex items-center gap-1.5 text-md text-[var(--color-ink-500)] num">
@@ -78,10 +78,10 @@ export function BalanceCard({
           onClick={onCopy}
           className={cn(
             "group inline-flex items-center gap-2",
-            "text-md text-[var(--color-ink-700)] dark:text-[#B5AFA2]",
-            "font-mono tracking-tight",
+            "text-md text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]",
+            "font-mono",
             "transition-colors duration-[var(--duration-base)] ease-[cubic-bezier(0.4,0,0.2,1)]",
-            "hover:text-[var(--color-ink-900)] dark:hover:text-[#E8E5DD]",
+            "hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
           )}
           title={address}
         >

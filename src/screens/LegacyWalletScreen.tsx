@@ -61,7 +61,7 @@ export function LegacyWalletScreen({ onDone }: { onDone: (s: WalletStatus) => vo
         <FlowIcon>
           <Wrench size={22} />
         </FlowIcon>
-        <h1 className="mt-5 text-center text-lg tracking-tight">
+        <h1 className="mt-5 text-center text-lg">
           {t("옛 형식 지갑입니다", "This wallet uses an old format")}
         </h1>
         <p className="mt-2 text-center text-md leading-relaxed text-[var(--color-ink-500)]">
@@ -83,7 +83,7 @@ export function LegacyWalletScreen({ onDone }: { onDone: (s: WalletStatus) => vo
           <PwInput value={pw} onChange={setPw} placeholder={t("비밀번호", "Password")} autoFocus onEnter={submit} />
         </div>
 
-        {error && <p className="mt-4 text-sm text-[var(--color-danger)] font-mono break-all">{error}</p>}
+        {error && <p className="mt-4 text-sm text-[var(--color-danger)] break-all">{error}</p>}
 
         <button type="button" onClick={submit} disabled={!pw || busy} className={cn(primaryBtn, "mt-6")}>
           {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}

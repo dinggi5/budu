@@ -28,7 +28,7 @@ export function BackupNag({ onBackup }: { onBackup: () => void }) {
         type="button"
         onClick={onBackup}
         className={cn(
-          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm tracking-tight",
+          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm",
           "bg-[var(--color-danger)] text-white hover:bg-[var(--color-danger-active)]",
           "transition-colors duration-[var(--duration-base)]",
         )}
@@ -58,7 +58,7 @@ export function SettingsBrokenBanner() {
       )}
     >
       <AlertTriangle size={16} className="shrink-0 text-[var(--color-ink-500)]" />
-      <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-ink-700)] dark:text-[#B5AFA2]">
+      <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
         {t(
           "설정 파일(~/.budu/settings.json)을 읽지 못했습니다. 한도·옵션은 기본값이고, 체인과 RPC는 지금 화면에 보이는 대로입니다. 파일을 고치거나 지우면 돌아옵니다.",
           "Couldn't read the settings file (~/.budu/settings.json). Limits and options are at their defaults; the chain and RPC are what the screens show. Fix or delete the file to get the rest back.",
@@ -90,7 +90,7 @@ export function LockBanner({ onUnlock }: { onUnlock: () => void }) {
         type="button"
         onClick={onUnlock}
         className={cn(
-          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm tracking-tight",
+          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm",
           "bg-[var(--color-danger)] text-white hover:bg-[var(--color-danger-active)]",
           "transition-colors duration-[var(--duration-base)]",
         )}
@@ -125,7 +125,7 @@ export function ApprovalElsewhereBanner() {
         type="button"
         onClick={() => invoke("show_approval").catch(() => {})}
         className={cn(
-          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm tracking-tight",
+          "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm",
           "bg-[var(--color-ok)] text-white hover:bg-[var(--color-ok-hover)]",
           "transition-colors duration-[var(--duration-base)]",
         )}

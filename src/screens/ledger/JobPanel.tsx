@@ -147,7 +147,7 @@ function JournalRow({ e }: { e: HistoryEntry }) {
         <span className={cn("block text-sm num", muted)}>
           {when(e.ts)} · {f.state}
         </span>
-        <span className={cn("mt-0.5 flex justify-between gap-3 text-md font-medium", ink)}>
+        <span className={cn("mt-0.5 flex justify-between gap-3 text-md font-semibold", ink)}>
           <span className="min-w-0 truncate">{journalLine(e)}</span>
           <span className={cn("num shrink-0", f.tone === "bad" && !f.struck && "text-[var(--color-danger)]", f.struck && "line-through text-[var(--color-ink-300)]")}>
             {money(e.amount)}
@@ -159,7 +159,7 @@ function JournalRow({ e }: { e: HistoryEntry }) {
       {open && (
         <dl className={cn("mt-2 ml-[22px] flex flex-col gap-1.5 text-sm leading-relaxed break-all", muted)}>
           {reason && <dd className={f.tone === "bad" ? "text-[var(--color-danger)]" : ""}>{reason}</dd>}
-          <dd className="font-mono text-sm">{e.resource || e.to}</dd>
+          <dd className={cn("text-sm", !e.resource && "font-mono")}>{e.resource || e.to}</dd>
           {e.settle_tx && <dd className="font-mono text-sm">tx {e.settle_tx}</dd>}
         </dl>
       )}
