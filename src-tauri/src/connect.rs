@@ -898,17 +898,18 @@ pub(crate) fn antigravity_config_with_budu(old: &str, mcp: &std::path::Path) -> 
     let Some(servers) = servers.as_object_mut() else {
         return Err(ts!("mcp_config.json 의 mcpServers 가 객체가 아닙니다.", "mcpServers in mcp_config.json isn't an object.").into());
     };
-    let mut env = servers
+    // 옛 항목을 통째로 이어받고 command·args·BUDU_AGENT 만 덮는다 — 사용자가 붙인 disabled·timeout 같은 칸이 조용히 사라지지 않게.
+    let mut entry = servers
         .get("budu")
-        .and_then(|e| e.get("env"))
         .and_then(|e| e.as_object())
         .cloned()
         .unwrap_or_default();
+    let mut env = entry.get("env").and_then(|e| e.as_object()).cloned().unwrap_or_default();
     env.insert(crate::agent_shared::AGENT_ENV.into(), serde_json::Value::String("antigravity".into()));
-    servers.insert(
-        "budu".into(),
-        serde_json::json!({ "command": mcp.to_string_lossy(), "args": [], "env": env }),
-    );
+    entry.insert("command".into(), serde_json::Value::String(mcp.to_string_lossy().into_owned()));
+    entry.insert("args".into(), serde_json::json!([]));
+    entry.insert("env".into(), serde_json::Value::Object(env));
+    servers.insert("budu".into(), serde_json::Value::Object(entry));
     serde_json::to_string_pretty(&root).map_err(|e| e.to_string())
 }
 
@@ -916,6 +917,9 @@ pub(crate) fn antigravity_config_with_budu(old: &str, mcp: &std::path::Path) -> 
 /// (`store::write_atomic` 은 ~/.budu 용이라 폴더를 0700 으로 좁힌다 — 남의 설정 폴더엔 쓰면 안 된다).
 fn write_replace(path: &std::path::Path, text: &str) -> Result<(), String> {
     use std::io::Write;
+    // 심볼릭 링크(dotfiles 관리 등)면 링크가 아니라 그 끝의 실제 파일을 바꾼다.
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = real.as_path();
     let dir = path.parent().ok_or_else(|| "no parent".to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let tmp = dir.join(format!(".mcp_config.json.budu.{}.tmp", std::process::id()));
