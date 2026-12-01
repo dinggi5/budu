@@ -1,7 +1,7 @@
-// 큰 창의 AI 연결 = 위임장 화면. 왼쪽 목록(AI 마다 연결 점) / 오른쪽 상세.
+// 큰 창의 AI 연결 = 위임장 화면. 왼쪽 목록(AI마다 연결 점) / 오른쪽 상세.
 //
-// AI 마다 등록할 때 다른 에이전트 키를 준다(`BUDU_AGENT=<이름>` 을 MCP 등록에 싣는다) — 그래서 어느 AI 가 결제를
-// 요청했는지 서명으로 안다. 상세는 연결 상태 · 등록 · 이 AI 의 몫(위임장: 예산·하루 한도·판매자·기간) · 최근 결제 ·
+// AI마다 등록할 때 다른 에이전트 키를 준다(`BUDU_AGENT=<이름>` 을 MCP 등록에 싣는다) — 그래서 어느 AI가 결제를
+// 요청했는지 서명으로 안다. 상세는 연결 상태 · 등록 · 이 AI의 몫(위임장: 예산·하루 한도·판매자·기간) · 최근 결제 ·
 // 키 회수 · MCP 도구 목록이다. 위임장은 상한만이다 — 밖이면 창 없이 거절하고 알림과 기록을 남긴다.
 // 다른 MCP 서버는 설치하지도 지우지도 않는다.
 
@@ -11,12 +11,17 @@ import { Check, Copy, Loader2, PanelLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useCopy } from "@/lib/useCopy";
 import { t } from "@/lib/i18n";
-import type { AgentView, ConnectError, ConnectStatus, HistoryEntry } from "@/lib/types";
+import type { AgentId, AgentView, ConnectError, ConnectStatus, HistoryEntry } from "@/lib/types";
 import { PwInput, inputBase } from "@/components/ui";
 import { Eyebrow, GhostButton, IconButton, PageTitle, Selectable, Tag, hairline, ink, inkSoft, muted, faint, usePref, useWidth } from "@/components/win";
 import { Fact, Library, PaymentList } from "../ledger/parts";
 
-type Pick = "claude-code" | "codex" | "desktop" | "other";
+type Pick = AgentId | "other";
+
+/** 목록 순서 = 이 순서. */
+const IDS: AgentId[] = ["claude-code", "codex", "antigravity"];
+const NAME: Record<AgentId, string> = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity" };
+const isAgent = (p: Pick): p is AgentId => p !== "other";
 
 type Runner = { busy: boolean; error: ConnectError | null; connect: () => void };
 
@@ -60,16 +65,14 @@ const none = (v: string) => v === "0" || v === "";
 
 export function AgentBoard({
   status,
-  cli,
-  codex,
+  runners,
   mcpPath,
   shellQuoted,
   tempNoPath,
   notice,
 }: {
   status: ConnectStatus | null;
-  cli: Runner;
-  codex: Runner;
+  runners: Record<AgentId, Runner>;
   mcpPath: string;
   shellQuoted: string;
   tempNoPath: boolean;
@@ -90,31 +93,33 @@ export function AgentBoard({
     const h = setInterval(refresh, 3000);
     return () => clearInterval(h);
   }, [refresh]);
-  // 등록 상태(status)가 바뀌면 키 목록도 바로 — 안 그러면 막 등록한 AI 가 다음 3초 폴링까지 «키 없는 연결» 로 보였다.
-  const regSig = [status?.cli_registered, status?.cli_keyed, status?.codex_registered, status?.codex_keyed].join();
+  // 등록 상태(status)가 바뀌면 키 목록도 바로 — 안 그러면 막 등록한 AI가 다음 3초 폴링까지 «키 없는 연결» 로 보였다.
+  const regSig = [status?.cli_registered, status?.cli_keyed, status?.codex_registered, status?.codex_keyed, status?.ag_registered, status?.ag_keyed].join();
   useEffect(() => {
     refresh();
   }, [regSig, refresh]);
 
-  const view = (id: "claude-code" | "codex") => agents?.find((a) => a.id === id) ?? null;
-  const reg = (id: "claude-code" | "codex") =>
+  const view = (id: AgentId) => agents?.find((a) => a.id === id) ?? null;
+  const reg = (id: AgentId) =>
     id === "claude-code"
       ? { on: !!status?.cli_registered, other: !!status?.cli_registered_other, keyed: !!status?.cli_keyed }
-      : { on: !!status?.codex_registered, other: !!status?.codex_registered_other, keyed: !!status?.codex_keyed };
+      : id === "codex"
+        ? { on: !!status?.codex_registered, other: !!status?.codex_registered_other, keyed: !!status?.codex_keyed }
+        : { on: !!status?.ag_registered, other: !!status?.ag_registered_other, keyed: !!status?.ag_keyed };
 
-  const dotOf = (id: "claude-code" | "codex"): "live" | "set" | "bad" | "off" => {
+  const dotOf = (id: AgentId): "live" | "set" | "bad" | "off" => {
     const r = reg(id);
     const v = view(id);
     if (r.other || (r.on && (!r.keyed || !v?.registered))) return "bad";
     if (v?.alive) return v.alive_keyed ? "live" : "bad";
     return r.on ? "set" : "off";
   };
-  const metaOf = (id: "claude-code" | "codex") => {
+  const metaOf = (id: AgentId) => {
     const d = dotOf(id);
     const m = view(id)?.mandate;
     if (d === "bad") return t("다시 등록 필요", "Re-register");
     if (d === "off") return t("꺼짐", "Off");
-    const state = d === "live" ? t("쓰는 중", "In use") : t("연결됨", "Connected");
+    const state = d === "live" ? t("사용 중", "In use") : t("연결됨", "Connected");
     return m && !m.expired ? t(`${state} · AI 예산`, `${state} · mandate`) : state;
   };
 
@@ -122,10 +127,10 @@ export function AgentBoard({
     <Library onCollapse={() => setLib("closed")}>
       <Eyebrow className="px-3 mb-1">{t("AI", "AIs")}</Eyebrow>
       <ul className="flex flex-col gap-0.5">
-        <Row on={pick === "claude-code"} onPick={() => setPick("claude-code")} name="Claude Code" meta={metaOf("claude-code")} dot={dotOf("claude-code")} />
-        <Row on={pick === "codex"} onPick={() => setPick("codex")} name="Codex" meta={metaOf("codex")} dot={dotOf("codex")} />
-        <Row on={pick === "desktop"} onPick={() => setPick("desktop")} name={t("Claude 데스크톱", "Claude desktop")} meta={t("준비 중", "Coming soon")} dot="off" />
-        <Row on={pick === "other"} onPick={() => setPick("other")} name={t("기타 AI", "Other AIs")} meta={t("직접 추가 · 키 없음", "Manual · no key")} dot="off" />
+        {IDS.map((id) => (
+          <Row key={id} on={pick === id} onPick={() => setPick(id)} name={NAME[id]} meta={metaOf(id)} dot={dotOf(id)} />
+        ))}
+        <Row on={pick === "other"} onPick={() => setPick("other")} name={t("기타 AI", "Other AIs")} meta={t("직접 추가", "Manual")} dot="off" />
       </ul>
     </Library>
   );
@@ -143,9 +148,11 @@ export function AgentBoard({
         aria-label="AI"
         className={cn("h-8 max-w-full rounded-full px-3 text-md outline-none bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]", ink)}
       >
-        <option value="claude-code">Claude Code</option>
-        <option value="codex">Codex</option>
-        <option value="desktop">{t("Claude 데스크톱", "Claude desktop")}</option>
+        {IDS.map((id) => (
+          <option key={id} value={id}>
+            {NAME[id]}
+          </option>
+        ))}
         <option value="other">{t("기타 AI", "Other AIs")}</option>
       </select>
     </div>
@@ -154,7 +161,7 @@ export function AgentBoard({
   let head: React.ReactNode;
   let rows: HistoryEntry[] | null = null;
   let footer: React.ReactNode = null;
-  if (pick === "claude-code" || pick === "codex") {
+  if (isAgent(pick)) {
     const v = view(pick);
     rows = agents == null ? null : (v?.recent ?? []);
     head = (
@@ -167,26 +174,23 @@ export function AgentBoard({
           view={v}
           reg={reg(pick)}
           status={status}
-          runner={pick === "claude-code" ? cli : codex}
+          runner={runners[pick]}
           shellQuoted={shellQuoted}
+          mcpPath={mcpPath}
           tempNoPath={tempNoPath}
           onChanged={refresh}
         />
-        <Eyebrow className="mt-10">{t("이 AI 의 최근 결제", "Recent payments by this AI")}</Eyebrow>
+        <Eyebrow className="mt-10">{t("이 AI의 최근 결제", "Recent payments by this AI")}</Eyebrow>
       </>
     );
     // 키 회수는 되돌리기 어려운 일이라 맨 밑에 둔다(최근 결제 아래).
-    if (v?.registered) footer = <Revoke id={pick} name={pick === "claude-code" ? "Claude Code" : "Codex"} onChanged={refresh} />;
+    if (v?.registered) footer = <Revoke id={pick} name={NAME[pick]} onChanged={refresh} />;
   } else {
     head = (
       <>
         {switcher}
         {notice}
-        {pick === "desktop" ? (
-          <>
-            <PageTitle title={t("Claude 데스크톱", "Claude desktop")} sub={t("데스크톱 확장 기능은 추가 예정입니다.", "The desktop extension is coming.")} />
-          </>
-        ) : (
+        {
           <>
             <PageTitle
               title={t("기타 AI", "Other AIs")}
@@ -197,7 +201,7 @@ export function AgentBoard({
             />
             {status != null && !tempNoPath && <PathCopy path={mcpPath} />}
           </>
-        )}
+        }
       </>
     );
   }
@@ -205,7 +209,7 @@ export function AgentBoard({
   return (
     <div ref={page} className="flex h-screen min-w-0 flex-1 bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]">
       {showLib && library}
-      {rows === null && pick !== "claude-code" && pick !== "codex" ? (
+      {rows === null && !isAgent(pick) ? (
         <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 pb-10">
           <div className="mx-auto max-w-[760px]">{head}</div>
         </section>
@@ -236,27 +240,33 @@ function AgentDetail({
   status,
   runner,
   shellQuoted,
+  mcpPath,
   tempNoPath,
   onChanged,
 }: {
-  id: "claude-code" | "codex";
+  id: AgentId;
   view: AgentView | null;
   reg: { on: boolean; other: boolean; keyed: boolean };
   status: ConnectStatus | null;
   runner: Runner;
   shellQuoted: string;
+  mcpPath: string;
   tempNoPath: boolean;
   onChanged: () => void;
 }) {
-  const name = id === "claude-code" ? "Claude Code" : "Codex";
-  const cliPath = id === "claude-code" ? status?.cli_path : status?.codex_path;
+  const name = NAME[id];
+  // 대행할 길이 있나 — Claude Code·Codex 는 CLI, Antigravity 는 설정 폴더.
+  const cliPath = id === "claude-code" ? status?.cli_path : id === "codex" ? status?.codex_path : status?.ag_installed ? "ok" : null;
   const [copied, copy] = useCopy();
   // 손으로 등록하는 명령 — 에이전트 이름을 싣는다. 복사하기 전에 키를 만들어 둔다(없으면 사이드카가 키 없이 요청한다).
+  // Antigravity 는 명령이 아니라 ~/.gemini/config/mcp_config.json 의 mcpServers 에 넣을 항목.
+  const agJson = JSON.stringify({ budu: { command: mcpPath, args: [], env: { BUDU_AGENT: "antigravity" } } }, null, 2);
   const addCmd =
     id === "claude-code"
       ? `claude mcp add --scope user budu -e BUDU_AGENT=claude-code -- ${shellQuoted}`
       : `codex mcp add budu --env BUDU_AGENT=codex -- ${shellQuoted}`;
-  const manualCmd = id === "claude-code" ? `claude mcp remove --scope user budu; ${addCmd}` : `codex mcp remove budu; ${addCmd}`;
+  const manualCmd =
+    id === "antigravity" ? agJson : id === "claude-code" ? `claude mcp remove --scope user budu; ${addCmd}` : `codex mcp remove budu; ${addCmd}`;
   const copyCmd = async () => {
     try {
       await invoke("prepare_agent_key", { id });
@@ -275,21 +285,23 @@ function AgentDetail({
       ? t("키 없는 연결", "Connected without a key")
       : reg.on
         ? view?.alive
-          ? t("쓰는 중", "In use")
+          ? t("사용 중", "In use")
           : t("연결됨", "Connected")
         : t("꺼짐", "Off");
   const sub = reg.other
     ? t("등록이 다른 경로(옛 설치 등)를 가리킵니다. 다시 등록 버튼을 눌러야 합니다.", "The entry points somewhere else (an older install). Press Re-register.")
     : keyless
       ? t(
-          "AI 에이전트 키 없이 등록된 옛 연결입니다. 이 AI 의 결제는 늘 승인 창으로 가고 AI 예산이 쓰이지 않습니다 — 다시 등록하십시오.",
-          "An older registration without an agent key. Its payments always go to the approval window and no mandate applies — register again.",
+          "AI 에이전트 키 없이 등록된 옛 연결입니다. 에이전트 키가 없는 AI는 승인 하에만 결제할 수 있습니다. 다시 등록하십시오.",
+          "An older registration without an agent key. An AI without an agent key can only pay with your approval. Register again.",
         )
       : reg.on
         ? view?.alive && !view.alive_keyed
-          ? t("떠 있는 연결이 키를 못 읽었습니다. AI 를 다시 시작하십시오.", "The running connection couldn't read its key. Restart the AI.")
-          : t(`이 AI 의 키 …${view?.key_tail ?? ""} 로 서명한 요청만 이 AI 의 것으로 봅니다.`, `Only requests signed with this AI's key …${view?.key_tail ?? ""} count as this AI's.`)
-        : t("AI를 연결하면 해당 AI에게 전용 AI 에이전트 키를 부여합니다.", "Connecting an AI gives it an AI agent key of its own.");
+          ? t("실행 중인 AI가 에이전트 키를 읽지 못했습니다. AI를 다시 시작하십시오.", "The running AI couldn't read its agent key. Restart the AI.")
+          : t(`이 AI의 키(…${view?.key_tail ?? ""})로 서명한 요청만 해당 AI의 결제로 취급합니다.`, `Only requests signed with this AI's key (…${view?.key_tail ?? ""}) count as this AI's payments.`)
+        : id === "antigravity" && status != null && !status.ag_installed
+          ? t("이 맥에서 Antigravity를 찾지 못했습니다. 설치한 뒤 아래 항목을 ~/.gemini/config/mcp_config.json 의 mcpServers 에 넣어도 됩니다.", "Antigravity isn't on this Mac. After installing, you can also add the entry below under mcpServers in ~/.gemini/config/mcp_config.json.")
+          : t("AI를 연결하면 해당 AI에게 전용 AI 에이전트 키를 부여합니다.", "Connecting an AI gives it an AI agent key of its own.");
 
   const blocked = (view?.recent ?? []).filter((e) => e.status === "blocked" && !!e.mandate).length;
 
@@ -313,21 +325,21 @@ function AgentDetail({
           ) : (
             <GhostButton onClick={() => void copyCmd()}>
               {copied ? <Check size={13} /> : <Copy size={13} />}
-              {t("명령 복사", "Copy command")}
+              {id === "antigravity" ? t("항목 복사", "Copy entry") : t("명령 복사", "Copy command")}
             </GhostButton>
           )}
         </div>
       )}
       {status != null && !tempNoPath && (!cliPath || runner.error) && (
         <>
-          {!cliPath && <p className={cn("mt-3 text-sm", muted)}>{t("터미널에 이 명령을 붙여 넣으면 이 AI 의 키로 등록됩니다.", "Paste this into Terminal to register with this AI's key.")}</p>}
+          {!cliPath && id !== "antigravity" && <p className={cn("mt-3 text-sm", muted)}>{t("터미널에 이 명령을 붙여 넣으면 이 AI의 키로 등록됩니다.", "Paste this into Terminal to register with this AI's key.")}</p>}
           <Mono text={manualCmd} />
         </>
       )}
       {runner.error && (
         <div role="alert" className="mt-2 space-y-2 max-w-[640px]">
           <p className="text-sm text-[var(--color-danger)] break-words">{runner.error.message}</p>
-          {cliPath && (
+          {cliPath && id !== "antigravity" && (
             <button type="button" onClick={() => void copyCmd()} className={cn("text-sm underline underline-offset-2", inkSoft)}>
               {copied ? t("복사됨", "Copied") : t("직접 등록 명령 복사", "Copy the manual command")}
             </button>
@@ -347,11 +359,11 @@ function AgentDetail({
 
       {msg && <p className={cn("mt-3 text-sm", msg.ok ? muted : "text-[var(--color-danger)]")}>{msg.text}</p>}
 
-      <Eyebrow className="mt-10 mb-1">{t("이 AI 가 쓰는 도구", "Tools this AI uses")}</Eyebrow>
+      <Eyebrow className="mt-10 mb-1">{t("이 AI가 쓰는 도구", "Tools this AI uses")}</Eyebrow>
       <ul>
         {TOOLS.map((x) => (
           <li key={x.name} className={cn("grid grid-cols-[minmax(0,180px)_1fr] gap-x-4 py-2.5 border-b last:border-b-0 text-md", hairline)}>
-            <span className={cn("font-mono text-sm truncate", ink)}>{x.name}</span>
+            <span className={cn("text-sm truncate", ink)}>{x.name}</span>
             <span className={muted}>{t(x.ko, x.en)}</span>
           </li>
         ))}
@@ -360,8 +372,8 @@ function AgentDetail({
   );
 }
 
-/** 이 AI 의 몫 — 위임장. 지갑 키로 서명하니 암호가 든다. */
-function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: AgentView | null; onChanged: () => void }) {
+/** 이 AI의 몫 — 위임장. 지갑 키로 서명하니 암호가 든다. */
+function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView | null; onChanged: () => void }) {
   const m = view?.mandate ?? null;
   const [editing, setEditing] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -427,7 +439,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
   return (
     <>
       <Eyebrow className="mt-10 mb-1">{t("AI 예산", "Mandate")}</Eyebrow>
-      {view?.mandate_error && <p className="mb-3 text-sm text-[var(--color-danger)] break-words">{t(`AI 예산 파일을 못 읽어 이 AI 의 결제를 막고 있습니다 — ${view.mandate_error}`, `The mandate file can't be read, so this AI's payments are blocked — ${view.mandate_error}`)}</p>}
+      {view?.mandate_error && <p className="mb-3 text-sm text-[var(--color-danger)] break-words">{t(`AI 예산 파일을 못 읽어 이 AI의 결제를 막고 있습니다 — ${view.mandate_error}`, `The mandate file can't be read, so this AI's payments are blocked — ${view.mandate_error}`)}</p>}
       {!view?.registered ? (
         <p className={cn("text-md leading-relaxed", muted)}>{t("먼저 AI를 연결하십시오. AI 예산은 AI 에이전트 키 안에 묶여 부여됩니다.", "Connect the AI first. The mandate is given bound to the AI's agent key.")}</p>
       ) : editing ? (
@@ -450,7 +462,7 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
           )}
           {ending && (
             <p className={cn("text-md leading-relaxed", inkSoft)}>
-              {t("AI 예산을 끝내면 이 AI 는 AI 예산 없이 지갑 한도만 받습니다. 끝낸 기록도 서명해 남깁니다.", "Ending it leaves this AI with only the wallet limits. The end is signed and kept too.")}
+              {t("AI 예산을 끝내면 이 AI는 AI 예산 없이 지갑 한도만 받습니다. 끝낸 기록도 서명해 남깁니다.", "Ending it leaves this AI with only the wallet limits. The end is signed and kept too.")}
             </p>
           )}
           <Field label={t("지갑 암호 — AI 예산에 지갑 키로 서명합니다", "Wallet password — signs the mandate with the wallet key")}>
@@ -477,20 +489,20 @@ function Mandate({ id, view, onChanged }: { id: "claude-code" | "codex"; view: A
           </div>
           {m.stale && (
             <p className="mt-3 text-sm text-[var(--color-danger)]">
-              {t("다시 등록해 키가 바뀌었습니다. 이 AI 예산은 예전 키에 묶여 있어 이 AI 의 결제를 모두 막고 있습니다 — «고치기» 로 다시 서명하십시오.", "The key changed when you re-registered. This mandate is bound to the old key, so every payment from this AI is blocked — use Edit to re-sign it.")}
+              {t("다시 등록해 키가 바뀌었습니다. 이 AI 예산은 예전 키에 묶여 있어 이 AI의 결제를 모두 막고 있습니다 — «고치기» 로 다시 서명하십시오.", "The key changed when you re-registered. This mandate is bound to the old key, so every payment from this AI is blocked — use Edit to re-sign it.")}
             </p>
           )}
           {!m.usage_ok && (
             <p className="mt-3 text-sm text-[var(--color-danger)]">
               {m.usage_archive
                 ? t(
-                    `보관 파일(${m.usage_archive})에 깨진 줄이 있습니다. 그 줄을 고치거나 지우면 다시 셉니다 — 그때까지 이 AI 의 결제를 막습니다.`,
+                    `보관 파일(${m.usage_archive})에 깨진 줄이 있습니다. 그 줄을 고치거나 지우면 다시 셉니다 — 그때까지 이 AI의 결제를 막습니다.`,
                     `The history archive (${m.usage_archive}) has a damaged line. Fix or delete that line to count again — until then this AI's payments are blocked.`,
                   )
-                : t("내역을 못 읽어 사용액을 셀 수 없어 이 AI 의 결제를 막고 있습니다. AI 예산을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
+                : t("내역을 못 읽어 사용액을 셀 수 없어 이 AI의 결제를 막고 있습니다. AI 예산을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
             </p>
           )}
-          {m.expired && <p className="mt-3 text-sm text-[var(--color-danger)]">{t("기간이 끝났습니다 — 이 AI 의 결제는 지금 모두 막힙니다.", "It has expired — every payment from this AI is blocked now.")}</p>}
+          {m.expired && <p className="mt-3 text-sm text-[var(--color-danger)]">{t("기간이 끝났습니다 — 이 AI의 결제는 지금 모두 막힙니다.", "It has expired — every payment from this AI is blocked now.")}</p>}
           {m.sellers.length > 0 && (
             <ul className="mt-4">
               {m.sellers.map((s) => (
@@ -542,7 +554,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 /** 키 회수 — 키 파일과 등록부에서 지운다. 떠 있는 연결도 다음 요청부터 키 없는 연결이 된다. */
-function Revoke({ id, name, onChanged }: { id: "claude-code" | "codex"; name: string; onChanged: () => void }) {
+function Revoke({ id, name, onChanged }: { id: AgentId; name: string; onChanged: () => void }) {
   const [ask, setAsk] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const go = async () => {
@@ -561,12 +573,12 @@ function Revoke({ id, name, onChanged }: { id: "claude-code" | "codex"; name: st
         <>
           <p className={cn("text-md leading-relaxed max-w-[640px]", inkSoft)}>
             {t(
-              `${name} 의 AI 에이전트 키를 지우시겠습니까? 이 AI 의 결제는 다음 요청부터 키 없는 연결로 승인 창에 가고, AI 예산과 그 키로 연 프로젝트 예산이 더는 쓰이지 않습니다. 다시 등록하면 새 키를 만듭니다.`,
-              `Delete ${name}'s AI agent key? From the next request its payments go to the approval window as keyless, and its mandate and project budgets stop applying. Registering again makes a new key.`,
+              `${name}의 AI 에이전트 키를 지우시겠습니까? 에이전트 키가 없는 AI는 승인 하에만 결제할 수 있습니다. 회수 후 새 키를 만들 수 있습니다.`,
+              `Delete ${name}'s AI agent key? An AI without an agent key can only pay with your approval. You can make a new key after revoking.`,
             )}
           </p>
           <div className="mt-3 flex items-center gap-2">
-            <button type="button" onClick={() => void go()} className="h-9 px-3.5 rounded-[10px] text-md font-medium text-[var(--color-danger)] shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)]">
+            <button type="button" onClick={() => void go()} className="h-9 px-3.5 rounded-[10px] text-md font-semibold bg-[var(--color-danger)] text-[var(--color-ink-900)] hover:opacity-90 transition-opacity">
               {t("키 회수", "Revoke key")}
             </button>
             <button type="button" onClick={() => setAsk(false)} className={cn("h-9 px-3 text-md", muted)}>

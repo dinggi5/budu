@@ -9,8 +9,9 @@ import { ChevronDown, ExternalLink, Info, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { shortenAddress } from "@/lib/format";
 import { GITHUB_URL } from "@/lib/helpContent";
-import { cardBase, enter, inputBase, LedgerHead, Switch } from "@/components/ui";
+import { cardBase, enter, inputBase, Switch } from "@/components/ui";
 import { isWindow } from "@/lib/win";
+import { Addr, PageTitle } from "@/components/win";
 import { chooseLang, lang, t, type Lang } from "@/lib/i18n";
 
 /** 큰 창에서 왼쪽 목록이 고른 묶음 이름(팝오버는 null = 전부). */
@@ -36,8 +37,8 @@ export function Section({
     return (
       // 넓으면 fieldset 이 두 단으로 흐른다 — 묶음 하나가 두 단에 걸쳐 쪼개지지 않게.
       <motion.section {...enter} transition={{ ...enter.transition, delay: 0 }} className="w-full mb-8">
-        <LedgerHead title={title} />
-        <div className="pt-3">{children}</div>
+        <PageTitle title={title} />
+        <div className="pt-5">{children}</div>
       </motion.section>
     );
   }
@@ -49,7 +50,7 @@ export function Section({
     >
       <div className="flex items-center gap-1.5">
         {icon}
-        <span className="text-md tracking-tight">{title}</span>
+        <span className="text-md">{title}</span>
       </div>
       <div className="mt-3">{children}</div>
     </motion.section>
@@ -75,8 +76,8 @@ export function AboutSection() {
 
   return (
     <Section icon={<Info size={13} className="text-[var(--color-ok)]" />} title={t("정보", "About")} delay={0.2}>
-      <p className="text-md tracking-tight">Budu</p>
-      <p className="mt-0.5 num font-mono text-sm text-[var(--color-ink-300)]">{version ? `v${version}` : "—"}</p>
+      <p className="text-md">Budu</p>
+      <p className="mt-0.5 num text-sm text-[var(--color-ink-300)]">{version ? `v${version}` : "—"}</p>
 
       {/* 저장소가 공개라 쓸 수 있는 문장이다 — 다시 비공개로 돌리면 이 문장부터 고친다. */}
       <p className="mt-3 text-md leading-relaxed text-[var(--color-ink-500)]">
@@ -85,10 +86,10 @@ export function AboutSection() {
       <p className="mt-1 text-md leading-relaxed text-[var(--color-ink-500)]">
         {t(
           <>
-            지갑 키·설정·거래 내역은 컴퓨터의 <span className="font-mono">~/.budu</span> 폴더에 저장됩니다.
+            지갑 키·설정·거래 내역은 컴퓨터의 <span className="font-semibold">~/.budu</span> 폴더에 저장됩니다.
           </>,
           <>
-            Your wallet key, settings, and history are stored in the <span className="font-mono">~/.budu</span> folder on
+            Your wallet key, settings, and history are stored in the <span className="font-semibold">~/.budu</span> folder on
             your computer.
           </>,
         )}
@@ -98,7 +99,7 @@ export function AboutSection() {
         <button
           type="button"
           onClick={() => openUrl(GITHUB_URL).catch(() => {})}
-          className="inline-flex items-center gap-1.5 text-[var(--color-ink-700)] dark:text-[#E8E5DD] hover:underline"
+          className="inline-flex items-center gap-1.5 text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)] hover:underline"
         >
           <ExternalLink size={12} />
           {t("소스 코드 보기", "View source code")}
@@ -158,7 +159,7 @@ export function TrustedList({
         aria-expanded={open}
         className="w-full flex items-center justify-between px-4 py-3.5 text-left"
       >
-        <span className="text-md tracking-tight">{t("화이트리스트", "Whitelist")}</span>
+        <span className="text-md">{t("화이트리스트", "Whitelist")}</span>
         <span className="flex items-center gap-1.5 text-sm text-[var(--color-ink-300)]">
           {summary}
           <ChevronDown size={14} className={cn("transition-transform duration-[var(--duration-base)]", open && "rotate-180")} />
@@ -175,10 +176,8 @@ export function TrustedList({
           {addrs && addrs.length > 0 && (
             <ul className="-mx-2 mb-3 space-y-0.5">
               {addrs.map((addr) => (
-                <li key={addr} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
-                  <span className="num font-mono text-sm text-[var(--color-ink-500)]" title={addr}>
-                    {shortenAddress(addr)}
-                  </span>
+                <li key={addr} className="flex items-start justify-between gap-2 rounded-lg px-2 py-1">
+                  <Addr value={addr} className="text-[var(--color-ink-500)]" />
                   {confirming === addr ? (
                     <span className="flex items-center gap-2 shrink-0 text-sm">
                       <button
@@ -187,7 +186,7 @@ export function TrustedList({
                           setConfirming(null);
                           void onRevoke(addr);
                         }}
-                        className="font-medium text-[var(--color-danger)] hover:underline"
+                        className="font-semibold text-[var(--color-danger)] hover:underline"
                       >
                         {t("빼기", "Remove")}
                       </button>
@@ -231,7 +230,7 @@ export function TrustedList({
               type="button"
               onClick={() => void add()}
               disabled={!draft.trim() || adding}
-              className="shrink-0 px-3 text-sm text-[var(--color-ink-700)] dark:text-[#E8E5DD] disabled:text-[var(--color-ink-300)] hover:underline"
+              className="shrink-0 px-3 text-sm text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)] disabled:text-[var(--color-ink-300)] hover:underline"
             >
               {t("추가", "Add")}
             </button>
@@ -239,7 +238,7 @@ export function TrustedList({
           {err && <p className="mt-1.5 text-sm text-[var(--color-danger)]">{err}</p>}
           </fieldset>
           <div className="mt-3 flex items-center justify-between">
-            <p className="text-md tracking-tight pr-3">
+            <p className="text-md pr-3">
               {t("결제 승인 시 자동으로 화이트리스트에 추가", "Add to the whitelist automatically when I approve a payment")}
             </p>
             <Switch
@@ -270,7 +269,7 @@ export function LockRow({ value, onChange }: { value: string; onChange: (v: stri
   const known = LOCK_CHOICES.some((c) => c.mins === v);
   return (
     <div className="flex items-center justify-between px-4 py-3.5">
-      <p className="text-md tracking-tight pr-3">{t("자동 잠금", "Auto-lock")}</p>
+      <p className="text-md pr-3">{t("자동 잠금", "Auto-lock")}</p>
       <select
         value={v}
         onChange={(e) => onChange(e.target.value)}
@@ -321,7 +320,7 @@ export function ToggleRow({
   return (
     <div className="flex items-center justify-between px-4 py-3.5">
       <div className="min-w-0 pr-3">
-        <p className="text-md tracking-tight">{title}</p>
+        <p className="text-md">{title}</p>
         {desc && <p className="mt-0.5 text-sm leading-snug text-[var(--color-ink-300)]">{desc}</p>}
       </div>
       <Switch checked={checked} onToggle={onToggle} label={title} />
@@ -357,11 +356,11 @@ function Segmented({
           aria-pressed={o.value === value}
           disabled={disabled}
           className={cn(
-            "h-7 px-3 rounded-[var(--radius-pill)] text-sm tracking-tight",
+            "h-7 px-3 rounded-[var(--radius-pill)] text-sm",
             "transition-colors duration-[var(--duration-base)]",
             "disabled:opacity-40 disabled:cursor-not-allowed",
             o.value === value
-              ? "bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-900)] dark:text-[#E8E5DD] shadow-[var(--shadow-soft)]"
+              ? "bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] shadow-[var(--shadow-soft)]"
               : "text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)]",
           )}
         >
@@ -399,7 +398,7 @@ export function ThemeRow() {
   return (
     <div className="flex items-center justify-between px-4 py-3.5">
       <div className="min-w-0 pr-3">
-        <p className="text-md tracking-tight">{t("화면 모드", "Appearance")}</p>
+        <p className="text-md">{t("화면 모드", "Appearance")}</p>
         {failed && (
           <p className="mt-0.5 text-sm leading-snug text-[var(--color-danger)]">
             {t("저장하지 못했습니다.", "Couldn't save.")}
@@ -438,7 +437,7 @@ export function LanguageRow({ dirty }: { dirty: boolean }) {
   return (
     <div className="flex items-center justify-between px-4 py-3.5">
       <div className="min-w-0 pr-3">
-        <p className="text-md tracking-tight">{t("언어", "Language")}</p>
+        <p className="text-md">{t("언어", "Language")}</p>
         {(failed || dirty) && (
           <p
             className={cn(

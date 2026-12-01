@@ -805,13 +805,13 @@ export function WalletScreen({
       <div className="w-full max-w-md flex flex-col gap-4">
         <header className="flex items-center justify-between text-sm">
           {/* 지금 어느 계정·어느 체인인지가 잔액보다 먼저. */}
-          <div className="flex min-w-0 items-center gap-2 text-[var(--color-ink-900)] dark:text-[#E8E5DD] font-medium tracking-tight">
+          <div className="flex min-w-0 items-center gap-2 text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] font-semibold">
             <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--color-ok)]" aria-hidden />
             <span className="truncate">{accountName(account)}</span>
             <span
               className={cn(
                 "shrink-0 font-normal",
-                chain.testnet ? "text-[var(--color-ink-500)]" : "text-[var(--color-danger)] font-medium",
+                chain.testnet ? "text-[var(--color-ink-500)]" : "text-[var(--color-danger)] font-semibold",
               )}
             >
               · {chain.name}

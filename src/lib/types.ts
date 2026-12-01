@@ -106,7 +106,7 @@ export type MandateView = {
   used_today: string;
   expired: boolean;
   note: SignedNote;
-  /** 예전 키에 묶인 판 — 다시 서명할 때까지 이 AI 의 결제를 모두 막는다. */
+  /** 예전 키에 묶인 판 — 다시 서명할 때까지 이 AI의 결제를 모두 막는다. */
   stale: boolean;
   /** 사용액을 셌다. false 면 내역을 못 읽어 막는 중. */
   usage_ok: boolean;
@@ -114,15 +114,18 @@ export type MandateView = {
   usage_archive?: string;
 };
 
+/** 부두가 등록을 대행하는 AI — `shared/agent.rs` 의 AGENTS 와 같아야 한다. */
+export type AgentId = "claude-code" | "codex" | "antigravity";
+
 /** AI 한 곳 — 에이전트 키·사이드카 하트비트·위임장·최근 결제. */
 export type AgentView = {
-  id: "claude-code" | "codex";
+  id: AgentId;
   registered: boolean;
   key_tail: string;
   alive: boolean;
   alive_keyed: boolean;
   mandate: MandateView | null;
-  /** 위임장 파일을 못 읽음 — 이 AI 의 결제를 막는 중. 빈 값 = 문제 없음. */
+  /** 위임장 파일을 못 읽음 — 이 AI의 결제를 막는 중. 빈 값 = 문제 없음. */
   mandate_error: string;
   recent: HistoryEntry[];
 };
@@ -218,6 +221,11 @@ export type ConnectStatus = {
   /** budu 등록에 에이전트 이름(BUDU_AGENT)이 실려 있다 — 없으면 키 없는 옛 연결. */
   cli_keyed: boolean;
   codex_keyed: boolean;
+  /** Antigravity 설정 폴더(~/.gemini/config)가 있다. */
+  ag_installed: boolean;
+  ag_registered: boolean;
+  ag_registered_other: boolean;
+  ag_keyed: boolean;
   /** 등록·안내용 budu-mcp 경로. 임시 위치 실행 중이면 설치본으로 해석된 값. */
   mcp_path: string | null;
   /** 임시 위치(App Translocation·DMG)에서 실행 중 — mcp_path 까지 없으면 이전 안내. */
@@ -226,7 +234,7 @@ export type ConnectStatus = {
   app_version: string;
   /**
    * 임시 위치 실행이라 **설치본** 경로를 등록하게 되는데 그 설치본이 이 앱과 다른
-   * 버전일 때, 그 설치본 버전. AI 에 붙을 budu-mcp 는 설치본 안의 것이라 화면과
+   * 버전일 때, 그 설치본 버전. AI에 붙을 budu-mcp 는 설치본 안의 것이라 화면과
    * 실물이 갈린다. 같거나 못 읽으면 null.
    */
   installed_version_mismatch: string | null;

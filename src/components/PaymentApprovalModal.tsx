@@ -7,6 +7,7 @@ import { AlertTriangle, FileSignature, Loader2, Lock, ShieldAlert } from "lucide
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { accountName, fmtAmount, fmtCountdown, fmtExact, secsLeft, shortenAddress } from "@/lib/format";
+import { Addr } from "@/components/win";
 import type { Account, Balances, JobView, LimitRoom, PaymentRequest, RequestAgentView } from "@/lib/types";
 import { inputBase, modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/components/ui";
 import { t } from "@/lib/i18n";
@@ -106,10 +107,10 @@ export function PaymentApprovalModal({
       .then(setWho)
       .catch(() => setWho(null));
   }, [request.id]);
-  const agentName = (id: string) => (id === "claude-code" ? "Claude Code" : id === "codex" ? "Codex" : id);
+  const agentName = (id: string) => (id === "claude-code" ? "Claude Code" : id === "codex" ? "Codex" : id === "antigravity" ? "Antigravity" : id);
 
   // 같은 곳으로 같은 금액이 방금(10분 안) 나갔는가 — 자율 결제가 이 창으로 넘어온 흔한 이유이고,
-  // AI 가 응답을 놓치고 다시 요청한 중복 결제를 사람이 알아보는 유일한 자리다. 몇 초 전인지, 없으면 null.
+  // AI가 응답을 놓치고 다시 요청한 중복 결제를 사람이 알아보는 유일한 자리다. 몇 초 전인지, 없으면 null.
   const [repeatSecs, setRepeatSecs] = useState<number | null>(null);
   useEffect(() => {
     invoke<number | null>("recent_same_payment_secs", {
@@ -144,7 +145,7 @@ export function PaymentApprovalModal({
   // 달라진다. MCP 가 이미 거절하지만, 여기 왔다면 경고하고 승인을 막는다.
   const chainMemo = request.svm?.memo ?? "";
   const memoHidden = /[\p{C}]/u.test(chainMemo);
-  // AI 가 적은 사유 — 화면 표시용(트랜잭션엔 안 들어간다). 방향·서식 문자로 금액·받는 곳을 꾸며 보이지 않게 빼고 그린다.
+  // AI가 적은 사유 — 화면 표시용(트랜잭션엔 안 들어간다). 방향·서식 문자로 금액·받는 곳을 꾸며 보이지 않게 빼고 그린다.
   const reason = (request.memo ?? "").replace(/[\p{C}]/gu, "").trim();
   // 작업 예산 — 작업 이름표가 있는 결제만 «이 작업 전체를 N USDC 까지» 를 고를 수 있다. 예산은 사람만 연다.
   const job = (request.job ?? "").trim();
@@ -177,7 +178,7 @@ export function PaymentApprovalModal({
             v.job === job &&
             (!request.chain_id || v.chain_id === request.chain_id) &&
             (!request.from || v.from.trim() === request.from.trim()) &&
-            // 예산은 연 AI 의 키에 묶인다(job.rs) — 다른 AI 의 예산을 «열린 같은 예산» 으로 보면 남의 사용액을 기준으로 보낸다.
+            // 예산은 연 AI의 키에 묶인다(job.rs) — 다른 AI의 예산을 «열린 같은 예산» 으로 보면 남의 사용액을 기준으로 보낸다.
             (v.agent_key ?? null) === (request.agent?.pubkey ?? null)
               ? v
               : null;
@@ -265,7 +266,7 @@ export function PaymentApprovalModal({
     onResolved();
   }
 
-  // 받는 판매자 이름 — 결제 대상 URL 의 호스트. AI 가 정한 값이라 판정이 아니라 표시다(받는 주소는 아래 줄에 그대로).
+  // 받는 판매자 이름 — 결제 대상 URL 의 호스트. AI가 정한 값이라 판정이 아니라 표시다(받는 주소는 아래 줄에 그대로).
   let sellerHost = "";
   try {
     if (request.resource) sellerHost = new URL(request.resource).host;
@@ -301,7 +302,7 @@ export function PaymentApprovalModal({
           <span className="truncate">
             {client
               ? t(`${client} 가 결제를 요청했습니다`, `${client} is asking to pay`)
-              : t("AI 가 결제를 요청했습니다", "An AI is asking to pay")}
+              : t("AI가 결제를 요청했습니다", "An AI is asking to pay")}
           </span>
           <span className="num shrink-0 ml-3">{fmtCountdown(remaining)}</span>
         </div>
@@ -310,7 +311,7 @@ export function PaymentApprovalModal({
         <div className="mt-3.5 flex items-baseline gap-1.5 min-w-0">
           <span
             className={cn(
-              "balance num text-lg font-bold tracking-[-0.02em] leading-none break-all text-[var(--color-ink-900)] dark:text-[#E8E5DD]",
+              "balance num text-lg font-semibold leading-none break-all text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]",
             )}
           >
             {amountText}
@@ -318,11 +319,11 @@ export function PaymentApprovalModal({
           {/* 글자는 세 단계뿐(잔액 숫자만 예외) — 금액은 큰 단계 굵게, 단위는 한 단계 낮춰 금액이 주인공이 되게. */}
           <span className="text-md font-semibold text-[var(--color-ink-500)]">{request.token}</span>
         </div>
-        <p className="mt-1.5 text-md text-[var(--color-ink-700)] dark:text-[#B5AFA2] truncate">
+        <p className="mt-1.5 text-md text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] truncate">
           {sellerHost ? t(`${sellerHost} 에게`, `To ${sellerHost}`) : t("받는 곳에게", "To the recipient")}
           <span className="text-[var(--color-ink-500)]"> · </span>
           {/* 메인넷이면 실제 자금 — 빨강(멈춰·확인해). */}
-          <span className={cn(chain.testnet ? "text-[var(--color-ink-500)]" : "text-[var(--color-danger)] font-medium")}>
+          <span className={cn(chain.testnet ? "text-[var(--color-ink-500)]" : "text-[var(--color-danger)] font-semibold")}>
             {chain.name}
             {!chain.testnet && t(" · 실제 자금", " · real funds")}
           </span>
@@ -336,7 +337,7 @@ export function PaymentApprovalModal({
               <dd className="min-w-0">
                 {who.state === "registered" ? (
                   <>
-                    <span className="text-[var(--color-ink-900)] dark:text-[#E8E5DD]">{agentName(who.id)}</span>
+                    <span className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{agentName(who.id)}</span>
                     <span className="ml-2 font-mono text-sm text-[var(--color-ink-500)]">{t(`키 …${who.key_tail}`, `key …${who.key_tail}`)}</span>
                     {who.mandate && <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· AI 예산 안", "· within mandate")}</span>}
                   </>
@@ -355,14 +356,12 @@ export function PaymentApprovalModal({
           {isX402 && request.resource && (
             <>
               <dt className="text-[var(--color-ink-500)]">{t("결제 대상", "Paying for")}</dt>
-              <dd className="font-mono text-sm text-[var(--color-ink-900)] dark:text-[#E8E5DD] break-all">{request.resource}</dd>
+              <dd className="text-sm text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-all">{request.resource}</dd>
             </>
           )}
           <dt className="text-[var(--color-ink-500)]">{t("받는 주소", "Pays to")}</dt>
           <dd className="min-w-0">
-            <span className="font-mono text-sm text-[var(--color-ink-900)] dark:text-[#E8E5DD]" title={request.to}>
-              {shortenAddress(request.to)}
-            </span>
+            <Addr value={request.to} className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" />
             {/* 화이트리스트 여부 — 개발 14 부터 승인해도 저절로 들어가지 않아 «승인한 적 있음» 은 거짓이 된다. 목록 기준으로만 말한다. */}
             {trusted === true && (
               <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· 화이트리스트", "· on whitelist")}</span>
@@ -373,10 +372,10 @@ export function PaymentApprovalModal({
           </dd>
           {job && (
             <>
-              {/* 작업 이름표 — AI 가 붙인 이름이라 판단 근거가 아니라 묶음 표시다. */}
+              {/* 작업 이름표 — AI가 붙인 이름이라 판단 근거가 아니라 묶음 표시다. */}
               <dt className="text-[var(--color-ink-500)]">{t("프로젝트", "Project")}</dt>
               {/* 사람이 단 별명이 있으면 그것 + AI 이름표 — 예산은 이름표로 맞춘다. */}
-              <dd className="text-[var(--color-ink-900)] dark:text-[#E8E5DD] break-words">
+              <dd className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-words">
                 {jobNames.label(job)}
                 {jobNames.renamed(job) && <span className="block text-sm text-[var(--color-ink-500)]">{t(`AI 이름표 ${job}`, `AI label ${job}`)}</span>}
                 {!jobNames.renamed(job) && jobNames.collides(job) && (
@@ -388,14 +387,14 @@ export function PaymentApprovalModal({
             </>
           )}
           <dt className="text-[var(--color-ink-500)]">{t("메모", "Memo")}</dt>
-          <dd className={cn("break-words", reason ? "text-[var(--color-ink-900)] dark:text-[#E8E5DD]" : "text-[var(--color-ink-300)]")}>
-            {reason || t("AI 가 사유를 안 적었습니다", "No reason given")}
+          <dd className={cn("break-words", reason ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-ink-300)]")}>
+            {reason || t("AI가 사유를 안 적었습니다", "No reason given")}
           </dd>
           {/* 어느 계정에서 나가는지 — 계정이 둘 이상이거나 각인된 주소가 이 지갑 계정이 아닐 때만. */}
           {request.from && (multiAccount || !fromAccount) && (
             <>
               <dt className="text-[var(--color-ink-500)]">{t("계정", "Account")}</dt>
-              <dd className={fromAccount ? "text-[var(--color-ink-900)] dark:text-[#E8E5DD]" : "text-[var(--color-danger)]"}>
+              <dd className={fromAccount ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-danger)]"}>
                 {fromAccount
                   ? accountName(fromAccount)
                   : t(`알 수 없는 계정 ${shortenAddress(request.from)}`, `Unknown account ${shortenAddress(request.from)}`)}
@@ -406,7 +405,7 @@ export function PaymentApprovalModal({
           {room && (room.single || room.daily) && (
             <>
               <dt className="text-[var(--color-ink-500)]">{t("한도", "Limits")}</dt>
-              <dd className="num text-[var(--color-ink-900)] dark:text-[#E8E5DD]">
+              <dd className="num text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
                 {[
                   room.daily && t(`결제 뒤 오늘 ${room.left_after} USDC 남음`, `${room.left_after} USDC left today after this`),
                   room.single && t(`건당 ${room.single}`, `${room.single} per payment`),
@@ -513,7 +512,7 @@ export function PaymentApprovalModal({
                         : "shadow-[inset_0_0_0_1px_var(--color-ivory-400)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)]",
                     )}
                   >
-                    <b className="block text-md font-semibold text-[var(--color-ink-900)] dark:text-[#E8E5DD]">
+                    <b className="block text-md font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
                       {m === "once" ? t("이 결제만", "Just this one") : t("이 프로젝트 전체", "Whole project")}
                     </b>
                     <span
@@ -583,7 +582,7 @@ export function PaymentApprovalModal({
           />
         </div>
 
-        {error && <p className="mt-3 text-sm text-[var(--color-danger)] font-mono break-all">{error}</p>}
+        {error && <p className="mt-3 text-sm text-[var(--color-danger)] break-all">{error}</p>}
 
         <div className="mt-3.5 grid grid-cols-[1fr_2fr] gap-2">
           <button type="button" onClick={reject} disabled={busy} className={cn(secondaryBtn, "w-full h-12 text-md")}>

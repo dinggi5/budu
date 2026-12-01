@@ -305,3 +305,23 @@ fn shell_codex_home_is_read_between_marks() {
     assert_eq!(parse_shell_codex_home("zsh: command not found"), None);
     assert_eq!(parse_shell_codex_home("__BUDU_CODEX_HOME__/x"), None);
 }
+
+#[test]
+fn antigravity_config_merge() {
+    let mcp = std::path::Path::new("/Applications/Budu.app/Contents/MacOS/budu-mcp");
+    // 빈 파일 → mcpServers.budu 하나.
+    let v: serde_json::Value = serde_json::from_str(&antigravity_config_with_budu("", mcp).unwrap()).unwrap();
+    assert_eq!(v["mcpServers"]["budu"]["command"], mcp.to_string_lossy().as_ref());
+    assert_eq!(v["mcpServers"]["budu"]["env"]["BUDU_AGENT"], "antigravity");
+    // 다른 서버·최상위 키·옛 env 는 그대로.
+    let old = r#"{"x":1,"mcpServers":{"figma":{"serverUrl":"http://127.0.0.1:1"},"budu":{"command":"/old","env":{"K":"v"}}}}"#;
+    let v: serde_json::Value = serde_json::from_str(&antigravity_config_with_budu(old, mcp).unwrap()).unwrap();
+    assert_eq!(v["x"], 1);
+    assert_eq!(v["mcpServers"]["figma"]["serverUrl"], "http://127.0.0.1:1");
+    assert_eq!(v["mcpServers"]["budu"]["env"]["K"], "v");
+    assert_eq!(v["mcpServers"]["budu"]["env"]["BUDU_AGENT"], "antigravity");
+    // 깨진 JSON·이상한 모양은 덮어쓰지 않고 거절.
+    assert!(antigravity_config_with_budu("{not json", mcp).is_err());
+    assert!(antigravity_config_with_budu("[1,2]", mcp).is_err());
+    assert!(antigravity_config_with_budu(r#"{"mcpServers":[]}"#, mcp).is_err());
+}

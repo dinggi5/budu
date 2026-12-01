@@ -33,7 +33,7 @@ pub(crate) fn registry() -> a::Registry {
     budu_dir().map(|d| a::read_registry(&d)).unwrap_or_default()
 }
 
-/// 이 AI 의 에이전트 키를 준비한다 — 키 파일과 등록부가 맞으면 그대로, 아니면 새로 만든다. 돌려주는 값 = 공개키.
+/// 이 AI의 에이전트 키를 준비한다 — 키 파일과 등록부가 맞으면 그대로, 아니면 새로 만든다. 돌려주는 값 = 공개키.
 /// 등록(«연결»·«다시 등록»)이 부른다. 이미 있으면 바꾸지 않는다 — 다시 등록할 때마다 키가 바뀌면 위임장이 풀린다.
 pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
     if !a::agent_id_ok(id) {
@@ -64,7 +64,7 @@ pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
     Ok(pubkey)
 }
 
-/// 등록부 — 없으면 빈 것, **있는데 못 읽으면 오류**. 깨진 등록부를 빈 것으로 읽고 한 AI 만 적어 쓰면 다른 AI 의 등록이 지워진다.
+/// 등록부 — 없으면 빈 것, **있는데 못 읽으면 오류**. 깨진 등록부를 빈 것으로 읽고 한 AI만 적어 쓰면 다른 AI의 등록이 지워진다.
 fn read_registry_strict(dir: &std::path::Path) -> Result<a::Registry, String> {
     match std::fs::read_to_string(a::registry_path(dir)) {
         Ok(t) => serde_json::from_str(&t).map_err(|e| {
@@ -234,7 +234,7 @@ fn read_notes(chain_id: u64) -> Result<Vec<SignedNote>, String> {
 fn damaged_message(chain_id: u64) -> String {
     let path = mandates_path(chain_id).map(|p| p.display().to_string()).unwrap_or_default();
     tf!(
-        "AI 예산 파일에 깨진 줄이 있어 이 AI 의 결제를 막고 있습니다. 파일({path})에서 깨진 줄을 고치거나, 파일을 지우면 모든 AI 예산이 없어집니다(그 뒤 다시 주기)",
+        "AI 예산 파일에 깨진 줄이 있어 이 AI의 결제를 막고 있습니다. 파일({path})에서 깨진 줄을 고치거나, 파일을 지우면 모든 AI 예산이 없어집니다(그 뒤 다시 주기)",
         "The mandate file has a damaged line, so this AI's payments are blocked. Fix the damaged line in {path}, or delete the file to drop every AI's mandate (then give them again)"
     )
 }
@@ -316,12 +316,12 @@ fn today() -> u64 {
     now_secs() / 86_400
 }
 
-/// 결제가 위임장 안인가. 밖이면 Err(사람·AI 가 읽을 이유).
+/// 결제가 위임장 안인가. 밖이면 Err(사람·AI가 읽을 이유).
 /// `extra` = 아직 내역에 안 적힌, 이 결제 앞에 떼어 둔 몫(지금은 0 — 결제는 한 번에 한 건).
 pub(crate) fn check(c: &Current, to: &str, amount_units: u64) -> Result<(), String> {
     if c.stale {
         return Err(ts!(
-            "AI 예산이 이 AI 의 예전 키에 묶여 있습니다(다시 등록한 뒤 AI 예산을 다시 서명하지 않았습니다)",
+            "AI 예산이 이 AI의 예전 키에 묶여 있습니다(다시 등록한 뒤 AI 예산을 다시 서명하지 않았습니다)",
             "the mandate is bound to this AI's previous key (it was re-registered without re-signing the mandate)"
         )
         .into());
@@ -330,7 +330,7 @@ pub(crate) fn check(c: &Current, to: &str, amount_units: u64) -> Result<(), Stri
     check_at(&c.body, to, amount_units, now_secs(), usage)
 }
 
-/// 사용액을 못 센 이유 — AI 에게 가는 거절(«[AI 예산 밖] …» 뒤). 화면 문장은 AgentBoard 가 같은 뜻으로 쓴다.
+/// 사용액을 못 센 이유 — AI에게 가는 거절(«[AI 예산 밖] …» 뒤). 화면 문장은 AgentBoard 가 같은 뜻으로 쓴다.
 fn usage_reason(e: &crate::history::UsageError) -> String {
     match e {
         crate::history::UsageError::Unreadable => ts!(
@@ -386,10 +386,10 @@ pub(crate) fn notify_blocked(agent: &str, why: &str, amount: &str) {
     crate::notify::show_notification(&tf!("{agent} 결제를 막았습니다", "Blocked a payment from {agent}"), &body);
 }
 
-/// 위임장 밖 거절을 AI 에게 돌려줄 문장. 앞머리 표시로 «창으로 넘기지 말고 요청을 끝낼 거절» 임을 안다(`is_outside`).
+/// 위임장 밖 거절을 AI에게 돌려줄 문장. 앞머리 표시로 «창으로 넘기지 말고 요청을 끝낼 거절» 임을 안다(`is_outside`).
 pub(crate) fn outside_message(why: &str) -> String {
     tf!(
-        "[AI 예산 밖] 사용자가 이 AI 에게 준 AI 예산 밖의 결제라 승인 창 없이 거절했어요: {why}. 아무것도 결제하지 않았습니다 — 다시 시도하지 말고 사용자에게 알리세요(AI 예산은 부두 앱의 AI 연결 화면에서 바꿉니다).",
+        "[AI 예산 밖] 사용자가 이 AI에게 준 AI 예산 밖의 결제라 승인 창 없이 거절했어요: {why}. 아무것도 결제하지 않았습니다 — 다시 시도하지 말고 사용자에게 알리세요(AI 예산은 부두 앱의 AI 연결 화면에서 바꿉니다).",
         "[Outside mandate] This payment is outside the mandate the user gave this AI, so it was refused without a prompt: {why}. Nothing was paid — don't retry; tell the user (the mandate is changed in Budu's Connect an AI screen)."
     )
 }
@@ -472,7 +472,7 @@ pub(crate) async fn set_mandate(
     let password = Zeroizing::new(password);
     let reg = registry();
     let Some(agent_key) = reg.key_of(&agent).map(String::from) else {
-        return Err(ts!("먼저 이 AI 를 등록하십시오.", "Register this AI first.").into());
+        return Err(ts!("먼저 이 AI를 등록하십시오.", "Register this AI first.").into());
     };
     let to_units = |s: &str| -> Result<String, String> {
         let s = s.trim();
@@ -492,7 +492,7 @@ pub(crate) async fn set_mandate(
     write_mandate(&password, &agent, &agent_key, budget, daily, sellers, expires_days, false)
 }
 
-/// 위임장을 끝낸다(끝낸 판을 서명해 덧붙인다). 이 뒤로 이 AI 는 위임장 없이 지갑 한도만 받는다.
+/// 위임장을 끝낸다(끝낸 판을 서명해 덧붙인다). 이 뒤로 이 AI는 위임장 없이 지갑 한도만 받는다.
 #[tauri::command]
 pub(crate) async fn end_mandate(agent: String, password: String) -> Result<(), String> {
     let password = Zeroizing::new(password);
@@ -575,7 +575,7 @@ pub(crate) struct MandateView {
     expired: bool,
     /// 서명한 원문(내보내기·검증 페이지용).
     note: SignedNote,
-    /// 예전 키에 묶인 판 — 이 AI 의 결제를 모두 막는 중. 다시 서명해야 한다.
+    /// 예전 키에 묶인 판 — 이 AI의 결제를 모두 막는 중. 다시 서명해야 한다.
     stale: bool,
     /// 사용액을 셌다. false 면 내역을 못 읽어 막는 중.
     usage_ok: bool,
@@ -589,12 +589,12 @@ pub(crate) struct AgentView {
     /// 등록부에 키가 있다.
     registered: bool,
     key_tail: String,
-    /// 이 AI 의 사이드카가 지금 떠 있다(하트비트 15초 안).
+    /// 이 AI의 사이드카가 지금 떠 있다(하트비트 15초 안).
     alive: bool,
     /// 떠 있는 사이드카가 키를 읽었다(= 서명한 요청을 보낸다). 떠 있는데 false 면 다시 등록·재시작이 필요하다.
     alive_keyed: bool,
     mandate: Option<MandateView>,
-    /// 위임장 파일을 못 읽음 — 이 AI 의 결제를 막는 중(빈 값 = 문제 없음).
+    /// 위임장 파일을 못 읽음 — 이 AI의 결제를 막는 중(빈 값 = 문제 없음).
     mandate_error: String,
     recent: Vec<crate::policy::HistoryEntry>,
 }
@@ -655,7 +655,7 @@ fn view(id: &str, reg: &a::Registry, chain_id: u64, from: &str) -> AgentView {
     }
 }
 
-/// AI 연결 화면의 목록 — 부두가 등록을 대행하는 AI 마다 한 줄.
+/// AI 연결 화면의 목록 — 부두가 등록을 대행하는 AI마다 한 줄.
 #[tauri::command]
 pub(crate) fn get_agents() -> Vec<AgentView> {
     let reg = registry();

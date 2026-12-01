@@ -233,7 +233,7 @@ pub(crate) fn active_account() -> Result<Account, String> {
 /// 체인 접미(chain_file)에 계정 접미를 덧붙인다: 계정 0 은 **기존 이름 그대로**(무손실),
 /// 그 외는 `-a{n}`("history-a2.json", "history-8453-a2.json"). 한도 장부·신뢰 주소는 일부러
 /// 계정 공용이다 — 계정을 하나 더 만드는 것으로 일일 한도가 두 배가 되면 가드레일이 아니다.
-/// (이름 규칙은 budu-mcp 와 같은 함수 shared/policy.rs — 어긋나면 GUI 가 적은 내역을 AI 가 못 본다.)
+/// (이름 규칙은 budu-mcp 와 같은 함수 shared/policy.rs — 어긋나면 GUI 가 적은 내역을 AI가 못 본다.)
 pub(crate) fn account_file(stem: &str) -> String {
     account_file_name(&chain_file(stem), active_account_index())
 }

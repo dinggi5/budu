@@ -18,7 +18,7 @@ export type HelpSection = {
   body: React.ReactNode;
 };
 
-const em = "text-[var(--color-ink-700)] dark:text-[#E8E5DD]";
+const em = "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)]";
 
 export const HELP_SECTIONS: HelpSection[] = [
   {

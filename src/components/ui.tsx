@@ -12,7 +12,7 @@ export const shell = cn(
   "h-screen w-full overflow-y-auto flex flex-col items-center justify-between",
   "rounded-[var(--radius-window)]",
   "bg-[var(--color-ivory-100)] text-[var(--color-ink-900)]",
-  "dark:bg-[var(--color-night-900)] dark:text-[#E8E5DD]",
+  "dark:bg-[var(--color-night-900)] dark:text-[var(--color-night-ink)]",
   "px-6 py-8",
   // 큰 창: 보통 맥 창이라 모서리는 창이 둥글린다. 위는 신호등 자리(56px)를 비우고, 내용은
   // 팝오버 높이(640)만큼의 판을 창 한가운데에 둔다 — 가운데 맞춤(justify-center)이 아니라 **위아래 여백을
@@ -51,7 +51,7 @@ export function ScreenHeader({
   if (isWindow && railed) {
     return (
       <header className="w-full max-w-md win:max-w-none">
-        <h1 className="text-lg leading-tight font-bold tracking-[-0.01em] text-[var(--color-ink-900)] dark:text-[#E8E5DD]">{title}</h1>
+        <h1 className="text-lg leading-tight font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{title}</h1>
         {sub && <p className="mt-1.5 text-md leading-relaxed text-[var(--color-ink-500)]">{sub}</p>}
       </header>
     );
@@ -66,7 +66,7 @@ export function ScreenHeader({
         type="button"
         onClick={onClose}
         disabled={closeDisabled}
-        className="hover:text-[var(--color-ink-900)] dark:hover:text-[#E8E5DD] transition-colors disabled:opacity-40 disabled:pointer-events-none"
+        className="hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)] transition-colors disabled:opacity-40 disabled:pointer-events-none"
       >
         {closeLabel ?? t("닫기", "Close")}
       </button>
@@ -81,7 +81,7 @@ export const pageColumn = "w-full max-w-md win:max-w-none";
 export function LedgerHead({ title, tag }: { title: string; tag?: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
-      <h2 className="text-md font-semibold text-[var(--color-ink-900)] dark:text-[#E8E5DD]">{title}</h2>
+      <h2 className="text-md font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{title}</h2>
       {tag}
     </div>
   );
@@ -127,7 +127,7 @@ export const inputBase = cn(
   "w-full h-11 px-3.5 rounded-[var(--radius-card)]",
   "bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]",
   "border border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)]",
-  "text-[var(--color-ink-900)] dark:text-[#E8E5DD]",
+  "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]",
   "placeholder:text-[var(--color-ink-300)]",
   "outline-none transition-colors duration-[var(--duration-base)]",
   "focus:border-[var(--color-ok)]",
@@ -135,7 +135,7 @@ export const inputBase = cn(
 
 export const primaryBtn = cn(
   "w-full h-11 inline-flex items-center justify-center gap-2",
-  "text-md tracking-tight",
+  "text-md",
   "rounded-[var(--radius-card)]",
   "bg-[var(--color-ok)] text-white",
   "transition-all duration-[var(--duration-base)] ease-[cubic-bezier(0.4,0,0.2,1)]",
@@ -147,11 +147,11 @@ export const primaryBtn = cn(
 
 export const secondaryBtn = cn(
   "h-10 inline-flex items-center justify-center gap-2",
-  "text-md tracking-tight",
+  "text-md",
   "rounded-[var(--radius-card)]",
   "border border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)]",
   "bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]",
-  "text-[var(--color-ink-700)] dark:text-[#B5AFA2]",
+  "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]",
   "transition-all duration-[var(--duration-base)] ease-[cubic-bezier(0.4,0,0.2,1)]",
   "hover:not-disabled:bg-[var(--color-ivory-200)]",
   "disabled:opacity-50",
@@ -195,7 +195,7 @@ export function PwInput({
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
       placeholder={placeholder}
-      className={cn(inputBase, "text-md tracking-wide")}
+      className={cn(inputBase, "text-md")}
     />
   );
 }
@@ -236,8 +236,8 @@ export function HeaderIconButton({
       : tone === "warn"
         ? "text-[var(--color-danger)] hover:text-[var(--color-danger-active)] hover:bg-[var(--color-danger-tint)]"
         : cn(
-            "text-[var(--color-ink-500)] dark:text-[#B5AFA2]",
-            "hover:text-[var(--color-ink-900)] dark:hover:text-[#E8E5DD]",
+            "text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]",
+            "hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
             "hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)]",
           );
   return (
@@ -277,12 +277,12 @@ export function ActionButton({
       disabled={disabled}
       className={cn(
         "w-full h-11 px-4 inline-flex items-center justify-center gap-2",
-        "text-md tracking-tight",
+        "text-md",
         "rounded-[var(--radius-card)]",
         "border",
         active
           ? "border-[var(--color-ok)] bg-[var(--color-ivory-50)] text-[var(--color-ok)]"
-          : "border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)] bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-800)] text-[var(--color-ink-700)] dark:text-[#B5AFA2]",
+          : "border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)] bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-800)] text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]",
         "transition-all duration-[var(--duration-base)] ease-[cubic-bezier(0.4,0,0.2,1)]",
         "hover:not-disabled:bg-[var(--color-ivory-200)] hover:not-disabled:translate-y-[-1px]",
         "hover:not-disabled:shadow-[var(--shadow-soft)]",
@@ -316,7 +316,7 @@ export function FaucetButton({
         "rounded-[var(--radius-card)]",
         "border border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)]",
         "bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]",
-        "text-[var(--color-ink-700)] dark:text-[#B5AFA2]",
+        "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]",
         "transition-all duration-[var(--duration-base)] ease-[cubic-bezier(0.4,0,0.2,1)]",
         "hover:bg-[var(--color-ivory-200)] hover:translate-y-[-1px]",
         "hover:shadow-[var(--shadow-soft)]",
@@ -324,7 +324,7 @@ export function FaucetButton({
       )}
     >
       <span className="text-[var(--color-ink-300)]">{icon}</span>
-      <span className="text-md tracking-tight">{label}</span>
+      <span className="text-md">{label}</span>
       <span className="text-sm text-[var(--color-ink-300)]">{sub}</span>
     </button>
   );

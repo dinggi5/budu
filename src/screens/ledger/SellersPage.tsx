@@ -4,13 +4,13 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, PanelLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { useChain } from "@/lib/chain";
+import { explorerAddrUrl, useChain } from "@/lib/chain";
 import { shortenAddress } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
 import { dayLabel, fromUnits, money, sellersOf } from "@/lib/ledger";
 import type { HistoryEntry, JobView } from "@/lib/types";
-import { Eyebrow, IconButton, PageTitle, Tag, hairline, ink, muted, usePref, useWidth } from "@/components/win";
+import { Addr, Eyebrow, IconButton, PageTitle, Tag, hairline, ink, inkSoft, muted, usePref, useWidth } from "@/components/win";
 import { Empty, Library, LibraryItem, Loading, PartialNote, PaymentList } from "./parts";
 
 
@@ -117,11 +117,14 @@ export function SellersPage({
           <Eyebrow className="mb-1">{t("구매처", "Source")}</Eyebrow>
           <PageTitle
             title={s.host || shortenAddress(s.key)}
-            sub={t(
-              `${s.count}건, 나간 돈 ${fromUnits(s.paid)} USDC. 받는 주소 ${s.payTos.map(shortenAddress).join(", ")}`,
-              `${s.count} payments, ${fromUnits(s.paid)} USDC paid. Pays to ${s.payTos.map(shortenAddress).join(", ")}`,
-            )}
+            sub={t(`${s.count}건, 나간 돈 ${fromUnits(s.paid)} USDC`, `${s.count} payments, ${fromUnits(s.paid)} USDC paid`)}
           />
+          <div className={cn("mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm", muted)}>
+            <span>{t("받는 주소", "Pays to")}</span>
+            {s.payTos.map((a) => (
+              <Addr key={a} value={a} explorer={explorerAddrUrl(chain, a)} className={inkSoft} />
+            ))}
+          </div>
           {(okAddrs.length > 0 || s.payTos.length > 1) && (
             <div className="mt-3 flex flex-wrap gap-1.5">
               {jobHere && okAddrs.length > 0 && (
@@ -147,7 +150,7 @@ export function SellersPage({
           <ul>
             {s.paths.map((p) => (
               <li key={p.path} className={cn("grid grid-cols-[minmax(0,1fr)_auto_72px] gap-x-4 items-center py-2.5 border-b last:border-b-0 text-md", hairline)}>
-                <span className={cn("min-w-0 truncate font-mono", ink)} title={p.path}>
+                <span className={cn("min-w-0 truncate", ink)} title={p.path}>
                   {p.path}
                 </span>
                 <span className={cn("text-sm num", muted)}>

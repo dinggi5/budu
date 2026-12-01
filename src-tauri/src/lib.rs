@@ -289,6 +289,7 @@ pub fn run() {
             connect::connect_claude_desktop,
             connect::connect_claude_code,
             connect::connect_codex,
+            connect::connect_antigravity,
             send::send_funds,
             send::get_sends,
             send::check_sends,

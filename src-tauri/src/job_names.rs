@@ -1,7 +1,7 @@
 // 작업 표시 이름 — 사람이 작업 이름을 바꿀 수 있게.
 //
-// 작업 이름표(`job`)는 AI 가 결제마다 붙이는 **열쇠**다 — 예산 판정(job.rs)이 그 글자 그대로를 맞춰 본다. 그래서 이름을 바꾼다는 건
-// 열쇠를 고치는 게 아니라 **사람이 읽는 별명**을 따로 다는 것이다. 열쇠를 고치면 AI 가 다음 결제에 옛 이름표를 붙였을 때
+// 작업 이름표(`job`)는 AI가 결제마다 붙이는 **열쇠**다 — 예산 판정(job.rs)이 그 글자 그대로를 맞춰 본다. 그래서 이름을 바꾼다는 건
+// 열쇠를 고치는 게 아니라 **사람이 읽는 별명**을 따로 다는 것이다. 열쇠를 고치면 AI가 다음 결제에 옛 이름표를 붙였을 때
 // 예산 밖으로 떨어져 사람에게 간다(안전 쪽이지만 «이름만 바꿨는데 창이 뜬다» 는 거짓말이 된다).
 //
 // 파일: `~/.budu/job_names.<체인>.json` = { "<이름표>": "<별명>" }. 내역·신뢰 주소처럼 체인별(데브넷 연습 작업의 별명이 메인넷에 섞이지 않게).
@@ -67,7 +67,7 @@ pub(crate) fn get_job_names() -> BTreeMap<String, String> {
     read_checked().unwrap_or_default()
 }
 
-/// 작업 별명을 바꾼다. 빈 값 = 별명을 지우고 AI 가 붙인 이름표로 돌아간다.
+/// 작업 별명을 바꾼다. 빈 값 = 별명을 지우고 AI가 붙인 이름표로 돌아간다.
 #[tauri::command]
 pub(crate) fn rename_job(job: String, name: String) -> Result<BTreeMap<String, String>, String> {
     let _g = NAMES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
