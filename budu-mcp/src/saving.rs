@@ -3,6 +3,9 @@
 //   - 응답 캐시: 결제하고 끝까지 받은 글자 응답을 판매자가 `Cache-Control: max-age` 로 허락한 동안만 보관한다.
 //     그 사이 같은 URL(인자 없는 GET)을 다시 부르면 판매자에게 묻지도 않고 0원으로 돌려준다. 허락이 없으면
 //     (헤더 없음·no-store·no-cache) 보관하지 않는다 — 신선도는 데이터를 아는 판매자가 정한다.
+//     열쇠는 체인 · 지갑 계정 · URL. 같은 계정 안에서는 **다른 프로젝트·다른 AI 가 산 것도** 돌려준다(이미 이 지갑이 산
+//     데이터다). 그래서 프로젝트 영수증엔 처음 산 프로젝트의 결제만 남는다. 리다이렉트로 다른 주소가 판 내용은 보관하지 않는다.
+//     만료된 파일은 다음 보관 때 같이 지운다.
 //   - 절약 기록: 캐시가 답할 때마다 `savings[-체인].jsonl` 에 한 줄. GUI 가 «오늘 중복 n건 · x 절약» 으로 센다.
 //   - 판매자별 빈도 한도: 같은 판매자에게 1분에 `SELLER_PER_MIN` 건을 넘게 결제하려 하면 승인 창 전에 멈춘다
 //     (AI 가 같은 걸 되풀이 사는 고리를 끊는다). 돈의 상한은 여전히 GUI 의 한도·예산이 건다 — 이건 낭비 방지다.
@@ -30,11 +33,12 @@ const ATA_TTL: Duration = Duration::from_secs(10 * 60);
 // ── Cache-Control ─────────────────────────────────────────────────────────────────────────────
 
 /// `Cache-Control` 에서 보관해도 되는 초. 없거나 보관 금지면 None. `private` 는 이 지갑(한 사람의 캐시)엔 괜찮다.
+/// `no-cache="필드"` 꼴도 금지로 본다(닫힌 쪽).
 pub fn ttl_from_cache_control(v: Option<&str>) -> Option<u64> {
     let v = v?.to_ascii_lowercase();
     let mut max_age = None;
     for part in v.split(',').map(str::trim) {
-        if part == "no-store" || part == "no-cache" {
+        if part == "no-store" || part.starts_with("no-cache") {
             return None;
         }
         if let Some(n) = part.strip_prefix("max-age=") {
@@ -44,12 +48,33 @@ pub fn ttl_from_cache_control(v: Option<&str>) -> Option<u64> {
     max_age.filter(|&n| n > 0).map(|n| n.min(MAX_TTL_SECS))
 }
 
+/// 응답 헤더 전체에서 — `Cache-Control` 이 여러 줄이면 합쳐 읽고, 이미 묵은 시간(`Age`)을 뺀다.
+pub fn ttl_from_headers(h: &reqwest::header::HeaderMap) -> Option<u64> {
+    let lines: Vec<&str> = h
+        .get_all(reqwest::header::CACHE_CONTROL)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let ttl = ttl_from_cache_control(Some(&lines.join(",")))?;
+    let age = h
+        .get(reqwest::header::AGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    ttl.checked_sub(age).filter(|&n| n > 0)
+}
+
 // ── 응답 캐시 ─────────────────────────────────────────────────────────────────────────────────
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CachedResponse {
     pub v: u32,
     pub chain_id: u64,
+    /// 산 지갑 계정의 주소 — 다른 계정이 산 것은 돌려주지 않는다.
+    pub account: String,
     pub url: String,
     pub stored_at: u64,
     pub expires_at: u64,
@@ -74,16 +99,25 @@ impl CachedResponse {
     }
 }
 
+/// 캐시 열쇠 — 정규화한 URL(`reqwest::Url` 의 문자열)과 활성 계정 주소.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CacheKey {
+    pub url: String,
+    pub account: String,
+}
+
 fn cache_dir() -> Result<PathBuf, String> {
     Ok(crate::wallet::budu_dir()?.join("cache"))
 }
 
-/// 캐시 파일 이름 = sha256(체인 ‖ URL) — URL 을 파일 이름에 그대로 두지 않는다.
-fn cache_name(chain_id: u64, url: &str) -> String {
+/// 캐시 파일 이름 = sha256(체인 ‖ 계정 ‖ URL) — URL 을 파일 이름에 그대로 두지 않는다.
+fn cache_name(chain_id: u64, key: &CacheKey) -> String {
     use sha2::Digest as _;
     let mut h = sha2::Sha256::new();
     h.update(chain_id.to_le_bytes());
-    h.update(url.as_bytes());
+    h.update((key.account.len() as u64).to_le_bytes());
+    h.update(key.account.as_bytes());
+    h.update(key.url.as_bytes());
     let d = h.finalize();
     let hex: String = d.iter().map(|b| format!("{b:02x}")).collect();
     format!("{hex}.json")
@@ -100,11 +134,11 @@ pub fn storable(ok: bool, body: &FetchedBody) -> bool {
         && body.bytes <= MAX_CACHED_BYTES
 }
 
-pub fn lookup_in(dir: &Path, chain_id: u64, url: &str, now: u64) -> Option<CachedResponse> {
-    let path = dir.join(cache_name(chain_id, url));
+pub fn lookup_in(dir: &Path, chain_id: u64, key: &CacheKey, now: u64) -> Option<CachedResponse> {
+    let path = dir.join(cache_name(chain_id, key));
     let c: CachedResponse = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
-    // 이름이 겹친 다른 URL·체인이면 쓰지 않는다. 만료된 건 지운다.
-    if c.v != 1 || c.chain_id != chain_id || c.url != url {
+    // 이름이 겹친 다른 URL·체인·계정이면 쓰지 않는다. 만료된 건 지운다.
+    if c.v != 2 || c.chain_id != chain_id || c.url != key.url || c.account != key.account {
         return None;
     }
     if now >= c.expires_at {
@@ -116,21 +150,45 @@ pub fn lookup_in(dir: &Path, chain_id: u64, url: &str, now: u64) -> Option<Cache
 
 pub fn store_in(dir: &Path, c: &CachedResponse) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    prune_in(dir, c.stored_at);
     let bytes = serde_json::to_vec(c).map_err(|e| e.to_string())?;
-    crate::payment::write_atomic_pub(&dir.join(cache_name(c.chain_id, &c.url)), &bytes)
+    let key = CacheKey {
+        url: c.url.clone(),
+        account: c.account.clone(),
+    };
+    crate::payment::write_atomic_pub(&dir.join(cache_name(c.chain_id, &key)), &bytes)
 }
 
-pub fn lookup(chain_id: u64, url: &str) -> Option<CachedResponse> {
-    lookup_in(&cache_dir().ok()?, chain_id, url, crate::payment::now_secs())
+/// 만료됐거나 못 읽는 캐시 파일을 지운다 — 쿼리만 다른 URL 이 쌓여도 하루 넘게 남지 않게.
+pub fn prune_in(dir: &Path, now: u64) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let keep = std::fs::read(&p)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<CachedResponse>(&b).ok())
+            .is_some_and(|c| now < c.expires_at);
+        if !keep {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+}
+
+pub fn lookup(chain_id: u64, key: &CacheKey) -> Option<CachedResponse> {
+    lookup_in(&cache_dir().ok()?, chain_id, key, crate::payment::now_secs())
 }
 
 /// 결제한 응답을 보관한다. 실패해도 결제 결과엔 영향이 없다(다음에 다시 살 뿐).
-pub fn store(chain_id: u64, url: &str, ttl: u64, body: &FetchedBody, amount: &str, pay_to: &str) {
+pub fn store(chain_id: u64, key: &CacheKey, ttl: u64, body: &FetchedBody, amount: &str, pay_to: &str) {
     let now = crate::payment::now_secs();
     let c = CachedResponse {
-        v: 1,
+        v: 2,
         chain_id,
-        url: url.to_string(),
+        account: key.account.clone(),
+        url: key.url.clone(),
         stored_at: now,
         expires_at: now + ttl.min(MAX_TTL_SECS),
         content_type: body.content_type.clone(),
@@ -147,10 +205,27 @@ pub fn store(chain_id: u64, url: &str, ttl: u64, body: &FetchedBody, amount: &st
 
 // ── 절약 기록 ─────────────────────────────────────────────────────────────────────────────────
 
+/// 절약 기록이 이만큼 커지면 이틀 안의 줄만 남기고 다시 쓴다(화면은 «오늘» 만 센다).
+const SAVINGS_TRIM_BYTES: u64 = 256 * 1024;
+const SAVINGS_KEEP_SECS: u64 = 2 * 24 * 3600;
+
 pub fn append_saving_in(path: &Path, e: &SavingEntry) -> Result<(), String> {
     use std::io::Write as _;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > SAVINGS_TRIM_BYTES) {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            let since = e.ts.saturating_sub(SAVINGS_KEEP_SECS);
+            let mut kept = String::new();
+            for x in policy::read_savings_since(&text, since) {
+                if let Ok(l) = serde_json::to_string(&x) {
+                    kept.push_str(&l);
+                    kept.push('\n');
+                }
+            }
+            let _ = crate::payment::write_atomic_pub(path, kept.as_bytes());
+        }
     }
     let mut line = serde_json::to_string(e).map_err(|e| e.to_string())?;
     line.push('\n');
@@ -187,7 +262,8 @@ fn counts_as_paid(status: &str) -> bool {
 pub fn recent_to_seller(history: &[policy::HistoryEntry], pay_to: &str, now: u64) -> usize {
     history
         .iter()
-        .filter(|e| e.to == pay_to && e.ts + 60 > now && counts_as_paid(&e.status))
+        // `resource` 가 있는 줄 = x402 결제(«unknown» 은 직접 보내기에도 쓰는 상태라 섞이지 않게).
+        .filter(|e| e.to == pay_to && !e.resource.is_empty() && e.ts + 60 > now && counts_as_paid(&e.status))
         .count()
 }
 
@@ -241,12 +317,37 @@ mod tests {
         assert_eq!(ttl_from_cache_control(Some("max-age=0")), None);
         assert_eq!(ttl_from_cache_control(Some("max-age=abc")), None);
         assert_eq!(ttl_from_cache_control(Some("max-age=999999")), Some(MAX_TTL_SECS));
+        assert_eq!(ttl_from_cache_control(Some(r#"max-age=60, no-cache="set-cookie""#)), None);
+    }
+
+    #[test]
+    fn headers_join_lines_and_subtract_age() {
+        use reqwest::header::{HeaderMap, HeaderValue, AGE, CACHE_CONTROL};
+        let mut h = HeaderMap::new();
+        h.append(CACHE_CONTROL, HeaderValue::from_static("max-age=3600"));
+        assert_eq!(ttl_from_headers(&h), Some(3600));
+        h.insert(AGE, HeaderValue::from_static("600"));
+        assert_eq!(ttl_from_headers(&h), Some(3000));
+        h.insert(AGE, HeaderValue::from_static("4000"));
+        assert_eq!(ttl_from_headers(&h), None, "이미 묵음");
+        h.remove(AGE);
+        h.append(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        assert_eq!(ttl_from_headers(&h), None, "두 번째 줄의 no-store");
+        assert_eq!(ttl_from_headers(&HeaderMap::new()), None);
+    }
+
+    fn key(url: &str, account: &str) -> CacheKey {
+        CacheKey {
+            url: url.into(),
+            account: account.into(),
+        }
     }
 
     fn sample(url: &str, expires_at: u64) -> CachedResponse {
         CachedResponse {
-            v: 1,
+            v: 2,
             chain_id: 103,
+            account: "ACC".into(),
             url: url.into(),
             stored_at: 100,
             expires_at,
@@ -264,11 +365,17 @@ mod tests {
         let d = tmp("cache");
         let c = sample("http://localhost:4021/wave", 200);
         store_in(&d, &c).unwrap();
-        assert_eq!(lookup_in(&d, 103, "http://localhost:4021/wave", 150), Some(c.clone()));
-        assert_eq!(lookup_in(&d, 101, "http://localhost:4021/wave", 150), None, "다른 체인");
-        assert_eq!(lookup_in(&d, 103, "http://localhost:4021/tide", 150), None, "다른 URL");
-        assert_eq!(lookup_in(&d, 103, "http://localhost:4021/wave", 200), None, "만료");
-        assert!(!d.join(cache_name(103, &c.url)).exists(), "만료된 건 지운다");
+        let k = key("http://localhost:4021/wave", "ACC");
+        assert_eq!(lookup_in(&d, 103, &k, 150), Some(c.clone()));
+        assert_eq!(lookup_in(&d, 101, &k, 150), None, "다른 체인");
+        assert_eq!(lookup_in(&d, 103, &key("http://localhost:4021/tide", "ACC"), 150), None, "다른 URL");
+        assert_eq!(lookup_in(&d, 103, &key("http://localhost:4021/wave", "OTHER"), 150), None, "다른 계정");
+        assert_eq!(lookup_in(&d, 103, &k, 200), None, "만료");
+        assert!(!d.join(cache_name(103, &k)).exists(), "만료된 건 지운다");
+        // 다른 URL 의 만료 파일은 다음 보관 때 지운다.
+        store_in(&d, &sample("http://x/1", 50)).unwrap();
+        store_in(&d, &sample("http://x/2", 300)).unwrap();
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "만료된 x/1 은 지워졌다");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -292,6 +399,18 @@ mod tests {
         append_saving_in(&p, &e).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
         assert_eq!(policy::read_savings_since(&text, 0).len(), 2);
+        // 커지면 이틀 안의 줄만 남긴다.
+        let old = SavingEntry { ts: 1, url: "x".repeat(1000), amount: "0.01".into(), ..SavingEntry::default() };
+        let mut big = String::new();
+        for _ in 0..300 {
+            big.push_str(&serde_json::to_string(&old).unwrap());
+            big.push('\n');
+        }
+        std::fs::write(&p, big).unwrap();
+        let now = SavingEntry { ts: SAVINGS_KEEP_SECS + 10, ..e };
+        append_saving_in(&p, &now).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert_eq!(policy::read_savings_since(&text, 0).len(), 1);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -301,6 +420,7 @@ mod tests {
             to: to.into(),
             ts,
             status: st.into(),
+            resource: "http://seller/x".into(),
             ..policy::HistoryEntry::default()
         };
         let h = vec![
@@ -309,6 +429,8 @@ mod tests {
             e("S", 1000, "blocked"),
             e("T", 1000, "settled"),
             e("S", 900, "settled"),
+            // 직접 보내기의 «unknown» 은 x402 횟수가 아니다.
+            policy::HistoryEntry { resource: String::new(), ..e("S", 1000, "unknown") },
         ];
         assert_eq!(recent_to_seller(&h, "S", 1010), 2);
     }

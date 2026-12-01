@@ -195,7 +195,7 @@ async fn paid_retry_repeats_method_headers_and_body() {
         mandate: None,
         job: String::new(),
         units: "7000".into(),
-        cache_url: None,
+        cache_key: None,
     })
     .await
     .unwrap();
@@ -242,7 +242,7 @@ async fn paid_retry_does_not_follow_redirects() {
         mandate: None,
         job: String::new(),
         units: "7000".into(),
-        cache_url: None,
+        cache_key: None,
     })
     .await
     .unwrap();
@@ -287,7 +287,7 @@ async fn paid_response_cut_short_is_not_plain_success() {
         mandate: None,
         job: String::new(),
         units: "7000".into(),
-        cache_url: None,
+        cache_key: None,
     })
     .await
     .unwrap();

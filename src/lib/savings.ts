@@ -27,7 +27,8 @@ export function sumSaved(list: SavingEntry[]): bigint {
   return list.reduce((s, e) => s + (units(e.amount) ?? 0n), 0n);
 }
 
-/** 오늘 캐시가 막은 중복 결제 — 몇 건, 얼마. 5초마다·창이 보일 때 다시 읽는다. */
+/** 오늘 캐시가 막은 중복 결제 — 몇 건, 얼마. 창이 보이는 동안 5초마다·다시 보일 때 읽는다.
+ *  절약은 지갑 전체(이 체인의 모든 AI·프로젝트) 기준이고, 같은 URL 을 다시 부를 때마다 한 건씩 오른다. */
 export function useSavingsToday(): { count: number; saved: bigint } {
   const [list, setList] = useState<SavingEntry[]>([]);
   const reload = () => {
@@ -37,7 +38,9 @@ export function useSavingsToday(): { count: number; saved: bigint } {
   };
   useEffect(() => {
     reload();
-    const id = window.setInterval(reload, 5000);
+    const id = window.setInterval(() => {
+      if (!document.hidden) reload();
+    }, 5000);
     return () => window.clearInterval(id);
   }, []);
   useSync(reload);
