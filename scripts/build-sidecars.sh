@@ -94,7 +94,7 @@ for t in "${TARGETS[@]}"; do
   info "빌드 $t"
   # 호스트와 같은 타깃이면 --target 을 안 붙인다. 붙이면 cargo 가 target/<트리플>/ 아래에
   # 의존성 트리를 **한 벌 더** 만든다(alloy·aws-lc 까지 다시 컴파일 = 수 GB).
-  # 개발 34 에서 실제로 이것 때문에 디스크가 찼다.
+  # 예전에 실제로 이것 때문에 디스크가 찼다.
   TARGET_ARGS=()
   REL_DIR="budu-mcp/target/release"
   if [[ "$t" != "$(rustc -vV | awk '/^host:/{print $2}')" ]]; then

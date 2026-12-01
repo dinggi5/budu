@@ -115,7 +115,7 @@ fn upgrade_v2_to_v3_preserves_contents() {
     assert!(upgraded_wallet(&v3, phrase, "pw").is_none());
 }
 
-/// 🔴 개발 70: 업그레이드가 KDF 를 도는 사이 계정이 추가·전환됐으면 그 최신 목록을 싣고,
+/// 🔴 업그레이드가 KDF 를 도는 사이 계정이 추가·전환됐으면 그 최신 목록을 싣고,
 /// 그새 다른 지갑을 가져왔거나 이미 업그레이드됐으면 쓰지 않는다.
 #[test]
 fn upgrade_carries_latest_metadata_or_skips() {
@@ -564,7 +564,7 @@ fn wallet_enc_rewrite_failures() {
     assert_eq!(decrypt_wallet(&read_encrypted().unwrap(), "pw").unwrap().as_str(), HARDHAT);
 }
 
-/// 🔴 개발 80 — 새 지갑은 있는 wallet.enc 를 덮지 않는다. 「없나 보고 쓰기」 사이에 다른 앱이 먼저 만든 경우도
+/// 🔴 새 지갑은 있는 wallet.enc 를 덮지 않는다. 「없나 보고 쓰기」 사이에 다른 앱이 먼저 만든 경우도
 /// (`create_encrypted` 를 바로 불러) 막힌다. 새로 만들 때 동기화만 실패하면 성공으로 친다.
 #[test]
 fn new_wallet_never_overwrites_wallet_enc() {
@@ -582,7 +582,7 @@ fn new_wallet_never_overwrites_wallet_enc() {
     assert!(decrypt_wallet(&read_encrypted().unwrap(), "pw").is_ok());
 }
 
-/// 🔴 개발 79 — 평문 wallet.json 은 유일한 사본일 수 있다. 암호화본이 **디스크까지** 내려가고 다시 풀린 뒤에만 지운다.
+/// 🔴 평문 wallet.json 은 유일한 사본일 수 있다. 암호화본이 **디스크까지** 내려가고 다시 풀린 뒤에만 지운다.
 #[test]
 fn migrate_keeps_plaintext_unless_encrypted_copy_is_durable() {
     let legacy = format!(
@@ -616,7 +616,7 @@ fn ciphertext_is_randomized() {
     assert_ne!(a.salt, b.salt);
 }
 
-/// 🔴 개발 78: 파일에 적힌 KDF 비용이 터무니없으면 할당하지 않고 거절한다.
+/// 🔴 파일에 적힌 KDF 비용이 터무니없으면 할당하지 않고 거절한다.
 #[test]
 fn absurd_kdf_cost_is_refused_before_allocating() {
     assert!(derive_key("pw", &[0u8; 16], u32::MAX, 3, 1).is_err());

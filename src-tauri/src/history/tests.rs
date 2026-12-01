@@ -144,7 +144,7 @@ fn forget_recent_drops_only_that_id() {
     forget_recent(&b.id);
 }
 
-/// 🔴 개발 70: 200건을 넘친 기록은 지워지지 않고 보관 파일로 간다 — 본 파일은 최신 cap 건, 나머지는 보관 파일에
+/// 🔴 200건을 넘친 기록은 지워지지 않고 보관 파일로 간다 — 본 파일은 최신 cap 건, 나머지는 보관 파일에
 /// 오래된 순으로, 둘을 이어 읽으면 빠짐없이 최신순.
 #[test]
 fn overflow_moves_to_archive_without_loss() {
@@ -235,7 +235,7 @@ fn multi_evict_crash_does_not_duplicate() {
     }
 }
 
-/// 🔴 개발 72: 보관 파일 끝부분만 읽었으면, 그 가장 오래된 기록이 10분 창 밖이어야 「창을 다 봤다」.
+/// 🔴 보관 파일 끝부분만 읽었으면, 그 가장 오래된 기록이 10분 창 밖이어야 「창을 다 봤다」.
 #[test]
 fn archive_tail_must_cover_window() {
     let at = |ts: u64| HistoryEntry {
@@ -253,7 +253,7 @@ fn archive_tail_must_cover_window() {
     assert!(archive_covers_window(&[at(now - 601), at(now - 5)], false, now, 600));
 }
 
-/// 🔴 개발 72: 보관 파일은 「없음」과 「있는데 못 읽음」을 가른다.
+/// 🔴 보관 파일은 「없음」과 「있는데 못 읽음」을 가른다.
 #[test]
 fn archive_tail_checked_separates_missing_from_unreadable() {
     let dir = std::env::temp_dir().join(format!("budu-archive-{}-{}", std::process::id(), now_secs()));
@@ -276,7 +276,7 @@ fn archive_tail_checked_separates_missing_from_unreadable() {
     let (v, whole) = archive_tail_checked(&small).unwrap();
     assert_eq!(v.len(), 1);
     assert!(whole);
-    // 🔴 개발 73: 깨진 줄이 하나라도 있으면 못 읽음 — 관대한 쪽(`archive_tail`)만 건너뛴다.
+    // 🔴 깨진 줄이 하나라도 있으면 못 읽음 — 관대한 쪽(`archive_tail`)만 건너뛴다.
     let line = serde_json::to_string(&one).unwrap();
     let broken = dir.join("broken.jsonl");
     fs::write(&broken, format!("{line}\n{{\"ts\":2,\"sta\n{line}\n")).unwrap();
@@ -337,7 +337,7 @@ fn late_settlement_after_chain_check_keeps_delivery_facts() {
     assert!(!list[0].delivered && list[0].undelivered);
 }
 
-/// 🔴 개발 71: 같은 결제를 10분 안에 두 번 — 나간(또는 나갔을 수 있는) 기록만, 같은 토큰·받는 곳(정확히 — base58)·금액(숫자로)만.
+/// 🔴 같은 결제를 10분 안에 두 번 — 나간(또는 나갔을 수 있는) 기록만, 같은 토큰·받는 곳(정확히 — base58)·금액(숫자로)만.
 #[test]
 fn same_payment_within_window() {
     let parse = |a: &str| crate::limits::parse_usdc_nonneg(a, 6).ok();
@@ -418,7 +418,7 @@ fn same_payment_within_window() {
         Some(600)
     );
     assert_eq!(hit(&[rec(now - 5, "sent", "0xabc", "0.02")], "0.01"), None);
-    // 🔴 개발 73: 기록 금액이 깨졌으면 같은 것으로 본다(모르면 사람에게).
+    // 🔴 기록 금액이 깨졌으면 같은 것으로 본다(모르면 사람에게).
     assert_eq!(hit(&[rec(now - 5, "sent", "0xabc", "abc")], "0.01"), Some(5));
     assert_eq!(hit(&[rec(now - 5, "sent", "0xabd", "0.01")], "0.01"), None);
     let mut eth = rec(now - 5, "sent", "0xabc", "0.01");
@@ -437,7 +437,7 @@ fn same_payment_within_window() {
     );
 }
 
-/// 🔴 개발 71: 모든 필드가 같은 기록(같은 초·금액·사유)이 연달아 밀려나도, 고유 id 가
+/// 🔴 모든 필드가 같은 기록(같은 초·금액·사유)이 연달아 밀려나도, 고유 id 가
 /// 달라 보관 파일의 끝과 「겹쳤다」고 보지 않는다 — 진짜 기록을 건너뛰지 않는다.
 #[test]
 fn identical_records_with_ids_are_not_skipped() {
@@ -461,7 +461,7 @@ fn identical_records_with_ids_are_not_skipped() {
     let _ = fs::remove_dir_all(old.parent().unwrap());
 }
 
-/// 🔴 개발 71: 주인이 다른 기록은 안 보인다(본 파일·보관 파일 둘 다). 주인이 비어 있는
+/// 🔴 주인이 다른 기록은 안 보인다(본 파일·보관 파일 둘 다). 주인이 비어 있는
 /// 옛 기록은 보인다(누구 것인지 모른다 — 예전과 같다). 🔴 대소문자는 **가린다**(base58).
 #[test]
 fn other_owners_records_are_hidden() {
@@ -485,8 +485,8 @@ fn other_owners_records_are_hidden() {
     let _ = fs::remove_dir_all(hot.parent().unwrap());
 }
 
-/// 🔴 개발 70: 깨진 본 파일을 빈 목록으로 읽고 덮어쓰지 않는다 — 옆으로 치우고 새로 시작.
-/// 🔴 개발 73: 깨진 내역을 10분 안에 치웠으면 중복 검사는 증명 못 한다 — 치운 파일에 방금 결제가 있었을 수 있다.
+/// 🔴 깨진 본 파일을 빈 목록으로 읽고 덮어쓰지 않는다 — 옆으로 치우고 새로 시작.
+/// 🔴 깨진 내역을 10분 안에 치웠으면 중복 검사는 증명 못 한다 — 치운 파일에 방금 결제가 있었을 수 있다.
 #[test]
 fn recently_set_aside_history_needs_a_human() {
     let hot = temp_hot("aside");
@@ -517,7 +517,7 @@ fn broken_history_is_set_aside_not_overwritten() {
     let _ = fs::remove_dir_all(hot.parent().unwrap());
 }
 
-/// 🔴 개발 70: 정산이 오기 전에 「signed」 가 보관 파일로 밀려났어도 정산이 반영된다.
+/// 🔴 정산이 오기 전에 「signed」 가 보관 파일로 밀려났어도 정산이 반영된다.
 #[test]
 fn settlement_reaches_archived_signed_entry() {
     let hot = temp_hot("settle-archive");

@@ -328,7 +328,7 @@ pub(crate) fn write_json<T: Serialize>(path: PathBuf, value: &T) -> Result<(), S
 mod tests {
     use super::*;
 
-    /// 🔴 개발 73: 잠금을 쥔 동안 두 번째는 Busy, 첫째가 놓으면(프로세스 끝) 잡힌다.
+    /// 🔴 잠금을 쥔 동안 두 번째는 Busy, 첫째가 놓으면(프로세스 끝) 잡힌다.
     #[test]
     fn second_app_lock_is_busy_until_the_first_lets_go() {
         let dir = std::env::temp_dir().join(format!("budu-applock-{}", std::process::id()));

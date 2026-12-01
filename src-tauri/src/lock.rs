@@ -96,7 +96,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    // 🔴 개발 71: 그 자리에 디렉터리가 있으면 읽기는 「잠금」, 해제(쓰기)는 그걸 치우고 된다.
+    // 🔴 그 자리에 디렉터리가 있으면 읽기는 「잠금」, 해제(쓰기)는 그걸 치우고 된다.
     #[test]
     fn directory_in_place_can_be_unlocked() {
         let dir = std::env::temp_dir().join(format!("budu-lockdir-{}", std::process::id()));

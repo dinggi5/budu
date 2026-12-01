@@ -1,6 +1,6 @@
 use super::*;
 
-// 개발 75 — 바꾼 칸만 얹고, 안 바꾼 칸은 다른 창이 저장한 값을 지킨다.
+// 바꾼 칸만 얹고, 안 바꾼 칸은 다른 창이 저장한 값을 지킨다.
 #[test]
 fn edit_merge_keeps_untouched_fields() {
     // 다른 창이 자율 결제를 껐다.
@@ -14,7 +14,7 @@ fn edit_merge_keeps_untouched_fields() {
     assert!(merge_edit(&cur, &form, &["nope".into()], cur.chain_id).is_ok());
 }
 
-// 개발 75 — 네트워크를 안 바꿨는데 그 사이 체인이 바뀌었으면 거절, 바꿨으면 그 선택을 따른다.
+// 네트워크를 안 바꿨는데 그 사이 체인이 바뀌었으면 거절, 바꿨으면 그 선택을 따른다.
 #[test]
 fn edit_merge_rejects_chain_drift() {
     let cur = Settings::default();
@@ -43,7 +43,7 @@ fn default_settings_values() {
     assert_eq!(s.chain_id, policy::NEW_INSTALL_CHAIN_ID); // 신규 기본 = 메인넷(개발 14)
 }
 
-// 🔴 개발 71: 다른 필드 하나가 깨져 통째로 못 읽는 파일에서도 사용자가 정한 한도는 살아남는다
+// 🔴 다른 필드 하나가 깨져 통째로 못 읽는 파일에서도 사용자가 정한 한도는 살아남는다
 // (기본 20 으로 올라가 더 나가지 않게). 자율 한도는 살리지 않는다 — 보수 기본이 「꺼짐」이다.
 // JSON 자체가 깨졌으면 보수 기본값 그대로.
 #[test]
@@ -59,7 +59,7 @@ fn broken_field_keeps_user_limits() {
         ("0.5", "1")
     );
     assert_eq!(s.auto_approve_usdc, "0");
-    // 🔴 개발 73: 한도 칸을 못 살리면 「모름」 — 보수 기본 20 으로 올라가지 않는다.
+    // 🔴 한도 칸을 못 살리면 「모름」 — 보수 기본 20 으로 올라가지 않는다.
     let junk = settings_for_read(&SettingsFile::Text("{ 깨짐".into()), true);
     assert_eq!(junk.daily_usdc, crate::limits::LIMIT_UNKNOWN);
     for broken in [
@@ -91,7 +91,7 @@ fn read_fallbacks_split_new_vs_corrupt() {
         settings_for_read(&SettingsFile::Missing, false).chain_id,
         policy::NEW_INSTALL_CHAIN_ID
     );
-    // 🔴 파일 없음 + 지갑 있음 = 개발 31 이전 설치(저장을 눌러야만 settings.json 이
+    // 🔴 파일 없음 + 지갑 있음 = 옛 설치(저장을 눌러야만 settings.json 이
     // 생겼다) → 테스트넷 보수. 여기가 메인넷이면 기존 지갑이 조용히 실돈 체인으로
     // 옮겨진다.
     let legacy = settings_for_read(&SettingsFile::Missing, true);
@@ -120,7 +120,7 @@ fn read_fallbacks_split_new_vs_corrupt() {
 
 // 🔴 프론트가 그리는 체인(read_settings → chain_id)과 돈이 나가는 체인(chain.rs → policy::chain_id_for)
 // 이 **같은 파일에 같은 답**을 내야 한다 (실물 하네스에서 발견). 다른 필드 하나만 깨진
-// 파일에서 둘이 갈리면 화면은 「연습용」인데 송금은 메인넷으로 나간다. 개발 56 부터 둘이 같은 함수라
+// 파일에서 둘이 갈리면 화면은 「연습용」인데 송금은 메인넷으로 나간다. 이제 둘이 같은 함수라
 // 구조적으로 못 갈리지만, 누가 Settings 파싱값을 다시 정본으로 삼으면 여기서 잡힌다.
 #[test]
 fn read_chain_matches_backend_selection() {
@@ -129,7 +129,7 @@ fn read_chain_matches_backend_selection() {
         "",
         r#"{"chain_id":101}"#, // 한도 필드 전부 없음(필수) → Settings 파싱 실패
         r#"{"single_usdc":5,"chain_id":101}"#, // 타입 틀림
-        r#"{"daily_usdc":"20","single_eth":"0.01","daily_eth":"0.05","chain_id":101}"#, // 개발 51 하네스
+        r#"{"daily_usdc":"20","single_eth":"0.01","daily_eth":"0.05","chain_id":101}"#, // 실물 하네스
         r#"{"single_usdc":"7","daily_usdc":"30","single_eth":"0.1","daily_eth":"0.5"}"#, // chain_id 없음(옛 파일)
         r#"{"single_usdc":"7","daily_usdc":"30","single_eth":"0.1","daily_eth":"0.5","chain_id":1}"#, // 미지원 id
     ];
@@ -168,7 +168,7 @@ fn read_chain_matches_backend_selection() {
 }
 
 // 🔴 화면이 그리는 RPC(read_settings → rpc_url)와 잔액·송금이 붙는 RPC(effective_rpc →
-// policy::rpc_url_for)가 **같은 파일에 같은 답**을 내야 한다. 개발 51 하네스·개발 56 대체
+// policy::rpc_url_for)가 **같은 파일에 같은 답**을 내야 한다. 실물 하네스·대체
 // 한도 필드가 깨진 파일에서 GUI 는 공식 RPC 로 접고 MCP 는 커스텀 RPC 를 봤다. 이제 셋이
 // 같은 함수라 못 갈리지만, 누가 Settings 파싱값을 다시 정본으로 삼으면 여기서 잡힌다.
 #[test]
@@ -178,7 +178,7 @@ fn read_rpc_matches_backend_selection() {
         "",
         r#"{"rpc_url":"https://x.invalid"}"#, // 한도 필드 전부 없음 → Settings 파싱 실패
         r#"{"single_usdc":5,"rpc_url":"https://x.invalid"}"#, // 타입 틀림
-        r#"{"daily_usdc":"20","single_eth":"0.01","daily_eth":"0.05","chain_id":101,"rpc_url":"http://127.0.0.1:8545"}"#, // 개발 51 하네스
+        r#"{"daily_usdc":"20","single_eth":"0.01","daily_eth":"0.05","chain_id":101,"rpc_url":"http://127.0.0.1:8545"}"#, // 실물 하네스
         r#"{"single_usdc":"7","daily_usdc":"30","single_eth":"0.1","daily_eth":"0.5"}"#, // rpc_url 없음(옛 파일)
         r#"{"single_usdc":"7","daily_usdc":"30","single_eth":"0.1","daily_eth":"0.5","rpc_url":" https://y.invalid "}"#, // 정상 + 공백
         r#"{"chain_id":103,"chain_id":101,"rpc_url":"https://x.invalid"}"#, // 키 중복
@@ -189,7 +189,7 @@ fn read_rpc_matches_backend_selection() {
         let front = settings_for_read(&file, true).rpc_url;
         assert_eq!(front, backend, "갈렸다: {text}");
     }
-    // 개발 51 의 그 파일 — Settings 로는 못 읽지만 지정 RPC 와 체인은 살아 있어야 한다.
+    // 예전의 그 파일 — Settings 로는 못 읽지만 지정 RPC 와 체인은 살아 있어야 한다.
     let f = settings_for_read(
         &SettingsFile::Text(
             r#"{"daily_usdc":"20","single_eth":"0.01","daily_eth":"0.05","chain_id":101,"rpc_url":"http://127.0.0.1:8545"}"#.into(),
@@ -226,14 +226,14 @@ fn old_settings_without_auto_fields_loads() {
     assert!(!s.notify_hide_amount); // 금액 숨기기는 기본 꺼짐
     assert!(s.auto_trusted_only); // 신뢰 주소 가드도 기본 켜짐 (안전 쪽 디폴트)
     assert_eq!(s.chain_id, policy::FALLBACK_CHAIN_ID); // 옛 파일엔 chain_id 없음 → 테스트넷
-                                                   // 개발 31 필드도 옛 파일에서 안전하게 온다. autostart 기본은 **None**(false 아님) —
+                                                   // 나중에 생긴 필드도 옛 파일에서 안전하게 온다. autostart 기본은 **None**(false 아님) —
                                                    // false 면 자동 시작을 켜 둔 기존 사용자가 "끔을 원했다"로 기록돼 복구 대상에서 빠진다.
     assert_eq!(s.autostart, None);
 }
 
 // 🔴 해석 안 되는 설정 파일 위에 기본값을 쓰면 안 된다.
 //
-// read_settings 는 어떤 실패든 기본값으로 삼키는데, 개발 31 부터 autostart::reconcile 이
+// read_settings 는 어떤 실패든 기본값으로 삼키는데, 이제 autostart::reconcile 이
 // **시작할 때마다** 읽고-쓰기를 한다. 그 경로가 read_settings 를 쓰면, 파일이 한 번 깨진
 // 순간 사용자의 한도·커스텀 RPC·chain_id 가 통째로 기본값으로 덮인다 —
 // 메인넷(101)을 쓰던 사람이 아무 말 없이 데브넷으로 돌아간다.
@@ -273,7 +273,7 @@ fn corrupt_settings_are_never_overwritten() {
     assert!(settings_for_update(&text("{ 이건 JSON 이 아니다"), true).is_none());
     assert!(settings_for_update(&text(r#"{"single_usdc": 5}"#), true).is_none()); // 문자열이어야 함
     assert!(settings_for_update(&text(""), true).is_none());
-    // 필수 필드(serde default 없음) 하나만 빠져도 통째로 못 읽는다 — 개발 51 하네스에서
+    // 필수 필드(serde default 없음) 하나만 빠져도 통째로 못 읽는다 — 실물 하네스에서
     // 손으로 쓴 파일이 이렇게 접혀 커스텀 RPC 가 무시됐다. 이 경우가 화면 알림의 대상이다.
     assert!(settings_for_update(
         &text(r#"{"daily_usdc":"20","single_eth":"0.01","daily_eth":"0.05","chain_id":101,"rpc_url":"https://example.invalid"}"#),

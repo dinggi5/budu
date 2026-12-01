@@ -1,7 +1,7 @@
 use super::*;
 use super::watchdog::*;
 
-/// 🔴 개발 73: 못 읽는 요청 파일은 늙었을 때만 치운다 — 읽히는 것·새것은 그대로.
+/// 🔴 못 읽는 요청 파일은 늙었을 때만 치운다 — 읽히는 것·새것은 그대로.
 #[test]
 fn stale_unreadable_request_is_set_aside() {
     let dir = std::env::temp_dir().join(format!("budu-req-aside-{}", std::process::id()));
@@ -35,7 +35,7 @@ fn tick_in(now: u64, front_alive: bool, live: bool) -> TickIn {
     }
 }
 
-/// 🔴 개발 71: 감시 한 차례를 시간 순으로 밟는다 — 프론트가 깨어 있으면 아무것도 안 하고,
+/// 🔴 감시 한 차례를 시간 순으로 밟는다 — 프론트가 깨어 있으면 아무것도 안 하고,
 /// 잠든 채 요청이 오면 곧바로 한 번·그 뒤 15초마다 깨우고, 세 번 깨워도 안 돌아오면 마지막 깨움 15초 뒤에야
 /// 「죽었다」로 본다. 요청이 사라지면 고정을 한 번 풀고 그 뒤론 가만히 있다.
 #[test]
@@ -127,7 +127,7 @@ fn remind_keeps_pin_and_wake_backoff() {
     assert!(watch_tick(&mut st, tick_in(525, false, true)).wake);
 }
 
-/// 🔴 개발 64 — 하트비트가 **실제 처리할 수 있는 방식 전부**를 적어야 한다. MCP 는 이 목록에
+/// 🔴 하트비트가 **실제 처리할 수 있는 방식 전부**를 적어야 한다. MCP 는 이 목록에
 /// 없는 방식이면 요청을 아예 안 쓴다 → 여기서 빠뜨리면 새 결제 방식이 조용히 죽고, 반대로
 /// 여기에만 적고 `approve_payment` 의 팔을 안 만들면 MCP 가 보낸 요청이 거절된다.
 /// 두 곳이 같이 움직이는지 사람이 기억하는 대신 이 검사가 문다.
@@ -222,7 +222,7 @@ fn written_result() -> Option<PaymentResult> {
         .map(|s| serde_json::from_str(&s).unwrap())
 }
 
-/// 🔴 개발 80 — 결과 파일만 못 쓴 승인 뒤 남은 요청에 무엇을 덮어도 되나. 기록 없음·실패·넘김만 덮는다.
+/// 🔴 결과 파일만 못 쓴 승인 뒤 남은 요청에 무엇을 덮어도 되나. 기록 없음·실패·넘김만 덮는다.
 /// 끝난 결제(done·unknown)는 그 결과를 돌려주고, 나가는 중(sending)이나 못 읽는 기록은 `Err` — 아무것도 쓰지 말라.
 #[test]
 fn settled_attempt_result_reads_the_record() {
