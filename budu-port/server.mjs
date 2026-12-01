@@ -169,11 +169,19 @@ app.get("/stats", (_req, res) => {
   res.json({ since: started, sold, prices: PRICES });
 });
 // 결제 미들웨어보다 앞 — 정산까지 끝나 200 으로 나간 응답만 센다(402·502 는 안 센다).
+// 결제 미들웨어는 경로를 대소문자·끝 `/` 없이 맞추므로 셀 때도 그렇게 맞춘다.
+// 200 이 아닌 응답(정산 실패 402 등)엔 핸들러가 단 신선도를 지우고 no-store — 실패 응답을 보관하게 하지 않는다.
 app.use((req, res, next) => {
-  if (req.method === "GET" && req.path in sold) {
+  const path = req.path.toLowerCase().replace(/\/+$/, "");
+  if (req.method === "GET" && path in sold) {
     res.on("finish", () => {
-      if (res.statusCode === 200) sold[req.path] += 1;
+      if (res.statusCode === 200) sold[path] += 1;
     });
+    const writeHead = res.writeHead;
+    res.writeHead = function (code, ...rest) {
+      if ((typeof code === "number" ? code : res.statusCode) !== 200) res.setHeader("Cache-Control", "no-store");
+      return writeHead.call(this, code, ...rest);
+    };
   }
   next();
 });

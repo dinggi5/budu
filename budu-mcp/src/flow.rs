@@ -325,9 +325,17 @@ pub async fn run_x402(
 ) -> Result<X402Outcome, String> {
     let url = url.trim().to_string();
     // 0) 같은 URL 을 이미 샀고 판매자가 허락한 신선도 안이면 묻지 않고 0원으로 돌려준다(saving.rs 머리).
-    // 인자 없는 GET 만 — method·헤더·본문이 있으면 같은 요청인지 URL 만으론 모른다.
-    let cache_url = (request.is_plain_get()).then(|| url.clone());
-    if let (Some(key), false) = (&cache_url, fresh) {
+    // 인자 없는 GET 만 — method·헤더·본문이 있으면 같은 요청인지 URL 만으론 모른다. 열쇠는 정규화한 URL + 활성 계정
+    // (다른 지갑 계정이 산 것은 돌려주지 않는다). 계정을 못 읽으면 캐시를 쓰지 않는다.
+    let cache_key = request
+        .is_plain_get()
+        .then(|| {
+            let u = reqwest::Url::parse(&url).ok()?.to_string();
+            let account = crate::wallet::active_account().ok()?.address;
+            Some(crate::saving::CacheKey { url: u, account })
+        })
+        .flatten();
+    if let (Some(key), false) = (&cache_key, fresh) {
         let chain_id = active_chain().chain_id;
         if let Some(c) = crate::saving::lookup(chain_id, key) {
             crate::saving::record_saving(chain_id, &c, job.unwrap_or_default());
@@ -607,7 +615,7 @@ pub async fn run_x402(
         mandate,
         job: crate::policy::clip_job(job.unwrap_or_default()),
         units: req.terms.amount.clone(),
-        cache_url,
+        cache_key,
     })
     .await
 }
@@ -690,8 +698,8 @@ struct Delivery<'a> {
     job: String,
     /// 결제 금액 base unit(영수증용).
     units: String,
-    /// 응답을 보관할 열쇠(처음 부른 URL) — 인자 없는 GET 일 때만.
-    cache_url: Option<String>,
+    /// 응답을 보관할 열쇠(처음 부른 URL + 계정) — 인자 없는 GET 일 때만.
+    cache_key: Option<crate::saving::CacheKey>,
 }
 
 /// 위임장을 판매자에게 실어 보내는 헤더 — base64(JSON). 판매자는 무시해도 되고, 원하면 «사람이 서명한 범위 안의
@@ -767,7 +775,7 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         mandate,
         job,
         units,
-        cache_url,
+        cache_key,
     } = d;
     // 결제 헤더(서명된 인가)는 리다이렉트를 따라가지 않는 클라이언트로 최종 URL 에만 보낸다.
     let pay_client = http_client_no_redirect_for(PAID_SIGNED_TIMEOUT)?;
@@ -818,12 +826,7 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         .map(String::from)
         .unwrap_or_default();
     // 판매자가 허락한 보관 시간 — 본문을 읽기 전에 헤더에서.
-    let cache_ttl = crate::saving::ttl_from_cache_control(
-        paid_resp
-            .headers()
-            .get(reqwest::header::CACHE_CONTROL)
-            .and_then(|v| v.to_str().ok()),
-    );
+    let cache_ttl = crate::saving::ttl_from_headers(paid_resp.headers());
     let body = fetch::read_response(paid_resp).await;
 
     // 정산 tx 해시를 뽑아 GUI 내역에 반영되도록 기록(우리 서명으로 "signed" 항목과 매칭).
@@ -887,8 +890,9 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
     // 예전엔 HTTP 2xx 만 보고 `payment:"confirmed"` 로 말했고, 같은 응답을 GUI 내역은 「정산 실패」로 적었다. 서명은 서버 손에
     // 있으니 나중에 정산될 수도 있다 → `ok=false` 로 두면 `payment_state` 가 「모름」으로 말한다.
     let ok = http_ok && !x402::settlement_says_failed(&settlement);
-    if let (Some(key), Some(ttl)) = (&cache_url, cache_ttl) {
-        if crate::saving::storable(ok, &body) {
+    // 리다이렉트를 따라 다른 주소가 판 내용이면 보관하지 않는다 — 처음 부른 주소의 이름으로 남의 데이터를 내지 않게.
+    if let (Some(key), Some(ttl)) = (&cache_key, cache_ttl) {
+        if key.url == url && crate::saving::storable(ok, &body) {
             crate::saving::store(chain_id, key, ttl, &body, &amount, &pay_to);
         }
     }
