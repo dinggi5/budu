@@ -38,7 +38,7 @@ struct WalletServer {
 //     { "type": "integer", "nullable": true, "default": null }
 // 인데 `nullable` 은 JSON Schema 2020-12 에 없는 키라 모르는 클라이언트는 그냥 무시한다.
 // 그러면 「정수인데 기본값이 null」 이라는 **스스로 모순된 스키마**만 남고, 엄격한 클라이언트는
-// 그 필드를 필수처럼 다룬다 — 개발 61 실측(Claude Code): `agent_id` 를 빼고 `request_payment` 를
+// 그 필드를 필수처럼 다룬다 — 실측(Claude Code): `agent_id` 를 빼고 `request_payment` 를
 // 부르면 `expected "nonoptional", received undefined` 로 **호출 자체가 튕겼다**. 에이전트 번호를
 // 모르는 평범한 결제(대다수)가 첫 시도에 실패한다는 뜻이다.
 //
@@ -345,7 +345,7 @@ mod tests {
     use super::{HistoryArgs, X402Args};
     use rmcp::handler::server::common::schema_for_type;
 
-    /// 선택 인자가 「스스로 모순된 스키마」로 나가지 않는지 — 개발 61 의 회귀 검사.
+    /// 선택 인자가 「스스로 모순된 스키마」로 나가지 않는지 — 회귀 검사.
     ///
     /// 🔴 **rmcp 의 생성기를 그대로 부른다**(`schema_for_type`). 우리가 schemars 를 직접 돌려
     /// 흉내 내면 rmcp 가 변환(`AddNullable`)을 바꿔도 이 검사는 초록으로 남는다 — 정작 클라이언트가
@@ -383,7 +383,7 @@ mod tests {
             assert!(
                 !p.get("default").is_some_and(serde_json::Value::is_null),
                 "{tool}.{field}: default 가 null 이다 — 타입엔 null 이 없는데 기본값이 null 이면 \
-                 엄격한 클라이언트가 이 필드를 필수로 다룬다(개발 61)"
+                 엄격한 클라이언트가 이 필드를 필수로 다룬다"
             );
             assert!(
                 p.get("nullable").is_none(),

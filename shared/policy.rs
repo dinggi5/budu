@@ -3,7 +3,7 @@
 //
 // 크레이트가 아니다. 두 크레이트의 lib.rs 가 `#[path = "../../shared/policy.rs"] mod policy;` 로
 // 이 파일을 제 모듈로 끌어들인다 → Cargo 의존성·워크스페이스 변화 0(「공유 크레이트를 만들지
-// 않는다 — Tauri 빌드 위험 0」 정책은 그대로), 그러나 정본은 하나다. 개발 52·54 에 생긴 「같은 파일을
+// 않는다 — Tauri 빌드 위험 0」 정책은 그대로), 그러나 정본은 하나다. 그 뒤 생긴 「같은 파일을
 // 두 곳(세 곳)에서 다르게 읽는」 뿌리를 여기서 뽑는다:
 //   - settings.json → 어느 체인인가 (chain.rs 의 단독 읽기 vs settings.rs 의 Settings 파싱, + MCP 사본)
 //   - settings.json → 사용자 지정 RPC (app 은 Settings 전체 파싱, MCP 는 rpc_url 단독 읽기)
@@ -87,8 +87,8 @@ pub fn wallet_exists_in(dir: &Path) -> bool {
 
 // ── settings.json → 체인 ────────────────────────────────────────────────────────────────────
 
-/// settings.json 을 읽은 결과의 세 갈래. 「없음」과 「있는데 못 읽음」이 다른 답을 내므로(개발 39 —
-/// 신규 기본이 메인넷이 된 순간부터) 읽기 실패를 한 덩이로 뭉치면 안 된다.
+/// settings.json 을 읽은 결과의 세 갈래. 「없음」과 「있는데 못 읽음」이 다른 답을 내므로
+/// (신규 기본이 메인넷이 된 순간부터) 읽기 실패를 한 덩이로 뭉치면 안 된다.
 #[derive(Debug, PartialEq)]
 pub enum SettingsFile {
     /// 파일이 없다.
@@ -504,7 +504,7 @@ pub fn read_sent_history(hot: &Path, want: usize, owner: &str) -> Vec<HistoryEnt
 /// URL 을 그대로 실어 나르므로 — 특히 MCP/CLI 결과·거래내역은 AI 채팅으로 나가 키가 LLM 에 샐 수 있다.
 /// **설정을 다시 읽지 않고 문자열에 보이는 URL 자체를 가린다** → 설정 변경·host 대소문자 정규화·
 /// ws/wss 등에 흔들리지 않는다. URL 외 문자는 그대로 둔다.
-/// 개발 57 까지 두 크레이트에 같은 코드가 두 벌 있었다 — 한쪽만 고치면 다른 쪽으로 키가 샌다.
+/// 예전엔 두 크레이트에 같은 코드가 두 벌 있었다 — 한쪽만 고치면 다른 쪽으로 키가 샌다.
 pub fn redact_urls(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut cursor = 0;
@@ -639,7 +639,7 @@ pub fn remove_request_if_mine(path: &Path, id: &str) -> bool {
 
 // ── 결제 시도 기록 `~/.budu/approvals/` ─────────────────────────────────────────────
 //
-// 🔴 **「결과 불명」을 프로세스 밖에 남기는 자리.** 개발 65 까지 GUI 의 「승인 진행 중」은 메모리
+// 🔴 **「결과 불명」을 프로세스 밖에 남기는 자리.** 예전엔 GUI 의 「승인 진행 중」은 메모리
 // (`APPROVALS_IN_FLIGHT`)에만 있었다. 그래서 MCP 가 승인 대기 5분을 채우면 — 사람이 막 비번을 넣어
 // GUI 가 **전송 중**이어도 — 요청을 거두고 「사용자가 응답하지 않았어요」라고 답했다. 돈은 나가고,
 // GUI 의 결과는 요청이 사라졌다고 버려지고, AI 는 재시도한다 = 이중 결제.
@@ -815,7 +815,7 @@ mod tests {
         assert!(!json.contains("job") && !json.contains("valid_until") && !json.contains("undelivered"));
     }
 
-    /// 🔴 개발 71: 내 것만 지우고, 남의 요청은 제자리에 그대로 둔다(내용·이름 모두).
+    /// 🔴 내 것만 지우고, 남의 요청은 제자리에 그대로 둔다(내용·이름 모두).
     #[test]
     fn remove_request_if_mine_leaves_others_alone() {
         let dir = std::env::temp_dir().join(format!("budu-req-{}", std::process::id()));
@@ -975,7 +975,7 @@ mod tests {
         assert_eq!(rpc_url_in(""), "");
         // 타입 틀림 → 못 읽음 → 공식.
         assert_eq!(rpc_url_in(r#"{"rpc_url":7}"#), "");
-        // 개발 51 하네스의 그 파일 — single_usdc 가 빠져 Settings 파싱은 실패하지만 RPC 는 살아 있다.
+        // 실물 하네스의 그 파일 — single_usdc 가 빠져 Settings 파싱은 실패하지만 RPC 는 살아 있다.
         assert_eq!(
             rpc_url_in(
                 r#"{"daily_usdc":"20","single_eth":"0.01","daily_eth":"0.05","chain_id":101,"rpc_url":"http://127.0.0.1:8545"}"#
@@ -1243,7 +1243,7 @@ mod tests {
     }
 
     // id 가 경로를 벗어나지 못한다.
-    /// 🔴 개발 73: 결제 시도 기록은 「없음」과 「있는데 깨짐」을 가른다.
+    /// 🔴 결제 시도 기록은 「없음」과 「있는데 깨짐」을 가른다.
     #[test]
     fn read_attempt_separates_missing_from_broken() {
         let d = std::env::temp_dir().join(format!("budu-attempt-{}-{:?}", std::process::id(), std::thread::current().id()));

@@ -330,7 +330,7 @@ export function FaucetButton({
   );
 }
 
-/** 공용 on/off 스위치 — 설정의 ToggleRow·업데이트 블록, 환영 투어의 연결 단계가 같은 스위치를 쓴다(개발 39 정리 전엔
+/** 공용 on/off 스위치 — 설정의 ToggleRow·업데이트 블록, 환영 투어의 연결 단계가 같은 스위치를 쓴다(정리 전엔
  *  같은 마크업이 두 벌 복사돼 있었다). 접근성 라벨은 행 제목을 그대로 받는다. */
 export function Switch({
   checked,

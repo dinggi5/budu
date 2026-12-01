@@ -194,7 +194,7 @@ impl Settings {
     /// 아래 두 경우는 이걸 받는다 —
     /// ① 설정 파일이 **있는데 못 읽는** 경우(깨짐·권한): 표시·동작용 폴백. 저장은
     ///    read_settings_for_update 가 막는다.
-    /// ② 설정 파일은 없는데 **지갑 파일이 있는** 경우(개발 31 이전 설치는 저장 버튼을
+    /// ② 설정 파일은 없는데 **지갑 파일이 있는** 경우(옛 설치는 저장 버튼을
     ///    눌러야만 settings.json 이 생겼다): 테스트넷 시절 사용자다 — 이 경우는
     ///    reconcile 이 이 값을 저장해 테스트넷을 명시적으로 못박는다.
     /// 한도 둘을 「모름」으로 — 결제 쪽 `limits::parse_limit_*` 가 이 값을 보면 막는다.
@@ -276,8 +276,8 @@ pub(crate) fn read_settings() -> Settings {
 /// 🔴 **체인만은 어느 갈래든 `policy::chain_id_for` 가 정한다** — chain.rs 의 `selected_chain_id`
 /// (돈이 나가는 쪽)가 같은 파일을 읽는 바로 그 함수다. 정상 파일이면 Settings 가 읽은 값과 같고
 /// (같은 필드를 같은 규칙으로 읽는다), 다른 필드 하나가 깨져 Settings 로는 못 읽는 파일이면 chain_id
-/// 만은 그대로 살린다. 개발 52 실물 하네스에서 두 판정이 갈려 **화면은 「연습용 Base Sepolia」인데
-/// 송금은 메인넷 실돈**이었던 것을 그때는 클로저로 이어 붙였고, 개발 56 에 판정 자체를 하나로 합쳤다
+/// 만은 그대로 살린다. 실물 하네스에서 두 판정이 갈려 **화면은 「연습용 Base Sepolia」인데
+/// 송금은 메인넷 실돈**이었던 것을 그때는 클로저로 이어 붙였고, 그 뒤 판정 자체를 하나로 합쳤다
 /// — 갈릴 길이 코드에 없다.
 fn settings_for_read(file: &SettingsFile, wallet_exists: bool) -> Settings {
     let mut s = match file {
@@ -346,7 +346,7 @@ fn salvage_limits(text: &str) -> Settings {
 /// 그대로 데이터 유실이 된다: 해석 못 한 파일 위에 기본값을 쓰면 사용자의 한도·커스텀 RPC·
 /// chain_id 가 한 번에 사라진다(메인넷 사용자가 조용히 테스트넷으로 돌아간다).
 ///
-/// 개발 31 이전에는 settings.json 을 쓰는 곳이 `set_settings`(사용자가 저장 버튼을 누를 때)
+/// 예전에는 settings.json 을 쓰는 곳이 `set_settings`(사용자가 저장 버튼을 누를 때)
 /// 하나뿐이라 이 문제가 없었다. autostart::reconcile 이 **시작할 때마다** 읽고 쓰게 되면서
 /// 생긴 위험이라, 저장 경로는 이쪽을 쓴다.
 pub(crate) fn read_settings_for_update() -> Option<Settings> {
@@ -433,8 +433,8 @@ pub(crate) fn get_settings() -> Settings {
 }
 
 /// 설정 파일이 **있는데 못 읽고 있는가**. `read_settings` 는 그때 한도·옵션을 보수적
-/// 기본값으로 조용히 접는다 — 사용자가 고른 값이 아니므로 화면에 알려야 한다(개발 51 하네스에서
-/// 필드 하나 빠진 파일로 발견). 체인과 RPC 는 그 폴백을 타지 않는다(개발 56·57: `policy::chain_id_for`·
+/// 기본값으로 조용히 접는다 — 사용자가 고른 값이 아니므로 화면에 알려야 한다(실물 하네스에서
+/// 필드 하나 빠진 파일로 발견). 체인과 RPC 는 그 폴백을 타지 않는다(`policy::chain_id_for`·
 /// `rpc_url_for` 가 그 두 필드만 따로 읽어 화면·송금·MCP 가 같은 값을 본다) — 그래서 배너 문구는
 /// 「체인·RPC 는 화면에 보이는 대로」 다. 동작은 안 바꾼다 — 알림만. 판정은
 /// `read_settings_for_update` 와 같다: 파일 없음은 정상(false), 깨짐·권한·홈 못 정함이 true.

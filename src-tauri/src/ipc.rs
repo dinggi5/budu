@@ -310,7 +310,7 @@ fn owns_pending(pending_id: Option<&str>, result_id: &str) -> bool {
 }
 
 /// 지금 **승인 처리가 진행 중인** 결제 수. 0 이 아니면 서명·전송이 체인으로 나가는 중일 수 있다.
-/// 개발 63 부터 `begin_approval` 이 겹침을 거절하므로 실제 값은 0 아니면 1 이다 — 카운터로 둔 건
+/// 이제 `begin_approval` 이 겹침을 거절하므로 실제 값은 0 아니면 1 이다 — 카운터로 둔 건
 /// 가드가 `?` 로 빠져나가도 Drop 이 정확히 하나만 되돌리게 하는 모양이 그대로 맞기 때문이다.
 static APPROVALS_IN_FLIGHT: AtomicU64 = AtomicU64::new(0);
 
@@ -438,7 +438,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
 /// 겹침 거절 문구.
 fn in_flight_message() -> String {
     // 🔴 이 거절은 예전엔 **앱이 살아 있는 동안 안 풀릴 수도** 있었다(전송에 시간 상한이 없었다).
-    // 개발 66 부터 전송은 상한이 있고 넘기면 「불명」으로 끝나므로 곧 풀린다 — 그래도 문구는 남긴다.
+    // 이제 전송은 상한이 있고 넘기면 「불명」으로 끝나므로 곧 풀린다 — 그래도 문구는 남긴다.
     ts!(
         "결제를 아직 처리하는 중입니다. 끝난 뒤 다시 시도하십시오. 한참 이대로면 앱을 다시 시작해 주십시오.",
         "A payment is still being processed. Try again once it finishes — and if it stays this way, restart the app."
