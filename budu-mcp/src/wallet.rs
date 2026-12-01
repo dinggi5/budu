@@ -67,8 +67,8 @@ fn settings_path() -> Result<PathBuf, String> {
 
 /// 잔액·내역 조회·x402 제출이 붙는 RPC. 판정은 `policy::rpc_url_for` + `policy::pick_rpc` — GUI
 /// `effective_rpc` 와 **같은 함수**로 같은 settings.json 을 읽으므로 두 프로세스의 RPC 가 어긋날 길이
-/// 없다(개발 57. 그 전엔 GUI 가 Settings 전체를 파싱해 한도 필드 하나 깨진 파일에서 공식 RPC 로 접는
-/// 동안 여기는 rpc_url 만 읽어 커스텀 RPC 를 썼다 — 개발 51 하네스 실측). 지정한 게 없으면 활성 체인의
+/// 없다(그 전엔 GUI 가 Settings 전체를 파싱해 한도 필드 하나 깨진 파일에서 공식 RPC 로 접는
+/// 동안 여기는 rpc_url 만 읽어 커스텀 RPC 를 썼다 — 실물 하네스 실측). 지정한 게 없으면 활성 체인의
 /// 공식 RPC. 단, 환경변수로 체인을 갈아탄 경우엔 그 rpc_url 이 딴 체인 것이므로 쓰지 않는다(pick_rpc 주석).
 pub fn effective_rpc() -> String {
     let file = settings_path()
@@ -279,7 +279,7 @@ pub use crate::policy::HistoryEntry;
 /// detail 은 출력 시점에 redact — 이번 패치 이전(또는 다른 빌드)이 기록한 비redact 에러에
 /// RPC URL·키가 들어 있어도 get_history(→AI)로 다시 새지 않게 한다.
 ///
-/// `limit` = 돌려줄 줄 수. 보낸 기록은 본 파일(최신 200건) 다음에 **보관 파일**까지 읽는다(개발 70 — 예전엔
+/// `limit` = 돌려줄 줄 수. 보낸 기록은 본 파일(최신 200건) 다음에 **보관 파일**까지 읽는다(예전엔
 /// 200건을 넘친 기록이 지워져서 여기서도 200건이 끝이었다). 보관 파일은 본 파일이 모자랄 때만 연다.
 ///
 /// 주인이 다른 기록(지갑 파일을 지우고 다른 시드를 가져온 뒤 남은 옛 기록)은 뺀다. 주소를 못 읽으면

@@ -58,7 +58,7 @@ function AppView() {
     void initLang();
   }, []);
 
-  // ⌘W = 창 닫기(= 숨기기). 개발 58 — 실물에서 이 키가 아무 일도 안 하는 걸 발견했다.
+  // ⌘W = 창 닫기(= 숨기기). 실물에서 이 키가 아무 일도 안 하는 걸 발견했다.
   // macOS 는 ⌘W 를 앱 메뉴의 「닫기」로 보내는데 팝오버는 테두리가 없어(decorations: false)
   // AppKit 이 그 항목을 비활성화한다 → 러스트의 CloseRequested 핸들러까지 오지 않는다.
   // 그래서 웹뷰에서 직접 받아 `hide_main_window` 로 보낸다(큰 창 = appwin::hide_by_user, 팝오버 = tray::hide).

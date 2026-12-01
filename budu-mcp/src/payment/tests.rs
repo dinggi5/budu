@@ -125,7 +125,7 @@ fn claim_request_is_single_flight() {
     // 처리 후(파일 제거) 다시 획득 가능.
     let _ = fs::remove_file(&path);
     assert!(claim_request_file(&path, b"third").is_ok());
-    // 🔴 개발 73: 임시 파일이 남지 않는다(성공·거절 모두) — 자리엔 완성된 파일 하나뿐.
+    // 🔴 임시 파일이 남지 않는다(성공·거절 모두) — 자리엔 완성된 파일 하나뿐.
     assert!(claim_request_file(&path, b"fourth").is_err());
     let left: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
     assert_eq!(left.len(), 1, "{left:?}");
@@ -207,7 +207,7 @@ fn drop_while_waiting_cancels_but_normal_return_does_not() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-// ── 개발 66: 시간 초과 뒤의 결말 ─────────────────────────────────────────────────────────
+// ── 시간 초과 뒤의 결말 ─────────────────────────────────────────────────────────
 
 fn tmp_dir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("budu-mcp-late-{tag}-{}", std::process::id()));
@@ -333,7 +333,7 @@ async fn still_sending_after_the_late_wait_is_unknown() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 🔴 개발 73: 시도 기록이 깨져 있으면 「아무것도 안 나감」이 아니라 불명 — 깨진 게 sending·done 이었을 수 있다.
+/// 🔴 시도 기록이 깨져 있으면 「아무것도 안 나감」이 아니라 불명 — 깨진 게 sending·done 이었을 수 있다.
 #[tokio::test]
 async fn broken_attempt_after_timeout_is_unknown() {
     let dir = tmp_dir("broken-attempt");

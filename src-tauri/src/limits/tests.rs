@@ -94,7 +94,7 @@ fn reservation_commit_failures_leave_old_ledger() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-// 🔴 개발 71: 체인 확인 환불은 기록 하나당 한 번 — 같은 열쇠는 두 번째에 아무것도 안 한다. 다른 날·빈 열쇠도.
+// 🔴 체인 확인 환불은 기록 하나당 한 번 — 같은 열쇠는 두 번째에 아무것도 안 한다. 다른 날·빈 열쇠도.
 #[test]
 fn refund_once_per_record() {
     let mut s = Spend {
@@ -116,7 +116,7 @@ fn refund_once_per_record() {
     assert!(!serde_json::to_string(&fresh).unwrap().contains("refunded"));
 }
 
-// 🔴 개발 71: 오늘 고친 장부를 못 읽으면 예약을 거부하고, 어제 이전 파일이면 새 날로 간다.
+// 🔴 오늘 고친 장부를 못 읽으면 예약을 거부하고, 어제 이전 파일이면 새 날로 간다.
 #[test]
 fn unreadable_ledger_blocks_only_today() {
     let today = 20_000;
@@ -147,7 +147,7 @@ fn unreadable_ledger_blocks_only_today() {
     );
 }
 
-// 🔴 개발 72: JSON 모양은 맞는데 금액 칸이 숫자가 아니면 「못 읽음」 — 0 부터 한도를 재면 안 된다.
+// 🔴 JSON 모양은 맞는데 금액 칸이 숫자가 아니면 「못 읽음」 — 0 부터 한도를 재면 안 된다.
 #[test]
 fn ledger_with_bad_amount_blocks() {
     let today = 20_000;
@@ -219,7 +219,7 @@ fn enforce_caps_zero_means_unlimited() {
 }
 
 // 단일·일일 모두 안쪽이면 통과.
-/// 🔴 개발 73: 자릿수를 넘는 소수는 잘리지 않고 거부 — 잘리면 양수 한도가 0(무제한)이 된다.
+/// 🔴 자릿수를 넘는 소수는 잘리지 않고 거부 — 잘리면 양수 한도가 0(무제한)이 된다.
 #[test]
 fn excess_decimals_rejected_not_truncated() {
     assert!(parse_usdc_nonneg("0.0000001", 6).is_err());

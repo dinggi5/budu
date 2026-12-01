@@ -1,6 +1,6 @@
 use super::*;
 
-/// 🔴 개발 78: 결제는 https 또는 이 컴퓨터 안의 http 만.
+/// 🔴 결제는 https 또는 이 컴퓨터 안의 http 만.
 #[test]
 fn payment_only_over_https_or_loopback() {
     let ok = |u: &str| payment_url_ok(&reqwest::Url::parse(u).unwrap());
@@ -159,7 +159,7 @@ fn seller_settlement_link_only_for_clean_success() {
     assert_eq!(seller_settlement_link(true, "!!", p), none);
 }
 
-/// 🔴 개발 77 — **결제 재요청은 첫 요청과 같은 method·headers·body 로 나간다.** 사람이 승인한 결제는 그 요청에 대한
+/// 🔴 **결제 재요청은 첫 요청과 같은 method·headers·body 로 나간다.** 사람이 승인한 결제는 그 요청에 대한
 /// 값이라, 재요청이 GET 으로 바뀌거나 body 가 빠지면 서명한 것과 다른 걸 산다. 첫 요청은 실제 `run_x402` 로,
 /// 재요청은 실제 `deliver` 로 보내 목 서버가 받은 바이트를 맞대 본다.
 #[tokio::test]
