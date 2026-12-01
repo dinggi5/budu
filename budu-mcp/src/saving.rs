@@ -150,7 +150,6 @@ pub fn lookup_in(dir: &Path, chain_id: u64, key: &CacheKey, now: u64) -> Option<
 
 pub fn store_in(dir: &Path, c: &CachedResponse) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    prune_in(dir, c.stored_at);
     let bytes = serde_json::to_vec(c).map_err(|e| e.to_string())?;
     let key = CacheKey {
         url: c.url.clone(),
@@ -199,6 +198,19 @@ pub fn store(chain_id: u64, key: &CacheKey, ttl: u64, body: &FetchedBody, amount
         pay_to: pay_to.to_string(),
     };
     if let Ok(dir) = cache_dir() {
+        // 만료 파일 정리는 이 사이드카에서 한 시간에 한 번 — 보관마다 캐시 파일을 전부 읽지 않게.
+        static LAST_PRUNE: Mutex<u64> = Mutex::new(0);
+        let due = {
+            let mut last = LAST_PRUNE.lock().unwrap_or_else(|p| p.into_inner());
+            let due = *last == 0 || now >= *last + 3600 || now < *last;
+            if due {
+                *last = now;
+            }
+            due
+        };
+        if due {
+            prune_in(&dir, now);
+        }
         let _ = store_in(&dir, &c);
     }
 }
@@ -206,6 +218,7 @@ pub fn store(chain_id: u64, key: &CacheKey, ttl: u64, body: &FetchedBody, amount
 // ── 절약 기록 ─────────────────────────────────────────────────────────────────────────────────
 
 /// 절약 기록이 이만큼 커지면 이틀 안의 줄만 남기고 다시 쓴다(화면은 «오늘» 만 센다).
+/// 다른 사이드카가 줄이는 순간에 덧붙인 줄은 잃을 수 있다 — 표시용 기록이라 잠금을 두지 않는다.
 const SAVINGS_TRIM_BYTES: u64 = 256 * 1024;
 const SAVINGS_KEEP_SECS: u64 = 2 * 24 * 3600;
 
@@ -372,9 +385,10 @@ mod tests {
         assert_eq!(lookup_in(&d, 103, &key("http://localhost:4021/wave", "OTHER"), 150), None, "다른 계정");
         assert_eq!(lookup_in(&d, 103, &k, 200), None, "만료");
         assert!(!d.join(cache_name(103, &k)).exists(), "만료된 건 지운다");
-        // 다른 URL 의 만료 파일은 다음 보관 때 지운다.
+        // 다른 URL 의 만료 파일은 정리 때 지운다.
         store_in(&d, &sample("http://x/1", 50)).unwrap();
         store_in(&d, &sample("http://x/2", 300)).unwrap();
+        prune_in(&d, 100);
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "만료된 x/1 은 지워졌다");
         let _ = std::fs::remove_dir_all(&d);
     }
