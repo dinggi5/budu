@@ -115,3 +115,45 @@ fn discover_again_after_initialize_gets_error_and_connection_lives() {
     assert!(by_id(3).get("error").is_some(), "{:?}", by_id(3));
     assert!(by_id(4).get("result").is_some(), "{:?}", by_id(4));
 }
+
+/// rmcp 가 stdin EOF 가 아닌 이유로 끝나면 **stdin 이 열려 있어도** 프로세스가 끝나야 한다.
+/// (앞단 태스크의 블로킹 stdin read 가 런타임 종료를 붙잡으면 클라이언트가 매달린다.)
+#[test]
+fn exits_on_bad_input_even_while_stdin_stays_open() {
+    for (name, lines) in [
+        ("bad-first", vec!["not json"]),
+        ("bad-later", vec![INIT, INITIALIZED, "not json"]),
+    ] {
+        let home = std::env::temp_dir().join(format!("budu-mcp-exit-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_budu-mcp"))
+            .env("HOME", &home)
+            .env_remove("BUDU_CHAIN_ID")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        for l in &lines {
+            writeln!(stdin, "{l}").unwrap();
+        }
+        stdin.flush().unwrap();
+        // stdin 은 일부러 쥐고 있는다(닫지 않는다).
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let exited = loop {
+            if child.try_wait().unwrap().is_some() {
+                break true;
+            }
+            if std::time::Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        drop(stdin);
+        let _ = std::fs::remove_dir_all(&home);
+        assert!(exited, "{name}: stdin 이 열린 채로 10초 안에 끝나지 않았다");
+    }
+}
