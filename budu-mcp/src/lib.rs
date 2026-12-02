@@ -10,6 +10,8 @@ pub mod fetch;
 pub mod flow;
 pub mod i18n;
 pub mod payment;
+/// `initialize` 앞 비표준 요청 처리(이슈 #10).
+pub mod preinit;
 pub mod saving;
 /// ~/.budu 파일 해석 규칙의 정본 — GUI(src-tauri)와 **같은 소스 파일**을 컴파일한다.
 /// 크레이트가 아니라 `#[path]` 모듈이라 Cargo 의존성은 그대로 0 이다. 자세한 조건은 파일 머리.

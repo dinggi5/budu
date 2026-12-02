@@ -1,0 +1,162 @@
+// `initialize` 앞에 오는 비표준 요청을 넘기는 얇은 앞단 (이슈 #10).
+//
+// Antigravity(Gemini.app)의 MCP 클라이언트는 `initialize` 보다 먼저 `server/discover` 를 보낸다.
+// `rmcp 0.16` 은 첫 메시지가 `initialize` 가 아니면 `ExpectedInitializeRequest` 로 즉시 끝나고,
+// 프로세스가 닫히니 뒤이어 오는 `initialize` 는 EOF 를 만난다 — 연결 실패.
+//
+// 그래서 rmcp 에 stdin 을 넘기기 **전에** 한 줄씩 읽는다:
+//   - `method` 가 있고 `initialize` 가 아닌 **요청**(`id` 있음) → `-32601 Method not found` 로 답하고 다음 줄.
+//   - 같은 조건의 **알림**(`id` 없음) → 버린다(JSON-RPC 는 알림에 답하지 않는다).
+//   - 그 밖의 모든 줄(`initialize`, JSON 이 아닌 줄, 배치 배열, 응답 객체) → **그 줄부터** rmcp 에 그대로 넘긴다.
+//     판단이 안 서는 줄을 여기서 삼키지 않는다 — 원래 동작(rmcp 가 판정)을 바꾸지 않기 위해서다.
+//
+// 넘길 때는 읽어 둔 그 줄 + 버퍼에 남은 바이트 + 나머지 stdin 을 이어 붙인 리더를 준다
+// (`BufReader` 를 통째로 이어 붙이므로 미리 읽혀 버퍼에 있던 다음 메시지도 잃지 않는다).
+
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+/// 한 줄을 어떻게 다룰지.
+#[derive(Debug, PartialEq)]
+enum Line {
+    /// 비표준 요청 — 이 응답을 쓰고 계속 읽는다.
+    Reply(Value),
+    /// 빈 줄이나 비표준 알림 — 조용히 넘긴다.
+    Skip,
+    /// 여기서부터 rmcp 몫.
+    HandOff,
+}
+
+fn classify(line: &[u8]) -> Line {
+    if line.iter().all(u8::is_ascii_whitespace) {
+        return Line::Skip;
+    }
+    let Ok(Value::Object(msg)) = serde_json::from_slice::<Value>(line) else {
+        return Line::HandOff;
+    };
+    match msg.get("method").and_then(Value::as_str) {
+        None | Some("initialize") => Line::HandOff,
+        Some(method) => match msg.get("id") {
+            // `"id": null` 도 요청 꼴이 아니다 — 답할 id 가 없으니 알림처럼 버린다.
+            None | Some(Value::Null) => Line::Skip,
+            Some(id) => Line::Reply(json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": -32601, "message": format!("Method not found: {method}") },
+            })),
+        },
+    }
+}
+
+/// `initialize`(또는 rmcp 가 판정해야 할 줄)가 올 때까지 앞단을 돌린다.
+///
+/// 돌려주는 리더는 그 줄부터 시작한다. 그 전에 EOF 면 빈 리더가 되고, rmcp 가 평소처럼
+/// 「연결이 닫혔다」로 끝낸다.
+pub async fn skip_pre_initialize<R, W>(
+    mut reader: R,
+    writer: &mut W,
+) -> std::io::Result<impl AsyncRead + Unpin>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line).await? == 0 {
+            break; // EOF — 넘길 것 없음
+        }
+        match classify(&line) {
+            Line::Reply(v) => {
+                let mut out = serde_json::to_vec(&v)?;
+                out.push(b'\n');
+                writer.write_all(&out).await?;
+                writer.flush().await?;
+            }
+            Line::Skip => {}
+            Line::HandOff => break,
+        }
+    }
+    Ok(std::io::Cursor::new(line).chain(reader))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::BufReader;
+
+    async fn run(input: &str) -> (String, String) {
+        let mut out = Vec::new();
+        let mut rest = skip_pre_initialize(BufReader::new(input.as_bytes()), &mut out)
+            .await
+            .unwrap();
+        let mut tail = String::new();
+        rest.read_to_string(&mut tail).await.unwrap();
+        (String::from_utf8(out).unwrap(), tail)
+    }
+
+    const INIT: &str = r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{}}"#;
+
+    #[tokio::test]
+    async fn discover_gets_method_not_found_then_initialize_passes_through() {
+        let input = format!(
+            "{}\n{INIT}\n{}\n",
+            r#"{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
+        );
+        let (out, tail) = run(&input).await;
+        let reply: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(reply["id"], 1);
+        assert_eq!(reply["error"]["code"], -32601);
+        assert_eq!(out.lines().count(), 1);
+        // initialize 부터 뒤의 줄까지 바이트 그대로.
+        assert_eq!(tail, input.split_once('\n').unwrap().1);
+    }
+
+    #[tokio::test]
+    async fn initialize_first_is_untouched() {
+        let input = format!("{INIT}\n");
+        let (out, tail) = run(&input).await;
+        assert!(out.is_empty());
+        assert_eq!(tail, input);
+    }
+
+    #[tokio::test]
+    async fn notifications_and_blank_lines_are_dropped_silently() {
+        let input = format!(
+            "\n{}\n{}\n{INIT}\n",
+            r#"{"jsonrpc":"2.0","method":"server/ping"}"#,
+            r#"{"jsonrpc":"2.0","id":null,"method":"x"}"#
+        );
+        let (out, tail) = run(&input).await;
+        assert!(out.is_empty());
+        assert_eq!(tail, format!("{INIT}\n"));
+    }
+
+    #[tokio::test]
+    async fn string_ids_are_echoed() {
+        let input = format!("{}\n{INIT}\n", r#"{"jsonrpc":"2.0","id":"a","method":"foo"}"#);
+        let (out, _) = run(&input).await;
+        let reply: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(reply["id"], "a");
+    }
+
+    /// 판단이 안 서는 줄은 삼키지 않는다 — rmcp 가 원래대로 판정하게 그 줄부터 넘긴다.
+    #[tokio::test]
+    async fn unknown_shapes_are_handed_off_not_swallowed() {
+        for first in ["not json", "[1,2]", r#"{"jsonrpc":"2.0","id":1,"result":{}}"#] {
+            let input = format!("{first}\n{INIT}\n");
+            let (out, tail) = run(&input).await;
+            assert!(out.is_empty(), "{first}");
+            assert_eq!(tail, input, "{first}");
+        }
+    }
+
+    #[tokio::test]
+    async fn eof_before_initialize_yields_empty_reader() {
+        let input = format!("{}\n", r#"{"jsonrpc":"2.0","id":1,"method":"server/discover"}"#);
+        let (out, tail) = run(&input).await;
+        assert_eq!(out.lines().count(), 1);
+        assert!(tail.is_empty());
+    }
+}

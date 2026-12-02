@@ -19,7 +19,6 @@ use rmcp::{
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{CallToolResult, Content, Implementation, ServerCapabilities, ServerInfo},
     tool, tool_handler, tool_router,
-    transport::stdio,
     ErrorData as McpError, ServerHandler, ServiceExt,
 };
 use schemars::JsonSchema;
@@ -328,7 +327,15 @@ impl ServerHandler for WalletServer {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let service = WalletServer::new().serve(stdio()).await?;
+    // `initialize` 앞의 비표준 요청(Antigravity 의 `server/discover`)에 -32601 로 답하고 넘긴다 —
+    // rmcp 는 첫 메시지가 initialize 가 아니면 바로 끝나 버린다(이슈 #10, `preinit.rs` 머리).
+    let mut stdout = tokio::io::stdout();
+    let stdin = budu_mcp::preinit::skip_pre_initialize(
+        tokio::io::BufReader::new(tokio::io::stdin()),
+        &mut stdout,
+    )
+    .await?;
+    let service = WalletServer::new().serve((stdin, stdout)).await?;
 
     // 연결한 AI 클라이언트 이름(예: "claude-code")을 알아내, GUI가 "연결됨" 배지를 띄울 수
     // 있게 주기적으로 생존 하트비트를 쓴다. 종료 시엔 지워서 GUI가 즉시 "연결 안 됨"으로 본다.
