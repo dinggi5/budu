@@ -265,8 +265,8 @@ export function WindowHome({
           )}
         </p>
 
-        {/* 게이지 둘 — 오늘 한도 위, 프로젝트 예산 아래. 한 단으로 쌓고 폭(GAUGE_W)을 아래 띠와 맞춘다. */}
-        <div className={cn("mt-12 grid grid-cols-1 gap-8", GAUGE_W)}>
+        {/* 게이지 둘 — 오늘 한도 위, 프로젝트 예산 아래. 한 단으로 쌓고 폭(HOME_W)을 아래 띠와 맞춘다. */}
+        <div className={cn("mt-12 grid grid-cols-1 gap-8", HOME_W)}>
           <Gauge
             title={t("오늘 한도", "Today's limit")}
             total={dailyKind === "set" ? money(daily) : dailyKind === "unlimited" ? t("없음", "none") : ""}
@@ -299,10 +299,10 @@ export function WindowHome({
           />
         </div>
 
-        {/* 맨 아래 — 띠(잠금·자율 결제·백업·설정 고장, 있을 때만) 그리고 SOL · 받는 주소.
-            띠는 가운데 떠 있지 않게 바닥 줄 바로 위에 붙인다. 폭은 게이지보다 넓게(NOTICE_W) — 자율 결제 잠김 문장이 한 줄에 들어가게. */}
+        {/* 맨 아래 — 띠(잠금·자율 결제·백업·설정 고장, 있을 때만) 그리고 SOL · 받기·보내기.
+            게이지·띠·하단 줄이 같은 오른쪽 선(HOME_W)에 맞도록 폭을 하나로 통일한다. */}
         <div className="mt-auto pt-10">
-          {notices && <div className={cn("mb-6 flex flex-col gap-3 [&>*]:max-w-none", NOTICE_W)}>{notices}</div>}
+          {notices && <div className={cn("mb-6 flex flex-col gap-3 [&>*]:max-w-none", HOME_W)}>{notices}</div>}
           <div>
             <AddressLine sol={balances?.sol} onReceive={onReceive} onSend={onSend} />
           </div>
@@ -325,10 +325,8 @@ export function WindowHome({
   );
 }
 
-/** 홈의 게이지 단과 띠가 함께 쓰는 폭. */
-const GAUGE_W = "w-full max-w-[520px]";
-/** 띠 폭 — 잠금 해제 버튼까지 한 줄에 들어가는 폭. 창이 이보다 좁으면 문장은 줄을 바꾼다. */
-const NOTICE_W = "w-full max-w-[680px]";
+/** 홈의 게이지·띠·하단 버튼이 함께 쓰는 기준 폭 — 자율 결제 잠김 문장과 버튼이 한 줄에 들어가고 오른쪽 끝이 맞는다. */
+const HOME_W = "w-full max-w-[600px]";
 
 function AddressLine({
   sol,
@@ -341,7 +339,7 @@ function AddressLine({
 }) {
   // SOL 아래에 받기·보내기를 나란히 (주소·QR 은 받기 시트에) — 게이지 단과 같은 왼쪽 선.
   return (
-    <div className={cn("flex flex-col gap-5 min-w-0", GAUGE_W)}>
+    <div className={cn("flex flex-col gap-5 min-w-0", HOME_W)}>
       <div className="flex flex-wrap items-center gap-x-8 gap-y-4 min-w-0">
         {/* SOL — 결제엔 필요 없지만 솔라나 지갑이라 받고 보낼 수는 있다. */}
         <div className="min-w-0">

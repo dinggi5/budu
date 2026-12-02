@@ -20,11 +20,11 @@ import {
 } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { isWindow } from "@/lib/win";
-import { RailPage, ink } from "@/components/win";
+import { RailPage, inkSoft } from "@/components/win";
 
-/** 큰 창 백업 왼쪽 단 — 12단어를 지키는 법 둘. */
+/** 큰 창 백업 왼쪽 단 — 12단어를 지키는 법 넷. */
 function BackupGuide() {
-  // 설명 문장 없이 번호와 짧은 한 줄만 — 지키는 법은 이 넷이다.
+  // 설명 문장 없이 번호와 짧은 한 줄만 — 다른 왼쪽 목록과 같은 차분한 굵기·톤으로 맞춘다.
   const items = [
     t("종이에 적기", "Write it on paper"),
     t("스크린샷 저장 금지", "No screenshots"),
@@ -32,13 +32,13 @@ function BackupGuide() {
     t("금고에 보관", "Keep it in a safe"),
   ];
   return (
-    <ol className="flex flex-col gap-4">
+    <ol className="flex flex-col gap-3">
       {items.map((h, i) => (
-        <li key={h} className="flex items-center gap-4">
-          <span className="num w-7 h-7 shrink-0 rounded-full grid place-items-center text-md font-semibold bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
+        <li key={h} className="flex items-center gap-3">
+          <span className="num w-6 h-6 shrink-0 rounded-full grid place-items-center text-sm bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
             {i + 1}
           </span>
-          <p className={cn("min-w-0 text-md font-semibold", ink)}>{h}</p>
+          <p className={cn("min-w-0 text-md", inkSoft)}>{h}</p>
         </li>
       ))}
     </ol>
