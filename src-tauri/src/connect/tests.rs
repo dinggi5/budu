@@ -381,6 +381,8 @@ fn claude_candidates_include_desktop_bundle_newest_first_and_last() {
     assert!(pos(&new("2.1.331")) < pos(&new("2.1.9")), "2.1.9 는 글자 순이 아니라 숫자 순으로 뒤");
     assert!(is_app_bundled_cli(&new("2.1.334")));
     assert!(!is_app_bundled_cli(&home.join(".local/bin/claude")));
+    // 형제 폴더(claude-code-vm 등)는 내장 CLI 가 아니다.
+    assert!(!is_app_bundled_cli(&home.join("Library/Application Support/Claude/claude-code-vm/x/claude")));
     assert_eq!(cli_cmd_head(std::path::Path::new("/opt/homebrew/bin/claude"), "claude"), "claude");
     let _ = std::fs::remove_dir_all(&home);
 }
