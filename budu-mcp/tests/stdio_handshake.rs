@@ -89,3 +89,29 @@ fn initialize_first_still_works() {
     assert_eq!(got[0]["id"], 2);
     assert_eq!(got[0]["result"]["serverInfo"]["name"], "budu");
 }
+
+/// initialize 응답과 initialized 사이에 요청이 먼저 와도 끊기지 않는다 — 앞단이 initialized 를 끼운다.
+/// (rmcp 는 initialize 다음 메시지가 initialized 가 아니면 끝난다.)
+#[test]
+fn request_before_initialized_notification_is_served() {
+    let list = r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#;
+    let got = exchange("early", &[DISCOVER, INIT, list, INITIALIZED], 3);
+    assert_eq!(got[0]["error"]["code"], -32601);
+    assert_eq!(got[1]["id"], 2);
+    assert_eq!(got[2]["id"], 3);
+    let tools = got[2]["result"]["tools"].as_array().expect("tools/list 결과");
+    assert!(tools.iter().any(|t| t["name"] == "get_balances"));
+}
+
+/// 같은 틈의 비표준 요청(server/discover 재시도)은 rmcp 가 오류로 답하고 연결은 산다.
+#[test]
+fn discover_again_after_initialize_gets_error_and_connection_lives() {
+    let again = r#"{"jsonrpc":"2.0","id":3,"method":"server/discover","params":{}}"#;
+    let ping = r#"{"jsonrpc":"2.0","id":4,"method":"ping"}"#;
+    let got = exchange("again", &[INIT, again, INITIALIZED, ping], 3);
+    assert_eq!(got[0]["id"], 2);
+    // initialize 뒤 요청들은 rmcp 가 동시에 처리해 응답 순서가 바뀔 수 있다 — id 로 찾는다.
+    let by_id = |id: i64| got.iter().find(|v| v["id"] == id).unwrap_or_else(|| panic!("id {id} 응답 없음: {got:?}"));
+    assert!(by_id(3).get("error").is_some(), "{:?}", by_id(3));
+    assert!(by_id(4).get("result").is_some(), "{:?}", by_id(4));
+}
