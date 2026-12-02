@@ -128,22 +128,26 @@ export const HELP_SECTIONS: HelpSection[] = [
     title: t("비용은 어느 정도 나가나요?", "How much does it cost?"),
     body: t(
       <div className="space-y-3">
-        <p>데모 판매자 budu-port 가격(파고·조석 0.01, 혼잡 0.05 USDC) 기준 예시입니다. 판매자마다 가격이 다릅니다.</p>
+        <p>
+          데모 판매자 budu-port 가격(파고·조석 0.01, 혼잡 0.05, 입항 묶음 0.06 USDC)과 응답 캐시(파고 30분 · 조석 12시간 · 혼잡 15분) 기준 예시입니다. 유효 시간 안의 중복 호출은 결제 없이 캐시를 돌려주며, 판매자마다 가격과 신선도가 다릅니다.
+        </p>
         <table className="w-full num">
           <tbody className="[&_td]:py-1.5 [&_td:last-child]:text-right">
-            <tr><td>입항 보고서 1건</td><td>0.07~0.3 USDC</td></tr>
-            <tr><td>배 1척 5분마다 감시</td><td>하루 약 14 USDC</td></tr>
-            <tr><td>20척 감시</td><td>하루 약 288 USDC</td></tr>
+            <tr><td>입항 보고서 1건 (묶음 / 개별)</td><td>0.06~0.07 USDC</td></tr>
+            <tr><td>5분마다 항만 감시 (캐시 적용)</td><td>하루 약 5.3 USDC</td></tr>
+            <tr><td>20척 동시 감시 (공통 항만 데이터)</td><td>하루 약 5.3 USDC (중복 0 USDC)</td></tr>
           </tbody>
         </table>
       </div>,
       <div className="space-y-3">
-        <p>Examples at the demo seller budu-port's prices (waves and tides 0.01, congestion 0.05 USDC). Prices differ by seller.</p>
+        <p>
+          Examples at the demo seller budu-port's prices (waves and tides 0.01, congestion 0.05, arrival brief 0.06 USDC) with response caching (waves 30m, tides 12h, congestion 15m). Repeat calls within the freshness window return cached data for free; prices and freshness differ by seller.
+        </p>
         <table className="w-full num">
           <tbody className="[&_td]:py-1.5 [&_td:last-child]:text-right">
-            <tr><td>One port-call report</td><td>0.07–0.3 USDC</td></tr>
-            <tr><td>Watching one ship every 5 min</td><td>about 14 USDC a day</td></tr>
-            <tr><td>Watching 20 ships</td><td>about 288 USDC a day</td></tr>
+            <tr><td>One port-call report (brief / separate)</td><td>0.06–0.07 USDC</td></tr>
+            <tr><td>Watching port every 5 min (cached)</td><td>about 5.3 USDC a day</td></tr>
+            <tr><td>Watching 20 ships (shared port data)</td><td>about 5.3 USDC a day (0 for repeats)</td></tr>
           </tbody>
         </table>
       </div>,

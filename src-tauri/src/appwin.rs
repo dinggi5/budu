@@ -25,9 +25,10 @@ pub(crate) const LABEL: &str = "window";
 /// 승인 모달을 그리는 창과 감시 스레드가 깨우는 창이 갈린다(드리프트 가드 테스트 참고).
 pub(crate) const APPROVER: &str = LABEL;
 
-/// 처음 여는 크기(논리 px). 사이드바 + 본문 두 단이 들어가는 폭.
-const OPEN_W: f64 = 960.0;
-const OPEN_H: f64 = 720.0;
+/// 처음 여는 크기(논리 px). 왼쪽 레일(64) + 본문(600+여백) + 오른쪽 프로젝트 패널(320)이
+/// 겹치지 않고 자율 결제 띠까지 한 줄에 여유 있게 들어가는 폭.
+const OPEN_W: f64 = 1100.0;
+const OPEN_H: f64 = 740.0;
 /// 이보다 좁히면 승인 모달(카드 폭 448 + 여백)이 잘린다.
 const MIN_W: f64 = 480.0;
 const MIN_H: f64 = 560.0;

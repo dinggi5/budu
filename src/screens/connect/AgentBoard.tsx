@@ -39,8 +39,8 @@ function Row({ on, onPick, name, meta, dot }: { on: boolean; onPick: () => void;
             aria-hidden
             className={cn(
               "w-1.5 h-1.5 shrink-0 rounded-full",
-              dot === "live" && "bg-[var(--color-ok)]",
-              dot === "set" && "bg-[var(--color-ink-500)]",
+              dot === "live" && "bg-[var(--color-ok)] ring-[3px] ring-[var(--color-ok)]/25",
+              dot === "set" && "bg-[var(--color-ok)]",
               dot === "bad" && "bg-[var(--color-danger)]",
               dot === "off" && "bg-[var(--color-ink-300)]/50",
             )}
@@ -586,7 +586,7 @@ function Revoke({ id, name, onChanged }: { id: AgentId; name: string; onChanged:
             )}
           </p>
           <div className="mt-3 flex items-center gap-2">
-            <button type="button" onClick={() => void go()} className="h-9 px-3.5 rounded-[10px] text-md font-semibold bg-[var(--color-danger)] text-[var(--color-ink-900)] hover:opacity-90 transition-opacity">
+            <button type="button" onClick={() => void go()} className="h-9 px-4 rounded-full text-md font-semibold bg-[var(--color-danger)] text-[var(--color-ink-900)] hover:opacity-90 transition-opacity">
               {t("키 회수", "Revoke key")}
             </button>
             <button type="button" onClick={() => setAsk(false)} className={cn("h-9 px-3 text-md", muted)}>
