@@ -120,9 +120,10 @@ fn discover_again_after_initialize_gets_error_and_connection_lives() {
 /// (앞단 태스크의 블로킹 stdin read 가 런타임 종료를 붙잡으면 클라이언트가 매달린다.)
 #[test]
 fn exits_on_bad_input_even_while_stdin_stays_open() {
-    for (name, lines) in [
-        ("bad-first", vec!["not json"]),
-        ("bad-later", vec![INIT, INITIALIZED, "not json"]),
+    // 종료 코드도 고정한다: 초기화 실패 = 1(Err), 연결 뒤 rmcp 가 닫음 = 0(Ok).
+    for (name, lines, want_code) in [
+        ("bad-first", vec!["not json"], 1),
+        ("bad-later", vec![INIT, INITIALIZED, "not json"], 0),
     ] {
         let home = std::env::temp_dir().join(format!("budu-mcp-exit-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
@@ -141,19 +142,20 @@ fn exits_on_bad_input_even_while_stdin_stays_open() {
         stdin.flush().unwrap();
         // stdin 은 일부러 쥐고 있는다(닫지 않는다).
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        let exited = loop {
-            if child.try_wait().unwrap().is_some() {
-                break true;
+        let status = loop {
+            if let Some(st) = child.try_wait().unwrap() {
+                break Some(st);
             }
             if std::time::Instant::now() > deadline {
                 let _ = child.kill();
                 let _ = child.wait();
-                break false;
+                break None;
             }
             std::thread::sleep(Duration::from_millis(50));
         };
         drop(stdin);
         let _ = std::fs::remove_dir_all(&home);
-        assert!(exited, "{name}: stdin 이 열린 채로 10초 안에 끝나지 않았다");
+        let status = status.unwrap_or_else(|| panic!("{name}: stdin 이 열린 채로 10초 안에 끝나지 않았다"));
+        assert_eq!(status.code(), Some(want_code), "{name}: 종료 코드");
     }
 }
