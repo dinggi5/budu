@@ -325,8 +325,30 @@ impl ServerHandler for WalletServer {
     }
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+/// 런타임을 직접 만들고, 끝나면 **기다리지 않고** 내린다.
+///
+/// 앞단(`preinit::bridge_initialized`)은 stdin 을 미리 읽는 태스크를 둔다. `tokio::io::stdin` 은 취소할 수 없는
+/// 블로킹 read 라, rmcp 가 stdin EOF 가 아닌 이유(나쁜 줄·init 실패·stdout 닫힘)로 끝나도 그 read 가 걸려 있다.
+/// `#[tokio::main]` 처럼 런타임을 그냥 drop 하면 그 스레드를 무기한 기다려 프로세스가 안 끝나고, 클라이언트는
+/// stdout EOF 를 못 봐 매달린다. 그래서 `shutdown_background` 뒤 바로 종료한다.
+fn main() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio 런타임");
+    let result = rt.block_on(run());
+    rt.shutdown_background();
+    match result {
+        Ok(()) => std::process::exit(0),
+        Err(e) => {
+            // `anyhow::Result` 를 main 이 돌려줄 때와 같은 꼴.
+            eprintln!("Error: {e:?}");
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
     // `initialize` 앞의 비표준 요청(Antigravity 의 `server/discover`)에 -32601 로 답하고 넘긴다 —
     // rmcp 는 첫 메시지가 initialize 가 아니면 바로 끝나 버린다(이슈 #10, `preinit.rs` 머리).
     let mut stdout = tokio::io::stdout();
