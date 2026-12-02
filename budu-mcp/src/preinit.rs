@@ -9,7 +9,8 @@
 //     `ping` 만은 MCP 수명주기 규격이 initialize 전에도 허용하므로 빈 결과(`{}`)로 답한다.
 //   - 같은 조건의 **알림**(`id` 없음) → 버린다(JSON-RPC 는 알림에 답하지 않는다).
 //   - 그 밖의 모든 줄(`initialize`, JSON 이 아닌 줄, 배치 배열, 응답 객체, id 가 문자열·숫자가 아닌 요청)
-//     → **그 줄부터** rmcp 에 그대로 넘긴다(initialize 가 아니면 rmcp 가 연결을 끝낸다 — #10 이전과 같다).
+//     → **그 줄부터** rmcp 에 그대로 넘긴다(initialize 가 아니면 rmcp 가 연결을 끝낸다 — 판정은 #10 이전과 같다.
+//     프로세스가 바로 끝나는 것은 `main` 이 런타임을 기다리지 않고 내리기 때문이다 — 그 머리 주석).
 //     판단이 안 서는 줄을 여기서 삼키지 않는다 — 원래 동작(rmcp 가 판정)을 바꾸지 않기 위해서다.
 //
 // 넘길 때는 읽어 둔 그 줄 + 버퍼에 남은 바이트 + 나머지 stdin 을 이어 붙인 리더를 준다
@@ -50,7 +51,7 @@ fn classify(line: &[u8]) -> Line {
             // `"id": null` 도 요청 꼴이 아니다 — 답할 id 가 없으니 알림처럼 버린다.
             None | Some(Value::Null) => Line::Skip,
             // JSON-RPC 2.0 의 id 는 문자열·숫자뿐 — 그 밖의 꼴은 rmcp 에 넘긴다. rmcp 는 해석을 못 해
-            // 연결을 끝낸다(#10 이전과 같은 동작). 규격 밖 입력이라 여기서 살려 두지 않는다.
+            // 연결을 끝낸다(#10 이전과 같은 판정). 규격 밖 입력이라 여기서 살려 두지 않는다.
             Some(id) if !(id.is_string() || id.is_number()) => Line::HandOff,
             Some(id) if method == "ping" => Line::Reply(json!({ "jsonrpc": "2.0", "id": id, "result": {} })),
             Some(id) => Line::Reply(json!({
@@ -114,7 +115,13 @@ where
     tokio::spawn(async move {
         let mut reader = tokio::io::BufReader::new(reader);
         let mut tx = tx;
-        let _ = bridge(&mut reader, &mut tx).await;
+        // rmcp 가 먼저 끝나 파이프가 닫힌 것(BrokenPipe)은 정상. 그 밖의 오류(stdin 읽기 실패 등)는 한 줄 남긴다 —
+        // 조용히 EOF 처럼 보이면 끊긴 이유를 못 찾는다.
+        if let Err(e) = bridge(&mut reader, &mut tx).await {
+            if e.kind() != std::io::ErrorKind::BrokenPipe {
+                eprintln!("budu-mcp: stdin 앞단 오류: {e}");
+            }
+        }
         // 여기서 tx 가 떨어지면 rmcp 가 EOF 를 본다 — stdin 이 닫힌 것과 같다.
     });
     rx
@@ -139,7 +146,7 @@ where
             return Ok(());
         }
         if line.iter().all(u8::is_ascii_whitespace) {
-            continue; // 빈 줄은 rmcp 가 파싱 오류로 끊으니 넘기지 않는다
+            continue; // 이 틈에서만: 빈 줄은 rmcp 가 파싱 오류로 끊으니 넘기지 않는다(이후 구간은 원래대로 넘긴다)
         }
         match method_of(&line).as_deref() {
             Some("notifications/initialized") => {
@@ -290,7 +297,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bridge_never_sends_initialized_twice() {
+    async fn bridge_drops_only_the_first_late_initialized() {
         let ping = r#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#;
         let input = format!("{INIT}\n{ping}\n{INITIALIZED_LINE}\n{INITIALIZED_LINE}\n");
         let out = bridged(&input).await;
