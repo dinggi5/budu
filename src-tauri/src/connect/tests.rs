@@ -351,11 +351,36 @@ fn codex_candidates_include_chatgpt_bundle_last() {
 
 // 사용자에게 보이는 명령 머리: 내장본은 따옴표 친 절대경로(터미널 PATH 에 없으니), 따로 깐 CLI 는 `codex`.
 #[test]
-fn codex_cmd_head_quotes_bundled_path_only() {
+fn cli_cmd_head_quotes_bundled_codex_only() {
     let bundled = std::path::Path::new("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
     assert!(is_chatgpt_bundled(bundled));
-    assert_eq!(codex_cmd_head(bundled), format!("'{}'", bundled.display()));
+    assert_eq!(cli_cmd_head(bundled, "codex"), format!("'{}'", bundled.display()));
     let npm = std::path::Path::new("/opt/homebrew/bin/codex");
     assert!(!is_chatgpt_bundled(npm));
-    assert_eq!(codex_cmd_head(npm), "codex");
+    assert_eq!(cli_cmd_head(npm, "codex"), "codex");
+}
+
+// Claude 데스크톱 내장 Claude Code: 따로 깐 CLI·PATH 뒤, 최신 버전(숫자 정렬) 먼저, 새 모양 → 옛 모양(이슈 #11).
+#[test]
+fn claude_candidates_include_desktop_bundle_newest_first_and_last() {
+    let home = std::env::temp_dir().join(format!("budu-claude-cand-{}", std::process::id()));
+    let base = home.join(CLAUDE_DESKTOP_CODE_DIR);
+    for v in ["2.1.9", "2.1.334", "2.1.331"] {
+        std::fs::create_dir_all(base.join(v).join("abc123/claude.app/Contents/MacOS")).unwrap();
+    }
+    let path = std::env::join_paths(["/custom/bin"]).unwrap();
+    let c = claude_candidates(Some(&home), Some(path));
+    let pos = |p: &std::path::Path| c.iter().position(|x| x == p).unwrap_or_else(|| panic!("{} 없음: {c:?}", p.display()));
+    let new = |v: &str| base.join(v).join("abc123/claude.app/Contents/MacOS/claude");
+    let p334 = pos(&new("2.1.334"));
+    for earlier in [home.join(".local/bin/claude"), "/opt/homebrew/bin/claude".into(), "/custom/bin/claude".into()] {
+        assert!(pos(&earlier) < p334, "{} 가 내장본보다 앞이어야 한다", earlier.display());
+    }
+    assert!(p334 < pos(&base.join("2.1.334/claude")), "같은 버전에선 새 모양이 먼저");
+    assert!(pos(&base.join("2.1.334/claude")) < pos(&new("2.1.331")));
+    assert!(pos(&new("2.1.331")) < pos(&new("2.1.9")), "2.1.9 는 글자 순이 아니라 숫자 순으로 뒤");
+    assert!(is_app_bundled_cli(&new("2.1.334")));
+    assert!(!is_app_bundled_cli(&home.join(".local/bin/claude")));
+    assert_eq!(cli_cmd_head(std::path::Path::new("/opt/homebrew/bin/claude"), "claude"), "claude");
+    let _ = std::fs::remove_dir_all(&home);
 }

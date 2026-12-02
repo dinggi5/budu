@@ -261,15 +261,20 @@ function AgentDetail({
   // 손으로 등록하는 명령 — 에이전트 이름을 싣는다. 복사하기 전에 키를 만들어 둔다(없으면 사이드카가 키 없이 요청한다).
   // Antigravity 는 명령이 아니라 ~/.gemini/config/mcp_config.json 의 mcpServers 에 넣을 항목.
   const agJson = JSON.stringify({ budu: { command: mcpPath, args: [], env: { BUDU_AGENT: "antigravity" } } }, null, 2);
-  // ChatGPT 앱 내장 codex 는 터미널 PATH 에 없다 — 그때는 찾은 절대경로를 따옴표 쳐서 쓴다.
-  const codexPath = status?.codex_path;
-  const codex = codexPath?.includes("/ChatGPT.app/") ? `'${codexPath.replace(/'/g, `'\\''`)}'` : "codex";
+  // 데스크톱 앱 내장 CLI(ChatGPT 앱의 codex · Claude 데스크톱의 claude)는 터미널 PATH 에 없다 —
+  // 그때는 찾은 절대경로를 따옴표 쳐서 쓴다. 판정은 백엔드 `is_app_bundled_cli` 와 같은 조각으로.
+  const head = (path: string | null | undefined, name: string) =>
+    path && (path.includes("/ChatGPT.app/") || path.includes("/Library/Application Support/Claude/claude-code/"))
+      ? `'${path.replace(/'/g, `'\\''`)}'`
+      : name;
+  const claude = head(status?.cli_path, "claude");
+  const codex = head(status?.codex_path, "codex");
   const addCmd =
     id === "claude-code"
-      ? `claude mcp add --scope user budu -e BUDU_AGENT=claude-code -- ${shellQuoted}`
+      ? `${claude} mcp add --scope user budu -e BUDU_AGENT=claude-code -- ${shellQuoted}`
       : `${codex} mcp add budu --env BUDU_AGENT=codex -- ${shellQuoted}`;
   const manualCmd =
-    id === "antigravity" ? agJson : id === "claude-code" ? `claude mcp remove --scope user budu; ${addCmd}` : `${codex} mcp remove budu; ${addCmd}`;
+    id === "antigravity" ? agJson : id === "claude-code" ? `${claude} mcp remove --scope user budu; ${addCmd}` : `${codex} mcp remove budu; ${addCmd}`;
   const copyCmd = async () => {
     try {
       await invoke("prepare_agent_key", { id });
