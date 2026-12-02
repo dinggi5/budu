@@ -631,6 +631,8 @@ fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), ConnectError> {
 /// 로그인 셸이 가진 CODEX_HOME — Finder·Dock 으로 띄운 앱은 `.zshrc` 의 export 를 못 본다.
 /// 셸을 띄우는 건 느려서(수백 ms~) 앱 시작 때 딴 스레드에서 한 번만 읽고(`spawn_codex_home_probe`),
 /// 몇 초마다 묻는 상태 조회는 읽혀 있으면 쓰고 아직이면 기다리지 않는다.
+/// ChatGPT 앱 내장본만 있으면 **아예 읽지 않는다** — 그 Codex 는 Finder 로 뜬 ChatGPT 앱 안에서 돌아
+/// 셸의 CODEX_HOME 을 못 보므로, 연결·상태 조회 둘 다 앱 환경 → `~/.codex` 로 맞춘다.
 static SHELL_CODEX_HOME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
 /// 셸 출력에서 표지 사이 값을 꺼낸다 — 순수 심장부(테스트 대상). `-i` 셸은 rc 파일이 찍는 글자가 섞일 수 있다.
@@ -672,6 +674,7 @@ pub(crate) fn spawn_codex_home_probe() {
 }
 
 /// codex 가 실제로 읽는 설정 폴더 — CODEX_HOME(앱 환경 → 로그인 셸) 이 잡혀 있으면 그쪽, 아니면 ~/.codex.
+/// 내장본만 있으면 로그인 셸 값은 읽지 않으니(`SHELL_CODEX_HOME`) 앱 환경 → ~/.codex 다 — 연결도 같은 곳에 쓴다.
 fn codex_home() -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("CODEX_HOME") {
         if !dir.trim().is_empty() {
@@ -790,8 +793,8 @@ fn codex_candidates(home: Option<&std::path::Path>, path: Option<std::ffi::OsStr
 
 fn codex_command(cli: &std::path::Path) -> Command {
     let mut cmd = Command::new(cli);
-    // codex 가 앱이 읽는 것과 같은 설정 폴더에 쓰게 — 로그인 셸에서만 잡힌 CODEX_HOME 을 넘긴다.
-    if let Some(dir) = SHELL_CODEX_HOME.get().cloned().flatten() {
+    // codex 가 앱이 읽는 것과 같은 설정 폴더에 쓰게 — 로그인 셸에서만 잡힌 CODEX_HOME 을 넘긴다(내장본은 제외).
+    if let Some(dir) = SHELL_CODEX_HOME.get().cloned().flatten().filter(|_| !is_chatgpt_bundled(cli)) {
         cmd.env("CODEX_HOME", dir);
     }
     if let Some(dir) = cli.parent() {
@@ -842,8 +845,6 @@ pub(crate) async fn connect_codex() -> Result<(), ConnectError> {
 
 fn connect_codex_blocking() -> Result<(), ConnectError> {
     let bare = |message: String| ConnectError { message, restore_command: None };
-    // 등록 전에 설정 폴더를 확정한다 — 시작 때 읽기가 아직이면 여기서 기다린다(블로킹 스레드라 괜찮다).
-    let _ = shell_codex_home_blocking();
     let Some(cli) = find_codex_cli() else {
         return Err(bare(
             ts!(
@@ -853,6 +854,11 @@ fn connect_codex_blocking() -> Result<(), ConnectError> {
             .into(),
         ));
     };
+    // 등록 전에 설정 폴더를 확정한다 — 시작 때 읽기가 아직이면 여기서 기다린다(블로킹 스레드라 괜찮다).
+    // 내장본이면 읽지 않는다 — 상태 조회(`codex_home`)와 같은 폴더(앱 환경 → ~/.codex)에 쓰게.
+    if !is_chatgpt_bundled(&cli) {
+        let _ = shell_codex_home_blocking();
+    }
     let (mcp, _temp) = registerable_mcp_path();
     let Some(mcp) = mcp else {
         return Err(bare(
