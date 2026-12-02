@@ -1,0 +1,75 @@
+// 실제 `budu-mcp` 바이너리로 stdio 핸드셰이크를 끝과 끝으로 본다 (이슈 #10).
+//
+// Antigravity 순서: `server/discover`(비표준) → `initialize`. 예전엔 첫 줄에서 rmcp 가 끝나
+// `initialize` 가 EOF 를 만났다. 지금은 `-32601` 을 받고 `initialize` 가 정상 응답해야 한다.
+// 대조군으로 Claude Code·Codex 순서(`initialize` 가 첫 줄)도 그대로 되는지 본다.
+//
+// HOME 을 빈 임시 폴더로 바꿔 돌린다 — 하트비트·생존 파일이 사용자의 ~/.budu 에 쓰이지 않게.
+
+use serde_json::Value;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+const DISCOVER: &str = r#"{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}"#;
+const INIT: &str = r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}"#;
+const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+
+/// 줄들을 보내고, 응답 `want` 줄을 받은 뒤 stdin 을 닫는다. 받은 응답들을 돌려준다.
+fn exchange(name: &str, lines: &[&str], want: usize) -> Vec<Value> {
+    let home = std::env::temp_dir().join(format!("budu-mcp-handshake-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_budu-mcp"))
+        .env("HOME", &home)
+        .env("BUDU_AGENT", "antigravity")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut stdin = child.stdin.take().unwrap();
+    for l in lines {
+        writeln!(stdin, "{l}").unwrap();
+    }
+    stdin.flush().unwrap();
+
+    let mut got = Vec::new();
+    while got.len() < want {
+        let line = rx
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|_| panic!("{name}: 응답 {}/{want} 에서 멈췄다 — 받은 것 {got:?}", got.len()));
+        got.push(serde_json::from_str::<Value>(&line).unwrap());
+    }
+    drop(stdin); // EOF → 서버가 정상 종료
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&home);
+    got
+}
+
+#[test]
+fn discover_before_initialize_gets_minus_32601_then_handshake_succeeds() {
+    let got = exchange("discover", &[DISCOVER, INIT, INITIALIZED], 2);
+    assert_eq!(got[0]["id"], 1);
+    assert_eq!(got[0]["error"]["code"], -32601);
+    assert_eq!(got[1]["id"], 2);
+    assert_eq!(got[1]["result"]["serverInfo"]["name"], "budu");
+}
+
+#[test]
+fn initialize_first_still_works() {
+    let got = exchange("plain", &[INIT, INITIALIZED], 1);
+    assert_eq!(got[0]["id"], 2);
+    assert_eq!(got[0]["result"]["serverInfo"]["name"], "budu");
+}
