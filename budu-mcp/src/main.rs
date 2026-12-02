@@ -335,6 +335,8 @@ async fn main() -> anyhow::Result<()> {
         &mut stdout,
     )
     .await?;
+    // initialize 응답과 initialized 사이에 다른 요청이 먼저 와도 끊기지 않게(같은 파일 «두 번째 구간»).
+    let stdin = budu_mcp::preinit::bridge_initialized(stdin);
     let service = WalletServer::new().serve((stdin, stdout)).await?;
 
     // 연결한 AI 클라이언트 이름(예: "claude-code")을 알아내, GUI가 "연결됨" 배지를 띄울 수
