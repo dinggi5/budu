@@ -5,7 +5,9 @@
 #   ./scripts/release.sh                 공증된 DMG 한 개 (Apple Silicon)
 #   ./scripts/release.sh --no-notarize   서명만 (공증 자격증명 없이 파이프라인 점검용)
 #   ./scripts/release.sh --skip-check    npm run check 건너뛰기 (권장하지 않음)
-#   ./scripts/release.sh --publish       검증이 통과하면 태그 v<버전> 푸시 + GitHub 릴리스 업로드
+#   ./scripts/release.sh --publish --notes release/notes.md
+#                                        검증이 통과하면 태그 v<버전> 푸시 + GitHub 릴리스 업로드.
+#                                        릴리스 노트(소개 · 업데이트 · 설치)는 --notes 파일의 «업데이트» 줄로 조립한다.
 #
 # 1회 설정은 docs/RELEASE.md. 자격증명은 scripts/release.env(커밋 안 됨)에서 읽는다.
 #
@@ -28,16 +30,34 @@ die()  { printf '\n\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 NOTARIZE=1
 RUN_CHECK=1
 PUBLISH=0
-for arg in "$@"; do
-  case "$arg" in
+NOTES_FILE=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     --no-notarize) NOTARIZE=0 ;;
     --skip-check)  RUN_CHECK=0 ;;
     --publish)     PUBLISH=1 ;;
-    -h|--help)     sed -n '3,13p' "$0"; exit 0 ;;
-    *) die "모르는 옵션: $arg" ;;
+    --notes)       [[ $# -ge 2 ]] || die "--notes 뒤에 파일 경로"; NOTES_FILE="$2"; shift ;;
+    --notes=*)     NOTES_FILE="${1#--notes=}" ;;
+    -h|--help)     sed -n '3,15p' "$0"; exit 0 ;;
+    *) die "모르는 옵션: $1" ;;
   esac
+  shift
 done
 [[ $PUBLISH -eq 1 && $NOTARIZE -eq 0 ]] && die "--publish 는 공증본만 올린다 (--no-notarize 와 같이 못 씀)"
+[[ -n "$NOTES_FILE" && $PUBLISH -eq 0 ]] && die "--notes 는 --publish 와 같이 쓴다"
+
+# 릴리스 노트의 «업데이트» 줄 — 빌드·공증(10분 넘게)을 다 돌고 나서 빠진 걸 알면 늦으니 **맨 앞에서** 본다.
+# 파일 모양(docs/RELEASE.md «릴리스 노트»):
+#   - 바뀐 점 한 줄          ← «업데이트» 목록. `- ` 로 시작하는 줄이 하나 이상 있어야 한다
+#   ---                      ← (선택) 이 줄 아래는 «설치» 목록 앞에 덧붙일 안내
+#   - 쓰던 분은 … 하세요
+if [[ $PUBLISH -eq 1 ]]; then
+  [[ -n "$NOTES_FILE" ]] || die "--publish 에는 --notes <파일> 이 필요하다 — 릴리스 노트 «업데이트» 줄 (docs/RELEASE.md «릴리스 노트»)"
+  [[ -f "$NOTES_FILE" ]] || die "노트 파일이 없다: $NOTES_FILE"
+  NOTES_UPDATES="$(awk '/^---[[:space:]]*$/{exit} {print}' "$NOTES_FILE")"
+  NOTES_INSTALL="$(awk 'f{print} /^---[[:space:]]*$/{f=1}' "$NOTES_FILE")"
+  grep -q '^- ' <<<"$NOTES_UPDATES" || die "노트 파일에 «업데이트» 줄(\`- \` 로 시작)이 없다: $NOTES_FILE"
+fi
 
 # ── 1. 사전 점검 ────────────────────────────────────────────────────────────
 step "사전 점검"
@@ -208,8 +228,19 @@ if [[ $PUBLISH -eq 1 ]]; then
   step "GitHub 릴리스 v$VERSION"
   # 태그 만들기까지 gh 에 맡긴다(--target) — 태그를 먼저 푸시하고 업로드가 실패하면 원격에 태그만 남아
   # 다음 실행이 «태그가 이미 있다» 로 막혔다.
+  # 노트 모양은 지난 릴리스(1.1.x)와 같다: 제목 · 소개 · «업데이트» · «설치». 업데이트·추가 설치 안내만 --notes 에서 온다.
   NOTES="$(mktemp)"
-  printf 'Apple 공증본 — 받은 맥에서 경고 없이 열립니다 (Apple Silicon).\n\nSHA-256 `%s`\n' "$SHA" > "$NOTES"
+  {
+    printf '부두(Budu) %s\n\n' "$VERSION"
+    printf "'부두'는 부산항 업무를 하는 AI 에이전트 전용 솔라나 블록체인 지갑입니다. AI 에이전트가 '부두'의 x402 결제 기능을 통해 USDC 등 스테이블 코인을 지불하여 부산항 무역에 필요한 데이터를 호출할 수 있습니다.\n\n"
+    printf '**업데이트**\n%s\n\n' "$(sed -e '/^[[:space:]]*$/d' <<<"$NOTES_UPDATES")"
+    printf '**설치**\n'
+    printf -- '- `%s` 를 열고 %s 를 응용 프로그램 폴더로 옮기세요.\n' "$(basename "$DMG_PATH")" "$APP_NAME"
+    printf -- '- Apple 공증 빌드라 처음 열 때도 경고 없이 열립니다. (Apple Silicon)\n'
+    [[ -n "$(sed -e '/^[[:space:]]*$/d' <<<"$NOTES_INSTALL")" ]] && printf '%s\n' "$(sed -e '/^[[:space:]]*$/d' <<<"$NOTES_INSTALL")"
+    printf -- '- 자세한 안내는 [README](https://github.com/%s#readme).\n' "$GH_REPO_SLUG"
+    printf -- '- SHA-256 `%s`\n' "$SHA"
+  } > "$NOTES"
   gh release create "v$VERSION" "$DMG_PATH" --repo "$GH_REPO_SLUG" --target "$HEAD_BEFORE" \
     --title "$APP_NAME $VERSION" --notes-file "$NOTES" --latest \
     || { rm -f "$NOTES"; die "릴리스를 못 만들었다. 남은 것(draft 릴리스·태그)을 확인:  gh release view v$VERSION --repo $GH_REPO_SLUG
