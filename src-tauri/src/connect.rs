@@ -730,9 +730,21 @@ fn registered_codex_command() -> Option<String> {
 }
 
 /// codex CLI 를 찾는다 — 알려진 설치 위치(공식 스크립트·Homebrew·nvm) → PATH.
+/// ChatGPT 데스크톱 앱이 안에 싣고 오는 Codex CLI (앱 묶음 기준 상대 경로).
+/// npm 으로 따로 깔지 않고 ChatGPT 앱만 쓰는 맥에서도 연결되게 마지막 후보로 둔다(이슈 #11).
+const CHATGPT_BUNDLED_CODEX: &str = "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
+
 fn find_codex_cli() -> Option<PathBuf> {
+    codex_candidates(dirs::home_dir().as_deref(), std::env::var_os("PATH"))
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
+/// 찾는 순서: 사용자가 따로 깐 CLI(`~/.local/bin` · nvm · Homebrew · PATH)가 먼저, ChatGPT 앱 내장본은 맨 끝.
+/// 따로 깐 쪽은 사용자가 고른 버전이라 앞세우고, 내장본은 그게 하나도 없을 때만 쓴다.
+fn codex_candidates(home: Option<&std::path::Path>, path: Option<std::ffi::OsString>) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(home) = dirs::home_dir() {
+    if let Some(home) = home {
         candidates.push(home.join(".local/bin/codex"));
         // nvm: 최신 버전 폴더를 먼저.
         if let Ok(rd) = std::fs::read_dir(home.join(".nvm/versions/node")) {
@@ -750,10 +762,14 @@ fn find_codex_cli() -> Option<PathBuf> {
     }
     candidates.push(PathBuf::from("/opt/homebrew/bin/codex"));
     candidates.push(PathBuf::from("/usr/local/bin/codex"));
-    if let Ok(path) = std::env::var("PATH") {
+    if let Some(path) = path {
         candidates.extend(std::env::split_paths(&path).map(|d| d.join("codex")));
     }
-    candidates.into_iter().find(|p| p.is_file())
+    candidates.push(PathBuf::from("/Applications").join(CHATGPT_BUNDLED_CODEX));
+    if let Some(home) = home {
+        candidates.push(home.join("Applications").join(CHATGPT_BUNDLED_CODEX));
+    }
+    candidates
 }
 
 fn codex_command(cli: &std::path::Path) -> Command {
