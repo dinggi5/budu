@@ -331,3 +331,20 @@ fn antigravity_config_merge() {
     assert!(antigravity_config_with_budu("[1,2]", mcp).is_err());
     assert!(antigravity_config_with_budu(r#"{"mcpServers":[]}"#, mcp).is_err());
 }
+
+// Codex CLI 후보: ChatGPT 앱 내장본이 들어 있고, 따로 깐 CLI(PATH 포함)보다 **뒤**다(이슈 #11).
+#[test]
+fn codex_candidates_include_chatgpt_bundle_last() {
+    let home = std::path::Path::new("/Users/someone");
+    let path = std::env::join_paths(["/custom/bin"]).unwrap();
+    let c = codex_candidates(Some(home), Some(path));
+    let pos = |p: &str| c.iter().position(|x| x == std::path::Path::new(p)).unwrap_or_else(|| panic!("{p} 없음: {c:?}"));
+    let bundled = pos("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
+    let user_bundled = pos("/Users/someone/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
+    for earlier in ["/Users/someone/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex", "/custom/bin/codex"] {
+        assert!(pos(earlier) < bundled, "{earlier} 가 내장본보다 앞이어야 한다");
+    }
+    assert!(bundled < user_bundled);
+    // 홈을 못 찾아도 /Applications 내장본은 후보에 있다.
+    assert!(codex_candidates(None, None).iter().any(|x| x.ends_with("CodexCLI.app/Contents/MacOS/codex")));
+}
