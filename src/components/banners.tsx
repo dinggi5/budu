@@ -126,7 +126,7 @@ export function ApprovalElsewhereBanner() {
         onClick={() => invoke("show_approval").catch(() => {})}
         className={cn(
           "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm",
-          "bg-[var(--color-ok)] text-white hover:bg-[var(--color-ok-hover)]",
+          "bg-[var(--color-ok)] text-[var(--color-ok-fg)] hover:bg-[var(--color-ok-hover)]",
           "transition-colors duration-[var(--duration-base)]",
         )}
       >

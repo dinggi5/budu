@@ -54,13 +54,14 @@
   --color-ink-300: #B4B4AF;
 
   /* 색은 회색 + 두 가지뿐이다(PLAN §5). 각 색은 뜻 하나만 싣는다 — 장식 색은 없다.
-     초록 = 괜찮다·지금 쓸 수 있다(주요 단추·게이지·연결됨·정산 완료) / 빨강 = 멈춰·확인해(차단·실패·잠금·메인넷·백업 안 함).
+     파랑(1995–2023 구 부산기 블루 #004B95) = 괜찮다·지금 쓸 수 있다(주요 단추·게이지·연결됨·정산 완료) / 빨강 = 멈춰·확인해(차단·실패·잠금·메인넷·백업 안 함).
      코드에서 red-/amber-/emerald- 같은 팔레트 색을 직접 쓰지 않는다 — scripts/check.sh 가 막는다.
      다크는 아래 @media 에서 같은 이름의 값을 바꾼다(그래서 dark: 색 클래스가 필요 없다). */
-  --color-ok: #03B26C;
-  --color-ok-hover: #029E60;
-  --color-ok-active: #028A54;
-  --color-ok-tint: #E6F7EF;
+  --color-ok: #004B95;
+  --color-ok-hover: #003E7D;
+  --color-ok-active: #003366;
+  --color-ok-tint: #E6EDF4;
+  --color-ok-fg: #FFFFFF;
   --color-danger: #F04452;
   --color-danger-active: #E42939;
   --color-danger-tint: #FDEDEE;
@@ -139,10 +140,11 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color: var(--color-night-ink);
-    --color-ok: #2FCB85;
-    --color-ok-hover: #45D594;
-    --color-ok-active: #22B474;
-    --color-ok-tint: rgba(47, 203, 133, 0.14);
+    --color-ok: #5B9EEB;
+    --color-ok-hover: #70ACEF;
+    --color-ok-active: #478CE0;
+    --color-ok-tint: rgba(91, 158, 235, 0.16);
+    --color-ok-fg: #14130F;
     --color-danger: #FF5E6A;
     --color-danger-active: #FF7A84;
     --color-danger-tint: rgba(255, 94, 106, 0.14);

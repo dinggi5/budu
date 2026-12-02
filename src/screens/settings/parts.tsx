@@ -270,19 +270,28 @@ export function LockRow({ value, onChange }: { value: string; onChange: (v: stri
   return (
     <div className="flex items-center justify-between px-4 py-3.5">
       <p className="text-md pr-3">{t("자동 잠금", "Auto-lock")}</p>
-      <select
-        value={v}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={t("자동 잠금", "Auto-lock")}
-        className={cn(inputBase, "w-auto text-md py-1.5")}
-      >
-        {!known && <option value={v}>{t(`${v}분`, `${v} min`)}</option>}
-        {LOCK_CHOICES.map((c) => (
-          <option key={c.mins} value={c.mins}>
-            {t(c.ko, c.en)}
-          </option>
-        ))}
-      </select>
+      <div className="relative inline-flex items-center">
+        <select
+          value={v}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={t("자동 잠금", "Auto-lock")}
+          className={cn(
+            "appearance-none h-9 rounded-full pl-4 pr-9 text-md outline-none cursor-pointer",
+            "bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]",
+            "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]",
+            "hover:bg-[var(--color-ivory-300)]/70 dark:hover:bg-[var(--color-night-600)]",
+            "focus:ring-2 focus:ring-[var(--color-ok)]/40 transition-colors duration-[var(--duration-fast)]",
+          )}
+        >
+          {!known && <option value={v}>{t(`${v}분`, `${v} min`)}</option>}
+          {LOCK_CHOICES.map((c) => (
+            <option key={c.mins} value={c.mins}>
+              {t(c.ko, c.en)}
+            </option>
+          ))}
+        </select>
+        <ChevronDown size={14} aria-hidden className="pointer-events-none absolute right-3 text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]" />
+      </div>
     </div>
   );
 }

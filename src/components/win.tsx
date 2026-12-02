@@ -113,7 +113,7 @@ export function Tag({ tone, children, className }: { tone: Tone | "accent"; chil
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 h-5 px-1.5 rounded-[6px] text-sm font-semibold whitespace-nowrap",
+        "inline-flex items-center gap-1 h-5 px-2.5 rounded-full text-sm font-semibold whitespace-nowrap",
         tone === "ok" && "text-[var(--color-ok)] bg-[var(--color-ok-tint)]",
         tone === "bad" && "text-[var(--color-danger)] bg-[var(--color-danger-tint)]",
         tone === "idle" && "text-[var(--color-ink-500)] bg-[var(--color-ivory-300)]/60 dark:bg-[var(--color-night-600)] dark:text-[var(--color-night-ink-soft)]",
@@ -345,7 +345,7 @@ export function GhostButton({
       className={cn(
         "disabled:opacity-50 disabled:pointer-events-none",
         "inline-flex items-center text-md font-semibold",
-        size === "lg" ? "h-11 min-w-[132px] px-5 justify-center gap-2 rounded-[12px]" : "h-9 px-3.5 gap-1.5 rounded-[10px]",
+        size === "lg" ? "h-11 min-w-[132px] px-5 justify-center gap-2 rounded-full" : "h-9 px-4 gap-1.5 rounded-full",
         "bg-white text-[var(--color-ink-700)] shadow-[inset_0_0_0_1px_var(--color-ivory-300)] hover:text-[var(--color-ink-900)]",
         "dark:bg-[var(--color-night-800)] dark:text-[var(--color-night-ink-soft)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] dark:hover:text-[var(--color-night-ink)]",
         "transition-colors duration-[var(--duration-fast)]",

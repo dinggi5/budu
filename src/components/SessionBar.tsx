@@ -101,7 +101,7 @@ export function SessionBar({
         onClick={onUnlock}
         className={cn(
           "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm inline-flex items-center gap-1.5",
-          "bg-[var(--color-ok)] text-white hover:opacity-90",
+          "bg-[var(--color-ok)] text-[var(--color-ok-fg)] hover:opacity-90",
           "transition-opacity duration-[var(--duration-base)]",
         )}
       >

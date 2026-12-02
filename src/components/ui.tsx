@@ -136,8 +136,8 @@ export const inputBase = cn(
 export const primaryBtn = cn(
   "w-full h-11 inline-flex items-center justify-center gap-2",
   "text-md",
-  "rounded-[var(--radius-card)]",
-  "bg-[var(--color-ok)] text-white",
+  "rounded-full",
+  "bg-[var(--color-ok)] text-[var(--color-ok-fg)]",
   "transition-all duration-[var(--duration-base)] ease-[cubic-bezier(0.4,0,0.2,1)]",
   "hover:not-disabled:brightness-105 hover:not-disabled:translate-y-[-1px]",
   "hover:not-disabled:shadow-[var(--shadow-soft)]",
@@ -148,7 +148,7 @@ export const primaryBtn = cn(
 export const secondaryBtn = cn(
   "h-10 inline-flex items-center justify-center gap-2",
   "text-md",
-  "rounded-[var(--radius-card)]",
+  "rounded-full",
   "border border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)]",
   "bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]",
   "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]",
@@ -278,7 +278,7 @@ export function ActionButton({
       className={cn(
         "w-full h-11 px-4 inline-flex items-center justify-center gap-2",
         "text-md",
-        "rounded-[var(--radius-card)]",
+        "rounded-full",
         "border",
         active
           ? "border-[var(--color-ok)] bg-[var(--color-ivory-50)] text-[var(--color-ok)]"
@@ -313,7 +313,7 @@ export function FaucetButton({
       onClick={onClick}
       className={cn(
         "h-12 inline-flex items-center justify-center gap-2",
-        "rounded-[var(--radius-card)]",
+        "rounded-full",
         "border border-[var(--color-ivory-400)] dark:border-[var(--color-night-700)]",
         "bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]",
         "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]",

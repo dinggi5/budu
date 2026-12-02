@@ -190,18 +190,99 @@ if [[ $NOTARIZE -eq 1 ]]; then
   info "앱 공증·스테이플 확인"
 fi
 
-# ── 6. DMG — 손으로 (Applications 바로가기 포함) ────────────────────────────
+# ── 6. DMG — 손으로 (Applications 바로가기 + 600×380 배경·아이콘 배치) ──────
 step "DMG"
 OUT_DIR="release"
 DMG_PATH="$OUT_DIR/$APP_NAME-$VERSION.dmg"
+DMG_BG="scripts/dmg-bg.tiff"
 mkdir -p "$OUT_DIR"
 rm -f "$DMG_PATH"
-STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+DMG_TMP="$(mktemp -d)"
+STAGE="$DMG_TMP/stage"
+RW_DMG="$DMG_TMP/rw.dmg"
+mkdir -p "$STAGE"
+DMG_DEV=""
+cleanup_dmg() {
+  if [[ -n "${DMG_DEV:-}" ]]; then
+    hdiutil detach "$DMG_DEV" -quiet 2>/dev/null || hdiutil detach "$DMG_DEV" -force -quiet 2>/dev/null || true
+  fi
+  rm -rf "$DMG_TMP"
+}
+trap cleanup_dmg EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # ditto 는 서명·확장 속성·스테이플 티켓을 그대로 옮긴다(cp -R 은 일부를 잃을 수 있다).
 ditto "$APP_PATH" "$STAGE/$APP_NAME.app"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH"
+
+if [[ -f "$DMG_BG" ]]; then
+  [[ ! -e "/Volumes/$APP_NAME" ]] || die "/Volumes/$APP_NAME 이 이미 마운트돼 있습니다. 추출(eject) 후 다시 실행하세요"
+  mkdir -p "$STAGE/.background"
+  cp "$DMG_BG" "$STAGE/.background/dmg-bg.tiff"
+  # 1) HFS+ 읽기/쓰기(UDRW) 이미지 생성 → 마운트 → Finder .DS_Store 배치 기록 → UDZO 압축
+  hdiutil create -quiet -fs HFS+ -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDRW "$RW_DMG"
+  ATTACH_OUT="$(hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG")"
+  DMG_DEV="$(awk '/\/Volumes\//{print $1; exit}' <<<"$ATTACH_OUT")"
+  MOUNT_DIR="$(awk -F'\t' '/\/Volumes\//{print $NF; exit}' <<<"$ATTACH_OUT")"
+  [[ -n "$DMG_DEV" && -d "$MOUNT_DIR" ]] || die "임시 DMG 마운트 실패"
+
+  # Finder 창 레이아웃(600×380 콘텐츠 + 28pt 제목 막대 = 600×408).
+  # GUI 없는 환경이나 자동화 권한 미허용 시 무한 대기를 막기 위해 45초 상한을 건다.
+  if perl -e 'alarm 45; exec @ARGV' osascript - "$MOUNT_DIR" "$APP_NAME" <<'APPLESCRIPT'
+on run argv
+  set mountDir to item 1 of argv
+  set appName to item 2 of argv
+  set volAlias to (POSIX file mountDir) as alias
+  tell application "Finder"
+    set volDisk to disk of volAlias
+    open volDisk
+    set win to container window of volDisk
+    set current view of win to icon view
+    set toolbar visible of win to false
+    set statusbar visible of win to false
+    set bounds of win to {200, 140, 800, 548}
+    set opts to icon view options of win
+    set arrangement of opts to not arranged
+    set icon size of opts to 104
+    set text size of opts to 13
+    set background picture of opts to file ".background:dmg-bg.tiff" of volDisk
+    set position of item (appName & ".app") of win to {172, 172}
+    set position of item "Applications" of win to {428, 172}
+    update volDisk without registering applications
+    close win
+    delay 1
+  end tell
+end run
+APPLESCRIPT
+  then
+    # Finder 가 창을 닫은 뒤 .DS_Store 를 디스크에 비동기로 쓰는 시간을 기다린다.
+    for _ in 1 2 3 4 5; do
+      [[ -s "$MOUNT_DIR/.DS_Store" ]] && break
+      sleep 1
+    done
+    info "DMG 창 레이아웃 적용 (600×380 · Budu → Applications)"
+  else
+    [[ $PUBLISH -eq 0 ]] || die "Finder 레이아웃 적용 실패 — --publish 는 꾸며진 DMG 만 올린다 (Finder 자동화 권한 확인)"
+    warn "Finder 레이아웃 적용 건너뜀 (GUI 세션 없음 또는 Finder 자동화 권한 미허용)"
+  fi
+
+  sync
+  DETACHED=0
+  for _ in 1 2 3; do
+    if hdiutil detach "$DMG_DEV" -quiet 2>/dev/null; then
+      DETACHED=1
+      break
+    fi
+    sleep 1
+  done
+  [[ $DETACHED -eq 1 ]] || hdiutil detach "$DMG_DEV" -force -quiet
+  DMG_DEV=""
+  hdiutil convert -quiet "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG_PATH"
+else
+  hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH"
+fi
+
 codesign --force --timestamp -s "$CRED_IDENTITY" "$DMG_PATH"
 codesign --verify --strict "$DMG_PATH" || die "DMG 서명 검증 실패"
 info "$DMG_PATH"

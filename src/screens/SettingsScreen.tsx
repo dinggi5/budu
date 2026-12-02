@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, Gauge, Globe, Loader2, Network, Power, Settings as SettingsIcon, Zap } from "lucide-react";
+import { Check, ChevronDown, Gauge, Globe, Loader2, Network, Power, Settings as SettingsIcon, Zap } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { CHAINS, chainFromId, type ChainConfig } from "@/lib/chain";
 import type { NetLimits, Settings } from "@/lib/types";
@@ -490,26 +490,30 @@ export function SettingsScreen({
                   "On mainnet, or if privacy matters, use your own endpoint (Helius, QuickNode and so on).",
                 )}
               </p>
-              <select
-                value={rpcCustom ? RPC_CUSTOM : presetUrl(s.rpc_url, chain)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === RPC_CUSTOM) {
-                    setRpcCustom(true);
-                  } else {
-                    setRpcCustom(false);
-                    field("rpc_url", v);
-                  }
-                }}
-                className={cn(inputBase, "mt-4 text-md")}
-              >
-                {presets.map((p) => (
-                  <option key={p.label} value={p.url}>
-                    {p.label}
-                  </option>
-                ))}
-                <option value={RPC_CUSTOM}>{t("직접 입력…", "Enter your own…")}</option>
-              </select>
+              <div className="relative mt-4">
+                <select
+                  value={rpcCustom ? RPC_CUSTOM : presetUrl(s.rpc_url, chain)}
+                  aria-label={t("RPC 엔드포인트", "RPC endpoint")}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === RPC_CUSTOM) {
+                      setRpcCustom(true);
+                    } else {
+                      setRpcCustom(false);
+                      field("rpc_url", v);
+                    }
+                  }}
+                  className={cn(inputBase, "appearance-none pr-10 text-md cursor-pointer")}
+                >
+                  {presets.map((p) => (
+                    <option key={p.label} value={p.url}>
+                      {p.label}
+                    </option>
+                  ))}
+                  <option value={RPC_CUSTOM}>{t("직접 입력…", "Enter your own…")}</option>
+                </select>
+                <ChevronDown size={15} aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]" />
+              </div>
               {rpcCustom && (
                 <input
                   value={s.rpc_url}
