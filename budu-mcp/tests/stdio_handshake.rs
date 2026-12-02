@@ -23,6 +23,9 @@ fn exchange(name: &str, lines: &[&str], want: usize) -> Vec<Value> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_budu-mcp"))
         .env("HOME", &home)
         .env("BUDU_AGENT", "antigravity")
+        .env_remove("BUDU_CHAIN_ID")
+        .env_remove("BUDU_LANG")
+        .env_remove("BUDU_DOWNLOAD_DIR")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -53,8 +56,21 @@ fn exchange(name: &str, lines: &[&str], want: usize) -> Vec<Value> {
         got.push(serde_json::from_str::<Value>(&line).unwrap());
     }
     drop(stdin); // EOF → 서버가 정상 종료
-    let _ = child.wait();
+    // EOF 에서 안 끝나는 회귀가 생겨도 테스트가 영원히 멈추지 않게 — 10초 안에 안 끝나면 죽이고 실패.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let exited = loop {
+        if child.try_wait().unwrap().is_some() {
+            break true;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
     let _ = std::fs::remove_dir_all(&home);
+    assert!(exited, "{name}: stdin 을 닫았는데 10초 안에 끝나지 않았다");
     got
 }
 
