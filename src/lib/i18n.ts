@@ -10,6 +10,7 @@
 // "일부만 옛 언어로 남는" 상태가 원리적으로 안 생긴다. 언어 변경은 평생 한두 번이다.
 
 import { invoke } from "@tauri-apps/api/core";
+import { notifySync } from "./sync";
 
 export type Lang = "ko" | "en";
 
@@ -89,6 +90,54 @@ export function locale(): string {
 let reloadHolds = 0;
 
 const RETURN_KEY = "budu.returnPage";
+/** 리로드 루프 방지용 1회 가드 — 같은 언어에 대해 리로드를 두 번 반복하지 않는다. */
+const RELOAD_GUARD_KEY = "budu.langReload";
+
+/** URL 쿼리에 새 언어를 실어 다시 읽는다. WKWebView 에서 `localStorage` 플러시 전에
+ *  리로드를 시작해도 `fromUrl()` 이 즉시 새 언어를 잡고, 옛 `?lang=` 이 남아 루프가 나는 것도 막는다. */
+function reloadWithLang(next: Lang): void {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set("lang", next);
+    const target = url.toString();
+    if (target !== window.location.href) {
+      window.location.replace(target);
+      return;
+    }
+  } catch {
+    /* URL 파싱 실패 시 기본 리로드로 폴백 */
+  }
+  window.location.reload();
+}
+
+function stripUrlLang(): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("lang")) return;
+    url.searchParams.delete("lang");
+    window.history.replaceState(null, "", url.toString());
+  } catch {
+    /* URL 정리는 부가 작업 */
+  }
+}
+
+function readReloadGuard(): Lang | null {
+  try {
+    const v = sessionStorage.getItem(RELOAD_GUARD_KEY);
+    return v === "ko" || v === "en" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeReloadGuard(l: Lang | null): void {
+  try {
+    if (l === null) sessionStorage.removeItem(RELOAD_GUARD_KEY);
+    else sessionStorage.setItem(RELOAD_GUARD_KEY, l);
+  } catch {
+    /* 저장이 막혀도 fromUrl() 가드가 남는다 */
+  }
+}
 
 /** 언어를 바꾸며 남긴 «돌아갈 페이지» 를 한 번만 꺼낸다(꺼내면 지운다). */
 export function takeReturnPage(): string | null {
@@ -113,7 +162,17 @@ export function holdLangReload(): () => void {
   };
 }
 
-export async function initLang(): Promise<void> {
+let initInFlight: Promise<void> | null = null;
+
+export function initLang(): Promise<void> {
+  if (initInFlight) return initInFlight;
+  initInFlight = initLangInner().finally(() => {
+    initInFlight = null;
+  });
+  return initInFlight;
+}
+
+async function initLangInner(): Promise<void> {
   document.documentElement.lang = current;
   let backend: Lang;
   try {
@@ -123,21 +182,25 @@ export async function initLang(): Promise<void> {
   }
   if (backend === current) {
     remember(current);
+    writeReloadGuard(null);
+    // 캐시가 확인된 경우에만 URL 보조 쿼리를 정리한다 — 저장이 막힌 환경에선 URL 을 유지한다.
+    if (fromUrl() && cached() === current) {
+      stripUrlLang();
+    }
     return;
   }
   if (reloadHolds > 0) return;
-  if (remember(backend)) {
-    window.location.reload();
-    return;
-  }
-  // 저장이 막힌 환경 — URL 에 실어 한 번만 다시 읽는다. 이미 실어 온 길이면 그만두고
-  // 이번 세션은 메모리 값으로 간다(이미 그려진 상수는 옛 언어로 남지만, 무한 리로드보다 낫다).
-  if (fromUrl()) {
+  // 이미 같은 언어로 한 번 리로드를 시도했는데도 불일치면(캐시·스토리지 지연 등) 루프를 끊는다.
+  if (readReloadGuard() === backend || fromUrl() === backend) {
+    writeReloadGuard(null);
     current = backend;
     document.documentElement.lang = current;
+    remember(backend);
     return;
   }
-  location.search = `?lang=${backend}`;
+  writeReloadGuard(backend);
+  remember(backend);
+  reloadWithLang(backend);
 }
 
 /**
@@ -146,7 +209,14 @@ export async function initLang(): Promise<void> {
  */
 export async function chooseLang(next: Lang, returnTo?: string): Promise<void> {
   if (next === current) return;
-  await invoke("set_lang", { lang: next });
+  // set_lang 응답과 RETURN_KEY 저장 사이에 useSync(initLang) 가 끼어들어 먼저 리로드하지 못하게 잡는다.
+  const release = holdLangReload();
+  try {
+    await invoke("set_lang", { lang: next });
+  } catch (e) {
+    release();
+    throw e;
+  }
   // 다시 읽은 뒤 돌아갈 페이지 — 설정에서 언어를 바꾸면 홈으로 튕기지 않고 설정에 머문다.
   if (returnTo) {
     try {
@@ -155,10 +225,8 @@ export async function chooseLang(next: Lang, returnTo?: string): Promise<void> {
       /* 못 적으면 홈으로 열린다 — 화면 위치일 뿐이다 */
     }
   }
-  if (remember(next)) {
-    window.location.reload();
-  } else {
-    // 캐시가 막혔으면 URL 이 그 자리를 대신한다(이것도 리로드를 일으킨다).
-    location.search = `?lang=${next}`;
-  }
+  writeReloadGuard(next);
+  remember(next);
+  notifySync();
+  reloadWithLang(next);
 }

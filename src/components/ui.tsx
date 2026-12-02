@@ -1,5 +1,6 @@
 // 공용 UI 프리미티브 — 셸/카드/버튼 스타일 + 작은 컴포넌트 (디자인 시스템의 실체).
 
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -177,6 +178,7 @@ export function PwInput({
   onChange,
   placeholder,
   autoFocus,
+  disabled,
   onEnter,
 }: {
   id?: string;
@@ -184,6 +186,7 @@ export function PwInput({
   onChange: (v: string) => void;
   placeholder: string;
   autoFocus?: boolean;
+  disabled?: boolean;
   onEnter?: () => void;
 }) {
   return (
@@ -192,10 +195,11 @@ export function PwInput({
       type="password"
       value={value}
       autoFocus={autoFocus}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
-      onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
+      onKeyDown={(e) => e.key === "Enter" && !disabled && onEnter?.()}
       placeholder={placeholder}
-      className={cn(inputBase, "text-md")}
+      className={cn(inputBase, "text-md disabled:opacity-50")}
     />
   );
 }
@@ -363,5 +367,38 @@ export function Switch({
       />
     </button>
   );
+}
+
+/** 새로고침 아이콘 회전 상태 — 응답이 도중에 끝나도 360° 한 바퀴를 완주한 뒤 멈춘다.
+ *  `animationiteration` 경계에서 `active` 가 이미 false 면 회전을 끈다. 백그라운드 탭 스로틀링이나
+ *  `prefers-reduced-motion` 환경에서도 영영 돌지 않게 안전 타이머 폴백을 둔다. */
+export function useSmoothSpin(active: boolean) {
+  const [spinning, setSpinning] = useState(active);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+
+  useEffect(() => {
+    if (active) {
+      setSpinning(true);
+      return;
+    }
+    if (!spinning) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setSpinning(false);
+      return;
+    }
+    const fallback = setTimeout(() => setSpinning(false), 900);
+    return () => clearTimeout(fallback);
+  }, [active, spinning]);
+
+  const onAnimationIteration = () => {
+    if (!activeRef.current) setSpinning(false);
+  };
+
+  return {
+    spinning,
+    className: spinning ? "animate-spin-smooth" : "",
+    onAnimationIteration,
+  };
 }
 

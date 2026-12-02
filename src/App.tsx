@@ -19,7 +19,7 @@ import { SetupScreen } from "@/screens/SetupScreen";
 import { LegacyWalletScreen } from "@/screens/LegacyWalletScreen";
 import { WalletScreen } from "@/screens/WalletScreen";
 import { isWindow, markWindowKind } from "@/lib/win";
-import { useSync } from "@/lib/sync";
+import { notifySync, useSync } from "@/lib/sync";
 import "./App.css";
 
 // 첫 프레임 전에 — 팝오버와 큰 창은 겉모양이 다르다.
@@ -141,6 +141,10 @@ function AppView() {
       initialBackedUp={status!.backed_up}
       accounts={status!.accounts}
       active={status!.active}
+      onWalletChange={(next) => {
+        setStatus(next);
+        notifySync();
+      }}
     />
   );
 }

@@ -25,6 +25,19 @@ fn set_spent(spend: &mut Spend, _token: &str, v: u128) {
     spend.usdc = v.to_string();
 }
 
+/// 예약·한도 검사 실패 사유 — 화면·AI 응답용 문구와 `history.json` 저장용 구조화 코드를 함께 쥔다.
+#[derive(Debug, PartialEq)]
+pub(crate) struct ReserveError {
+    pub(crate) message: String,
+    pub(crate) code: Option<String>,
+}
+
+impl ReserveError {
+    pub(crate) fn history_detail(&self) -> &str {
+        self.code.as_deref().unwrap_or(&self.message)
+    }
+}
+
 /// 일일 장부에 사용액을 **예약**한다(낙관적 선반영) — 락 안에서 read-check-write 를 빠른 I/O 로만.
 /// 한도 통과 + 디스크 기록 성공 시 **예약한 날(UTC 에포크일)** 을 돌려준다(환불이 같은 날에만 적용되게).
 /// 한도 초과/기록 실패면 Err — 기록이 안 됐는데 Ok 를 주면 나중에 헛환불로 다른 사용액을 깎는다.
@@ -35,31 +48,44 @@ pub(crate) async fn reserve_spend(
     single: u128,
     daily: u128,
     decimals: u8,
-) -> Result<u64, String> {
+) -> Result<u64, ReserveError> {
     // 같은 지갑 폴더의 앱이 하나뿐임을 쥐지 못했으면 돈을 내보내지 않는다 — 이 잠금(SPEND_LOCK 등)은
     // 프로세스 안에서만 통해, 잠금 파일을 못 만든 채(권한 등) 앱이 둘 뜨면 장부를 서로 덮고 같은 요청을 두 번 보낼 수 있다.
     if !crate::store::app_lock_held() {
-        return Err(ts!(
-            "다른 Budu 가 같은 지갑을 쓰고 있지 않은지 확인하지 못해 결제를 막았습니다. ~/.budu/app.lock 을 만들 수 있는지(권한) 확인하고 앱을 다시 시작해 주십시오.",
-            "Payments are blocked because Budu couldn't confirm it's the only copy using this wallet. Check that ~/.budu/app.lock can be created (permissions), then restart the app."
-        )
-        .into());
+        return Err(ReserveError {
+            message: ts!(
+                "다른 Budu 가 같은 지갑을 쓰고 있지 않은지 확인하지 못해 결제를 막았습니다. ~/.budu/app.lock 을 만들 수 있는지(권한) 확인하고 앱을 다시 시작해 주십시오.",
+                "Payments are blocked because Budu couldn't confirm it's the only copy using this wallet. Check that ~/.budu/app.lock can be created (permissions), then restart the app."
+            )
+            .into(),
+            code: Some("reason:limit.app_lock".into()),
+        });
     }
     let _g = SPEND_LOCK.lock().await;
-    let mut spend = spend_for_reserve().ok_or_else(|| {
-        ts!(
+    let mut spend = spend_for_reserve().ok_or_else(|| ReserveError {
+        message: ts!(
             "오늘 쓴 금액 장부를 읽지 못해 결제를 막았습니다. 한도를 지킬 수 없어서입니다 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다.",
             "Couldn't read today's spending ledger, so the payment was blocked — the limits can't be enforced without it. It clears with a fresh ledger tomorrow (UTC), or once the file is fixed."
         )
-        .to_string()
+        .to_string(),
+        code: Some("reason:limit.unreadable_spend".into()),
     })?;
     let spent = spent_of(&spend, token);
-    enforce_caps(value, single, spent, daily, token, decimals)?;
-    let before = serde_json::to_string_pretty(&spend).map_err(|e| e.to_string())?;
+    enforce_caps_detailed(value, single, spent, daily, token, decimals, false)?;
+    let before = serde_json::to_string_pretty(&spend).map_err(|e| ReserveError {
+        message: e.to_string(),
+        code: None,
+    })?;
     set_spent(&mut spend, token, spent.saturating_add(value));
     // 기록 실패면 예약도 실패(헛환불 방지). 디스크까지 내린다 — 이 뒤에 돈이 나간다.
-    let json = serde_json::to_string_pretty(&spend).map_err(|e| e.to_string())?;
-    commit_reservation(&spend_path()?, &before, &json).map(|()| spend.day)
+    let json = serde_json::to_string_pretty(&spend).map_err(|e| ReserveError {
+        message: e.to_string(),
+        code: None,
+    })?;
+    let path = spend_path().map_err(|message| ReserveError { message, code: None })?;
+    commit_reservation(&path, &before, &json)
+        .map(|()| spend.day)
+        .map_err(|message| ReserveError { message, code: None })
 }
 
 /// 예약한 장부를 디스크까지 적는다. 실패면 Err — 호출자는 돈을 내보내지 않는다.
@@ -305,6 +331,7 @@ fn judge_spend(
 
 /// 단일 + 일일 누적 한도를 검사한다 (체인에 보내기 전에). 통과하면 Ok.
 /// 한도가 0이면 "무제한"으로 보고 그 검사를 건너뛴다.
+#[cfg(test)]
 pub(crate) fn enforce_caps(
     amount: u128,
     single_cap: u128,
@@ -313,20 +340,40 @@ pub(crate) fn enforce_caps(
     unit: &str,
     decimals: u8,
 ) -> Result<(), String> {
+    enforce_caps_detailed(amount, single_cap, spent_today, daily_cap, unit, decimals, false)
+        .map_err(|e| e.message)
+}
+
+fn enforce_caps_detailed(
+    amount: u128,
+    single_cap: u128,
+    spent_today: u128,
+    daily_cap: u128,
+    unit: &str,
+    decimals: u8,
+    precheck: bool,
+) -> Result<(), ReserveError> {
+    let prefix = if precheck { "precheck.limit" } else { "limit" };
     if single_cap != 0 && amount > single_cap {
         let s = trim_units(&format_units(single_cap, decimals));
-        return Err(tf!(
-            "단일 거래 한도({s} {unit})를 초과했습니다",
-            "Over the per-payment limit ({s} {unit})"
-        ));
+        return Err(ReserveError {
+            message: tf!(
+                "단일 거래 한도({s} {unit})를 초과했습니다",
+                "Over the per-payment limit ({s} {unit})"
+            ),
+            code: Some(format!("reason:{prefix}.single|{s}|{unit}")),
+        });
     }
     if daily_cap != 0 && spent_today.saturating_add(amount) > daily_cap {
         let remaining = daily_cap.saturating_sub(spent_today);
         let r = trim_units(&format_units(remaining, decimals));
-        return Err(tf!(
-            "오늘 한도를 초과했습니다 — 남은 한도 {r} {unit}",
-            "Over today's limit — {r} {unit} left"
-        ));
+        return Err(ReserveError {
+            message: tf!(
+                "오늘 한도를 초과했습니다 — 남은 한도 {r} {unit}",
+                "Over today's limit — {r} {unit} left"
+            ),
+            code: Some(format!("reason:{prefix}.daily|{r}|{unit}")),
+        });
     }
     Ok(())
 }
@@ -363,6 +410,7 @@ pub(crate) struct LimitRoom {
 }
 
 /// 한도 상황을 계산한다 (순수 — 테스트용). 한도를 넘으면 `enforce_caps` 와 같은 문구로 Err.
+#[cfg(test)]
 fn room_for(
     amount: u128,
     single: u128,
@@ -370,7 +418,17 @@ fn room_for(
     spent: u128,
     decimals: u8,
 ) -> Result<LimitRoom, String> {
-    enforce_caps(amount, single, spent, daily, "USDC", decimals)?;
+    room_for_detailed(amount, single, daily, spent, decimals).map_err(|e| e.message)
+}
+
+fn room_for_detailed(
+    amount: u128,
+    single: u128,
+    daily: u128,
+    spent: u128,
+    decimals: u8,
+) -> Result<LimitRoom, ReserveError> {
+    enforce_caps_detailed(amount, single, spent, daily, "USDC", decimals, true)?;
     let fmt = |v: u128| trim_units(&format_units(v, decimals));
     let cap = |v: u128| if v == 0 { String::new() } else { fmt(v) };
     Ok(LimitRoom {
@@ -406,25 +464,39 @@ fn trim_units(s: &str) -> String {
 /// 할 말이 달라서다 — 장부가 깨진 걸 «한도 초과» 라고 하면 원인을 잘못 안다.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Precheck {
-    Over(String),
-    Unreadable(String),
+    Over { message: String, code: Option<String> },
+    Unreadable { message: String, code: Option<String> },
 }
 
 pub(crate) fn precheck_usdc(amount_usdc: &str) -> Result<LimitRoom, Precheck> {
     let dec = active_chain().usdc_decimals;
-    let amount = parse_usdc_nonneg(amount_usdc.trim(), dec).map_err(Precheck::Unreadable)?;
+    let amount = parse_usdc_nonneg(amount_usdc.trim(), dec).map_err(|message| Precheck::Unreadable {
+        message,
+        code: Some("reason:precheck.limit.invalid_amount".into()),
+    })?;
     let settings = crate::settings::read_settings_for_active_chain();
-    let single = parse_limit_usdc(&settings.single_usdc, dec).map_err(Precheck::Unreadable)?;
-    let daily = parse_limit_usdc(&settings.daily_usdc, dec).map_err(Precheck::Unreadable)?;
-    let spend = spend_for_reserve().map(Ok).unwrap_or_else(|| Err(Precheck::Unreadable(
-
-        ts!(
-            "오늘 쓴 금액 장부를 읽지 못해 결제를 막았습니다. 한도를 지킬 수 없어서입니다 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다.",
-            "Couldn't read today's spending ledger, so the payment was blocked — the limits can't be enforced without it. It clears with a fresh ledger tomorrow (UTC), or once the file is fixed."
-        )
-        .to_string(),
-    )))?;
-    room_for(amount, single, daily, spent_of(&spend, "USDC"), dec).map_err(Precheck::Over)
+    let parse_lim = |v: &str| {
+        parse_limit_usdc(v, dec).map_err(|message| Precheck::Unreadable {
+            message,
+            code: Some("reason:precheck.limit.unreadable_setting".into()),
+        })
+    };
+    let single = parse_lim(&settings.single_usdc)?;
+    let daily = parse_lim(&settings.daily_usdc)?;
+    let spend = spend_for_reserve().map(Ok).unwrap_or_else(|| {
+        Err(Precheck::Unreadable {
+            message: ts!(
+                "오늘 쓴 금액 장부를 읽지 못해 결제를 막았습니다. 한도를 지킬 수 없어서입니다 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다.",
+                "Couldn't read today's spending ledger, so the payment was blocked — the limits can't be enforced without it. It clears with a fresh ledger tomorrow (UTC), or once the file is fixed."
+            )
+            .to_string(),
+            code: Some("reason:precheck.limit.unreadable_spend".into()),
+        })
+    })?;
+    room_for_detailed(amount, single, daily, spent_of(&spend, "USDC"), dec).map_err(|e| Precheck::Over {
+        message: e.message,
+        code: e.code,
+    })
 }
 
 /// 승인 창이 «건당 한도 · 오늘 남은 한도» 를 그리려고 부른다. 넘으면 Err(문구) — 그런 요청은 원래 창이 안 뜬다
@@ -432,7 +504,7 @@ pub(crate) fn precheck_usdc(amount_usdc: &str) -> Result<LimitRoom, Precheck> {
 #[tauri::command]
 pub(crate) fn limit_room(amount: String) -> Result<LimitRoom, String> {
     precheck_usdc(&amount).map_err(|e| match e {
-        Precheck::Over(m) | Precheck::Unreadable(m) => m,
+        Precheck::Over { message, .. } | Precheck::Unreadable { message, .. } => message,
     })
 }
 

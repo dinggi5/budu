@@ -158,13 +158,7 @@ pub(crate) async fn do_sign_x402(
 }
 
 fn lock_blocked(to: &str, amt: &str) -> String {
-    log_attempt(
-        "USDC",
-        to,
-        amt,
-        "blocked",
-        ts!("긴급 잠금 (x402 서명)", "Emergency lock (x402 signature)"),
-    );
+    log_attempt("USDC", to, amt, "blocked", "reason:lock.emergency");
     ts!(
         "긴급 잠금이 켜져 있어 결제가 차단됐습니다. 해제 후 다시 시도하십시오.",
         "Emergency lock is on, so the payment was blocked. Turn it off and try again."
@@ -206,13 +200,14 @@ async fn do_sign_x402_inner(
     // 🔴 위임장 울타리 — 위임장이 있는 에이전트의 결제가 그 밖이면 서명하지 않는다. 창 전 검사(`refuse_over_limit`)가
     // 이미 막지만, 창이 뜬 뒤 다른 결제로 예산이 줄 수 있어 서명 직전에 한 번 더(돈의 경계는 여기다).
     // 결제는 한 번에 한 건(`begin_approval`)이라 내역에서 센 사용액과 이 결제 사이에 다른 결제가 끼지 않는다.
-    if let Err(why) = who.check(to, pay.amount) {
+    if let Err(deny) = who.check_reason(to, pay.amount) {
+        let why = deny.message();
         crate::history::log_attempt_for_agent(
             "USDC",
             to,
             amt,
             "blocked",
-            &format!("{} — {why}", ts!("AI 예산 밖", "Outside the mandate")),
+            &deny.code(),
             &resource,
             &job,
             &who.agent,
@@ -229,8 +224,8 @@ async fn do_sign_x402_inner(
     let reserved_day = match reserve_spend("USDC", value, single, daily, dec).await {
         Ok(d) => d,
         Err(e) => {
-            log_attempt("USDC", to, amt, "blocked", &e);
-            return Err(e);
+            log_attempt("USDC", to, amt, "blocked", e.history_detail());
+            return Err(e.message);
         }
     };
     // 예약까지 오는 사이(한도 잠금 대기) 긴급 잠금이 켜졌으면 서명하지 않는다.

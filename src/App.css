@@ -62,9 +62,10 @@
   --color-ok-active: #003366;
   --color-ok-tint: #E6EDF4;
   --color-ok-fg: #FFFFFF;
-  --color-danger: #F04452;
-  --color-danger-active: #E42939;
-  --color-danger-tint: #FDEDEE;
+  --color-danger: #C43326;
+  --color-danger-active: #A6291E;
+  --color-danger-tint: #F9EAE8;
+  --color-danger-fg: #FFFFFF;
 
   /* 글자 크기는 세 단계뿐이다(PLAN §5): 큰 18 · 중간 14 · 작은 12. 예외는 홈 잔액 숫자(hero) 하나.
      Tailwind 기본 크기(text-xs·text-base·text-2xl …)는 지운다 — 새 화면이 단계를 다시 늘리지 못하게.
@@ -145,9 +146,10 @@
     --color-ok-active: #478CE0;
     --color-ok-tint: rgba(91, 158, 235, 0.16);
     --color-ok-fg: #14130F;
-    --color-danger: #FF5E6A;
-    --color-danger-active: #FF7A84;
-    --color-danger-tint: rgba(255, 94, 106, 0.14);
+    --color-danger: #EE6759;
+    --color-danger-active: #DC5547;
+    --color-danger-tint: rgba(238, 103, 89, 0.16);
+    --color-danger-fg: #14130F;
   }
 }
 
@@ -185,4 +187,24 @@ html:not([data-win="window"]) body {
   font-weight: 600;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
+}
+
+/* 새로고침 아이콘 — 한 바퀴(360°)를 감속하며 완주하고 onAnimationIteration 에서 멈춘다. */
+@keyframes spin-smooth {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-smooth {
+  animation: spin-smooth 650ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin-smooth {
+    animation: none;
+  }
 }

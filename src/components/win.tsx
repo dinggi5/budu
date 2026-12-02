@@ -131,22 +131,26 @@ export function IconButton({
   label,
   onClick,
   on,
+  disabled,
   children,
 }: {
   label: string;
   onClick: () => void;
   on?: boolean;
+  disabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       title={label}
       aria-label={label}
       aria-pressed={on}
       className={cn(
         "w-8 h-8 shrink-0 rounded-full grid place-items-center transition-colors duration-[var(--duration-fast)]",
+        "disabled:opacity-40 disabled:pointer-events-none",
         on
           ? "bg-[var(--color-ivory-300)]/70 text-[var(--color-ink-900)] dark:bg-[var(--color-night-600)] dark:text-[var(--color-night-ink)]"
           : "text-[var(--color-ink-500)] hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)] dark:hover:bg-[var(--color-night-700)] dark:hover:text-[var(--color-night-ink)]",
@@ -277,6 +281,7 @@ export function Gauge({
   fill,
   muted,
   warn,
+  track = true,
 }: {
   title: string;
   total: string;
@@ -284,7 +289,10 @@ export function Gauge({
   fill: number;
   muted?: boolean;
   warn?: boolean;
+  /** 활성 게이지의 빈 트랙(회색 막대) 표시 여부. 기본값 true. */
+  track?: boolean;
 }) {
+  const showTrack = fill > 0 || (!muted && !warn && track);
   return (
     <div className="min-w-0">
       <div className="flex justify-between text-sm text-[var(--color-ink-500)] mb-2">
@@ -310,8 +318,8 @@ export function Gauge({
         aria-valuemax={100}
         aria-valuenow={Math.round(fill * 100)}
         aria-valuetext={value}
-        // 빈 게이지엔 회색 바를 긋지 않는다 — 쓴 만큼만 보라 선이 선다.
-        className={cn("h-1 rounded-full overflow-hidden", fill > 0 && "bg-[var(--color-ivory-200)]/70 dark:bg-[var(--color-night-700)]")}
+        // 한도가 설정된 활성 게이지는 0%일 때도 연한 회색 트랙을 유지해 시각적 뼈대를 보존한다.
+        className={cn("h-1 rounded-full overflow-hidden", showTrack && "bg-[var(--color-ivory-300)]/75 dark:bg-[var(--color-night-700)]")}
       >
         {fill > 0 && (
           <div

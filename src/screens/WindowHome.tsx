@@ -7,6 +7,7 @@
 // 데이터는 WalletScreen 이 이미 폴링하는 것을 그대로 받는다. 금액·상태 규칙은 lib/ledger.ts 한 곳.
 
 import {
+  ChevronDown,
   Database,
   HelpCircle,
   History,
@@ -27,6 +28,7 @@ import { accountName, fmtExact } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { balanceText, limitKind, minusDec, money, ratio } from "@/lib/ledger";
 import { JobPanel } from "@/screens/ledger/JobPanel";
+import { useSmoothSpin } from "@/components/ui";
 import { Gauge, GhostButton, IconButton } from "@/components/win";
 import type { Account, AgentStatus, Balances, HistoryEntry, JobView, Settings, SpendView } from "@/lib/types";
 
@@ -34,7 +36,7 @@ import type { Account, AgentStatus, Balances, HistoryEntry, JobView, Settings, S
 
 export type RailPage = "home" | "history" | "sellers" | "connect" | "backup" | "settings" | "help";
 
-/** 큰 창의 왼쪽 레일. 위 = 보는 곳, 아래(빈자리 뒤) = 지갑을 지키는 것(백업·잠금·설정). */
+/** 큰 창의 왼쪽 레일. 위 = 보는 곳, 아래(빈자리 뒤) = 지갑을 지키는 것(잠금·백업·도움말·설정). */
 export function Rail({
   page,
   onPage,
@@ -67,14 +69,6 @@ export function Rail({
       </RailButton>
       <div className="flex-1" />
       <RailButton
-        on={page === "backup"}
-        onClick={() => onPage("backup")}
-        label={t("시드 백업", "Back up your words")}
-        dot={!backedUp}
-      >
-        <KeyRound size={18} />
-      </RailButton>
-      <RailButton
         on={false}
         onClick={onToggleLock}
         label={
@@ -85,6 +79,14 @@ export function Rail({
         danger={locked}
       >
         {locked ? <ShieldAlert size={18} /> : <ShieldCheck size={18} />}
+      </RailButton>
+      <RailButton
+        on={page === "backup"}
+        onClick={() => onPage("backup")}
+        label={t("시드 백업", "Back up your words")}
+        dot={!backedUp}
+      >
+        <KeyRound size={18} />
       </RailButton>
       <RailButton on={page === "help"} onClick={() => onPage("help")} label={t("도움말", "Help")}>
         <HelpCircle size={18} />
@@ -148,6 +150,7 @@ function RailButton({
 
 export function WindowHome({
   account,
+  onAccounts,
   balances,
   balanceError,
   refreshing,
@@ -170,6 +173,7 @@ export function WindowHome({
   locked,
 }: {
   account: Account;
+  onAccounts: () => void;
   balances: Balances | null;
   balanceError: string | null;
   refreshing: boolean;
@@ -196,6 +200,7 @@ export function WindowHome({
   locked: boolean;
 }) {
   const chain = useChain();
+  const spin = useSmoothSpin(refreshing);
   const spent = spend?.usdc;
   const daily = settings?.daily_usdc?.trim() ?? "";
   const dailyKind = limitKind(settings?.daily_usdc);
@@ -219,7 +224,22 @@ export function WindowHome({
       <section className="min-w-0 flex flex-col px-8 min-[880px]:px-14 pt-[72px] pb-10 min-[880px]:overflow-y-auto">
         {/* 눈썹 — 지금 어느 계정·어느 체인인지, AI가 붙어 있는지. 잔액보다 먼저 읽혀야 하는 사실. */}
         <div className="flex items-center gap-2 text-md text-[var(--color-ink-500)] min-w-0">
-          <span className="truncate text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">{accountName(account)}</span>
+          <button
+            type="button"
+            onClick={onAccounts}
+            aria-haspopup="dialog"
+            title={t("계정 전환·이름 변경·추가", "Switch, rename, or add accounts")}
+            className={cn(
+              "inline-flex items-center gap-1 min-w-0 rounded-full px-2 py-0.5 -ml-2",
+              "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]",
+              "hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)]",
+              "dark:hover:bg-[var(--color-night-700)] dark:hover:text-[var(--color-night-ink)]",
+              "transition-colors duration-[var(--duration-fast)]",
+            )}
+          >
+            <span className="truncate">{accountName(account)}</span>
+            <ChevronDown size={13} className="shrink-0 opacity-60" aria-hidden />
+          </button>
           <span aria-hidden>·</span>
           <span className={cn("shrink-0", !chain.testnet && "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] font-semibold")}>{chain.name}</span>
           <span aria-hidden>·</span>
@@ -248,11 +268,14 @@ export function WindowHome({
           <button
             type="button"
             onClick={onRefresh}
+            disabled={refreshing}
             title={t("잔액 새로고침", "Refresh balance")}
             aria-label={t("잔액 새로고침", "Refresh balance")}
-            className="ml-1 self-center w-8 h-8 grid place-items-center rounded-full text-[var(--color-ink-300)] hover:text-[var(--color-ink-700)] transition-colors"
+            className="ml-1 self-center w-8 h-8 grid place-items-center rounded-full text-[var(--color-ink-300)] hover:text-[var(--color-ink-700)] transition-colors disabled:opacity-50"
           >
-            <RotateCw size={14} className={cn(refreshing && "animate-spin")} />
+            <span className={cn("inline-flex", spin.className)} onAnimationIteration={spin.onAnimationIteration}>
+              <RotateCw size={14} />
+            </span>
           </button>
         </div>
         <p className="mt-4 text-md text-[var(--color-ink-500)] num">
@@ -283,6 +306,7 @@ export function WindowHome({
             }
             fill={dailyKind === "set" && spent != null ? ratio(spent, daily) : 0}
             warn={dailyKind === "unknown"}
+            track={dailyKind === "set" && spent != null}
           />
           <Gauge
             title={t("프로젝트 예산", "Project budget")}

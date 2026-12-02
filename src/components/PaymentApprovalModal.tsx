@@ -443,8 +443,8 @@ export function PaymentApprovalModal({
             {openJob && (
               <p className="text-sm leading-snug text-[var(--color-ink-500)] num">
                 {t(
-                  `이 프로젝트 예산 ${money(openJob.spent)} / ${money(openJob.budget)} USDC 사용 중 — 예산을 넘거나 처음 보는 판매자, 또는 앞의 같은 결제가 내용을 못 받아 다시 묻습니다`,
-                  `Project budget ${money(openJob.spent)} / ${money(openJob.budget)} USDC used — asking again: over budget, a new seller, or the same payment earlier didn't deliver`,
+                  `프로젝트 예산 ${money(openJob.spent)} / ${money(openJob.budget)} USDC 사용 중`,
+                  `Project budget ${money(openJob.spent)} / ${money(openJob.budget)} USDC used`,
                 )}
               </p>
             )}
@@ -513,7 +513,7 @@ export function PaymentApprovalModal({
                     )}
                   >
                     <b className="block text-md font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
-                      {m === "once" ? t("이 결제만", "Just this one") : t("이 프로젝트 전체", "Whole project")}
+                      {m === "once" ? t("해당 결제만", "Just this one") : t("프로젝트 전체", "Whole project")}
                     </b>
                     <span
                       className={cn(
@@ -552,21 +552,18 @@ export function PaymentApprovalModal({
                   />
                   <span className="shrink-0 text-sm text-[var(--color-ink-500)]">{t("USDC 까지", "USDC max")}</span>
                 </div>
-                <p className={cn("mt-1.5 text-sm leading-snug", budgetBad ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]")}>
-                  {budgetBad
-                    ? openJob
-                      ? t(
-                          `이미 쓴 ${money(openJob.spent)} 와 이 결제를 합친 금액 이상을 넣어 주십시오.`,
-                          `Enter at least what's already spent (${money(openJob.spent)}) plus this payment.`,
-                        )
-                      : t("이 결제 금액 이상인 USDC 금액을 넣어 주십시오.", "Enter a USDC amount at least this payment.")
-                    : budgetReset
-                    ? t("그 사이 예산이 바뀌어 기본값으로 되돌렸습니다.", "The budget changed, so this was reset to the default.")
-                    : t(
-                        "이 결제를 포함해 예산 안에서, 이 판매자에게 같은 프로젝트로 오는 결제는 비번 없이 나갑니다. 한도·긴급 잠금은 그대로입니다.",
-                        "Within this budget (this payment included), payments for this project to this seller go through without a password. Limits and the emergency lock still apply.",
-                      )}
-                </p>
+                {(budgetBad || budgetReset) && (
+                  <p className={cn("mt-1.5 text-sm leading-snug", budgetBad ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]")}>
+                    {budgetBad
+                      ? openJob
+                        ? t(
+                            `이미 쓴 ${money(openJob.spent)} 와 이 결제를 합친 금액 이상을 넣어 주십시오.`,
+                            `Enter at least what's already spent (${money(openJob.spent)}) plus this payment.`,
+                          )
+                        : t("이 결제 금액 이상인 USDC 금액을 넣어 주십시오.", "Enter a USDC amount at least this payment.")
+                      : t("그 사이 예산이 바뀌어 기본값으로 되돌렸습니다.", "The budget changed, so this was reset to the default.")}
+                  </p>
+                )}
               </>
             )}
           </div>

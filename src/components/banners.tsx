@@ -29,7 +29,7 @@ export function BackupNag({ onBackup }: { onBackup: () => void }) {
         onClick={onBackup}
         className={cn(
           "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm",
-          "bg-[var(--color-danger)] text-white hover:bg-[var(--color-danger-active)]",
+          "bg-[var(--color-danger)] text-[var(--color-danger-fg)] hover:bg-[var(--color-danger-active)]",
           "transition-colors duration-[var(--duration-base)]",
         )}
       >
@@ -91,7 +91,7 @@ export function LockBanner({ onUnlock }: { onUnlock: () => void }) {
         onClick={onUnlock}
         className={cn(
           "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm",
-          "bg-[var(--color-danger)] text-white hover:bg-[var(--color-danger-active)]",
+          "bg-[var(--color-danger)] text-[var(--color-danger-fg)] hover:bg-[var(--color-danger-active)]",
           "transition-colors duration-[var(--duration-base)]",
         )}
       >

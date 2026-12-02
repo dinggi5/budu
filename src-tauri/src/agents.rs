@@ -181,7 +181,68 @@ impl Who {
     }
     /// 위임장이 있으면 이 결제가 그 안인가. 없으면 Ok.
     pub(crate) fn check(&self, to: &str, amount_units: u64) -> Result<(), String> {
-        self.mandate.as_ref().map_or(Ok(()), |c| check(c, to, amount_units))
+        self.check_reason(to, amount_units).map_err(|d| d.message())
+    }
+    /// 위임장 검사 — 사람·AI 용 문구와 `history.json` 저장용 구조화 코드를 함께 돌려준다.
+    pub(crate) fn check_reason(&self, to: &str, amount_units: u64) -> Result<(), MandateDeny> {
+        self.mandate.as_ref().map_or(Ok(()), |c| check_reason(c, to, amount_units))
+    }
+}
+
+/// 위임장 밖 사유 — 현지화 문구(`message`)와 언어 중립 저장 코드(`code`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum MandateDeny {
+    Stale,
+    Expired,
+    Seller,
+    Budget(String),
+    Daily(String),
+    UsageUnreadable,
+    ArchiveDamaged(String),
+}
+
+impl MandateDeny {
+    pub(crate) fn message(&self) -> String {
+        match self {
+            Self::Stale => ts!(
+                "AI 예산이 이 AI의 예전 키에 묶여 있습니다(다시 등록한 뒤 AI 예산을 다시 서명하지 않았습니다)",
+                "the mandate is bound to this AI's previous key (it was re-registered without re-signing the mandate)"
+            )
+            .into(),
+            Self::Expired => ts!("AI 예산 기간이 끝났습니다", "the mandate has expired").into(),
+            Self::Seller => ts!("AI 예산이 허용하지 않은 판매자입니다", "this seller isn't allowed by the mandate").into(),
+            Self::Budget(left) => tf!(
+                "AI 예산을 넘습니다(남은 {} USDC)",
+                "it's over the mandate budget ({} USDC left)",
+                left
+            ),
+            Self::Daily(left) => tf!(
+                "AI 예산의 오늘 한도를 넘습니다(남은 {} USDC)",
+                "it's over the mandate's daily limit ({} USDC left today)",
+                left
+            ),
+            Self::UsageUnreadable => ts!(
+                "내역을 못 읽어 AI 예산 사용액을 셀 수 없습니다(AI 예산을 끝내고 새로 주면 다시 셉니다)",
+                "the history couldn't be read, so the mandate's spending can't be counted (end it and give a new one to start over)"
+            )
+            .into(),
+            Self::ArchiveDamaged(path) => tf!(
+                "보관 파일({path})에 깨진 줄이 있습니다 — 그 줄을 고치거나 지우면 AI 예산 사용액을 다시 셉니다",
+                "the history archive ({path}) has a damaged line — fix or delete that line to count the mandate's spending again"
+            ),
+        }
+    }
+
+    pub(crate) fn code(&self) -> String {
+        match self {
+            Self::Stale => "reason:mandate.stale".into(),
+            Self::Expired => "reason:mandate.expired".into(),
+            Self::Seller => "reason:mandate.seller".into(),
+            Self::Budget(left) => format!("reason:mandate.budget|{left}"),
+            Self::Daily(left) => format!("reason:mandate.daily|{left}"),
+            Self::UsageUnreadable => "reason:mandate.usage_unreadable".into(),
+            Self::ArchiveDamaged(path) => format!("reason:mandate.archive_damaged|{path}"),
+        }
     }
 }
 
@@ -316,61 +377,37 @@ fn today() -> u64 {
     now_secs() / 86_400
 }
 
-/// 결제가 위임장 안인가. 밖이면 Err(사람·AI가 읽을 이유).
-/// `extra` = 아직 내역에 안 적힌, 이 결제 앞에 떼어 둔 몫(지금은 0 — 결제는 한 번에 한 건).
-pub(crate) fn check(c: &Current, to: &str, amount_units: u64) -> Result<(), String> {
+/// 결제가 위임장 안인가. 밖이면 Err(사람·AI가 읽을 이유 + 저장 코드).
+pub(crate) fn check_reason(c: &Current, to: &str, amount_units: u64) -> Result<(), MandateDeny> {
     if c.stale {
-        return Err(ts!(
-            "AI 예산이 이 AI의 예전 키에 묶여 있습니다(다시 등록한 뒤 AI 예산을 다시 서명하지 않았습니다)",
-            "the mandate is bound to this AI's previous key (it was re-registered without re-signing the mandate)"
-        )
-        .into());
+        return Err(MandateDeny::Stale);
     }
-    let usage = crate::history::mandate_usage(&c.ids, c.since, today()).map_err(|e| usage_reason(&e))?;
-    check_at(&c.body, to, amount_units, now_secs(), usage)
+    let usage = crate::history::mandate_usage(&c.ids, c.since, today()).map_err(|e| match e {
+        crate::history::UsageError::Unreadable => MandateDeny::UsageUnreadable,
+        crate::history::UsageError::ArchiveDamaged(path) => MandateDeny::ArchiveDamaged(path.display().to_string()),
+    })?;
+    check_at_reason(&c.body, to, amount_units, now_secs(), usage)
 }
 
-/// 사용액을 못 센 이유 — AI에게 가는 거절(«[AI 예산 밖] …» 뒤). 화면 문장은 AgentBoard 가 같은 뜻으로 쓴다.
-fn usage_reason(e: &crate::history::UsageError) -> String {
-    match e {
-        crate::history::UsageError::Unreadable => ts!(
-            "내역을 못 읽어 AI 예산 사용액을 셀 수 없습니다(AI 예산을 끝내고 새로 주면 다시 셉니다)",
-            "the history couldn't be read, so the mandate's spending can't be counted (end it and give a new one to start over)"
-        )
-        .to_string(),
-        // 끝내고 새로 줘도 같은 보관 파일을 다시 읽어 또 막힌다 — 고칠 길은 그 줄뿐이다.
-        crate::history::UsageError::ArchiveDamaged(path) => {
-            let path = path.display();
-            tf!(
-                "보관 파일({path})에 깨진 줄이 있습니다 — 그 줄을 고치거나 지우면 AI 예산 사용액을 다시 셉니다",
-                "the history archive ({path}) has a damaged line — fix or delete that line to count the mandate's spending again"
-            )
-        }
-    }
+#[cfg(test)]
+fn check_at(m: &MandateBody, to: &str, amount: u64, now: u64, usage: (u64, u64)) -> Result<(), String> {
+    check_at_reason(m, to, amount, now, usage).map_err(|d| d.message())
 }
 
-fn check_at(m: &MandateBody, to: &str, amount: u64, now: u64, (used, used_today): (u64, u64)) -> Result<(), String> {
+fn check_at_reason(m: &MandateBody, to: &str, amount: u64, now: u64, (used, used_today): (u64, u64)) -> Result<(), MandateDeny> {
     if m.expires_at > 0 && now > m.expires_at {
-        return Err(ts!("AI 예산 기간이 끝났습니다", "the mandate has expired").into());
+        return Err(MandateDeny::Expired);
     }
     if !m.sellers.is_empty() && !m.sellers.iter().any(|s| s == to.trim()) {
-        return Err(ts!("AI 예산이 허용하지 않은 판매자입니다", "this seller isn't allowed by the mandate").into());
+        return Err(MandateDeny::Seller);
     }
     let budget = units(&m.budget);
     if budget > 0 && used.saturating_add(amount) > budget {
-        return Err(tf!(
-            "AI 예산을 넘습니다(남은 {} USDC)",
-            "it's over the mandate budget ({} USDC left)",
-            fmt_units(budget.saturating_sub(used))
-        ));
+        return Err(MandateDeny::Budget(fmt_units(budget.saturating_sub(used))));
     }
     let daily = units(&m.daily);
     if daily > 0 && used_today.saturating_add(amount) > daily {
-        return Err(tf!(
-            "AI 예산의 오늘 한도를 넘습니다(남은 {} USDC)",
-            "it's over the mandate's daily limit ({} USDC left today)",
-            fmt_units(daily.saturating_sub(used_today))
-        ));
+        return Err(MandateDeny::Daily(fmt_units(daily.saturating_sub(used_today))));
     }
     Ok(())
 }
