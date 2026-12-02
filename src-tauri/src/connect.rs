@@ -263,18 +263,72 @@ fn desktop_ext_disabled() -> bool {
 /// claude CLI 를 찾는다. GUI 앱의 PATH 는 셸과 달라(로그인 셸 rc 를 안 읽는다)
 /// `which` 에 기댈 수 없으므로, 알려진 설치 위치를 먼저 보고 PATH 는 보조로 본다.
 fn find_claude_cli() -> Option<PathBuf> {
+    // is_file 은 심링크를 따라간다 — 공식 설치가 심링크라 이게 맞다.
+    claude_candidates(dirs::home_dir().as_deref(), std::env::var_os("PATH"))
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
+/// Claude 데스크톱 앱이 내려받아 두는 Claude Code 폴더(홈 기준). 그 아래가 `<버전>/<해시>/claude.app/…`.
+const CLAUDE_DESKTOP_CODE_DIR: &str = "Library/Application Support/Claude/claude-code";
+
+/// 찾는 순서: 따로 깐 CLI(`~/.local/bin` · 구 로컬 · Homebrew · PATH)가 먼저, Claude 데스크톱 내장본은 맨 끝(이슈 #11).
+/// 내장본은 최신 버전 폴더부터 — 데스크톱이 업데이트하면 옛 폴더를 지우기도 하니 파일이 있는 첫 후보를 쓴다.
+fn claude_candidates(home: Option<&std::path::Path>, path: Option<std::ffi::OsString>) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(home) = dirs::home_dir() {
+    if let Some(home) = home {
         candidates.push(home.join(".local/bin/claude")); // 공식 네이티브 설치
         candidates.push(home.join(".claude/local/claude")); // 구 로컬 설치
     }
     candidates.push(PathBuf::from("/opt/homebrew/bin/claude"));
     candidates.push(PathBuf::from("/usr/local/bin/claude"));
-    if let Ok(path) = std::env::var("PATH") {
+    if let Some(path) = path {
         candidates.extend(std::env::split_paths(&path).map(|d| d.join("claude")));
     }
-    // is_file 은 심링크를 따라간다 — 공식 설치가 심링크라 이게 맞다.
-    candidates.into_iter().find(|p| p.is_file())
+    if let Some(home) = home {
+        for ver in dirs_by_version_desc(&home.join(CLAUDE_DESKTOP_CODE_DIR)) {
+            // 지금 모양: <버전>/<해시>/claude.app/Contents/MacOS/claude
+            if let Ok(rd) = std::fs::read_dir(&ver) {
+                let mut hashes: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+                hashes.sort();
+                candidates.extend(hashes.into_iter().map(|h| h.join("claude.app/Contents/MacOS/claude")));
+            }
+            // 옛 모양: <버전>/claude
+            candidates.push(ver.join("claude"));
+        }
+    }
+    candidates
+}
+
+/// `dir` 바로 아래 폴더들을 버전 숫자 내림차순으로 — 글자 순이면 2.1.9 가 2.1.334 보다 앞선다.
+/// 앞의 `v` 는 떼고 본다(nvm 의 `v22.1.0`). 숫자가 아닌 조각은 0.
+fn dirs_by_version_desc(dir: &std::path::Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut vers: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect();
+    let key = |p: &PathBuf| -> Vec<u64> {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.trim_start_matches('v').split('.').map(|x| x.parse().unwrap_or(0)).collect())
+            .unwrap_or_default()
+    };
+    vers.sort_by_key(|p| std::cmp::Reverse(key(p)));
+    vers
+}
+
+/// 데스크톱 앱 안에 든 CLI 인가 — 터미널 PATH 에 없으니 사용자에게 보여 줄 명령엔 절대경로를 써야 한다.
+fn is_app_bundled_cli(p: &std::path::Path) -> bool {
+    is_chatgpt_bundled(p) || p.to_string_lossy().contains(CLAUDE_DESKTOP_CODE_DIR)
+}
+
+/// 사용자에게 보여 줄 명령의 머리 — 앱 내장본이면 따옴표 친 절대경로, 아니면 `name`(`claude`·`codex`).
+fn cli_cmd_head(cli: &std::path::Path, name: &str) -> String {
+    if is_app_bundled_cli(cli) {
+        shell_single_quote(&cli.to_string_lossy())
+    } else {
+        name.into()
+    }
 }
 
 /// ~/.claude.json 사용자 범위에 등록된 budu 서버의 command — 순수 심장부(테스트 대상).
@@ -608,7 +662,8 @@ fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), ConnectError> {
             (
                 note,
                 Some(format!(
-                    "claude mcp add-json --scope user budu {}",
+                    "{} mcp add-json --scope user budu {}",
+                    cli_cmd_head(cli, "claude"),
                     shell_single_quote(&old_json)
                 )),
             )
@@ -743,15 +798,6 @@ fn is_chatgpt_bundled(p: &std::path::Path) -> bool {
     p.ends_with(CHATGPT_BUNDLED_CODEX)
 }
 
-/// 사용자에게 보여 줄 명령의 머리 — 터미널 PATH 에 없는 내장본이면 따옴표 친 절대경로, 아니면 `codex`.
-fn codex_cmd_head(cli: &std::path::Path) -> String {
-    if is_chatgpt_bundled(cli) {
-        shell_single_quote(&cli.to_string_lossy())
-    } else {
-        "codex".into()
-    }
-}
-
 /// codex CLI 를 찾는다 — 알려진 설치 위치(공식 스크립트·Homebrew·nvm) → PATH → ChatGPT 앱 내장본.
 fn find_codex_cli() -> Option<PathBuf> {
     codex_candidates(dirs::home_dir().as_deref(), std::env::var_os("PATH"))
@@ -765,19 +811,8 @@ fn codex_candidates(home: Option<&std::path::Path>, path: Option<std::ffi::OsStr
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(home) = home {
         candidates.push(home.join(".local/bin/codex"));
-        // nvm: 최신 버전 폴더를 먼저.
-        if let Ok(rd) = std::fs::read_dir(home.join(".nvm/versions/node")) {
-            let mut vers: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
-            // 숫자로 정렬한다 — 글자 순이면 v9 가 v22 보다 앞선다.
-            let key = |p: &PathBuf| -> Vec<u64> {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .map(|n| n.trim_start_matches('v').split('.').map(|x| x.parse().unwrap_or(0)).collect())
-                    .unwrap_or_default()
-            };
-            vers.sort_by_key(|p| std::cmp::Reverse(key(p)));
-            candidates.extend(vers.into_iter().map(|v| v.join("bin/codex")));
-        }
+        // nvm: 최신 버전 폴더를 먼저(숫자 정렬 — 글자 순이면 v9 가 v22 보다 앞선다).
+        candidates.extend(dirs_by_version_desc(&home.join(".nvm/versions/node")).into_iter().map(|v| v.join("bin/codex")));
     }
     candidates.push(PathBuf::from("/opt/homebrew/bin/codex"));
     candidates.push(PathBuf::from("/usr/local/bin/codex"));
@@ -891,7 +926,7 @@ fn connect_codex_blocking() -> Result<(), ConnectError> {
     };
     let restore_command = old.map(|cmd| {
         let _ = run(&["mcp", "add", "budu", "--"], std::path::Path::new(&cmd));
-        format!("{} mcp add budu -- {}", codex_cmd_head(&cli), shell_single_quote(&cmd))
+        format!("{} mcp add budu -- {}", cli_cmd_head(&cli, "codex"), shell_single_quote(&cmd))
     });
     Err(ConnectError { message: failure, restore_command })
 }
