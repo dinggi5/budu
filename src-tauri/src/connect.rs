@@ -261,7 +261,11 @@ fn desktop_ext_disabled() -> bool {
 }
 
 /// claude CLI 를 찾는다. GUI 앱의 PATH 는 셸과 달라(로그인 셸 rc 를 안 읽는다)
-/// `which` 에 기댈 수 없으므로, 알려진 설치 위치를 먼저 보고 PATH 는 보조로 본다.
+/// `which` 에 기댈 수 없으므로, 알려진 설치 위치를 먼저 보고 PATH → Claude 데스크톱 내장본 순으로 본다.
+///
+/// 한계: 내장본도 독립 CLI 처럼 `CLAUDE_CONFIG_DIR`(없으면 홈)의 `.claude.json` 에 쓰고, 상태 조회도 같은 규칙으로 읽는다.
+/// 그런데 Finder 로 뜬 이 앱은 셸·데스크톱 설정에서 잡은 `CLAUDE_CONFIG_DIR` 를 못 본다 — 그 값을 바꾼 사람은
+/// 화면엔 «연결됨» 인데 Claude 쪽은 다른 폴더를 읽어 budu 가 안 보일 수 있다(독립 CLI 에도 원래 있던 구멍).
 fn find_claude_cli() -> Option<PathBuf> {
     // is_file 은 심링크를 따라간다 — 공식 설치가 심링크라 이게 맞다.
     claude_candidates(dirs::home_dir().as_deref(), std::env::var_os("PATH"))
@@ -270,6 +274,7 @@ fn find_claude_cli() -> Option<PathBuf> {
 }
 
 /// Claude 데스크톱 앱이 내려받아 두는 Claude Code 폴더(홈 기준). 그 아래가 `<버전>/<해시>/claude.app/…`.
+/// 같은 폴더에 `claude-code-vm` 같은 형제 폴더가 있어, 내장본 판정은 끝 `/` 까지 붙여 본다(`is_app_bundled_cli`).
 const CLAUDE_DESKTOP_CODE_DIR: &str = "Library/Application Support/Claude/claude-code";
 
 /// 찾는 순서: 따로 깐 CLI(`~/.local/bin` · 구 로컬 · Homebrew · PATH)가 먼저, Claude 데스크톱 내장본은 맨 끝(이슈 #11).
@@ -319,7 +324,8 @@ fn dirs_by_version_desc(dir: &std::path::Path) -> Vec<PathBuf> {
 
 /// 데스크톱 앱 안에 든 CLI 인가 — 터미널 PATH 에 없으니 사용자에게 보여 줄 명령엔 절대경로를 써야 한다.
 fn is_app_bundled_cli(p: &std::path::Path) -> bool {
-    is_chatgpt_bundled(p) || p.to_string_lossy().contains(CLAUDE_DESKTOP_CODE_DIR)
+    // 프론트(`AgentBoard.tsx`)도 같은 조각 `/Library/Application Support/Claude/claude-code/` 로 본다.
+    is_chatgpt_bundled(p) || p.to_string_lossy().contains(&format!("/{CLAUDE_DESKTOP_CODE_DIR}/"))
 }
 
 /// 사용자에게 보여 줄 명령의 머리 — 앱 내장본이면 따옴표 친 절대경로, 아니면 `name`(`claude`·`codex`).
@@ -721,7 +727,7 @@ fn shell_codex_home_blocking() -> Option<String> {
 pub(crate) fn spawn_codex_home_probe() {
     std::thread::spawn(|| {
         // ChatGPT 앱 내장본만 있으면 미리 띄우지 않는다 — ChatGPT 만 깔린 사람 전원의 rc 를 돌리게 되므로.
-        // 그 경우엔 «Codex 연결» 을 누를 때(`connect_codex_blocking`) 읽는다.
+        // 그 경우엔 연결할 때도 셸을 읽지 않는다 — 앱 환경 → ~/.codex 를 쓴다(`SHELL_CODEX_HOME`).
         if find_codex_cli().is_some_and(|p| !is_chatgpt_bundled(&p)) {
             let _ = shell_codex_home_blocking();
         }
