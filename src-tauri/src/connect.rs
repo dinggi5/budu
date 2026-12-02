@@ -625,7 +625,8 @@ fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), ConnectError> {
 //
 // Claude Code 와 같은 방식: codex CLI 를 찾아 `codex mcp remove budu` → `codex mcp add budu --env BUDU_AGENT=codex -- <budu-mcp>` 를 대신 돌린다.
 // codex CLI 는 node 스크립트(`#!/usr/bin/env node`)라 GUI 앱의 PATH(node 없음)로는 못 뜬다 — CLI 가 든 폴더
-// (nvm·Homebrew 는 node 가 같은 폴더에 있다)를 PATH 앞에 붙여 실행한다.
+// (nvm·Homebrew 는 node 가 같은 폴더에 있다)를 PATH 앞에 붙여 실행한다. ChatGPT 앱 내장본은 네이티브 바이너리라
+// node 가 필요 없고, 같은 처리를 해도 무해하다.
 
 /// 로그인 셸이 가진 CODEX_HOME — Finder·Dock 으로 띄운 앱은 `.zshrc` 의 export 를 못 본다.
 /// 셸을 띄우는 건 느려서(수백 ms~) 앱 시작 때 딴 스레드에서 한 번만 읽고(`spawn_codex_home_probe`),
@@ -662,7 +663,9 @@ fn shell_codex_home_blocking() -> Option<String> {
 /// Codex 를 안 쓰는 사람에겐 셸(.zshrc 전체)을 띄우지 않는다 — rc 의 부작용(tmux 자동 시작 등)을 남의 앱이 일으키지 않게.
 pub(crate) fn spawn_codex_home_probe() {
     std::thread::spawn(|| {
-        if find_codex_cli().is_some() {
+        // ChatGPT 앱 내장본만 있으면 미리 띄우지 않는다 — ChatGPT 만 깔린 사람 전원의 rc 를 돌리게 되므로.
+        // 그 경우엔 «Codex 연결» 을 누를 때(`connect_codex_blocking`) 읽는다.
+        if find_codex_cli().is_some_and(|p| !is_chatgpt_bundled(&p)) {
             let _ = shell_codex_home_blocking();
         }
     });
@@ -729,11 +732,24 @@ fn registered_codex_command() -> Option<String> {
     codex_toml_budu_command(&text)
 }
 
-/// codex CLI 를 찾는다 — 알려진 설치 위치(공식 스크립트·Homebrew·nvm) → PATH.
 /// ChatGPT 데스크톱 앱이 안에 싣고 오는 Codex CLI (앱 묶음 기준 상대 경로).
 /// npm 으로 따로 깔지 않고 ChatGPT 앱만 쓰는 맥에서도 연결되게 마지막 후보로 둔다(이슈 #11).
 const CHATGPT_BUNDLED_CODEX: &str = "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
 
+fn is_chatgpt_bundled(p: &std::path::Path) -> bool {
+    p.ends_with(CHATGPT_BUNDLED_CODEX)
+}
+
+/// 사용자에게 보여 줄 명령의 머리 — 터미널 PATH 에 없는 내장본이면 따옴표 친 절대경로, 아니면 `codex`.
+fn codex_cmd_head(cli: &std::path::Path) -> String {
+    if is_chatgpt_bundled(cli) {
+        shell_single_quote(&cli.to_string_lossy())
+    } else {
+        "codex".into()
+    }
+}
+
+/// codex CLI 를 찾는다 — 알려진 설치 위치(공식 스크립트·Homebrew·nvm) → PATH → ChatGPT 앱 내장본.
 fn find_codex_cli() -> Option<PathBuf> {
     codex_candidates(dirs::home_dir().as_deref(), std::env::var_os("PATH"))
         .into_iter()
@@ -869,7 +885,7 @@ fn connect_codex_blocking() -> Result<(), ConnectError> {
     };
     let restore_command = old.map(|cmd| {
         let _ = run(&["mcp", "add", "budu", "--"], std::path::Path::new(&cmd));
-        format!("codex mcp add budu -- {}", shell_single_quote(&cmd))
+        format!("{} mcp add budu -- {}", codex_cmd_head(&cli), shell_single_quote(&cmd))
     });
     Err(ConnectError { message: failure, restore_command })
 }

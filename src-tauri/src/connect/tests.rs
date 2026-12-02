@@ -348,3 +348,14 @@ fn codex_candidates_include_chatgpt_bundle_last() {
     // 홈을 못 찾아도 /Applications 내장본은 후보에 있다.
     assert!(codex_candidates(None, None).iter().any(|x| x.ends_with("CodexCLI.app/Contents/MacOS/codex")));
 }
+
+// 사용자에게 보이는 명령 머리: 내장본은 따옴표 친 절대경로(터미널 PATH 에 없으니), 따로 깐 CLI 는 `codex`.
+#[test]
+fn codex_cmd_head_quotes_bundled_path_only() {
+    let bundled = std::path::Path::new("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
+    assert!(is_chatgpt_bundled(bundled));
+    assert_eq!(codex_cmd_head(bundled), format!("'{}'", bundled.display()));
+    let npm = std::path::Path::new("/opt/homebrew/bin/codex");
+    assert!(!is_chatgpt_bundled(npm));
+    assert_eq!(codex_cmd_head(npm), "codex");
+}
