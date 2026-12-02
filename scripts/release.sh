@@ -49,7 +49,7 @@ done
 # 릴리스 노트의 «업데이트» 줄 — 빌드·공증(10분 넘게)을 다 돌고 나서 빠진 걸 알면 늦으니 **맨 앞에서** 본다.
 # 파일 모양(docs/RELEASE.md «릴리스 노트»):
 #   - 바뀐 점 한 줄          ← «업데이트» 목록. `- ` 로 시작하는 줄이 하나 이상 있어야 한다
-#   ---                      ← (선택) 이 줄 아래는 «설치» 목록 앞에 덧붙일 안내
+#   ---                      ← (선택) 이 줄 아래는 «설치» 목록의 공증 안내 뒤에 들어갈 안내
 #   - 쓰던 분은 … 하세요
 if [[ $PUBLISH -eq 1 ]]; then
   [[ -n "$NOTES_FILE" ]] || die "--publish 에는 --notes <파일> 이 필요하다 — 릴리스 노트 «업데이트» 줄 (docs/RELEASE.md «릴리스 노트»)"
@@ -250,5 +250,5 @@ if [[ $PUBLISH -eq 1 ]]; then
     || warn "릴리스는 올라갔다. 로컬 태그만 못 받았다:  git fetch origin tag v$VERSION"
   info "https://github.com/$GH_REPO_SLUG/releases/tag/v$VERSION"
 else
-  info "올리려면:  ./scripts/release.sh --publish  (머지·푸시한 커밋에서)"
+  info "올리려면:  ./scripts/release.sh --publish --notes release/notes.md  (머지·푸시한 커밋에서)"
 fi
