@@ -328,7 +328,7 @@ impl ServerHandler for WalletServer {
 /// 런타임을 직접 만들고, 끝나면 **기다리지 않고** 내린다.
 ///
 /// 앞단(`preinit::bridge_initialized`)은 stdin 을 미리 읽는 태스크를 둔다. `tokio::io::stdin` 은 취소할 수 없는
-/// 블로킹 read 라, rmcp 가 stdin EOF 가 아닌 이유(나쁜 줄·init 실패·stdout 닫힘)로 끝나도 그 read 가 걸려 있다.
+/// 블로킹 read 라, rmcp 가 stdin EOF 가 아닌 이유(나쁜 줄·init 실패·태스크 오류)로 끝나도 그 read 가 걸려 있다.
 /// `#[tokio::main]` 처럼 런타임을 그냥 drop 하면 그 스레드를 무기한 기다려 프로세스가 안 끝나고, 클라이언트는
 /// stdout EOF 를 못 봐 매달린다. 그래서 `shutdown_background` 뒤 바로 종료한다.
 fn main() {
@@ -377,6 +377,9 @@ async fn run() -> anyhow::Result<()> {
 
     service.waiting().await?;
     beat.abort();
+    // 끝나기를 기다린 뒤 지운다 — 다른 워커에서 쓰던 중이면 지운 뒤 다시 써져 «연결됨» 이 남거나,
+    // 바로 뒤 `process::exit` 가 쓰기 도중에 끊는다.
+    let _ = beat.await;
     payment::clear_mcp_heartbeat();
     budu_mcp::agent::clear_alive();
     Ok(())
