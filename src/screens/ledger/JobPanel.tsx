@@ -6,7 +6,7 @@ import { ChevronDown, Download } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { renameJob, useJobNames } from "@/lib/jobNames";
-import { entryFacts, journalLine, money, when } from "@/lib/ledger";
+import { entryFacts, formatReason, journalLine, money, when } from "@/lib/ledger";
 import type { HistoryEntry, JobView } from "@/lib/types";
 import { GhostButton, RenameField, faint, ink, inkSoft, muted, sunken, usePref } from "@/components/win";
 import { useReceipt } from "./parts";
@@ -125,7 +125,7 @@ export function JobPanel({
 function JournalRow({ e }: { e: HistoryEntry }) {
   const [open, setOpen] = useState(false);
   const f = entryFacts(e);
-  const reason = e.status === "blocked" || e.status === "failed" ? e.detail : f.undelivered ? f.why : "";
+  const reason = e.status === "blocked" || e.status === "failed" ? formatReason(e.detail) : f.undelivered ? f.why : "";
   return (
     <li className="pb-4">
       <button

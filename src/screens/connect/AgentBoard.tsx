@@ -470,7 +470,7 @@ function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView | null;
           )}
           {ending && (
             <p className={cn("text-md leading-relaxed", inkSoft)}>
-              {t("AI 예산을 끝내면 이 AI는 AI 예산 없이 지갑 한도만 받습니다. 끝낸 기록도 서명해 남깁니다.", "Ending it leaves this AI with only the wallet limits. The end is signed and kept too.")}
+              {t("AI 예산을 종료하면 이 AI는 AI 예산 없이 지갑 한도만 받습니다. 종료 기록도 서명해 남깁니다.", "Ending it leaves this AI with only the wallet limits. The end is signed and kept too.")}
             </p>
           )}
           <Field label={t("지갑 암호 — AI 예산에 지갑 키로 서명합니다", "Wallet password — signs the mandate with the wallet key")}>
@@ -480,7 +480,7 @@ function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView | null;
           <div className="flex items-center gap-2">
             <GhostButton onClick={() => void sign()} disabled={busy}>
               {busy ? <Loader2 size={13} className="animate-spin" /> : null}
-              {ending ? t("끝내기 서명", "Sign the end") : t("AI 예산 서명", "Sign mandate")}
+              {ending ? t("종료 서명", "Sign the end") : t("AI 예산 서명", "Sign mandate")}
             </GhostButton>
             <button type="button" onClick={close} className={cn("h-9 px-3 text-md", muted)}>
               {t("취소", "Cancel")}
@@ -497,7 +497,7 @@ function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView | null;
           </div>
           {m.stale && (
             <p className="mt-3 text-sm text-[var(--color-danger)]">
-              {t("다시 등록해 키가 바뀌었습니다. 이 AI 예산은 예전 키에 묶여 있어 이 AI의 결제를 모두 막고 있습니다 — «고치기» 로 다시 서명하십시오.", "The key changed when you re-registered. This mandate is bound to the old key, so every payment from this AI is blocked — use Edit to re-sign it.")}
+              {t("다시 등록해 키가 바뀌었습니다. 이 AI 예산은 예전 키에 묶여 있어 이 AI의 결제를 모두 막고 있습니다 — «수정» 으로 다시 서명하십시오.", "The key changed when you re-registered. This mandate is bound to the old key, so every payment from this AI is blocked — use Edit to re-sign it.")}
             </p>
           )}
           {!m.usage_ok && (
@@ -521,17 +521,17 @@ function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView | null;
             </ul>
           )}
           <p className={cn("mt-4 text-sm", faint)}>
-            {t(`${m.id} · ${day(m.issued_at)} 서명 · 고쳐도 쓴 돈은 이어서 셉니다 · AI 예산 밖은 창 없이 막고 알립니다`, `${m.id} · signed ${day(m.issued_at)} · edits keep the amount spent · outside it, payments are blocked with a notice`)}
+            {t(`${m.id} · ${day(m.issued_at)} 서명`, `${m.id} · signed ${day(m.issued_at)}`)}
           </p>
           <div className="mt-4 flex items-center gap-2">
-            <GhostButton onClick={open}>{t("고치기", "Edit")}</GhostButton>
+            <GhostButton onClick={open}>{t("수정", "Edit")}</GhostButton>
             <GhostButton
               onClick={() => {
                 open();
                 setEnding(true);
               }}
             >
-              {t("끝내기", "End")}
+              {t("종료", "End")}
             </GhostButton>
           </div>
         </>
@@ -586,7 +586,7 @@ function Revoke({ id, name, onChanged }: { id: AgentId; name: string; onChanged:
             )}
           </p>
           <div className="mt-3 flex items-center gap-2">
-            <button type="button" onClick={() => void go()} className="h-9 px-4 rounded-full text-md font-semibold bg-[var(--color-danger)] text-[var(--color-ink-900)] hover:opacity-90 transition-opacity">
+            <button type="button" onClick={() => void go()} className="h-9 px-4 rounded-full text-md font-semibold bg-[var(--color-danger)] text-[var(--color-danger-fg)] hover:opacity-90 transition-opacity">
               {t("키 회수", "Revoke key")}
             </button>
             <button type="button" onClick={() => setAsk(false)} className={cn("h-9 px-3 text-md", muted)}>

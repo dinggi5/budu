@@ -551,7 +551,7 @@ export function SettingsScreen({
             {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
 
             <div className={cn("mt-2 flex items-center gap-3", isWindow && navSel === groups.length - 1 && "hidden")}>
-              <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "win:w-auto win:px-8")}>
+              <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "h-9 px-5 rounded-xl font-semibold win:w-auto")}>
                 {busy && <Loader2 size={15} className="animate-spin" />}
                 {t("저장하기", "Save")}
               </button>

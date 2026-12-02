@@ -190,6 +190,10 @@ fn over_limit_request_is_refused_before_the_prompt() {
     assert_eq!((r.id.as_str(), r.status.as_str()), ("pc-1", "failed"));
     assert!(r.detail.contains("5 USDC"), "{}", r.detail);
     assert!(read_request().is_none(), "요청 파일이 치워져야 한다");
+    // 내역에는 언어 중립 구조화 코드가 저장돼야 한다(언어 전환 시 현재 언어로 표시).
+    let rows = crate::history::get_history(Some(10));
+    assert_eq!(rows[0].status, "blocked");
+    assert_eq!(rows[0].detail, "reason:precheck.limit.single|5|USDC");
 
     let _ = fs::remove_file(result_path().unwrap());
     put("pc-2", "1", crate::policy::KIND_X402);

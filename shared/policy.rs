@@ -824,6 +824,130 @@ pub fn read_savings_since(text: &str, since: u64) -> Vec<SavingEntry> {
         .collect()
 }
 
+// ── 차단 사유 코드 (history.json detail) ─────────────────────────────────────────────────────
+
+/// 구조화된 차단 사유 코드(`reason:...`)를 현재 언어의 사람 문장으로 변환한다.
+/// 코드 형식이 아니거나 모르는 코드면 `None` (호출자가 원문을 그대로 표시한다).
+/// 프론트엔드(`src/lib/ledger.ts`)의 `formatReason` 과 같은 코드표를 공유한다.
+pub fn format_reason_code(raw: &str, english: bool) -> Option<String> {
+    let body = raw.trim().strip_prefix("reason:")?;
+    let (key, rest) = match body.split_once('|') {
+        Some((k, r)) => (k, Some(r)),
+        None => (body, None),
+    };
+    let pick = |ko: String, en: String| if english { en } else { ko };
+    let non_empty_rest = || rest.filter(|r| !r.is_empty());
+    let two_args = || {
+        let (a, b) = rest?.split_once('|')?;
+        (!a.is_empty() && !b.is_empty()).then_some((a, b))
+    };
+    let s = match key {
+        "limit.single" => {
+            let (cap, unit) = two_args()?;
+            pick(
+                format!("단일 거래 한도({cap} {unit})를 초과했습니다"),
+                format!("Over the per-payment limit ({cap} {unit})"),
+            )
+        }
+        "limit.daily" => {
+            let (left, unit) = two_args()?;
+            pick(
+                format!("오늘 한도를 초과했습니다 — 남은 한도 {left} {unit}"),
+                format!("Over today's limit — {left} {unit} left"),
+            )
+        }
+        "limit.unreadable_spend" => pick(
+            "오늘 쓴 금액 장부를 읽지 못해 결제를 막았습니다. 한도를 지킬 수 없어서입니다 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다".into(),
+            "Couldn't read today's spending ledger, so the payment was blocked — the limits can't be enforced without it. It clears with a fresh ledger tomorrow (UTC), or once the file is fixed".into(),
+        ),
+        "limit.unreadable_setting" => pick(
+            "설정에서 한도를 읽지 못해 결제를 막았습니다. 설정에서 한도를 다시 저장해 주십시오".into(),
+            "Payments are blocked because your limits couldn't be read. Save your limits again in Settings".into(),
+        ),
+        "limit.app_lock" => pick(
+            "다른 Budu 가 같은 지갑을 쓰고 있지 않은지 확인하지 못해 결제를 막았습니다. ~/.budu/app.lock 을 만들 수 있는지(권한) 확인하고 앱을 다시 시작해 주십시오".into(),
+            "Payments are blocked because Budu couldn't confirm it's the only copy using this wallet. Check that ~/.budu/app.lock can be created (permissions), then restart the app".into(),
+        ),
+        "precheck.limit.single" => {
+            let (cap, unit) = two_args()?;
+            pick(
+                format!("승인 창 전 한도 검사 — 단일 거래 한도({cap} {unit})를 초과했습니다"),
+                format!("Limit check before approval — Over the per-payment limit ({cap} {unit})"),
+            )
+        }
+        "precheck.limit.daily" => {
+            let (left, unit) = two_args()?;
+            pick(
+                format!("승인 창 전 한도 검사 — 오늘 한도를 초과했습니다 — 남은 한도 {left} {unit}"),
+                format!("Limit check before approval — Over today's limit — {left} {unit} left"),
+            )
+        }
+        "precheck.limit.unreadable_spend" => pick(
+            "승인 창 전 한도 검사 — 오늘 쓴 금액 장부를 읽지 못해 결제를 막았습니다. 한도를 지킬 수 없어서입니다 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다".into(),
+            "Limit check before approval — Couldn't read today's spending ledger, so the payment was blocked — the limits can't be enforced without it. It clears with a fresh ledger tomorrow (UTC), or once the file is fixed".into(),
+        ),
+        "precheck.limit.unreadable_setting" => pick(
+            "승인 창 전 한도 검사 — 설정에서 한도를 읽지 못해 결제를 막았습니다. 설정에서 한도를 다시 저장해 주십시오".into(),
+            "Limit check before approval — Payments are blocked because your limits couldn't be read. Save your limits again in Settings".into(),
+        ),
+        "precheck.limit.invalid_amount" => pick(
+            "승인 창 전 한도 검사 — 금액 형식이 올바르지 않습니다".into(),
+            "Limit check before approval — Invalid amount format".into(),
+        ),
+        "lock.emergency" => pick(
+            "긴급 잠금 (x402 서명)".into(),
+            "Emergency lock (x402 signature)".into(),
+        ),
+        "precheck.legacy" => pick(
+            "승인 창 전 지갑 검사 — 이 지갑은 옛 형식(이더리움 주소)이라 아직 결제할 수 없어요 — 사용자가 부두 앱을 열어 비밀번호를 넣으면 고쳐져요".into(),
+            "Wallet check before approval — This wallet still uses the old format (an Ethereum address), so it can't pay yet — the user needs to open the Budu app and enter their password to fix it".into(),
+        ),
+        "precheck.agent.bad_sig" => pick(
+            "승인 창 전 에이전트 검사 — 결제 요청의 에이전트 서명이 맞지 않습니다 — 누가 요청을 고쳤을 수 있어 처리하지 않았습니다. 아무것도 결제하지 않았습니다".into(),
+            "Agent check before approval — The payment request's agent signature doesn't match — it may have been altered, so it wasn't processed. Nothing was paid".into(),
+        ),
+        "mandate.stale" => pick(
+            "AI 예산 밖 — AI 예산이 이 AI의 예전 키에 묶여 있습니다(다시 등록한 뒤 AI 예산을 다시 서명하지 않았습니다)".into(),
+            "Outside the mandate — the mandate is bound to this AI's previous key (it was re-registered without re-signing the mandate)".into(),
+        ),
+        "mandate.expired" => pick(
+            "AI 예산 밖 — AI 예산 기간이 끝났습니다".into(),
+            "Outside the mandate — the mandate has expired".into(),
+        ),
+        "mandate.seller" => pick(
+            "AI 예산 밖 — AI 예산이 허용하지 않은 판매자입니다".into(),
+            "Outside the mandate — this seller isn't allowed by the mandate".into(),
+        ),
+        "mandate.budget" => {
+            let left = non_empty_rest()?;
+            pick(
+                format!("AI 예산 밖 — AI 예산을 넘습니다(남은 {left} USDC)"),
+                format!("Outside the mandate — it's over the mandate budget ({left} USDC left)"),
+            )
+        }
+        "mandate.daily" => {
+            let left = non_empty_rest()?;
+            pick(
+                format!("AI 예산 밖 — AI 예산의 오늘 한도를 넘습니다(남은 {left} USDC)"),
+                format!("Outside the mandate — it's over the mandate's daily limit ({left} USDC left today)"),
+            )
+        }
+        "mandate.usage_unreadable" => pick(
+            "AI 예산 밖 — 내역을 못 읽어 AI 예산 사용액을 셀 수 없습니다(AI 예산을 끝내고 새로 주면 다시 셉니다)".into(),
+            "Outside the mandate — the history couldn't be read, so the mandate's spending can't be counted (end it and give a new one to start over)".into(),
+        ),
+        "mandate.archive_damaged" => {
+            let path = non_empty_rest()?;
+            pick(
+                format!("AI 예산 밖 — 보관 파일({path})에 깨진 줄이 있습니다 — 그 줄을 고치거나 지우면 AI 예산 사용액을 다시 셉니다"),
+                format!("Outside the mandate — the history archive ({path}) has a damaged line — fix or delete that line to count the mandate's spending again"),
+            )
+        }
+        _ => return None,
+    };
+    Some(s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1318,5 +1442,41 @@ mod tests {
         assert!(lease_lapsed(true, Some(REQUEST_LEASE_SECS + 1)));
         assert!(!attempt_prunable(APPROVAL_KEEP_SECS));
         assert!(attempt_prunable(APPROVAL_KEEP_SECS + 1));
+    }
+
+    #[test]
+    fn format_reason_code_renders_both_languages() {
+        assert_eq!(
+            format_reason_code("reason:precheck.limit.single|5|USDC", false).as_deref(),
+            Some("승인 창 전 한도 검사 — 단일 거래 한도(5 USDC)를 초과했습니다")
+        );
+        assert_eq!(
+            format_reason_code("reason:precheck.limit.single|5|USDC", true).as_deref(),
+            Some("Limit check before approval — Over the per-payment limit (5 USDC)")
+        );
+        assert_eq!(
+            format_reason_code("reason:limit.daily|0.5|USDC", true).as_deref(),
+            Some("Over today's limit — 0.5 USDC left")
+        );
+        assert_eq!(
+            format_reason_code("reason:mandate.budget|0.20", false).as_deref(),
+            Some("AI 예산 밖 — AI 예산을 넘습니다(남은 0.20 USDC)")
+        );
+        assert_eq!(
+            format_reason_code("reason:mandate.budget|0.20", true).as_deref(),
+            Some("Outside the mandate — it's over the mandate budget (0.20 USDC left)")
+        );
+        assert_eq!(
+            format_reason_code("reason:lock.emergency", true).as_deref(),
+            Some("Emergency lock (x402 signature)")
+        );
+        assert_eq!(format_reason_code("plain text", true), None);
+        assert_eq!(format_reason_code("reason:unknown.code", false), None);
+        assert_eq!(format_reason_code("reason:mandate.budget|", true), None);
+        assert_eq!(format_reason_code("reason:limit.single|5|", true), None);
+        assert_eq!(
+            format_reason_code("  reason:lock.emergency  ", true).as_deref(),
+            Some("Emergency lock (x402 signature)")
+        );
     }
 }

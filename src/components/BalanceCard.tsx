@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { fmtAmount, shortenAddress } from "@/lib/format";
 import { balanceText } from "@/lib/ledger";
 import type { Balances } from "@/lib/types";
-import { cardBase, enter } from "@/components/ui";
+import { cardBase, enter, useSmoothSpin } from "@/components/ui";
 import { t } from "@/lib/i18n";
 
 export function BalanceCard({
@@ -26,6 +26,7 @@ export function BalanceCard({
   refreshing: boolean;
   onRefresh: () => void;
 }) {
+  const spin = useSmoothSpin(refreshing);
   return (
     <motion.section {...enter} className={cn(cardBase, "px-8 py-10")}>
       <div className="flex items-center justify-between">
@@ -50,7 +51,9 @@ export function BalanceCard({
             "disabled:opacity-40 disabled:cursor-not-allowed",
           )}
         >
-          <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
+          <span className={cn("inline-flex", spin.className)} onAnimationIteration={spin.onAnimationIteration}>
+            <RefreshCw size={14} />
+          </span>
         </button>
       </div>
 

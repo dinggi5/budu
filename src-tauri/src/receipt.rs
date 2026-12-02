@@ -75,6 +75,7 @@ fn receipt_csv(job: &str, entries: &[HistoryEntry], network: &str, explorer_suff
     ];
     out.push_str(&head.iter().map(|h| cell(h)).collect::<Vec<_>>().join(","));
     out.push_str("\r\n");
+    let is_en = crate::i18n::lang() == crate::i18n::Lang::En;
     let mut settled: u64 = 0;
     for e in entries.iter().rev().filter(|e| e.job == job) {
         let link = if e.settle_tx.is_empty() || !matches!(e.status.as_str(), "settled" | "reverted") {
@@ -83,7 +84,11 @@ fn receipt_csv(job: &str, entries: &[HistoryEntry], network: &str, explorer_suff
             format!("https://explorer.solana.com/tx/{}{explorer_suffix}", e.settle_tx)
         };
         let sig = if crate::history::is_signature_row(&e.status) { e.detail.as_str() } else { "" };
-        let mut note = if crate::history::is_signature_row(&e.status) { String::new() } else { e.detail.clone() };
+        let mut note = if crate::history::is_signature_row(&e.status) {
+            String::new()
+        } else {
+            crate::policy::format_reason_code(&e.detail, is_en).unwrap_or_else(|| e.detail.clone())
+        };
         if e.undelivered && matches!(e.status.as_str(), "settled" | "signed" | "settle_failed") {
             note = ts!("내용 못 받음 — 판매자에게 정산 tx 로 문의", "Content not received — contact the seller with the settlement tx").into();
         }

@@ -289,7 +289,11 @@ pub fn read_history(limit: usize) -> Vec<HistoryEntry> {
     let mut entries: Vec<HistoryEntry> = history_path()
         .map(|p| crate::policy::read_sent_history(&p, limit, &owner))
         .unwrap_or_default();
+    let is_en = crate::i18n::lang() == crate::i18n::Lang::En;
     for e in &mut entries {
+        if let Some(formatted) = crate::policy::format_reason_code(&e.detail, is_en) {
+            e.detail = formatted;
+        }
         e.detail = redact_urls(&e.detail);
     }
     let mut list = entries;

@@ -15,6 +15,7 @@ import type {
   SessionStatus,
   Settings,
   SpendView,
+  WalletStatus,
 } from "@/lib/types";
 import { cn } from "@/lib/cn";
 import { accountName } from "@/lib/format";
@@ -23,6 +24,7 @@ import { useCopy } from "@/lib/useCopy";
 import { shell, modalOverlay, modalCard, secondaryBtn, ActionButton, HeaderIconButton } from "@/components/ui";
 import { Rail, WindowHome, type RailPage } from "@/screens/WindowHome";
 import { BalanceCard } from "@/components/BalanceCard";
+import { AccountSheet } from "@/components/AccountSheet";
 import { ReceiveCard } from "@/components/ReceiveCard";
 import { SendSheet } from "@/components/SendSheet";
 import { PaymentApprovalModal } from "@/components/PaymentApprovalModal";
@@ -63,12 +65,14 @@ export function WalletScreen({
   initialBackedUp,
   accounts,
   active,
+  onWalletChange,
 }: {
   /** 활성 계정의 주소 — 계정을 바꾸면 이 값이 바뀌고 잔액·내역이 따라온다. */
   address: string;
   initialBackedUp: boolean;
   accounts: Account[];
   active: number;
+  onWalletChange: (next: WalletStatus) => void;
 }) {
   const [mode, setMode] = useState<Mode>("balance");
   // 활성 계정 객체 — 목록에 없으면(있을 수 없지만) 주소만으로 만든다.
@@ -115,6 +119,7 @@ export function WalletScreen({
   const [endedJob, setEndedJob] = useState<JobView | null>(null);
   const jobSeq = useRef(0);
   const [showUnlock, setShowUnlock] = useState(false);
+  const [showAccounts, setShowAccounts] = useState(false);
   // 결제 요청별 자율 승인 1회 시도 가드(중복 시도·진행 중 모달 깜빡임 방지).
   const autoTried = useRef<Set<string>>(new Set());
   const autoBusy = useRef<string | null>(null);
@@ -737,6 +742,7 @@ export function WalletScreen({
         {framed(
           <WindowHome
             account={account}
+            onAccounts={() => setShowAccounts(true)}
             balances={balances}
             balanceError={balanceError}
             refreshing={refreshing}
@@ -791,6 +797,16 @@ export function WalletScreen({
               autoLimit={session.auto_limit}
               onUnlock={unlockSession}
               onClose={() => setShowUnlock(false)}
+            />
+          )}
+          {showAccounts && (
+            <AccountSheet
+              key="accounts"
+              accounts={accounts}
+              active={active}
+              suspended={!!pending && isApprover}
+              onWalletChange={onWalletChange}
+              onClose={() => setShowAccounts(false)}
             />
           )}
         </AnimatePresence>

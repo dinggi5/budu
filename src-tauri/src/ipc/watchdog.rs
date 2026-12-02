@@ -303,21 +303,26 @@ pub(super) fn refuse_over_limit() {
                 "This wallet still uses the old format (an Ethereum address), so it can't pay yet — the user needs to open the Budu app and enter their password to fix it"
             )
             .to_string(),
+            Some("reason:precheck.legacy".to_string()),
             Refusal::Legacy,
         ))
     } else {
         crate::limits::precheck_usdc(&req.amount)
             .map(|_| ())
             .map_err(|v| match v {
-                crate::limits::Precheck::Over(m) => (m, Refusal::Over),
-                crate::limits::Precheck::Unreadable(m) => (m, Refusal::Unreadable),
+                crate::limits::Precheck::Over { message, code } => (message, code, Refusal::Over),
+                crate::limits::Precheck::Unreadable { message, code } => (message, code, Refusal::Unreadable),
             })
             .and_then(|_| match &who {
-                Err(m) => Err((m.clone(), Refusal::Agent)),
+                Err(m) => {
+                    let code = matches!(crate::agents::verdict(&req), crate::agents::Verdict::BadSig)
+                        .then(|| "reason:precheck.agent.bad_sig".to_string());
+                    Err((m.clone(), code, Refusal::Agent))
+                }
                 // 위임장 밖이면 창을 띄우지 않는다 — 대신 알림으로 사람에게 알린다(아래).
                 Ok(w) => w
-                    .check(&req.to, crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX))
-                    .map_err(|why| (why, Refusal::Mandate)),
+                    .check_reason(&req.to, crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX))
+                    .map_err(|deny| (deny.message(), Some(deny.code()), Refusal::Mandate)),
             })
     };
     let Ok(_lock) = APPROVAL_ARBITER.lock() else {
@@ -333,19 +338,15 @@ pub(super) fn refuse_over_limit() {
     if let Ok(mut done) = PRECHECKED.lock() {
         *done = req.id.clone();
     }
-    let Err((why, kind)) = verdict else {
+    let Err((why, code, kind)) = verdict else {
         return;
     };
     let why = why.trim_end_matches(['.', ' ']).to_string();
     if !matches!(settled_attempt_result(&req.id), Ok(None)) {
         return;
     }
-    crate::history::log_attempt_for_agent(
-        "USDC",
-        req.to.trim(),
-        req.amount.trim(),
-        "blocked",
-        &format!(
+    let history_detail = code.unwrap_or_else(|| {
+        format!(
             "{} — {why}",
             match kind {
                 Refusal::Legacy => ts!("승인 창 전 지갑 검사", "Wallet check before approval"),
@@ -353,7 +354,14 @@ pub(super) fn refuse_over_limit() {
                 Refusal::Mandate => ts!("AI 예산 밖", "Outside the mandate"),
                 _ => ts!("승인 창 전 한도 검사", "Limit check before approval"),
             }
-        ),
+        )
+    });
+    crate::history::log_attempt_for_agent(
+        "USDC",
+        req.to.trim(),
+        req.amount.trim(),
+        "blocked",
+        &history_detail,
         &req.resource,
         &req.job,
         &agent,

@@ -528,8 +528,9 @@ pub(crate) fn finish_approval(
 /// 끝낸다: 중재 잠금 안에서, 다른 승인이 진행 중이 아니고, 같은 요청이고, 시도 기록에 결말이 없을 때만 «막힘» 기록·알림 후
 /// 실패로 끝낸다. 🔴 이미 나간 결제(결과 파일만 못 써 요청이 남음)는 사용액에 잡혀 이 검사에 걸리는데, 그걸 «안 나감» 으로
 /// 덮으면 AI가 다시 결제한다 — 결말이 있으면 그 결과를 다시 전한다. 돌려주는 값 = 창에 보일 문장.
-fn refuse_outside_mandate(req: &PaymentRequest, who: &crate::agents::Who, why: &str) -> String {
-    let msg = crate::agents::outside_message(why);
+fn refuse_outside_mandate(req: &PaymentRequest, who: &crate::agents::Who, deny: &crate::agents::MandateDeny) -> String {
+    let why = deny.message();
+    let msg = crate::agents::outside_message(&why);
     let Ok(_lock) = APPROVAL_ARBITER.lock() else { return msg };
     if approval_in_flight() || read_request().map(|r| r.id) != Some(req.id.clone()) {
         return msg;
@@ -547,13 +548,13 @@ fn refuse_outside_mandate(req: &PaymentRequest, who: &crate::agents::Who, why: &
         req.to.trim(),
         req.amount.trim(),
         "blocked",
-        &format!("{} — {why}", ts!("AI 예산 밖", "Outside the mandate")),
+        &deny.code(),
         &req.resource,
         &req.job,
         &who.agent,
         who.mandate_id(),
     );
-    crate::agents::notify_blocked(&who.agent, why, req.amount.trim());
+    crate::agents::notify_blocked(&who.agent, &why, req.amount.trim());
     let _ = resolve_request(&PaymentResult {
         id: req.id.clone(),
         status: "failed".into(),
@@ -759,15 +760,15 @@ pub(crate) async fn approve_payment(
     // 누가 보냈나 — 서명이 틀리면 거절. 위임장 밖이면(창이 뜬 뒤 예산이 줄었을 수 있다) 서명하지 않는다 — 서명 직전에도 다시 본다.
     let who = crate::agents::who(&req)?;
     let units = crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX);
-    if let Err(why) = who.check(&req.to, units) {
-        return Err(refuse_outside_mandate(&req, &who, &why));
+    if let Err(deny) = who.check_reason(&req.to, units) {
+        return Err(refuse_outside_mandate(&req, &who, &deny));
     }
-    // 프로젝트 예산은 그 예산을 연 에이전트 키에 묶인다 — 등록 안 된 키로는 예산을 열지 않는다(이 결제만은 된다).
+    // 프로젝트 예산은 그 예산을 연 에이전트 키에 묶인다 — 등록 안 된 키로는 예산을 열지 않는다(해당 결제만은 된다).
     let agent_key = crate::agents::grant_key(&req).ok().flatten();
     if job_budget.is_some() && crate::agents::grant_key(&req).is_err() {
         return Err(ts!(
-            "등록되지 않은 AI 에이전트 키라 프로젝트 예산을 열 수 없습니다. «이 결제만» 으로 승인하거나, AI 연결 화면에서 이 AI를 다시 등록하십시오.",
-            "This agent key isn't registered, so a project budget can't be opened. Approve «this payment only», or re-register the AI in Connect an AI."
+            "등록되지 않은 AI 에이전트 키라 프로젝트 예산을 열 수 없습니다. «해당 결제만» 으로 승인하거나, AI 연결 화면에서 이 AI를 다시 등록하십시오.",
+            "This agent key isn't registered, so a project budget can't be opened. Approve «Just this one», or re-register the AI in Connect an AI."
         )
         .into());
     }

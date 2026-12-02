@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { explorerAddrUrl, explorerTxUrl, useChain } from "@/lib/chain";
 import { locale, t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
-import { dayLabel, entryFacts, hhmm, money, shortReason, type Group } from "@/lib/ledger";
+import { dayLabel, entryFacts, formatReason, hhmm, money, shortReason, type Group } from "@/lib/ledger";
 import type { HistoryEntry } from "@/lib/types";
 import { Addr, FactRow, IconButton, Selectable, Tag, faint, hairline, ink, inkSoft, muted, sunken } from "@/components/win";
 
@@ -165,7 +165,7 @@ export function PaymentDetail({ entry }: { entry: HistoryEntry }) {
   const chain = useChain();
   const names = useJobNames();
   const f = entryFacts(entry);
-  const reason = entry.status === "blocked" || entry.status === "failed" ? entry.detail : "";
+  const reason = entry.status === "blocked" || entry.status === "failed" ? formatReason(entry.detail) : "";
   const job = (entry.job ?? "").trim();
   const full = new Date(entry.ts * 1000).toLocaleString(locale(), {
     year: "numeric",
