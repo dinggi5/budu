@@ -5,7 +5,8 @@
 // 프로세스가 닫히니 뒤이어 오는 `initialize` 는 EOF 를 만난다 — 연결 실패.
 //
 // 그래서 rmcp 에 stdin 을 넘기기 **전에** 한 줄씩 읽는다:
-//   - `method` 가 있고 `initialize` 가 아닌 **요청**(`id` 있음) → `-32601 Method not found` 로 답하고 다음 줄.
+//   - `method` 가 있고 `initialize` 가 아닌 **요청**(`id` 가 문자열·숫자) → `-32601 Method not found` 로 답하고 다음 줄.
+//     `ping` 만은 MCP 수명주기 규격이 initialize 전에도 허용하므로 빈 결과(`{}`)로 답한다.
 //   - 같은 조건의 **알림**(`id` 없음) → 버린다(JSON-RPC 는 알림에 답하지 않는다).
 //   - 그 밖의 모든 줄(`initialize`, JSON 이 아닌 줄, 배치 배열, 응답 객체) → **그 줄부터** rmcp 에 그대로 넘긴다.
 //     판단이 안 서는 줄을 여기서 삼키지 않는다 — 원래 동작(rmcp 가 판정)을 바꾸지 않기 위해서다.
@@ -39,6 +40,9 @@ fn classify(line: &[u8]) -> Line {
         Some(method) => match msg.get("id") {
             // `"id": null` 도 요청 꼴이 아니다 — 답할 id 가 없으니 알림처럼 버린다.
             None | Some(Value::Null) => Line::Skip,
+            // JSON-RPC 2.0 의 id 는 문자열·숫자뿐 — 그 밖의 꼴은 판정을 rmcp 에 맡긴다.
+            Some(id) if !(id.is_string() || id.is_number()) => Line::HandOff,
+            Some(id) if method == "ping" => Line::Reply(json!({ "jsonrpc": "2.0", "id": id, "result": {} })),
             Some(id) => Line::Reply(json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -144,12 +148,27 @@ mod tests {
     /// 판단이 안 서는 줄은 삼키지 않는다 — rmcp 가 원래대로 판정하게 그 줄부터 넘긴다.
     #[tokio::test]
     async fn unknown_shapes_are_handed_off_not_swallowed() {
-        for first in ["not json", "[1,2]", r#"{"jsonrpc":"2.0","id":1,"result":{}}"#] {
+        for first in [
+            "not json",
+            "[1,2]",
+            r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+            r#"{"jsonrpc":"2.0","id":true,"method":"foo"}"#,
+        ] {
             let input = format!("{first}\n{INIT}\n");
             let (out, tail) = run(&input).await;
             assert!(out.is_empty(), "{first}");
             assert_eq!(tail, input, "{first}");
         }
+    }
+
+    #[tokio::test]
+    async fn ping_before_initialize_gets_empty_result() {
+        let input = format!("{}\n{INIT}\n", r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#);
+        let (out, _) = run(&input).await;
+        let reply: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(reply["id"], 7);
+        assert_eq!(reply["result"], serde_json::json!({}));
+        assert!(reply.get("error").is_none());
     }
 
     #[tokio::test]
