@@ -8,7 +8,8 @@
 //   - `method` 가 있고 `initialize` 가 아닌 **요청**(`id` 가 문자열·숫자) → `-32601 Method not found` 로 답하고 다음 줄.
 //     `ping` 만은 MCP 수명주기 규격이 initialize 전에도 허용하므로 빈 결과(`{}`)로 답한다.
 //   - 같은 조건의 **알림**(`id` 없음) → 버린다(JSON-RPC 는 알림에 답하지 않는다).
-//   - 그 밖의 모든 줄(`initialize`, JSON 이 아닌 줄, 배치 배열, 응답 객체) → **그 줄부터** rmcp 에 그대로 넘긴다.
+//   - 그 밖의 모든 줄(`initialize`, JSON 이 아닌 줄, 배치 배열, 응답 객체, id 가 문자열·숫자가 아닌 요청)
+//     → **그 줄부터** rmcp 에 그대로 넘긴다(initialize 가 아니면 rmcp 가 연결을 끝낸다 — #10 이전과 같다).
 //     판단이 안 서는 줄을 여기서 삼키지 않는다 — 원래 동작(rmcp 가 판정)을 바꾸지 않기 위해서다.
 //
 // 넘길 때는 읽어 둔 그 줄 + 버퍼에 남은 바이트 + 나머지 stdin 을 이어 붙인 리더를 준다
@@ -40,7 +41,8 @@ fn classify(line: &[u8]) -> Line {
         Some(method) => match msg.get("id") {
             // `"id": null` 도 요청 꼴이 아니다 — 답할 id 가 없으니 알림처럼 버린다.
             None | Some(Value::Null) => Line::Skip,
-            // JSON-RPC 2.0 의 id 는 문자열·숫자뿐 — 그 밖의 꼴은 판정을 rmcp 에 맡긴다.
+            // JSON-RPC 2.0 의 id 는 문자열·숫자뿐 — 그 밖의 꼴은 rmcp 에 넘긴다. rmcp 는 해석을 못 해
+            // 연결을 끝낸다(#10 이전과 같은 동작). 규격 밖 입력이라 여기서 살려 두지 않는다.
             Some(id) if !(id.is_string() || id.is_number()) => Line::HandOff,
             Some(id) if method == "ping" => Line::Reply(json!({ "jsonrpc": "2.0", "id": id, "result": {} })),
             Some(id) => Line::Reply(json!({
