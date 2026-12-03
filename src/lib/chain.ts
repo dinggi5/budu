@@ -58,6 +58,8 @@ export const SOLANA_MAINNET: ChainConfig = {
   explorerTx: "https://explorer.solana.com/tx/",
   explorerTxSuffix: "",
   defaultRpc: "https://api.mainnet-beta.solana.com",
+  // 무료·키 없음·로그 없음 표방. 데브넷은 PublicNode 가 없어 공식 / 직접 입력 둘뿐이다.
+  publicNode: "https://solana-rpc.publicnode.com",
   testnet: false,
   depositNetwork: "Solana",
 };

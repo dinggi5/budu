@@ -5,7 +5,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { motion } from "framer-motion";
-import { ChevronDown, ExternalLink, Info, Trash2 } from "lucide-react";
+import { ChevronDown, ExternalLink, Globe, Info, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { shortenAddress } from "@/lib/format";
 import { GITHUB_URL } from "@/lib/helpContent";
@@ -13,6 +13,7 @@ import { cardBase, enter, inputBase, Switch } from "@/components/ui";
 import { isWindow } from "@/lib/win";
 import { Addr, PageTitle } from "@/components/win";
 import { chooseLang, lang, t, type Lang } from "@/lib/i18n";
+import { useCopy } from "@/lib/useCopy";
 
 /** 큰 창에서 왼쪽 목록이 고른 묶음 이름(팝오버는 null = 전부). */
 export const NavCtx = createContext<string | null>(null);
@@ -527,5 +528,152 @@ export function LimitGroup({
       <UnitInput label={t("결제당 한도", "Per payment")} unit={token} value={single} onChange={onSingle} />
       <UnitInput label={t("하루 한도", "Per day")} unit={token} value={daily} onChange={onDaily} />
     </div>
+  );
+}
+
+// ── 회사 신원 — 도메인 증명 ─────────────────────────────────────────────────────────────────
+
+type IdentityView = { domain: string; name: string; url: string; json: string; wallet: string };
+type IdentityCheck = { state: string; name: string };
+
+/** 회사 도메인·이름을 적으면 그 도메인에 올릴 budu.json 을 보여 주고, 올렸는지 확인한다.
+ *  검증 페이지는 결제한 지갑이 이 파일에 있을 때 «그 도메인이 확인한 지갑» 이라고 보인다. 저장은 이 묶음 안에서 따로 한다. */
+export function IdentitySection() {
+  const [view, setView] = useState<IdentityView | null>(null);
+  const [domain, setDomain] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [check, setCheck] = useState<IdentityCheck | null>(null);
+  const [copied, copy] = useCopy();
+
+  useEffect(() => {
+    let alive = true;
+    invoke<IdentityView>("get_identity")
+      .then((v) => {
+        if (!alive) return;
+        setView(v);
+        setDomain(v.domain);
+        setName(v.name);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const dirty = !!view && (domain.trim() !== view.domain || name.trim() !== view.name);
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    setCheck(null);
+    try {
+      const v = await invoke<IdentityView>("set_identity", { domain, name });
+      setView(v);
+      setDomain(v.domain);
+      setName(v.name);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verify() {
+    setBusy(true);
+    setCheck(null);
+    try {
+      setCheck(await invoke<IdentityCheck>("check_identity"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const checkText = (c: IdentityCheck): string =>
+    ({
+      ok: t(`확인됨 — 검증 페이지가 «${c.name}» 으로 보입니다.`, `Confirmed — the verifier will show «${c.name}».`),
+      missing: t("아직 그 자리에 파일이 없습니다.", "There's no file there yet."),
+      format: t("파일 형식이 다릅니다 — 아래 내용을 그대로 올려 주세요.", "The file's format is off — upload the text below as is."),
+      wallet: t("파일에 지금 계정 주소가 없습니다.", "The file doesn't list this account's address."),
+      cors: t(
+        "파일은 맞지만 브라우저가 읽을 수 없습니다 — 서버가 Access-Control-Allow-Origin 을 보내야 합니다.",
+        "The file is right, but browsers can't read it — the server must send Access-Control-Allow-Origin.",
+      ),
+      unreachable: t("도메인에 닿지 못했습니다.", "Couldn't reach the domain."),
+      none: t("도메인과 이름을 먼저 저장해 주세요.", "Save a domain and name first."),
+    })[c.state] ?? c.state;
+
+  return (
+    <Section icon={<Globe size={13} className="text-[var(--color-ok)]" />} title={t("회사 신원", "Company identity")} delay={0.18}>
+      <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
+        {t(
+          "회사 도메인에 아래 파일을 올리면, 웹 검증 페이지가 이 지갑의 결제를 그 도메인이 확인한 결제로 보여 줍니다.",
+          "Put the file below on your company domain, and the web verifier shows this wallet's payments as confirmed by that domain.",
+        )}
+      </p>
+      <div className="mt-4 flex flex-col gap-2">
+        <input
+          value={domain}
+          onChange={(e) => setDomain(e.target.value)}
+          placeholder="haeun.co.kr"
+          aria-label={t("회사 도메인", "Company domain")}
+          spellCheck={false}
+          autoCapitalize="off"
+          className={cn(inputBase, "text-md")}
+        />
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t("회사 이름", "Company name")}
+          aria-label={t("회사 이름", "Company name")}
+          maxLength={64}
+          className={cn(inputBase, "text-md")}
+        />
+      </div>
+      {error && <p className="mt-2 text-sm text-[var(--color-danger)] break-all">{error}</p>}
+      <div className="mt-3 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={save}
+          disabled={busy || !dirty}
+          className="h-9 px-5 rounded-xl text-md font-semibold bg-[var(--color-ok)] text-[var(--color-ok-fg)] disabled:opacity-50"
+        >
+          {t("저장하기", "Save")}
+        </button>
+      </div>
+
+      {view?.json && (
+        <div className="mt-6">
+          <p className="text-sm text-[var(--color-ink-500)]">{t("올릴 자리", "Upload to")}</p>
+          <p className="mt-1 font-mono text-sm break-all select-text">{view.url}</p>
+          <pre className="mt-3 rounded-xl bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-800)] px-4 py-3 font-mono text-sm whitespace-pre-wrap break-all select-text">
+            {view.json}
+          </pre>
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => copy(view.json)}
+              className="h-9 px-4 rounded-full text-md font-semibold shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)]"
+            >
+              {copied ? t("복사됨", "Copied") : t("내용 복사", "Copy")}
+            </button>
+            <button
+              type="button"
+              onClick={verify}
+              disabled={busy || dirty}
+              className="h-9 px-4 rounded-full text-md font-semibold shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] disabled:opacity-50"
+            >
+              {t("올렸는지 확인", "Check")}
+            </button>
+          </div>
+          {check && (
+            <p className={cn("mt-2 text-sm", check.state === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-danger)]")}>
+              {checkText(check)}
+            </p>
+          )}
+        </div>
+      )}
+    </Section>
   );
 }

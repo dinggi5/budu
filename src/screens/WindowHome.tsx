@@ -29,7 +29,7 @@ import { t } from "@/lib/i18n";
 import { balanceText, limitKind, minusDec, money, ratio } from "@/lib/ledger";
 import { JobPanel } from "@/screens/ledger/JobPanel";
 import { useSmoothSpin } from "@/components/ui";
-import { Gauge, GhostButton, IconButton } from "@/components/win";
+import { Gauge, GhostButton, IconButton, Skel, useDelayed } from "@/components/win";
 import type { Account, AgentStatus, Balances, HistoryEntry, JobView, Settings, SpendView } from "@/lib/types";
 
 // ── 레일 ──────────────────────────────────────────────────────────────────────────────
@@ -199,6 +199,8 @@ export function WindowHome({
   /** 긴급 잠금 — 작업은 살아 있지만 결제가 멈춘다. 「열린 작업 없음」 이라고 쓰면 거짓이다. */
   locked: boolean;
 }) {
+  // 잔액은 RPC 라 늦을 수 있다 — 150ms 넘게 비어 있을 때만 회색 자리표시.
+  const balanceLate = useDelayed(balances == null && !balanceError);
   const chain = useChain();
   const spin = useSmoothSpin(refreshing);
   const spent = spend?.usdc;
@@ -262,7 +264,7 @@ export function WindowHome({
         {/* 잔액 — 이 화면의 주인공 하나. */}
         <div className="mt-3.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span className="balance num text-hero leading-none font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
-            {balanceText(balances)}
+            {balances == null && !balanceError ? (balanceLate ? <Skel className="inline-block h-10 w-40 align-middle" /> : "\u00a0") : balanceText(balances)}
           </span>
           <span className="text-lg font-semibold text-[var(--color-ink-500)]">USDC</span>
           <button
@@ -304,7 +306,7 @@ export function WindowHome({
                       ? "—"
                       : t(`${minusDec(daily, spent)} 남음`, `${minusDec(daily, spent)} left`)
             }
-            fill={dailyKind === "set" && spent != null ? ratio(spent, daily) : 0}
+            fill={dailyKind === "set" && spent != null ? ratio(minusDec(daily, spent), daily) : 0}
             warn={dailyKind === "unknown"}
             track={dailyKind === "set" && spent != null}
           />
@@ -318,7 +320,7 @@ export function WindowHome({
                   ? t(`${money(job.left)} 남음`, `${money(job.left)} left`)
                   : t("진행 중인 프로젝트 없음", "No project in progress")
             }
-            fill={job && !locked ? ratio(job.spent, job.budget) : 0}
+            fill={job && !locked ? ratio(job.left, job.budget) : 0}
             muted={!job || locked}
           />
         </div>

@@ -38,6 +38,7 @@ mod confirm;
 mod connect;
 mod history;
 mod i18n;
+mod identity;
 mod ipc;
 mod job;
 mod job_names;
@@ -303,7 +304,11 @@ pub fn run() {
             agents::end_mandate,
             agents::revoke_agent_key,
             agents::prepare_agent_key,
-            agents::verify_receipt
+            agents::verify_receipt,
+            identity::get_identity,
+            identity::set_identity,
+            identity::check_identity,
+            identity::verify_link
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

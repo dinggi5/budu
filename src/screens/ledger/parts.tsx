@@ -10,9 +10,10 @@ import { cn } from "@/lib/cn";
 import { explorerAddrUrl, explorerTxUrl, useChain } from "@/lib/chain";
 import { locale, t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
+import { useCopy } from "@/lib/useCopy";
 import { dayLabel, entryFacts, formatReason, hhmm, money, shortReason, type Group } from "@/lib/ledger";
 import type { HistoryEntry } from "@/lib/types";
-import { Addr, FactRow, IconButton, Selectable, Tag, faint, hairline, ink, inkSoft, muted, sunken } from "@/components/win";
+import { Addr, FactRow, IconButton, Selectable, Skel, Tag, faint, hairline, ink, inkSoft, muted, sunken, useDelayed } from "@/components/win";
 
 // ── 공용 ──────────────────────────────────────────────────────────────────────────────
 
@@ -57,8 +58,20 @@ export function useReceipt() {
   return { save, note };
 }
 
+/** 처음 읽는 중 — 150ms 안에 오면 아무것도 안 그리고, 늦으면 회색 줄 셋. */
 export function Loading() {
-  return <p className={cn("text-md", faint)}>{t("불러오는 중…", "Loading…")}</p>;
+  const late = useDelayed(true);
+  if (!late) return null;
+  return (
+    <div className="flex flex-col gap-4" role="status" aria-label={t("불러오는 중", "Loading")}>
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="flex items-center justify-between gap-6">
+          <Skel className="h-3.5 w-2/5" />
+          <Skel className="h-3.5 w-16" />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function Empty({ title, body }: { title: string; body?: string }) {
@@ -226,8 +239,46 @@ export function PaymentDetail({ entry }: { entry: HistoryEntry }) {
             t("해당 없음", "n/a")
           )}
         </FactRow>
+        {entry.status === "settled" && entry.settle_tx && <VerifyLinkRow signature={entry.detail} />}
       </dl>
     </div>
+  );
+}
+
+/** 웹 검증 링크 — 정산 tx · AI 예산 · 조달 영수증 · 회사 도메인을 `#` 뒤에 담은 주소. 복사해서 감사인·거래처에 건넨다. */
+function VerifyLinkRow({ signature }: { signature: string }) {
+  const [copied, copy] = useCopy();
+  const [error, setError] = useState("");
+  async function link(): Promise<string | null> {
+    setError("");
+    try {
+      return await invoke<string>("verify_link", { signature });
+    } catch (e) {
+      setError(String(e));
+      return null;
+    }
+  }
+  return (
+    <FactRow name={t("검증", "Verify")}>
+      <span className="inline-flex items-center gap-3">
+        <button type="button" onClick={() => void link().then((u) => {
+            if (u) copy(u);
+          })} className="hover:underline underline-offset-2">
+          {copied ? t("복사됨", "Copied") : t("검증 링크 복사", "Copy verification link")}
+        </button>
+        <button
+          type="button"
+          onClick={() => void link().then((u) => {
+            if (u) openUrl(u).catch(() => {});
+          })}
+          className="inline-flex items-center gap-1 hover:underline underline-offset-2"
+        >
+          {t("열기", "Open")}
+          <ExternalLink size={12} className={muted} />
+        </button>
+      </span>
+      {error && <span className="block text-sm text-[var(--color-danger)] break-all">{error}</span>}
+    </FactRow>
   );
 }
 

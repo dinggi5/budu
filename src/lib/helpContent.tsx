@@ -36,6 +36,20 @@ export const HELP_SECTIONS: HelpSection[] = [
     ),
   },
   {
+    id: "x402",
+    title: t("x402가 뭐예요?", "What is x402?"),
+    body: t(
+      <p>
+        x402는 회원가입이나 월정액 구독 없이, 필요한 데이터를 부를 때마다 건당 결제하는 웹 표준입니다. AI가 데이터를 요청하면 서버가
+        «이 요청은 0.01 USDC입니다(HTTP 402)»라고 답하고, AI는 부두 지갑을 통해 금액을 결제한 뒤 데이터를 받아 옵니다.
+      </p>,
+      <p>
+        x402 is an open web standard for paying per request, with no sign-up or monthly subscription. When an AI asks for data, the
+        server replies «this request costs 0.01 USDC (HTTP 402)», and the AI pays through Budu and gets the data back.
+      </p>,
+    ),
+  },
+  {
     id: "fund",
     title: t("AI한테 돈은 어떻게 주나요?", "How do I give the AI money?"),
     body: t(

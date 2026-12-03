@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Budu Verify</title>
+<meta name="description" content="Verify a Budu AI payment: settled on Solana, signed under an AI budget, by a company domain.">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<style>
+  :root {
+    --bg: #FFFFFF; --sunken: #F2F4F6; --line: #E5E8EB;
+    --ink: #191F28; --ink-2: #4E5968; --ink-3: #8B95A1;
+    --ok: #004B95; --ok-tint: #E6EDF4; --danger: #C43326; --danger-tint: #F9EAE8;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151517; --sunken: #1C1C1F; --line: #33333A;
+      --ink: #F2F2F4; --ink-2: #9A9AA1; --ink-3: #6E6E73;
+      --ok: #5B9EEB; --ok-tint: rgba(91,158,235,.16); --danger: #EE6759; --danger-tint: rgba(238,103,89,.16);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 400 14px/1.6 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 72px 16px 96px; }
+  .eyebrow { font-size: 12px; color: var(--ink-3); margin: 0 0 8px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 32px; letter-spacing: -0.02em; }
+  form { display: flex; gap: 8px; }
+  input, select, button { font: inherit; color: inherit; }
+  input[type=text] {
+    flex: 1; min-width: 0; height: 44px; padding: 0 14px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--bg); font-family: var(--mono); font-size: 12px;
+  }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
+  select { height: 44px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
+  button.go {
+    height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--ok); color: #fff; font-weight: 600; cursor: pointer;
+  }
+  @media (prefers-color-scheme: dark) { button.go { color: #14130F; } }
+  button.go:disabled { opacity: .5; cursor: default; }
+  .hint { font-size: 12px; color: var(--ink-3); margin: 8px 2px 0; }
+  #out { margin-top: 48px; }
+  .head { padding: 24px; border-radius: 16px; background: var(--sunken); animation: in .16s ease-out; }
+  .head .state { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
+  .head .who { font-size: 18px; font-weight: 600; margin: 0; word-break: break-all; }
+  .head .sub { font-size: 12px; color: var(--ink-2); margin: 4px 0 0; word-break: break-all; }
+  .ok { color: var(--ok); } .fail { color: var(--danger); } .muted { color: var(--ink-3); }
+  ul.rows { list-style: none; margin: 24px 0 0; padding: 0; }
+  ul.rows li { display: grid; grid-template-columns: 20px 1fr; gap: 0 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+  ul.rows li:first-child { border-top: 0; }
+  .mark { font-size: 12px; line-height: 22px; font-weight: 600; text-align: center; }
+  .label { font-weight: 600; }
+  .detail { grid-column: 2; font-size: 12px; color: var(--ink-2); word-break: break-all; }
+  .mono { font-family: var(--mono); }
+  details { margin-top: 32px; }
+  summary { font-size: 12px; color: var(--ink-3); cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  dl { display: grid; grid-template-columns: 96px 1fr; gap: 6px 12px; font-size: 12px; margin: 12px 0 0; }
+  dt { color: var(--ink-3); } dd { margin: 0; word-break: break-all; }
+  a { color: var(--ok); text-decoration: none; } a:hover { text-decoration: underline; }
+  footer { margin-top: 64px; font-size: 12px; color: var(--ink-3); }
+  footer p { margin: 0 0 6px; }
+  .rpc { display: flex; gap: 8px; margin-top: 12px; }
+  .rpc input { height: 36px; font-size: 12px; }
+  @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .head { animation: none; } }
+  @media (max-width: 480px) { main { padding-top: 48px; } form { flex-wrap: wrap; } input[type=text] { flex-basis: 100%; } select { flex: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow" data-t="eyebrow"></p>
+  <h1 data-t="title"></h1>
+  <form id="f" autocomplete="off">
+    <input type="text" id="q" spellcheck="false" aria-label="tx">
+    <select id="net" aria-label="network">
+      <option value="mainnet">Mainnet</option>
+      <option value="devnet">Devnet</option>
+    </select>
+    <button class="go" id="go" type="submit" data-t="go"></button>
+  </form>
+  <p class="hint" data-t="hint"></p>
+  <section id="out" aria-live="polite"></section>
+  <footer>
+    <p data-t="foot1"></p>
+    <p data-t="foot2"></p>
+    <details>
+      <summary data-t="rpc"></summary>
+      <div class="rpc"><input type="text" id="rpc" spellcheck="false" aria-label="RPC"></div>
+    </details>
+  </footer>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

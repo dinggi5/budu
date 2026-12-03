@@ -44,4 +44,7 @@ else
   step "budu-port: node_modules 없음 — 건너뜀 (cd packages/budu-port && npm ci)"
 fi
 
+step "웹 검증 페이지: test"
+node docs/test/verify.test.mjs
+
 printf '\n\033[32m✓ 전부 통과\033[0m\n'

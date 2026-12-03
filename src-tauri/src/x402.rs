@@ -99,6 +99,17 @@ pub(crate) fn resolve_terms(
     })
 }
 
+/// 판매자가 메모를 정하지 않았고 위임장 아래 결제면 메모에 위임장 약속을 싣는다 — `budu:<위임장 해시>:<난수>`
+/// (`shared/agent.rs` 결제 메모 절). 난수는 `resolve_terms` 가 이미 넣은 16바이트 hex 를 그대로 쓴다.
+/// 판매자 메모가 있으면 손대지 않는다 — 판매자가 그 글자를 대조한다(그때 끈은 조달 영수증이 대신한다).
+fn commit_mandate(pay: &mut PayTerms, terms: &SvmTerms, mandate: Option<&crate::agent_shared::SignedNote>) {
+    let (None, Some(note)) = (&terms.memo, mandate) else { return };
+    let Ok(nonce) = std::str::from_utf8(&pay.memo) else { return };
+    if let Some(memo) = crate::agent_shared::mandate_memo(&note.message, nonce) {
+        pay.memo = memo.into_bytes();
+    }
+}
+
 /// x402 결제를 서명한다 — 비번 승인 경로. 서명 성공 + 자동 학습 켬 = 신뢰 주소 학습.
 /// **`#[tauri::command]` 가 아니다** — 시작점은 승인(`approve_payment`) 하나뿐이다.
 /// `keep_key` = 사람이 작업 예산을 열었다 → 서명에 쓴 12단어를 돌려준다(호출자가 `job.rs` 에 메모리로만 든다).
@@ -191,6 +202,8 @@ async fn do_sign_x402_inner(
             return Err(e);
         }
     };
+
+    commit_mandate(&mut pay, &terms, who.mandate.as_ref().map(|c| &c.note));
 
     // 긴급 잠금: 켜져 있으면 결제를 가장 먼저 차단한다 (비상 스위치).
     if read_lock() {
@@ -371,6 +384,35 @@ mod tests {
             let mut t = terms();
             t.memo = None;
             assert_eq!(resolve_terms(&t, PAYTO, "0.01", owner).unwrap().memo.len(), 32);
+
+            // 위임장 아래 + 판매자 메모 없음 → `budu:<위임장 해시>:<그 난수>`, 서명까지 통과
+            let note = crate::agent_shared::SignedNote {
+                message: r#"{"v":1,"kind":"budu.mandate","id":"m-1"}"#.into(),
+                signer: PAYTO.into(),
+                sig: "x".into(),
+            };
+            let mut p = resolve_terms(&t, PAYTO, "0.01", owner).unwrap();
+            let nonce = String::from_utf8(p.memo.clone()).unwrap();
+            commit_mandate(&mut p, &t, Some(&note));
+            let memo = String::from_utf8(p.memo.clone()).unwrap();
+            let (h, n) = crate::agent_shared::parse_mandate_memo(&memo).unwrap();
+            assert_eq!((h, n), (crate::agent_shared::mandate_hash(&note.message).as_str(), nonce.as_str()));
+            let kp = crate::keys::keypair_for_account(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+                0,
+            )
+            .unwrap();
+            let mut p2 = resolve_terms(&t, PAYTO, "0.01", kp.public_key()).unwrap();
+            commit_mandate(&mut p2, &t, Some(&note));
+            assert!(svm_x402::sign_payment(&kp, &p2).is_ok());
+            // 위임장 없으면 난수 그대로 · 판매자 메모가 있으면 판매자 메모 그대로
+            let mut p = resolve_terms(&t, PAYTO, "0.01", owner).unwrap();
+            let before = p.memo.clone();
+            commit_mandate(&mut p, &t, None);
+            assert_eq!(p.memo, before);
+            let mut p = resolve_terms(&terms(), PAYTO, "0.01", owner).unwrap();
+            commit_mandate(&mut p, &terms(), Some(&note));
+            assert_eq!(p.memo, b"inv-1");
         })
         .await;
     }

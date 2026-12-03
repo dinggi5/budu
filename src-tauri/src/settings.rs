@@ -146,6 +146,10 @@ pub(crate) struct Settings {
     /// 그 자리에서 모든 창에 적용 — preserve_managed). 웹뷰의 prefers-color-scheme 이 앱 모양을 따라가서 CSS 는 그대로다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) theme: Option<String>,
+
+    /// 회사 신원(도메인 증명 — `identity.rs`). 앱 관리 필드다(set_identity 가 따로 저장 — preserve_managed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) org: Option<crate::identity::OrgId>,
 }
 
 fn default_true() -> bool {
@@ -182,6 +186,7 @@ impl Default for Settings {
             limits: BTreeMap::new(), // normalize 가 평평한 칸으로 체인마다 채운다
             auto_learn_trusted: false,
             theme: None, // 시스템을 따른다
+            org: None,
         }
     }
 }
@@ -715,6 +720,7 @@ fn preserve_managed(settings: &mut Settings, from: &Settings) {
     settings.lang = from.lang.clone();
     settings.menubar = from.menubar;
     settings.theme = from.theme.clone();
+    settings.org = from.org.clone();
 }
 
 #[cfg(test)]

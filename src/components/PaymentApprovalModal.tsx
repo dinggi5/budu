@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { motion } from "framer-motion";
-import { AlertTriangle, FileSignature, Loader2, Lock, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ChevronDown, FileSignature, Loader2, Lock, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { accountName, fmtAmount, fmtCountdown, fmtExact, secsLeft, shortenAddress } from "@/lib/format";
@@ -62,6 +62,8 @@ export function PaymentApprovalModal({
   const [remaining, setRemaining] = useState(() => secsLeft(request.created));
   // 받는 주소가 이전에 비번으로 승인된 적 있는지 (null = 조회 중).
   const [trusted, setTrusted] = useState<boolean | null>(null);
+  // 사실 표의 «상세 보기» — 기본 접힘. 경고가 걸린 줄은 접는 쪽에 들어가지 않는다(아래 표).
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   // 카운트다운(보통 5분, seed 결제는 마감까지). 0이 되면 MCP가 요청을 거둬가고 폴링이 팝업을 닫는다.
   useEffect(() => {
@@ -274,6 +276,34 @@ export function PaymentApprovalModal({
     sellerHost = "";
   }
   const amountText = fmtExact(request.amount);
+  const factGrid = "mt-5 grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-md";
+  // 어느 계정에서 나가는지 — 계정이 둘 이상이거나 각인된 주소가 이 지갑 계정이 아닐 때만. 모르는 계정이면 경고라 접지 않는다.
+  const acctRow = !!request.from && (multiAccount || !fromAccount);
+  const acctWarn = !fromAccount;
+  const accountFact = (
+    <>
+      <dt className="text-[var(--color-ink-500)]">{t("계정", "Account")}</dt>
+      <dd className={fromAccount ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-danger)]"}>
+        {fromAccount
+          ? accountName(fromAccount)
+          : t(`알 수 없는 계정 ${shortenAddress(request.from ?? "")}`, `Unknown account ${shortenAddress(request.from ?? "")}`)}
+      </dd>
+    </>
+  );
+  // 판매자가 정한 온체인 메모 — tx 에 그대로 새겨진다. 없으면 지갑이 정하니(난수 또는 AI 예산 해시) 말할 게 없다.
+  const memoRow = !!chainMemo;
+  const memoFact = (
+    <>
+      <dt className="text-[var(--color-ink-500)]">{t("온체인 메모", "On-chain memo")}</dt>
+      <dd className={cn("font-mono text-sm truncate", memoHidden ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]")} title={chainMemo ?? ""}>
+        {chainMemo}
+      </dd>
+    </>
+  );
+  const keyRow = who?.state === "registered";
+  const labelRow = !!job && jobNames.renamed(job);
+  const limitsRow = !!room && !!(room.single || room.daily);
+  const hasDetails = keyRow || labelRow || (acctRow && !acctWarn) || limitsRow || isX402Sign || (memoRow && !memoHidden);
   const warn = "flex items-start gap-1.5 text-sm leading-snug text-[var(--color-danger)]";
   const caution = "flex items-start gap-1.5 text-sm leading-snug text-[var(--color-danger)]";
 
@@ -329,18 +359,16 @@ export function PaymentApprovalModal({
           </span>
         </p>
 
-        {/* 사실 표 — 사람이 승인 전에 맞춰 볼 것. */}
-        <dl className="mt-5 grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-md">
+        {/* 사실 표 — 사람이 승인 전에 맞춰 볼 것. 판단에 꼭 필요한 줄만 펴 두고 나머지는 «상세 보기» 로 접는다.
+            🔴 경고가 걸린 줄(등록 안 된·틀린 키 · 화이트리스트 밖 · 알 수 없는 계정 · 숨은 문자 메모 · 이름 겹침)은
+            절대 접지 않는다 — 접힌 곳의 경고는 없는 경고다. */}
+        <dl className={factGrid}>
           {who && (
             <>
               <dt className="text-[var(--color-ink-500)]">{t("요청한 AI", "Requested by")}</dt>
               <dd className="min-w-0">
                 {who.state === "registered" ? (
-                  <>
-                    <span className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{agentName(who.id)}</span>
-                    <span className="ml-2 font-mono text-sm text-[var(--color-ink-500)]">{t(`키 …${who.key_tail}`, `key …${who.key_tail}`)}</span>
-                    {who.mandate && <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· AI 예산 안", "· within mandate")}</span>}
-                  </>
+                  <span className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{agentName(who.id)}</span>
                 ) : who.state === "unregistered" ? (
                   <span className="text-[var(--color-danger)]">
                     {t(`등록되지 않은 키 (${agentName(who.id)} …${who.key_tail})`, `Unregistered key (${agentName(who.id)} …${who.key_tail})`)}
@@ -372,12 +400,10 @@ export function PaymentApprovalModal({
           </dd>
           {job && (
             <>
-              {/* 작업 이름표 — AI가 붙인 이름이라 판단 근거가 아니라 묶음 표시다. */}
+              {/* 작업 이름표 — AI가 붙인 이름이라 판단 근거가 아니라 묶음 표시다. 여기엔 사람이 단 이름만(AI 이름표는 상세에). */}
               <dt className="text-[var(--color-ink-500)]">{t("프로젝트", "Project")}</dt>
-              {/* 사람이 단 별명이 있으면 그것 + AI 이름표 — 예산은 이름표로 맞춘다. */}
               <dd className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-words">
                 {jobNames.label(job)}
-                {jobNames.renamed(job) && <span className="block text-sm text-[var(--color-ink-500)]">{t(`AI 이름표 ${job}`, `AI label ${job}`)}</span>}
                 {!jobNames.renamed(job) && jobNames.collides(job) && (
                   <span className="block text-sm text-[var(--color-danger)]">
                     {t("다른 프로젝트에 붙인 별명과 글자가 같지만 그 프로젝트와는 다른 프로젝트입니다.", "Same text as another project's display name, but it is a different project.")}
@@ -390,52 +416,74 @@ export function PaymentApprovalModal({
           <dd className={cn("break-words", reason ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-ink-300)]")}>
             {reason || t("AI가 사유를 안 적었습니다", "No reason given")}
           </dd>
-          {/* 어느 계정에서 나가는지 — 계정이 둘 이상이거나 각인된 주소가 이 지갑 계정이 아닐 때만. */}
-          {request.from && (multiAccount || !fromAccount) && (
-            <>
-              <dt className="text-[var(--color-ink-500)]">{t("계정", "Account")}</dt>
-              <dd className={fromAccount ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-danger)]"}>
-                {fromAccount
-                  ? accountName(fromAccount)
-                  : t(`알 수 없는 계정 ${shortenAddress(request.from)}`, `Unknown account ${shortenAddress(request.from)}`)}
-              </dd>
-            </>
-          )}
-          {/* 한도 상황 — 이 결제 뒤에 오늘 얼마가 남는지. 한도가 없으면(0 = 무제한) 그 조각을 뺀다. */}
-          {room && (room.single || room.daily) && (
-            <>
-              <dt className="text-[var(--color-ink-500)]">{t("한도", "Limits")}</dt>
-              <dd className="num text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
-                {[
-                  room.daily && t(`결제 뒤 오늘 ${room.left_after} USDC 남음`, `${room.left_after} USDC left today after this`),
-                  room.single && t(`건당 ${room.single}`, `${room.single} per payment`),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </dd>
-            </>
-          )}
-          {/* 🔴 이 결제가 어떻게 나가는가 — 서명 갈래는 우리 가스가 안 나간다. */}
-          {isX402Sign && (
-            <>
-              <dt className="text-[var(--color-ink-500)]">{t("수수료", "Fee")}</dt>
-              <dd className="text-[var(--color-ink-500)]">
-                {feePayer
-                  ? t(`서명만 합니다 · 페이실리테이터(${shortenAddress(feePayer)})가 냅니다`, `Signature only · the facilitator (${shortenAddress(feePayer)}) pays`)
-                  : t("서명만 합니다 · 페이실리테이터가 냅니다", "Signature only · the facilitator pays")}
-              </dd>
-            </>
-          )}
-          {/* 판매자가 정한 온체인 메모 — tx 에 그대로 새겨진다. 없으면 지갑이 난수를 넣으니 말할 게 없다. */}
-          {chainMemo && (
-            <>
-              <dt className="text-[var(--color-ink-500)]">{t("온체인 메모", "On-chain memo")}</dt>
-              <dd className="font-mono text-sm text-[var(--color-ink-500)] truncate" title={chainMemo}>
-                {chainMemo}
-              </dd>
-            </>
-          )}
+          {acctRow && acctWarn && accountFact}
+          {memoRow && memoHidden && memoFact}
         </dl>
+
+        {hasDetails && (
+          <>
+            <button
+              type="button"
+              onClick={() => setDetailsOpen((o) => !o)}
+              aria-expanded={detailsOpen}
+              className="mt-3 inline-flex items-center gap-1 text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)] dark:hover:text-[var(--color-night-ink)]"
+            >
+              {detailsOpen ? t("접기", "Hide details") : t("상세 보기", "Show details")}
+              <ChevronDown size={13} className={cn("transition-transform duration-[var(--duration-fast)]", detailsOpen && "rotate-180")} />
+            </button>
+            {detailsOpen && (
+              <motion.dl
+                initial={{ opacity: 0, y: -2 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.14 }}
+                className={cn(factGrid, "mt-2.5")}
+              >
+                {keyRow && who?.state === "registered" && (
+                  <>
+                    <dt className="text-[var(--color-ink-500)]">{t("AI 키", "AI key")}</dt>
+                    <dd className="text-sm text-[var(--color-ink-500)]">
+                      <span className="font-mono">{`…${who.key_tail}`}</span>
+                      {who.mandate && t(" · AI 예산 안", " · within mandate")}
+                    </dd>
+                  </>
+                )}
+                {labelRow && job && (
+                  <>
+                    <dt className="text-[var(--color-ink-500)]">{t("AI 이름표", "AI label")}</dt>
+                    <dd className="text-sm text-[var(--color-ink-500)] break-words">{job}</dd>
+                  </>
+                )}
+                {acctRow && !acctWarn && accountFact}
+                {/* 한도 상황 — 이 결제 뒤에 오늘 얼마가 남는지. 한도가 없으면(0 = 무제한) 그 조각을 뺀다. */}
+                {limitsRow && room && (
+                  <>
+                    <dt className="text-[var(--color-ink-500)]">{t("한도", "Limits")}</dt>
+                    <dd className="num text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
+                      {[
+                        room.daily && t(`결제 뒤 오늘 ${fmtExact(room.left_after)} USDC 남음`, `${fmtExact(room.left_after)} USDC left today after this`),
+                        room.single && t(`건당 ${fmtExact(room.single)}`, `${fmtExact(room.single)} per payment`),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </dd>
+                  </>
+                )}
+                {/* 🔴 이 결제가 어떻게 나가는가 — 서명 갈래는 우리 가스가 안 나간다. */}
+                {isX402Sign && (
+                  <>
+                    <dt className="text-[var(--color-ink-500)]">{t("수수료", "Fee")}</dt>
+                    <dd className="text-[var(--color-ink-500)]">
+                      {feePayer
+                        ? t(`서명만 합니다 · 페이실리테이터(${shortenAddress(feePayer)})가 냅니다`, `Signature only · the facilitator (${shortenAddress(feePayer)}) pays`)
+                        : t("서명만 합니다 · 페이실리테이터가 냅니다", "Signature only · the facilitator pays")}
+                    </dd>
+                  </>
+                )}
+                {memoRow && !memoHidden && memoFact}
+              </motion.dl>
+            )}
+          </>
+        )}
 
         {/* 알아 둘 것·막는 것 — 한곳에. */}
         {(openJob || repeatSecs != null || locked || !tokenOk || memoHidden || roomError || insufficient) && (

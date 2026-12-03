@@ -196,7 +196,7 @@ export function LedgerPage({
                 title={t("예산", "Budget")}
                 total={money(job!.budget)}
                 value={locked ? t("긴급 잠금 중, 결제 멈춤", "Emergency lock on, paused") : t(`${money(job!.left)} 남음`, `${money(job!.left)} left`)}
-                fill={locked ? 0 : ratio(job!.spent, job!.budget)}
+                fill={locked ? 0 : ratio(job!.left, job!.budget)}
                 muted={locked}
               />
               <Fact title={t("구매처", "Sources")} value={t(`${job!.sellers}곳`, `${job!.sellers}`)} />
