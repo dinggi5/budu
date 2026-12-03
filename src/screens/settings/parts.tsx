@@ -533,7 +533,7 @@ export function LimitGroup({
 
 // ── 회사 신원 — 도메인 증명 ─────────────────────────────────────────────────────────────────
 
-type IdentityView = { domain: string; name: string; url: string; json: string; wallet: string };
+type IdentityView = { domain: string; name: string; url: string; json: string; wallet: string; other: boolean };
 type IdentityCheck = { state: string; name: string };
 
 /** 회사 도메인·이름을 적으면 그 도메인에 올릴 budu.json 을 보여 주고, 올렸는지 확인한다.
@@ -635,6 +635,14 @@ export function IdentitySection() {
           className={cn(inputBase, "text-md")}
         />
       </div>
+      {view?.other && (
+        <p className="mt-2 text-sm text-[var(--color-ink-500)] break-all">
+          {t(
+            `다른 계정(${view.wallet.slice(0, 4)}…${view.wallet.slice(-4)})에 묶여 있습니다. 옮기려면 도메인·이름을 지워 저장한 뒤 이 계정에서 다시 저장하세요.`,
+            `Tied to another account (${view.wallet.slice(0, 4)}…${view.wallet.slice(-4)}). To move it, clear both fields and save, then save again from this account.`,
+          )}
+        </p>
+      )}
       {error && <p className="mt-2 text-sm text-[var(--color-danger)] break-all">{error}</p>}
       <div className="mt-3 flex items-center gap-2">
         <button

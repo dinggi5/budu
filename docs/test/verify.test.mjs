@@ -139,9 +139,12 @@ await t("extra-instructions-break-shape", () => {
 });
 
 await t("malformed-fields-rejected-like-rust", async () => {
-  // 서명은 맞지만 칸 타입이 다른 문서는 vector 로 못 만드니, 파서의 모양 검사만 직접 본다.
-  const shape = (o) => V.parseMandate({ ...vec.mandate, message: JSON.stringify(o) });
-  assert.equal(await shape({ ...m, budget: "abc" }), null); // 서명이 깨져도 null — 예외만 안 나면 된다
+  // 서명은 맞지만 칸 타입이 다른 문서는 vector 로 못 만드니, 모양 검사를 서명 없이 직접 본다.
+  assert.ok(V.mandateShaped(m) && V.receiptShaped(r));
+  for (const bad of [{ budget: "abc" }, { budget: 1.5 }, { sellers: "x" }, { expires_at: undefined }, { revoked: 0 }])
+    assert.equal(V.mandateShaped({ ...m, ...bad }), false, JSON.stringify(bad));
+  for (const bad of [{ sha256: undefined }, { amount: "1e4" }, { bytes: -1 }]) assert.equal(V.receiptShaped({ ...r, ...bad }), false, JSON.stringify(bad));
+  // 판정까지 가도 예외 없이 «서명 실패» 로 끝난다
   const j = await run({ bundle: { ...full, m: { ...vec.mandate, message: JSON.stringify({ ...m, budget: 1.5 }) } } });
   assert.equal(why(j, "mandate"), "signature");
 });

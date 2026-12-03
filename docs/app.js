@@ -263,7 +263,11 @@ function render(j, tx, chain) {
   out.replaceChildren(head, ul, det);
 }
 
+// 겹친 실행(해시 바뀜·다시 제출)에서 늦게 온 앞 결과가 새 결과를 덮지 않게 — 마지막 호출만 그린다.
+let seq = 0;
 async function run(input) {
+  const my = ++seq;
+  const live = () => my === seq;
   const link = V.parseLink(input);
   if (!link.tx) return message(T.bad, "fail");
   if (link.net) $("net").value = link.net;
@@ -277,18 +281,20 @@ async function run(input) {
     try {
       got = await V.fetchTx(chain, rpcUrl, link.tx);
     } catch (e) {
-      return message(e.message === "genesis" ? T.genesis : T.rpcfail, "fail");
+      if (live()) message(e.message === "genesis" ? T.genesis : T.rpcfail, "fail");
+      return;
     }
+    if (!live()) return;
     if (!got) return message(T.notfound, "fail");
     const tx = V.readTx(got.res, chain);
     const o = link.bundle?.o ? V.normalizeOrg(link.bundle.o) : null;
     const org = o ? await V.fetchOrg(o) : null;
     const j = await V.judge({ tx, chain, finalized: got.finalized, bundle: link.bundle, org });
-    render(j, tx, chain);
+    if (live()) render(j, tx, chain);
   } catch {
-    message(T.error, "fail"); // 손상된 링크가 «조회 중…» 에 멈춰 있지 않게
+    if (live()) message(T.error, "fail"); // 손상된 링크가 «조회 중…» 에 멈춰 있지 않게
   } finally {
-    $("go").disabled = false;
+    if (live()) $("go").disabled = false;
   }
 }
 
