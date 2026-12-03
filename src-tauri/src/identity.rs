@@ -18,6 +18,10 @@ const PAGE_ORIGIN: &str = "https://dinggi5.github.io";
 pub(crate) struct OrgId {
     pub(crate) domain: String,
     pub(crate) name: String,
+    /// 저장할 때의 지갑 주소 — budu.json 에 적히는 주소. 다른 계정의 결제 링크엔 도메인을 싣지 않는다
+    /// (그 계정이 파일에 없으면 정상 결제가 «검증 실패» 로 보인다). 빈 값 = 옛 설정(지금 계정으로 본다).
+    #[serde(default)]
+    pub(crate) wallet: String,
 }
 
 /// `haeun.co.kr` · `dinggi5.github.io/budu` 같은 «호스트[/경로]» 로 맞춘다 — `docs/verify.js normalizeOrg` 와 같은 규칙.
@@ -29,7 +33,9 @@ pub(crate) fn normalize_domain(s: &str) -> Option<String> {
     let host = parts.next()?.to_ascii_lowercase();
     let labels: Vec<&str> = host.split('.').collect();
     let label_ok = |l: &&str| !l.is_empty() && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-    if labels.len() < 2 || !labels.iter().all(label_ok) || host.len() > 253 {
+    // 끝 라벨에 글자가 없으면(10.0.0.1 같은 IP) 받지 않는다 — 링크를 연 사람의 브라우저가 내부망으로 요청하게 된다.
+    let tld_ok = labels.last().is_some_and(|l| l.bytes().any(|b| b.is_ascii_lowercase()));
+    if labels.len() < 2 || !labels.iter().all(label_ok) || !tld_ok || host.len() > 253 {
         return None;
     }
     let mut out = host;
@@ -68,7 +74,8 @@ pub(crate) struct IdentityView {
 #[tauri::command]
 pub(crate) fn get_identity() -> IdentityView {
     let org = crate::settings::read_settings().org.unwrap_or_default();
-    let wallet = crate::wallet::active_account().map(|a| a.address).unwrap_or_default();
+    let active = crate::wallet::active_account().map(|a| a.address).unwrap_or_default();
+    let wallet = if org.wallet.is_empty() { active } else { org.wallet.clone() };
     IdentityView {
         url: if org.domain.is_empty() { String::new() } else { file_url(&org.domain) },
         json: if org.name.is_empty() || wallet.is_empty() { String::new() } else { budu_json(&org.name, &wallet) },
@@ -90,7 +97,10 @@ pub(crate) fn set_identity(domain: String, name: String) -> Result<IdentityView,
         if name.is_empty() {
             return Err(ts!("회사 이름을 적어 주세요", "Enter the company name").into());
         }
-        Some(OrgId { domain: d, name })
+        let wallet = crate::wallet::active_account()
+            .map(|a| a.address)
+            .map_err(|_| ts!("지갑을 먼저 만들어 주세요", "Create a wallet first").to_string())?;
+        Some(OrgId { domain: d, name, wallet })
     };
     let mut s = crate::settings::read_settings_for_update()
         .ok_or_else(|| ts!("설정 파일을 읽지 못해서 저장하지 않았습니다", "Couldn't read the settings file, so nothing was saved.").to_string())?;
@@ -99,7 +109,7 @@ pub(crate) fn set_identity(domain: String, name: String) -> Result<IdentityView,
     Ok(get_identity())
 }
 
-/// 도메인에 올린 파일 확인 결과. state: ok · missing · format · wallet · cors · unreachable · none.
+/// 도메인에 올린 파일 확인 결과. state: ok · redirect · missing · format · wallet · cors · unreachable · none.
 #[derive(Serialize, Debug, PartialEq)]
 pub(crate) struct IdentityCheck {
     state: String,
@@ -110,6 +120,9 @@ pub(crate) struct IdentityCheck {
 /// 받은 응답을 판정한다(순수 — 테스트용). `acao` = Access-Control-Allow-Origin 헤더 값.
 fn judge(status: u16, acao: Option<&str>, body: &str, wallet: &str) -> IdentityCheck {
     let out = |state: &str, name: &str| IdentityCheck { state: state.into(), name: name.into() };
+    if (300..400).contains(&status) {
+        return out("redirect", ""); // 페이지도 리다이렉트를 안 따라간다 — 그 주소에서 바로 줘야 한다
+    }
     if status != 200 {
         return out("missing", "");
     }
@@ -132,7 +145,14 @@ fn judge(status: u16, acao: Option<&str>, body: &str, wallet: &str) -> IdentityC
 pub(crate) async fn check_identity() -> IdentityCheck {
     let none = |s: &str| IdentityCheck { state: s.into(), name: String::new() };
     let Some(org) = crate::settings::read_settings().org else { return none("none") };
-    let Ok(wallet) = crate::wallet::active_account().map(|a| a.address) else { return none("none") };
+    let wallet = if org.wallet.is_empty() {
+        match crate::wallet::active_account() {
+            Ok(a) => a.address,
+            Err(_) => return none("none"),
+        }
+    } else {
+        org.wallet.clone()
+    };
     let client = match reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
@@ -160,15 +180,14 @@ pub(crate) async fn check_identity() -> IdentityCheck {
 }
 
 /// 검증 링크 묶음(순수 — 테스트용). `#` 뒤는 서버로 가지 않는다.
-fn link_for(settle_tx: &str, chain_id: u64, mandate: Option<&crate::agent_shared::SignedNote>, receipt: Option<&crate::agent_shared::SignedNote>, org: &str) -> String {
+fn link_for(settle_tx: &str, payment_sig: &str, chain_id: u64, mandate: Option<&crate::agent_shared::SignedNote>, receipt: Option<&crate::agent_shared::SignedNote>, org: &str) -> String {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
     let net = if chain_id == crate::policy::SOLANA_DEVNET_ID { "devnet" } else { "mainnet" };
     let mut url = format!("{VERIFY_PAGE}#tx={settle_tx}&net={net}");
-    if mandate.is_some() || receipt.is_some() || !org.is_empty() {
-        let bundle = serde_json::json!({ "m": mandate, "r": receipt, "o": org });
-        url.push_str("&p=");
-        url.push_str(&B64.encode(bundle.to_string()));
-    }
+    // `s` = 우리 부분 서명 — 판매자가 말한 정산 tx 가 정말 이 결제인지 페이지가 대조한다(영수증이 없어도).
+    let bundle = serde_json::json!({ "m": mandate, "r": receipt, "o": org, "s": payment_sig });
+    url.push_str("&p=");
+    url.push_str(&B64.encode(bundle.to_string()));
     url
 }
 
@@ -191,8 +210,14 @@ pub(crate) fn verify_link(signature: String) -> Result<String, String> {
             tf!("이 결제의 AI 예산({})을 파일에서 찾지 못했습니다", "This payment's mandate ({}) isn't in the file", e.mandate)
         })?)
     };
-    let org = crate::settings::read_settings().org.map(|o| o.domain).unwrap_or_default();
-    Ok(link_for(&e.settle_tx, chain_id, mandate.as_ref(), e.receipt.as_ref(), &org))
+    // 회사 파일에 적힌 지갑의 결제만 도메인을 싣는다.
+    let active = crate::wallet::active_account().map(|a| a.address).unwrap_or_default();
+    let org = crate::settings::read_settings()
+        .org
+        .filter(|o| o.wallet.is_empty() || o.wallet == active)
+        .map(|o| o.domain)
+        .unwrap_or_default();
+    Ok(link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), e.receipt.as_ref(), &org))
 }
 
 #[cfg(test)]
@@ -203,7 +228,7 @@ mod tests {
     fn domain_rules_match_the_web_page() {
         assert_eq!(normalize_domain("https://Dinggi5.GitHub.io/budu/").as_deref(), Some("dinggi5.github.io/budu"));
         assert_eq!(normalize_domain(" haeun.co.kr ").as_deref(), Some("haeun.co.kr"));
-        for bad in ["localhost", "a.b:8080", "a.com/../x", "a.com/?q", "http://a.com", "a.com/x y", "", "a..com"] {
+        for bad in ["localhost", "a.b:8080", "a.com/../x", "a.com/?q", "http://a.com", "a.com/x y", "", "a..com", "10.0.0.1", "169.254.169.254"] {
             assert_eq!(normalize_domain(bad), None, "{bad}");
         }
     }
@@ -218,22 +243,24 @@ mod tests {
         assert_eq!(st(200, Some("https://evil.example"), body, "W1"), "cors");
         assert_eq!(st(200, Some("*"), body, "W2"), "wallet");
         assert_eq!(st(404, Some("*"), body, "W1"), "missing");
+        assert_eq!(st(301, Some("*"), "", "W1"), "redirect");
         assert_eq!(st(200, Some("*"), r#"{"v":2,"name":"a","wallets":["W1"]}"#, "W1"), "format");
         assert_eq!(st(200, Some("*"), r#"{"v":1,"name":"","wallets":["W1"]}"#, "W1"), "format");
         assert_eq!(st(200, Some("*"), "<html>", "W1"), "format");
     }
 
     #[test]
-    fn link_carries_bundle_only_when_there_is_one() {
-        assert_eq!(link_for("TX", 103, None, None, ""), format!("{VERIFY_PAGE}#tx=TX&net=devnet"));
+    fn link_carries_payment_sig_and_bundle() {
+        assert!(link_for("TX", "SIG", 103, None, None, "").starts_with(&format!("{VERIFY_PAGE}#tx=TX&net=devnet&p=")));
         let n = crate::agent_shared::SignedNote { message: "{}".into(), signer: "S".into(), sig: "G".into() };
-        let url = link_for("TX", 101, Some(&n), None, "haeun.co.kr");
+        let url = link_for("TX", "SIG", 101, Some(&n), None, "haeun.co.kr");
         let p = url.split("&p=").nth(1).unwrap();
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
         let j: serde_json::Value = serde_json::from_slice(&B64.decode(p).unwrap()).unwrap();
         assert_eq!(j["o"], "haeun.co.kr");
         assert_eq!(j["m"]["signer"], "S");
         assert!(j["r"].is_null());
+        assert_eq!(j["s"], "SIG");
         assert!(url.contains("net=mainnet"));
     }
 }

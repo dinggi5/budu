@@ -20,7 +20,9 @@ const T = ko
       stateOk: "✓ 검증됨",
       stateWarn: "일부 확인 못 함",
       stateFail: "✕ 검증 실패",
-      signedBy: (o) => `${o} 가 확인한 지갑`,
+      signedBy: (n) => `이 도메인이 «${n}» 이라는 이름으로 확인한 지갑`,
+      devnet: "테스트 네트워크(devnet) — 실제 돈이 아닙니다.",
+      error: "검증하다 멈췄습니다. 링크가 손상됐을 수 있습니다.",
       wallet: "지갑",
       failWho: "아래에서 어긋난 줄을 확인하세요.",
       rows: {
@@ -43,10 +45,13 @@ const T = ko
         "payment:authority": "이체한 지갑이 서명한 지갑과 다릅니다.",
         "payment:payTo": "받는 주소를 읽지 못했습니다.",
         "payment:amount": "금액을 읽지 못했습니다.",
+        "payment:extra": "결제 말고 다른 명령이 함께 들어 있습니다 — 부두가 만든 결제가 아닙니다.",
+        "payment:sig": "이 tx 는 검증 링크가 가리키는 결제가 아닙니다(판매자가 알려 준 정산 tx 가 다름).",
         "mandate:": (x) => `${x.m.agent} · 예산 ${budget(x.m)} · ${sellers(x.m)}`,
         "mandate:signature": "서명이 맞지 않거나 AI 예산 문서가 아닙니다.",
         "mandate:signer": "AI 예산을 서명한 지갑과 결제한 지갑이 다릅니다.",
         "mandate:skip": "검증 링크에 AI 예산이 없습니다.",
+        "mandate:browser": "이 브라우저는 Ed25519 서명을 검증하지 못합니다 — 최신 Chrome·Safari·Firefox 로 열어 주세요.",
         "receipt:": (x) => `${x.r.url} · 응답 SHA-256 ${x.r.sha256.slice(0, 16)}…`,
         "receipt:signature": "서명이 맞지 않거나 영수증 문서가 아닙니다.",
         "receipt:payment": "영수증이 가리키는 결제가 이 tx 가 아닙니다.",
@@ -55,11 +60,14 @@ const T = ko
         "receipt:agent": "AI 예산이 정한 AI 키가 서명하지 않았습니다.",
         "receipt:mandate": "영수증이 다른 AI 예산을 가리킵니다.",
         "receipt:skip": "영수증 없음 — 응답 내용 증빙은 생략합니다.",
+        "receipt:browser": "이 브라우저는 Ed25519 서명을 검증하지 못합니다.",
+        "receipt:signer-unknown": "내용은 체인과 맞지만, AI 예산이 없어 누가 서명했는지 확인할 수 없습니다.",
         "link:memo": "지갑이 서명한 결제 메모에 이 AI 예산의 해시가 들어 있습니다.",
         "link:receipt": "판매자 메모라 해시 대신 영수증으로 이었습니다.",
         "link:hash": "결제 메모의 해시가 이 AI 예산과 다릅니다.",
         "link:none": "이 결제를 AI 예산에 잇는 근거(메모 해시·영수증)가 없습니다.",
         "link:no-mandate": "결제 메모에 AI 예산 해시가 있습니다 — 검증 링크로 열면 누가 서명했는지까지 봅니다.",
+        "link:browser": "서명을 검증하지 못해 연결은 확인하지 못했습니다.",
         "link:skip": "AI 예산 없음.",
         "scope:": "판매자 · 기간 · 금액이 모두 AI 예산 안입니다.",
         "scope:revoked": "끝낸 AI 예산입니다.",
@@ -98,7 +106,9 @@ const T = ko
       stateOk: "✓ Verified",
       stateWarn: "Partly unverified",
       stateFail: "✕ Verification failed",
-      signedBy: (o) => `Wallet confirmed by ${o}`,
+      signedBy: (n) => `Wallet this domain confirms under the name «${n}»`,
+      devnet: "Test network (devnet) — not real money.",
+      error: "Verification stopped. The link may be damaged.",
       wallet: "Wallet",
       failWho: "See the line that doesn't match below.",
       rows: {
@@ -121,10 +131,13 @@ const T = ko
         "payment:authority": "The transferring wallet isn't the signing wallet.",
         "payment:payTo": "Couldn't read the recipient.",
         "payment:amount": "Couldn't read the amount.",
+        "payment:extra": "Other instructions ride along with the payment — not a Budu payment.",
+        "payment:sig": "This tx isn't the payment the link points to (the seller-reported settlement differs).",
         "mandate:": (x) => `${x.m.agent} · budget ${budget(x.m)} · ${sellers(x.m)}`,
         "mandate:signature": "Bad signature, or not an AI budget document.",
         "mandate:signer": "The wallet that signed the AI budget didn't make this payment.",
         "mandate:skip": "No AI budget in the link.",
+        "mandate:browser": "This browser can't verify Ed25519 signatures — open it in a current Chrome, Safari or Firefox.",
         "receipt:": (x) => `${x.r.url} · response SHA-256 ${x.r.sha256.slice(0, 16)}…`,
         "receipt:signature": "Bad signature, or not a receipt document.",
         "receipt:payment": "The receipt points to a different payment.",
@@ -133,11 +146,14 @@ const T = ko
         "receipt:agent": "Not signed by the AI key the budget names.",
         "receipt:mandate": "The receipt points to a different AI budget.",
         "receipt:skip": "No receipt — response-content proof skipped.",
+        "receipt:browser": "This browser can't verify Ed25519 signatures.",
+        "receipt:signer-unknown": "Matches the chain, but with no AI budget there's no telling who signed it.",
         "link:memo": "The memo the wallet signed carries this AI budget's hash.",
         "link:receipt": "Seller-set memo, so linked by the receipt instead.",
         "link:hash": "The memo's hash doesn't match this AI budget.",
         "link:none": "Nothing links this payment to the AI budget (memo hash or receipt).",
         "link:no-mandate": "The memo carries an AI budget hash — open the verification link to see who signed it.",
+        "link:browser": "Signatures couldn't be checked, so the link wasn't either.",
         "link:skip": "No AI budget.",
         "scope:": "Seller, period and amount are all within the AI budget.",
         "scope:revoked": "The AI budget was ended.",
@@ -203,12 +219,14 @@ function render(j, tx, chain) {
   if (st === "fail") {
     head.append(el("p", "who", T.failWho));
   } else if (j.headline.signer.name) {
-    head.append(el("p", "who", j.headline.signer.name));
-    head.append(el("p", "sub", T.signedBy(j.headline.signer.org)));
+    // 크게 보이는 건 도메인 — 이름은 그 도메인이 스스로 적은 글자라 보조로만.
+    head.append(el("p", "who", j.headline.signer.org));
+    head.append(el("p", "sub", T.signedBy(j.headline.signer.name)));
   } else {
     head.append(el("p", "who mono", short(j.headline.signer.wallet)));
     head.append(el("p", "sub", T.wallet));
   }
+  if (chain.id === V.CHAINS.devnet.id) head.append(el("p", "sub fail", T.devnet));
   const ul = el("ul", "rows");
   for (const r of j.rows) {
     const li = el("li");
@@ -267,6 +285,8 @@ async function run(input) {
     const org = o ? await V.fetchOrg(o) : null;
     const j = await V.judge({ tx, chain, finalized: got.finalized, bundle: link.bundle, org });
     render(j, tx, chain);
+  } catch {
+    message(T.error, "fail"); // 손상된 링크가 «조회 중…» 에 멈춰 있지 않게
   } finally {
     $("go").disabled = false;
   }
@@ -278,7 +298,10 @@ $("f").addEventListener("submit", (e) => {
 });
 
 // 검증 링크로 열렸으면 바로 검증한다. 주소창의 `#…` 는 서버로 가지 않는다.
-if (location.hash.length > 1) {
+function fromHash() {
+  if (location.hash.length <= 1) return;
   $("q").value = location.href;
   run(location.href);
 }
+fromHash();
+window.addEventListener("hashchange", fromHash);

@@ -86,7 +86,10 @@ export function AgentBoard({
   const [agents, setAgents] = useState<AgentView[] | null>(null);
 
   const refresh = useCallback(() => {
-    invoke<AgentView[]>("get_agents").then(setAgents).catch(() => {});
+    // 못 읽으면 빈 목록으로 — null 로 두면 자리표시가 끝나지 않는다(다음 폴링이 다시 채운다).
+    invoke<AgentView[]>("get_agents")
+      .then(setAgents)
+      .catch(() => setAgents((a) => a ?? []));
   }, []);
   useEffect(() => {
     refresh();

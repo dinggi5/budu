@@ -26,6 +26,7 @@ export const CHAINS = {
 
 export const AGENTS = ["claude-code", "codex", "antigravity"];
 const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+const COMPUTE_PROGRAM = "ComputeBudget111111111111111111111111111111";
 /// 결제는 만료 전에 서명돼도 정산은 조금 뒤에 온다 — Rust `receipt_within` 과 같은 10분 여유.
 const EXPIRY_SLACK = 600;
 
@@ -110,6 +111,15 @@ export function offchainMessage(body) {
   return out;
 }
 
+/// 이 브라우저가 Ed25519 를 검증할 수 있나(Chrome 137 미만 등은 못 한다). 못 하면 서명 줄은 «실패» 가 아니라 «확인 못 함».
+let edSupport = null;
+export function ed25519Supported() {
+  edSupport ??= subtle
+    .importKey("raw", new Uint8Array(32), { name: "Ed25519" }, false, ["verify"])
+    .then(() => true, () => false);
+  return edSupport;
+}
+
 export async function verifyRaw(pubkey, msg, sig) {
   const pk = b58decode(pubkey);
   const s = b58decode(sig);
@@ -138,18 +148,36 @@ function parseJson(s) {
   }
 }
 
+// Rust 구조체(serde)가 받는 모양과 같게 — 칸이 빠지거나 타입이 다르면 Rust 처럼 문서 전체를 거부한다.
+const isStr = (v) => typeof v === "string";
+const isU64 = (v) => Number.isSafeInteger(v) && v >= 0;
+const isDec = (v) => isStr(v) && /^\d+$/.test(v); // 금액 칸(Rust 는 String 이지만 쓰는 곳에서 숫자로 읽는다)
+const shaped = (o, spec) => Object.entries(spec).every(([k, ok]) => ok(o[k]));
+
+const MANDATE_SPEC = {
+  v: isU64, kind: isStr, id: isStr, chain_id: isU64, from: isStr, signer_role: isStr, agent: isStr, agent_key: isStr,
+  budget: isDec, daily: isDec, sellers: (v) => Array.isArray(v) && v.every(isStr),
+  expires_at: isU64, issued_at: isU64, prev: isStr, revoked: (v) => typeof v === "boolean",
+};
+const RECEIPT_SPEC = {
+  v: isU64, kind: isStr, chain_id: isU64, payment_sig: isStr, settle_tx: isStr, pay_to: isStr, amount: isDec,
+  method: isStr, url: isStr, received_at: isU64, sha256: isStr, bytes: isU64, content_type: isStr,
+  job: isStr, mandate: isStr, agent: isStr,
+};
+
 /// Rust `parse_mandate` 와 같은 조건 — 서명 · 형식 · 서명자 = from · 아는 에이전트.
 export async function parseMandate(n) {
   if (!(await verifyNote(n))) return null;
   const m = parseJson(n.message);
-  if (!m || m.v !== 1 || m.kind !== "budu.mandate" || m.from !== n.signer || !AGENTS.includes(m.agent)) return null;
+  if (!m || !shaped(m, MANDATE_SPEC)) return null;
+  if (m.v !== 1 || m.kind !== "budu.mandate" || m.from !== n.signer || !AGENTS.includes(m.agent)) return null;
   return m;
 }
 
 export async function parseReceipt(n) {
   if (!(await verifyNote(n))) return null;
   const r = parseJson(n.message);
-  return r && r.v === 1 && r.kind === "budu.receipt" ? r : null;
+  return r && shaped(r, RECEIPT_SPEC) && r.v === 1 && r.kind === "budu.receipt" ? r : null;
 }
 
 // ── 메모의 위임장 약속 ─────────────────────────────────────────────────────────────────────────
@@ -195,9 +223,13 @@ export function readTx(res, chain) {
   };
   const transfers = ixs.filter((ix) => ix?.program === "spl-token" && ix?.parsed?.type === "transferChecked");
   const memos = ixs.filter((ix) => ix?.programId === MEMO_PROGRAM);
+  // 그 밖의 명령(다른 이체·임의 프로그램)이나 안쪽 호출이 있으면 부두가 만든 tx 가 아니다.
+  const extra = ixs.filter((ix) => !transfers.includes(ix) && !memos.includes(ix) && ix?.programId !== COMPUTE_PROGRAM);
+  const inner = (res?.meta?.innerInstructions ?? []).some((x) => (x?.instructions ?? []).length > 0);
   if (sigs.length !== 2) out.shape = "signers";
   else if (transfers.length !== 1) out.shape = "transfer";
   else if (memos.length > 1) out.shape = "memo";
+  else if (extra.length > 0 || inner) out.shape = "extra";
   if (out.shape) return out;
   const info = transfers[0].parsed.info ?? {};
   if (info.mint !== chain.usdc) {
@@ -231,7 +263,8 @@ export function normalizeOrg(s) {
   const t = s.trim().replace(/^https:\/\//, "").replace(/\/+$/, "");
   const [host, ...path] = t.split("/");
   const h = host.toLowerCase();
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) || h.length > 253) return null;
+  // 끝 라벨에 글자가 없으면(IP) 받지 않는다 — 링크를 연 사람의 브라우저가 내부망으로 요청하게 된다(Rust 와 같음).
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) || !/[a-z]/.test(h.split(".").at(-1)) || h.length > 253) return null;
   if (path.some((p) => !/^[A-Za-z0-9._~-]+$/.test(p) || p === "." || p === "..")) return null;
   return [h, ...path].join("/");
 }
@@ -242,7 +275,7 @@ export const orgUrl = (org) => `https://${org}/.well-known/budu.json`;
 export function parseOrgFile(text) {
   const j = parseJson(text);
   if (!j || j.v !== 1 || typeof j.name !== "string" || !Array.isArray(j.wallets)) return null;
-  const name = j.name.trim().slice(0, 64);
+  const name = Array.from(j.name.trim()).slice(0, 64).join(""); // 글자 단위(Rust chars) — 서로게이트를 반으로 자르지 않는다
   const wallets = j.wallets.filter((w) => typeof w === "string" && b58len(w, 32));
   return name ? { name, wallets } : null;
 }
@@ -261,7 +294,7 @@ export function parseLink(input) {
   const p = q.get("p");
   if (p) {
     const j = parseJson(b64urlDecode(p) ?? "");
-    if (j) bundle = { m: j.m ?? null, r: j.r ?? null, o: typeof j.o === "string" ? j.o : "" };
+    if (j) bundle = { m: j.m ?? null, r: j.r ?? null, o: typeof j.o === "string" ? j.o : "", s: typeof j.s === "string" ? j.s : "" };
   }
   return { tx: b58len(tx, 64) ? tx : "", net, bundle };
 }
@@ -275,28 +308,32 @@ const row = (key, state, data = {}) => ({ key, state, ...data });
 /// 네트워크를 쓰지 않는다 — 호출자가 RPC·budu.json 을 받아 넘긴다(테스트가 그대로 부른다).
 export async function judge({ tx, chain, finalized, bundle, org }) {
   const rows = [];
-  const b = bundle ?? { m: null, r: null, o: "" };
+  const b = { m: null, r: null, o: "", s: "", ...(bundle ?? {}) };
+  const canSign = await ed25519Supported();
 
   // 1 정산
   if (tx.failed) rows.push(row("settled", "fail", { why: "failed" }));
   else rows.push(row("settled", finalized ? "ok" : "warn", { why: finalized ? "" : "confirmed" }));
 
   // 2 결제 모양
-  const paid = !tx.shape;
-  rows.push(row("payment", paid ? "ok" : "fail", { why: tx.shape, amount: tx.amount, payTo: tx.payTo, payer: tx.payer }));
+  // 링크의 `s`(앱이 아는 우리 부분 서명)와 다르면 판매자가 말한 정산 tx 가 이 결제가 아니다.
+  const shape = tx.shape || (b.s && b.s !== tx.paySig ? "sig" : "");
+  rows.push(row("payment", shape ? "fail" : "ok", { why: shape, amount: tx.amount, payTo: tx.payTo, payer: tx.payer }));
 
   // 3 위임장 서명
-  const m = b.m ? await parseMandate(b.m) : null;
+  const m = b.m && canSign ? await parseMandate(b.m) : null;
   if (!b.m) rows.push(row("mandate", "skip"));
+  else if (!canSign) rows.push(row("mandate", "warn", { why: "browser" }));
   else if (!m) rows.push(row("mandate", "fail", { why: "signature" }));
   else if (m.from !== tx.payer) rows.push(row("mandate", "fail", { why: "signer" }));
   else rows.push(row("mandate", "ok", { m }));
   const mandateOk = rows.at(-1).state === "ok";
 
   // 4 영수증 (있으면) — 위임장의 에이전트 키가 서명했고 이 결제를 가리키는가
-  const r = b.r ? await parseReceipt(b.r) : null;
+  const r = b.r && canSign ? await parseReceipt(b.r) : null;
   let receiptOk = false;
   if (!b.r) rows.push(row("receipt", "skip"));
+  else if (!canSign) rows.push(row("receipt", "warn", { why: "browser" }));
   else if (!r) rows.push(row("receipt", "fail", { why: "signature" }));
   else {
     let why = "";
@@ -306,19 +343,23 @@ export async function judge({ tx, chain, finalized, bundle, org }) {
     else if (m && (b.r.signer !== m.agent_key || r.agent !== m.agent)) why = "agent";
     else if (m && r.mandate !== m.id) why = "mandate";
     receiptOk = !why;
-    rows.push(row("receipt", why ? "fail" : "ok", { why, r }));
+    // 위임장이 없으면 영수증 서명 키가 누구 것인지 묶을 근거가 없다 — 아무 키나 같은 내용을 서명할 수 있다.
+    if (!why && !m) rows.push(row("receipt", "warn", { why: "signer-unknown", r }));
+    else rows.push(row("receipt", why ? "fail" : "ok", { why, r }));
   }
 
   // 5 결제 ↔ 위임장 끈 — 메모의 약속(지갑 서명 안) 또는 영수증(에이전트 키)
   const memo = parseMandateMemo(tx.memo);
   if (memo) {
     if (!b.m) rows.push(row("link", "skip", { why: "no-mandate", via: "memo" })); // 약속은 있다 — 위임장은 검증 링크로
+    else if (!canSign) rows.push(row("link", "warn", { why: "browser", via: "memo" }));
     else if (memo.hash === (await mandateHash(b.m.message)) && mandateOk) rows.push(row("link", "ok", { via: "memo" }));
     else rows.push(row("link", "fail", { why: "hash", via: "memo" }));
   } else if (m && receiptOk && r.mandate === m.id) {
     rows.push(row("link", "ok", { via: "receipt" }));
   } else {
-    rows.push(row("link", b.m ? "fail" : "skip", { why: b.m ? "none" : "", via: "" }));
+    // 판매자 메모가 있던 결제에 영수증까지 없으면(응답을 못 받음·옛 버전) 끈이 «틀린» 게 아니라 «없는» 것이다.
+    rows.push(row("link", b.m ? "warn" : "skip", { why: b.m ? "none" : "", via: "" }));
   }
   const linked = rows.at(-1).state === "ok";
 
