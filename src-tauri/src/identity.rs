@@ -54,7 +54,7 @@ fn file_url(domain: &str) -> String {
     format!("https://{domain}/.well-known/budu.json")
 }
 
-/// 회사가 올릴 budu.json 본문(보기 좋게). 지갑은 지금 계정 주소 하나.
+/// 회사가 올릴 budu.json 본문(보기 좋게). 지갑은 신원이 묶인 주소 하나(`OrgId.wallet`).
 fn budu_json(name: &str, wallet: &str) -> String {
     let v = serde_json::json!({ "v": 1, "name": name, "wallets": [wallet] });
     serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
@@ -68,15 +68,29 @@ pub(crate) struct IdentityView {
     url: String,
     /// 올릴 내용. 이름이 없으면 빈 값.
     json: String,
+    /// 신원이 묶인 지갑(저장 때 고정). 지금 계정과 다르면 `other`.
     wallet: String,
+    other: bool,
 }
 
 #[tauri::command]
 pub(crate) fn get_identity() -> IdentityView {
-    let org = crate::settings::read_settings().org.unwrap_or_default();
+    let mut org = crate::settings::read_settings().org.unwrap_or_default();
     let active = crate::wallet::active_account().map(|a| a.address).unwrap_or_default();
-    let wallet = if org.wallet.is_empty() { active } else { org.wallet.clone() };
+    // 옛 설정(지갑 칸 없음)은 처음 볼 때 지금 계정으로 한 번 고정한다 — 비워 두면 모든 계정 링크에 도메인이 실린다.
+    if org.wallet.is_empty() && !org.domain.is_empty() && !active.is_empty() {
+        if let Some(mut s) = crate::settings::read_settings_for_update() {
+            if let Some(o) = s.org.as_mut().filter(|o| o.wallet.is_empty()) {
+                o.wallet = active.clone();
+                if crate::settings::save_settings(&s).is_ok() {
+                    org.wallet = active.clone();
+                }
+            }
+        }
+    }
+    let wallet = if org.wallet.is_empty() { active.clone() } else { org.wallet.clone() };
     IdentityView {
+        other: !org.domain.is_empty() && !active.is_empty() && wallet != active,
         url: if org.domain.is_empty() { String::new() } else { file_url(&org.domain) },
         json: if org.name.is_empty() || wallet.is_empty() { String::new() } else { budu_json(&org.name, &wallet) },
         domain: org.domain,
@@ -97,13 +111,24 @@ pub(crate) fn set_identity(domain: String, name: String) -> Result<IdentityView,
         if name.is_empty() {
             return Err(ts!("회사 이름을 적어 주세요", "Enter the company name").into());
         }
-        let wallet = crate::wallet::active_account()
-            .map(|a| a.address)
-            .map_err(|_| ts!("지갑을 먼저 만들어 주세요", "Create a wallet first").to_string())?;
-        Some(OrgId { domain: d, name, wallet })
+        Some(OrgId { domain: d, name, wallet: String::new() })
     };
     let mut s = crate::settings::read_settings_for_update()
         .ok_or_else(|| ts!("설정 파일을 읽지 못해서 저장하지 않았습니다", "Couldn't read the settings file, so nothing was saved.").to_string())?;
+    // 이미 묶인 지갑은 이름·도메인을 고쳐도 그대로 — 계정을 바꾼 채 저장해 조용히 다시 묶이면 나간 링크가 «검증 실패» 가 된다.
+    // 다른 지갑으로 옮기려면 둘 다 비워 끈 뒤 다시 저장한다.
+    let org = match org {
+        Some(mut o) => {
+            o.wallet = match s.org.as_ref().map(|p| p.wallet.clone()).filter(|w| !w.is_empty()) {
+                Some(w) => w,
+                None => crate::wallet::active_account()
+                    .map(|a| a.address)
+                    .map_err(|_| ts!("지갑을 먼저 만들어 주세요", "Create a wallet first").to_string())?,
+            };
+            Some(o)
+        }
+        None => None,
+    };
     s.org = org;
     crate::settings::save_settings(&s)?;
     Ok(get_identity())

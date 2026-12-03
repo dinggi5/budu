@@ -115,7 +115,8 @@ export function offchainMessage(body) {
 let edSupport = null;
 export function ed25519Supported() {
   edSupport ??= subtle
-    .importKey("raw", new Uint8Array(32), { name: "Ed25519" }, false, ["verify"])
+    // 기저점 인코딩(0x58 66…66) — 모두 0 인 키는 작은 위수의 점이라 거부하는 구현이 있을 수 있다.
+    .importKey("raw", Uint8Array.from({ length: 32 }, (_, i) => (i === 0 ? 0x58 : 0x66)), { name: "Ed25519" }, false, ["verify"])
     .then(() => true, () => false);
   return edSupport;
 }
@@ -164,6 +165,10 @@ const RECEIPT_SPEC = {
   method: isStr, url: isStr, received_at: isU64, sha256: isStr, bytes: isU64, content_type: isStr,
   job: isStr, mandate: isStr, agent: isStr,
 };
+
+/// 서명과 별개로 칸 모양만 — 테스트가 직접 부른다.
+export const mandateShaped = (o) => shaped(o, MANDATE_SPEC);
+export const receiptShaped = (o) => shaped(o, RECEIPT_SPEC);
 
 /// Rust `parse_mandate` 와 같은 조건 — 서명 · 형식 · 서명자 = from · 아는 에이전트.
 export async function parseMandate(n) {
