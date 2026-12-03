@@ -360,6 +360,11 @@ pub(crate) fn current_mandate(agent: &str, pubkey: &str, chain_id: u64, from: &s
     }))
 }
 
+/// id 로 위임장 한 장 — 서명이 맞는 것만(검증 링크가 그대로 싣는다).
+pub(crate) fn mandate_note(chain_id: u64, id: &str) -> Option<SignedNote> {
+    read_notes(chain_id).ok()?.into_iter().find(|n| a::parse_mandate(n).is_some_and(|m| m.id == id))
+}
+
 /// 마지막 판(끝낸 판 포함) — 다음 판의 `prev` 를 잇는 데 쓴다.
 fn latest(agent: &str, chain_id: u64, from: &str) -> Result<Option<(SignedNote, MandateBody)>, String> {
     Ok(chain_of(read_notes(chain_id)?, agent, chain_id, from).0)

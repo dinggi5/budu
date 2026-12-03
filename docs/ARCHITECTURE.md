@@ -55,12 +55,26 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 서명 형식은 **Solana offchain message v0**(`\xffsolana offchain` ‖ 0 ‖ 형식 ‖ 길이 ‖ 본문) — 제3자가 `solana-offchain-message` 로
 그대로 검증할 수 있다(공식 테스트 벡터를 고정). 위임장·영수증은 서명한 JSON 원문을 그대로 들고 다녀 정규화가 필요 없다.
 위임장은 결제 재요청에 `X-Budu-Mandate`(base64 JSON)로 판매자에게도 보낸다. 영수증이 위임장 안인지 보는 검증 로직은
-`shared/agent.rs receipt_within` — 검증 페이지와 회사 신원(`signer_role`)은 다음 «신원» 단계 몫이다.
+`shared/agent.rs receipt_within`. 검증 페이지와 회사 신원은 아래 1⅞.
 
 **한 버전 유예:** 키 없는 옛 등록의 요청은 막지 않되 늘 승인 창으로 가고(자동 결제 없음), 키 없이 연 프로젝트 예산만 덮는다.
 
 **알려진 한계:** 에이전트 키 파일은 같은 사용자 권한이면 읽힌다(요청 파일·설정 파일과 같은 경계). 위임장이 막는 것은
 «이 AI 가 정해진 몫 밖으로 쓰기» 이지, 같은 사용자 권한의 악성 코드가 아니다 — 그건 여전히 지갑 비밀번호가 막는다.
+
+### 1⅞. 신원 — 메모의 AI 예산 해시 · 웹 검증 페이지 · 회사 도메인 (1.3)
+
+- **메모에 AI 예산 해시**: 판매자가 `extra.memo` 를 정하지 않은 결제가 위임장 아래면 메모를 `budu:<위임장 원문 SHA-256 앞 16바이트 hex>:<16바이트 난수 hex>` 로 쓴다
+  (`x402.rs commit_mandate`, 규칙은 `shared/agent.rs` 결제 메모 절). 메모는 지갑이 서명하는 tx 안이라 **영수증 없이 체인만으로** «그 위임장 아래서 낸 결제» 가 묶인다.
+  판매자 메모가 있으면 그대로 쓰고(판매자가 글자를 대조한다), 그때 끈은 조달 영수증(`payment_sig` + 위임장 id)이 대신한다. 공식 퍼실리테이터는 `extra.memo` 가 없을 때 메모 내용을 보지 않는다.
+- **웹 검증 페이지**(`docs/index.html` · `app.js` · `verify.js` → GitHub Pages `https://dinggi5.github.io/budu/`): 서버 없이 브라우저가 솔라나 RPC(제네시스로 네트워크부터 확인)와 회사 도메인을 직접 읽는다.
+  외부 스크립트 없음(CSP `script-src 'self'`). 입력은 정산 tx 또는 **검증 링크** — 앱이 위임장·영수증·도메인을 `#` 뒤 base64url 로 담는다(서버로 안 간다).
+  판정 일곱 줄: 정산 · 결제 모양 · AI 예산 서명(서명자 = 결제한 지갑) · 영수증 · 결제↔AI 예산 끈(메모 해시 또는 영수증) · 범위(판매자·기간·건당 금액 — 누적은 한 건으로 알 수 없다) · 회사 도메인.
+  판정 규칙은 `verify.js judge` 한 곳이고, Rust 와 같은 결론인지는 `docs/test/vector.json`(Rust 가 뜬 정답)을 양쪽 테스트가 함께 읽어 고정한다.
+  메인넷 공식 RPC 는 브라우저 요청을 403 으로 막아 기본값은 PublicNode(CORS 열림).
+- **회사 신원 = 도메인 증명**(did:web 방식, `identity.rs`): 회사가 `https://<도메인>/.well-known/budu.json` 에 `{v:1, name, wallets[]}` 를 올리면 페이지가 결제 지갑이 그 목록에 있는지 본다.
+  방향은 «도메인 → 지갑» 하나라 위임장 형식은 그대로다(도메인은 서명 밖 힌트). 브라우저가 읽으므로 그 도메인이 CORS 를 열어야 하고, 설정 «회사 신원» 의 확인 버튼이 그것까지 본다.
+  국세청·LEI 등록부 배지는 예선 뒤.
 
 ### 1¾. 절약 — 응답 캐시 · 판매자별 빈도 한도 (1.2)
 
@@ -190,7 +204,7 @@ sequenceDiagram
 npm run check
 ```
 
-`scripts/check.sh` 한 줄: `tsc` → `budu-mcp` clippy(`-D warnings`)·test → 사이드카 빌드(없으면) → `src-tauri` clippy·test → `budu-port` 단위 테스트.
+`scripts/check.sh` 한 줄: `tsc` → `budu-mcp` clippy(`-D warnings`)·test → 사이드카 빌드(없으면) → `src-tauri` clippy·test → `budu-port` 단위 테스트 → 웹 검증 페이지 테스트(`docs/test/verify.test.mjs`).
 `npm run lint` / `npm run test` 는 각각 그 반쪽.
 
 - 단위 테스트는 큰 모듈만 옆 파일 `<모듈>/tests.rs` 로 뺐고(`ipc`·`history`·`wallet`·`settings`·`connect`·`limits`·`tray`, MCP 의 `payment`·`flow`·`x402`), 나머지는 파일 안 `mod tests` 다.

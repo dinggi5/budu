@@ -605,7 +605,16 @@ export function WalletScreen({
     isWindow ? (
       <div className="flex h-screen">
         <Rail page={railPage} onPage={goPage} locked={locked} onToggleLock={toggleLock} backedUp={backedUp} />
-        <div className="flex-1 min-w-0 flex">{node}</div>
+        {/* 사이드바로 페이지를 바꿀 때만 다시 그린다(같은 페이지 안의 갱신은 페이드 없이). 짧고 작게 — 0.14s, 4px. */}
+        <motion.div
+          key={railPage}
+          className="flex-1 min-w-0 flex"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.14, ease: [0.4, 0, 0.2, 1] }}
+        >
+          {node}
+        </motion.div>
         <AnimatePresence>
           {leaveTo && (
             <motion.div

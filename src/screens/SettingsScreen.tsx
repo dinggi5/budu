@@ -16,6 +16,7 @@ import {
   NavCtx,
   Section,
   AboutSection,
+  IdentitySection,
   TrustedList,
   RowGroup,
   ToggleRow,
@@ -46,7 +47,7 @@ type LimitKey = (typeof LIMIT_KEYS)[number];
 // 저장하면 체인을 바꿔도 옛 RPC 에 고정되는 함정이 생긴다.
 function rpcPresets(chain: ChainConfig): { label: string; url: string }[] {
   const presets = [{ label: t(`${chain.name} 공식`, `${chain.name} official`), url: "" }];
-  // PublicNode 가 없는 클러스터(지금은 솔라나 둘 다)는 이 줄 자체를 안 만든다 — 없는 대체 RPC 를 있는 척 채우면
+  // PublicNode 가 없는 클러스터(지금은 데브넷)는 이 줄 자체를 안 만든다 — 없는 대체 RPC 를 있는 척 채우면
   // "로그 안 남김"이라는 프라이버시 약속이 거짓이 된다. 그 체인은 공식 / 직접 입력 둘뿐.
   if (chain.publicNode) {
     presets.push({ label: t("PublicNode (로그 없음 표방)", "PublicNode (claims no logs)"), url: chain.publicNode });
@@ -325,7 +326,7 @@ export function SettingsScreen({
   }
 
   // 큰 창 — 왼쪽 묶음 목록에서 고른 묶음 하나만 오른쪽에. 값은 폼 하나라 묶음을 옮겨도 그대로다.
-  const groups = [t("한도", "Limits"), t("자율 결제", "Autopay"), t("네트워크", "Network"), t("RPC 서버", "RPC server"), t("앱", "App"), t("정보", "About")];
+  const groups = [t("한도", "Limits"), t("자율 결제", "Autopay"), t("네트워크", "Network"), t("RPC 서버", "RPC server"), t("앱", "App"), t("회사 신원", "Company identity"), t("정보", "About")];
   // «앱» = 언어를 바꿔 다시 읽은 뒤 그 묶음으로 돌아올 때(WalletScreen).
   const [navSel, setNavSel] = useState(() => (initialGroup === "app" ? Math.max(0, groups.indexOf(t("앱", "App"))) : 0));
   const body = (
@@ -550,7 +551,7 @@ export function SettingsScreen({
 
             {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
 
-            <div className={cn("mt-2 flex items-center gap-3", isWindow && navSel === groups.length - 1 && "hidden")}>
+            <div className={cn("mt-2 flex items-center gap-3", isWindow && navSel >= groups.length - 2 && "hidden")}>
               <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "h-9 px-5 rounded-xl font-semibold win:w-auto")}>
                 {busy && <Loader2 size={15} className="animate-spin" />}
                 {t("저장하기", "Save")}
@@ -577,6 +578,7 @@ export function SettingsScreen({
             조건 분기 바깥에 둔다. 버전·소스 링크는 "이 앱이 뭘 하는지 직접 확인할 통로"라
             설정이 안 열리는 상황일수록 오히려 더 필요하다. */}
         {/* 폴백 false = 신규 기본. 실제 값은 백엔드 설정이 로드되면 그걸 따른다. */}
+        <IdentitySection />
         <AboutSection />
     </>
   );

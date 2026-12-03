@@ -1,0 +1,16 @@
+{
+  "mandate": {
+    "message": "{\"v\":1,\"kind\":\"budu.mandate\",\"id\":\"m-1\",\"chain_id\":101,\"from\":\"7v54NWdBtkjuAFJrLGsS2SXnuk8nKam81mZJeeYxVFi9\",\"signer_role\":\"wallet\",\"agent\":\"claude-code\",\"agent_key\":\"6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD\",\"budget\":\"200000\",\"daily\":\"0\",\"sellers\":[\"3EKkiwNLWqoUbzFkPrmKbtUB4EweE6f4STzevYUmezeL\"],\"expires_at\":2000,\"issued_at\":1000,\"prev\":\"\",\"revoked\":false}",
+    "sig": "hMfJFsQ27UVCyxu3DZ4rK5LAxW7fdQFLVyJzHftiJ2oK92WUDP8HWqnWJdBTDCbyHcHwFatPCXPyLqt3RSyaGao",
+    "signer": "7v54NWdBtkjuAFJrLGsS2SXnuk8nKam81mZJeeYxVFi9"
+  },
+  "mandate_hash": "72fdb3e219e0ae48cc7a8a314453a5b3",
+  "mandate_offchain_head_hex": "ff736f6c616e61206f6666636861696e00006b01",
+  "memo": "budu:72fdb3e219e0ae48cc7a8a314453a5b3:0123456789abcdef0123456789abcdef",
+  "note": "budu web verifier cross-check vector — regenerate with `cargo test -- --ignored write_web_vector`",
+  "receipt": {
+    "message": "{\"v\":1,\"kind\":\"budu.receipt\",\"chain_id\":101,\"payment_sig\":\"tDvJnr8umrRgLEPUSvyhqZzJA8V7Qw1gqV48vTpZyLfaUF6tFhBAywBQCiUDNqFqz1k5aiz2Mx22hqe45bfbZhm\",\"settle_tx\":\"\",\"pay_to\":\"3EKkiwNLWqoUbzFkPrmKbtUB4EweE6f4STzevYUmezeL\",\"amount\":\"10000\",\"method\":\"GET\",\"url\":\"https://port.example/wave\",\"received_at\":1500,\"sha256\":\"abababababababababababababababababababababababababababababababab\",\"bytes\":10,\"content_type\":\"application/json\",\"job\":\"부산 입항\",\"mandate\":\"m-1\",\"agent\":\"claude-code\"}",
+    "sig": "Hafn5CK6bB7DiR1EtVHA4nDid5T9X5xLxG9kbHb8PtLdS34He1KmrZzpCopJBAVv6vemdFLfbEM35bjCYJazRuE",
+    "signer": "6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD"
+  }
+}

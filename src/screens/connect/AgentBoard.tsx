@@ -13,7 +13,7 @@ import { useCopy } from "@/lib/useCopy";
 import { t } from "@/lib/i18n";
 import type { AgentId, AgentView, ConnectError, ConnectStatus, HistoryEntry } from "@/lib/types";
 import { PwInput, inputBase } from "@/components/ui";
-import { Eyebrow, GhostButton, IconButton, PageTitle, Selectable, Tag, hairline, ink, inkSoft, muted, faint, usePref, useWidth } from "@/components/win";
+import { Eyebrow, GhostButton, IconButton, PageTitle, Selectable, Skel, Tag, hairline, ink, inkSoft, muted, faint, useDelayed, usePref, useWidth } from "@/components/win";
 import { Fact, Library, PaymentList } from "../ledger/parts";
 
 type Pick = AgentId | "other";
@@ -30,7 +30,7 @@ function Mono({ text }: { text: string }) {
 }
 
 /** 목록 한 줄 — 점(연결) · 이름 · 한 줄 상태. */
-function Row({ on, onPick, name, meta, dot }: { on: boolean; onPick: () => void; name: string; meta: string; dot: "live" | "set" | "bad" | "off" }) {
+function Row({ on, onPick, name, meta, dot }: { on: boolean; onPick: () => void; name: string; meta: React.ReactNode; dot: "live" | "set" | "bad" | "off" }) {
   return (
     <li>
       <Selectable on={on} onClick={onPick} className="px-3 py-2">
@@ -100,6 +100,9 @@ export function AgentBoard({
   }, [regSig, refresh]);
 
   const view = (id: AgentId) => agents?.find((a) => a.id === id) ?? null;
+  // 처음 읽는 동안엔 «꺼짐» 이라고 말하지 않는다 — 아직 모른다. 150ms 넘게 걸리면 회색 자리표시.
+  const loading = status == null || agents == null;
+  const late = useDelayed(loading);
   const reg = (id: AgentId) =>
     id === "claude-code"
       ? { on: !!status?.cli_registered, other: !!status?.cli_registered_other, keyed: !!status?.cli_keyed }
@@ -128,7 +131,14 @@ export function AgentBoard({
       <Eyebrow className="px-3 mb-1">{t("AI 연결", "Connect AI")}</Eyebrow>
       <ul className="flex flex-col gap-0.5">
         {IDS.map((id) => (
-          <Row key={id} on={pick === id} onPick={() => setPick(id)} name={NAME[id]} meta={metaOf(id)} dot={dotOf(id)} />
+          <Row
+            key={id}
+            on={pick === id}
+            onPick={() => setPick(id)}
+            name={NAME[id]}
+            meta={loading ? late ? <Skel className="mt-1.5 h-3 w-14" /> : "\u00a0" : metaOf(id)}
+            dot={loading ? "off" : dotOf(id)}
+          />
         ))}
         <Row on={pick === "other"} onPick={() => setPick("other")} name={t("기타 AI", "Other AIs")} meta={t("직접 추가", "Manual")} dot="off" />
       </ul>
@@ -179,6 +189,8 @@ export function AgentBoard({
           mcpPath={mcpPath}
           tempNoPath={tempNoPath}
           onChanged={refresh}
+          loading={loading}
+          late={late}
         />
         <Eyebrow className="mt-10">{t("이 AI의 최근 결제", "Recent payments by this AI")}</Eyebrow>
       </>
@@ -243,6 +255,8 @@ function AgentDetail({
   mcpPath,
   tempNoPath,
   onChanged,
+  loading,
+  late,
 }: {
   id: AgentId;
   view: AgentView | null;
@@ -253,6 +267,9 @@ function AgentDetail({
   mcpPath: string;
   tempNoPath: boolean;
   onChanged: () => void;
+  /** 등록 상태를 아직 못 읽었다 — 상태 줄 대신 (늦으면) 회색 자리표시. */
+  loading: boolean;
+  late: boolean;
 }) {
   const name = NAME[id];
   // 대행할 길이 있나 — Claude Code·Codex 는 CLI, Antigravity 는 설정 폴더.
@@ -317,11 +334,24 @@ function AgentDetail({
     <>
       <Eyebrow className="mb-1">{t("AI 연결", "Connect AI")}</Eyebrow>
       <PageTitle title={name} />
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <Tag tone={tone}>{label}</Tag>
-        {blocked > 0 && <Tag tone="bad">{t(`AI 예산 밖이라 막음 ${blocked}`, `Blocked outside mandate ${blocked}`)}</Tag>}
-      </div>
-      <p className={cn("mt-3 text-md leading-relaxed max-w-[640px]", muted)}>{sub}</p>
+      {loading ? (
+        <div className="mt-3 flex flex-col gap-3" aria-hidden>
+          {late && (
+            <>
+              <Skel className="h-6 w-20 rounded-full" />
+              <Skel className="h-3.5 w-3/5" />
+            </>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <Tag tone={tone}>{label}</Tag>
+            {blocked > 0 && <Tag tone="bad">{t(`AI 예산 밖이라 막음 ${blocked}`, `Blocked outside mandate ${blocked}`)}</Tag>}
+          </div>
+          <p className={cn("mt-3 text-md leading-relaxed max-w-[640px]", muted)}>{sub}</p>
+        </>
+      )}
 
       {status != null && !tempNoPath && (
         <div className="mt-5 flex flex-wrap items-center gap-2">

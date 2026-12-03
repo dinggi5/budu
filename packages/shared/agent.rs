@@ -270,6 +270,38 @@ pub fn parse_mandate(n: &SignedNote) -> Option<MandateBody> {
     (m.v == 1 && m.kind == MANDATE_KIND && m.from == n.signer && agent_id_ok(&m.agent)).then_some(m)
 }
 
+// ── 결제 메모의 위임장 약속 ─────────────────────────────────────────────────────────────────────
+//
+// 판매자가 `extra.memo` 를 정하지 않은 결제는 메모 자리에 `budu:<위임장 해시>:<난수>` 를 싣는다(GUI `x402.rs`).
+// 메모는 지갑이 서명하는 트랜잭션 안이라, 영수증 없이 체인만 봐도 «이 결제는 그 위임장 아래서 냈다» 가 지갑 서명으로 묶인다.
+// 해시 = 위임장 원문(서명한 JSON 글자 그대로) SHA-256 의 앞 16바이트 hex. 난수 = 공식 클라이언트와 같은 16바이트 hex —
+// 같은 금액·같은 판매자 결제가 같은 바이트가 되지 않게 하는 원래 역할은 그대로다. 웹 검증 페이지(`docs/verify.js`)가 같은 규칙으로 읽는다.
+
+pub const MEMO_PREFIX: &str = "budu:";
+
+/// 위임장 원문의 약속 — SHA-256 앞 16바이트, 소문자 hex 32자.
+pub fn mandate_hash(message: &str) -> String {
+    use sha2::Digest as _;
+    hex(&sha2::Sha256::digest(message.as_bytes())[..16])
+}
+
+fn hex32(s: &str) -> bool {
+    s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// `budu:<해시>:<난수>`. 난수가 소문자 hex 32자가 아니면 None(약속을 싣지 않는다).
+pub fn mandate_memo(message: &str, nonce: &str) -> Option<String> {
+    hex32(nonce).then(|| format!("{MEMO_PREFIX}{}:{nonce}", mandate_hash(message)))
+}
+
+/// 메모가 위임장 약속이면 (해시, 난수). 모양이 조금이라도 다르면 None. 앱은 메모를 쓰기만 한다 — 읽는 쪽 정본은
+/// `docs/verify.js parseMandateMemo` 이고, 이 함수는 두 구현이 같은 규칙인지 테스트로 맞추는 짝이다.
+#[cfg(test)]
+pub fn parse_mandate_memo(memo: &str) -> Option<(&str, &str)> {
+    let (h, n) = memo.strip_prefix(MEMO_PREFIX)?.split_once(':')?;
+    (hex32(h) && hex32(n)).then_some((h, n))
+}
+
 // ── 조달 영수증 ──────────────────────────────────────────────────────────────────────────────
 
 pub const RECEIPT_KIND: &str = "budu.receipt";
@@ -438,6 +470,76 @@ mod tests {
         // 서명자 ≠ from 이면 위임장이 아니다
         let forged = sign(&other, &m.message);
         assert!(parse_mandate(&forged).is_none());
+    }
+
+    #[test]
+    fn mandate_memo_round_trips_and_rejects_lookalikes() {
+        let msg = r#"{"v":1,"kind":"budu.mandate"}"#;
+        let nonce = "0123456789abcdef0123456789abcdef";
+        let memo = mandate_memo(msg, nonce).unwrap();
+        assert_eq!(memo.len(), 70);
+        let (h, n) = parse_mandate_memo(&memo).unwrap();
+        assert_eq!((h, n), (mandate_hash(msg).as_str(), nonce));
+        // 원문 한 글자만 달라도 해시가 다르다
+        assert_ne!(mandate_hash(msg), mandate_hash(&msg.replace('1', "2")));
+        // 대문자·짧은 난수·접두 없음·칸 하나 더 — 전부 약속이 아니다
+        assert!(mandate_memo(msg, &nonce.to_uppercase()).is_none());
+        assert!(mandate_memo(msg, "abc").is_none());
+        assert!(parse_mandate_memo(nonce).is_none());
+        assert!(parse_mandate_memo(&format!("{memo}:x")).is_none());
+        assert!(parse_mandate_memo(&memo.replacen("budu:", "BUDU:", 1)).is_none());
+    }
+
+    /// 저장소 뿌리(`docs/ARCHITECTURE.md` 가 있는 곳)의 `docs/test/vector.json` — 두 크레이트의 매니페스트 깊이가 달라 위로 찾는다.
+    fn vector_path() -> std::path::PathBuf {
+        let mut d = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        while !d.join("docs/ARCHITECTURE.md").exists() {
+            assert!(d.pop(), "저장소 뿌리를 못 찾음");
+        }
+        d.join("docs/test/vector.json")
+    }
+
+    /// 웹 검증 페이지와 같은 정답 — `docs/test/vector.json` 을 Rust 도 읽어 같은 결론을 내는지(교차 구현 고정).
+    #[test]
+    fn web_verifier_vector_agrees() {
+        let path = vector_path();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let m: SignedNote = serde_json::from_value(v["mandate"].clone()).unwrap();
+        let r: SignedNote = serde_json::from_value(v["receipt"].clone()).unwrap();
+        assert!(parse_mandate(&m).is_some());
+        assert!(receipt_within(&m, &r).is_ok());
+        assert_eq!(mandate_hash(&m.message), v["mandate_hash"].as_str().unwrap());
+        let memo = v["memo"].as_str().unwrap();
+        assert_eq!(parse_mandate_memo(memo).unwrap().0, v["mandate_hash"].as_str().unwrap());
+        let hdr = offchain_message(m.message.as_bytes()).unwrap();
+        assert_eq!(hex(&hdr[..20]), v["mandate_offchain_head_hex"].as_str().unwrap());
+    }
+
+    /// 정답 파일을 다시 뜬다(키가 고정이라 결과도 고정). `cargo test -- --ignored write_web_vector`.
+    #[test]
+    #[ignore]
+    fn write_web_vector() {
+        let wallet = SigningKey::from_bytes(&[11; 32]);
+        let agent = SigningKey::from_bytes(&[22; 32]);
+        let ak = bs58::encode(agent.verifying_key().to_bytes()).into_string();
+        let seller = bs58::encode([33u8; 32]).into_string();
+        let m = mandate(&wallet, &ak, vec![seller.clone()]);
+        let mut r = receipt(&agent, &seller, "m-1");
+        // 영수증의 결제 서명 칸을 진짜 모양(base58 64바이트)으로
+        let body = r.message.replace("\"payment_sig\":\"sig\"", &format!("\"payment_sig\":\"{}\"", bs58::encode([44u8; 64]).into_string()));
+        r = sign(&agent, &body);
+        let memo = mandate_memo(&m.message, "0123456789abcdef0123456789abcdef").unwrap();
+        let hdr = offchain_message(m.message.as_bytes()).unwrap();
+        let v = serde_json::json!({
+            "note": "budu web verifier cross-check vector — regenerate with `cargo test -- --ignored write_web_vector`",
+            "mandate": m,
+            "receipt": r,
+            "mandate_hash": mandate_hash(&m.message),
+            "memo": memo,
+            "mandate_offchain_head_hex": hex(&hdr[..20]),
+        });
+        let path = vector_path();
+        std::fs::write(path, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
     }
 
     #[test]

@@ -37,7 +37,7 @@ export function minusDec(a: string, b: string): string {
   return fromUnits(x > y ? x - y : 0n);
 }
 
-/** 채움 비율 0~1. 못 읽으면 0. */
+/** 채움 비율 0~1. 못 읽으면 0. 게이지는 «남은 몫 / 전체» 로 부른다(쓸수록 줄어든다). */
 export function ratio(used: string, total: string): number {
   const u = Number(used);
   const tt = Number(total);

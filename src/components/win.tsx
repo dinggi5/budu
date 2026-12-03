@@ -324,7 +324,7 @@ export function Gauge({
         {fill > 0 && (
           <div
             className="h-full rounded-full bg-[var(--color-ok)] transition-[width] duration-[var(--duration-slow)] ease-[var(--ease-standard)]"
-            // 아주 적게 썼어도 «쓰긴 썼다» 가 보이게 최소 6px.
+            // 채움 = 남은 몫(큰 숫자 «… 남음» 과 같은 방향). 조금만 남았어도 «남아 있다» 가 보이게 최소 6px.
             style={{ width: `${fill * 100}%`, minWidth: 6 }}
           />
         )}
@@ -413,4 +413,23 @@ export function RailPage({ title, nav, children }: { title: React.ReactNode; nav
       <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 pb-12">{children}</section>
     </div>
   );
+}
+
+/** 회색 자리표시 — 내용이 늦게 올 때만(`useDelayed`) 그린다. 움직이지 않는다. */
+export function Skel({ className }: { className?: string }) {
+  return <span aria-hidden className={cn("block rounded-md bg-[var(--color-ivory-300)]/70 dark:bg-[var(--color-night-700)]", className)} />;
+}
+
+/** `on` 이 `ms` 넘게 이어질 때만 true — 빠른 로컬 읽기가 자리표시를 한 번 번쩍 그리고 사라지지 않게. */
+export function useDelayed(on: boolean, ms = 150): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!on) {
+      setLate(false);
+      return;
+    }
+    const id = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(id);
+  }, [on, ms]);
+  return on && late;
 }
