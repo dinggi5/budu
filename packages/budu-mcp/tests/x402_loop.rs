@@ -21,7 +21,7 @@ const FEE_PAYER: &str = "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5";
 const PAID_BODY: &str = "{\"wave_m\":1.2,\"source\":\"sample\"}";
 
 fn golden_tx() -> String {
-    let v: Value = serde_json::from_str(include_str!("../../src-tauri/src/svm_x402_golden.json")).unwrap();
+    let v: Value = serde_json::from_str(include_str!("../../../src-tauri/src/svm_x402_golden.json")).unwrap();
     v["cases"][0]["transaction_base64"].as_str().unwrap().to_string()
 }
 

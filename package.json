@@ -12,8 +12,8 @@
     "preview": "vite preview",
     "sidecars": "bash scripts/build-sidecars.sh",
     "tauri": "tauri",
-    "lint": "tsc --noEmit && cd budu-mcp && cargo clippy --all-targets -- -D warnings && cd ../src-tauri && cargo clippy --all-targets -- -D warnings",
-    "test": "cd budu-mcp && cargo test && cd ../src-tauri && cargo test",
+    "lint": "tsc --noEmit && cd packages/budu-mcp && cargo clippy --all-targets -- -D warnings && cd ../../src-tauri && cargo clippy --all-targets -- -D warnings",
+    "test": "cd packages/budu-mcp && cargo test && cd ../../src-tauri && cargo test",
     "check": "bash scripts/check.sh"
   },
   "dependencies": {

@@ -53,7 +53,7 @@ while IFS= read -r f; do
 # shared/ 도 소스다: budu-mcp 는 `#[path]` 로 shared/policy.rs 를 제 모듈로 컴파일한다.
 # 여기를 빼면 policy.rs 만 고친 커밋에서 옛 사이드카가 "최신"으로 통과해 — 이 파일이 없애려던
 # 바로 그 「GUI 와 사이드카가 같은 파일을 다르게 읽는」 상태가 릴리스에 실린다(대체 리뷰 P1).
-done < <(find budu-mcp/src shared budu-mcp/Cargo.toml budu-mcp/Cargo.lock scripts/build-sidecars.sh -type f)
+done < <(find packages/budu-mcp/src packages/shared packages/budu-mcp/Cargo.toml packages/budu-mcp/Cargo.lock scripts/build-sidecars.sh -type f)
 [[ -n "$SRC_NEWEST" ]] || die "budu-mcp 소스를 찾지 못했다 (리포 루트에서 도는 게 맞는지 확인)"
 
 needs_build() {
@@ -96,14 +96,14 @@ for t in "${TARGETS[@]}"; do
   # 의존성 트리를 **한 벌 더** 만든다(alloy·aws-lc 까지 다시 컴파일 = 수 GB).
   # 예전에 실제로 이것 때문에 디스크가 찼다.
   TARGET_ARGS=()
-  REL_DIR="budu-mcp/target/release"
+  REL_DIR="packages/budu-mcp/target/release"
   if [[ "$t" != "$(rustc -vV | awk '/^host:/{print $2}')" ]]; then
     TARGET_ARGS=(--target "$t")
-    REL_DIR="budu-mcp/target/$t/release"
+    REL_DIR="packages/budu-mcp/target/$t/release"
   fi
   # --locked: Cargo.lock 을 고치지 않는다. 배포본에 들어가는 바이너리라
   # 빌드가 의존성 버전을 조용히 올리면 안 된다.
-  cargo build --release --locked --manifest-path budu-mcp/Cargo.toml \
+  cargo build --release --locked --manifest-path packages/budu-mcp/Cargo.toml \
     "${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"}" --bin budu-mcp \
     || die "cargo 빌드 실패 ($t)"
 

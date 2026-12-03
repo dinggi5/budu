@@ -9,7 +9,7 @@
     "beforeBuildCommand": "npm run sidecars && npm run build",
     "frontendDist": "../dist",
     "additionalWatchFolders": [
-      "../shared"
+      "../packages/shared"
     ]
   },
   "app": {

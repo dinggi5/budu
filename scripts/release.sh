@@ -68,7 +68,7 @@ step "사전 점검"
 V_PKG="$(node -p "require('./package.json').version")"
 V_CONF="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 V_APP="$(awk -F'"' '/^version/{print $2; exit}' src-tauri/Cargo.toml)"
-V_MCP="$(awk -F'"' '/^version/{print $2; exit}' budu-mcp/Cargo.toml)"
+V_MCP="$(awk -F'"' '/^version/{print $2; exit}' packages/budu-mcp/Cargo.toml)"
 [[ "$V_PKG" == "$V_CONF" && "$V_PKG" == "$V_APP" && "$V_PKG" == "$V_MCP" ]] || die \
   "버전이 어긋난다: package.json $V_PKG · tauri.conf.json $V_CONF · src-tauri $V_APP · budu-mcp $V_MCP"
 VERSION="$V_PKG"
