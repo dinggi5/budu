@@ -50,7 +50,7 @@ await t("b58-b64", () => {
 await t("org-normalize", () => {
   assert.equal(V.normalizeOrg("https://Dinggi5.GitHub.io/budu/"), "dinggi5.github.io/budu");
   assert.equal(V.normalizeOrg("haeun.co.kr"), "haeun.co.kr");
-  for (const bad of ["localhost", "a.b:8080", "a.com/../x", "a.com/?q", "http://a.com", "a.com/x y"]) assert.equal(V.normalizeOrg(bad), null, bad);
+  for (const bad of ["localhost", "a.b:8080", "a.com/../x", "a.com/?q", "http://a.com", "a.com/x y", "10.0.0.1", "169.254.169.254"]) assert.equal(V.normalizeOrg(bad), null, bad);
   assert.deepEqual(V.parseOrgFile(JSON.stringify({ v: 1, name: "부두", wallets: [vec.mandate.signer, "x"] })), {
     name: "부두",
     wallets: [vec.mandate.signer],
@@ -65,7 +65,7 @@ const FEE = "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5";
 const SRC = "So11111111111111111111111111111111111111112";
 const DST = "Sysvar1111111111111111111111111111111111111";
 
-function rpcTx({ memo = vec.memo, payer = m.from, amount = r.amount, mint = chain.usdc, payTo = r.pay_to, time = 1500, err = null } = {}) {
+function rpcTx({ memo = vec.memo, payer = m.from, amount = r.amount, mint = chain.usdc, payTo = r.pay_to, time = 1500, err = null, extra = null, inner = null } = {}) {
   const ixs = [
     { programId: "ComputeBudget111111111111111111111111111111", accounts: [], data: "x" },
     {
@@ -74,10 +74,11 @@ function rpcTx({ memo = vec.memo, payer = m.from, amount = r.amount, mint = chai
       parsed: { type: "transferChecked", info: { source: SRC, mint, destination: DST, authority: payer, tokenAmount: { amount } } },
     },
   ];
+  if (extra) ixs.push(extra);
   if (memo !== null) ixs.push({ program: "spl-memo", programId: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", parsed: memo });
   return {
     blockTime: time,
-    meta: { err, postTokenBalances: [{ accountIndex: 3, mint, owner: payTo }] },
+    meta: { err, innerInstructions: inner ?? [], postTokenBalances: [{ accountIndex: 3, mint, owner: payTo }] },
     transaction: {
       signatures: ["TXID", r.payment_sig],
       message: { accountKeys: [FEE, payer, SRC, DST].map((pubkey) => ({ pubkey })), instructions: ixs },
@@ -116,7 +117,33 @@ await t("seller-memo-links-via-receipt", async () => {
   assert.equal(states(j).link, "ok");
   assert.equal(j.rows.find((x) => x.key === "link").via, "receipt");
   const k = await run({ tx: { memo: "inv-1" }, bundle: { ...full, r: null } });
-  assert.equal(states(k).link, "fail");
+  assert.equal(states(k).link, "warn"); // 영수증 없는 판매자 메모 결제 — 끈이 «없음» 이지 «틀림» 이 아니다
+  assert.equal(k.headline.state, "warn");
+});
+
+await t("receipt-without-mandate-is-unverified", async () => {
+  const j = await run({ tx: { memo: "inv-1" }, bundle: { m: null, r: vec.receipt, o: "" } });
+  assert.equal(why(j, "receipt"), "signer-unknown");
+  assert.equal(j.headline.state, "warn");
+});
+
+await t("payment-sig-must-match", async () => {
+  assert.equal(states(await run({ bundle: { ...full, s: r.payment_sig } })).payment, "ok");
+  assert.equal(why(await run({ bundle: { ...full, s: FEE } }), "payment"), "sig");
+});
+
+await t("extra-instructions-break-shape", () => {
+  const x = { programId: "11111111111111111111111111111111", parsed: { type: "transfer" } };
+  assert.equal(V.readTx(rpcTx({ extra: x }), chain).shape, "extra");
+  assert.equal(V.readTx(rpcTx({ inner: [{ index: 1, instructions: [x] }] }), chain).shape, "extra");
+});
+
+await t("malformed-fields-rejected-like-rust", async () => {
+  // 서명은 맞지만 칸 타입이 다른 문서는 vector 로 못 만드니, 파서의 모양 검사만 직접 본다.
+  const shape = (o) => V.parseMandate({ ...vec.mandate, message: JSON.stringify(o) });
+  assert.equal(await shape({ ...m, budget: "abc" }), null); // 서명이 깨져도 null — 예외만 안 나면 된다
+  const j = await run({ bundle: { ...full, m: { ...vec.mandate, message: JSON.stringify({ ...m, budget: 1.5 }) } } });
+  assert.equal(why(j, "mandate"), "signature");
 });
 
 await t("signer-and-tamper", async () => {

@@ -593,9 +593,13 @@ export function IdentitySection() {
   const checkText = (c: IdentityCheck): string =>
     ({
       ok: t(`확인됨 — 검증 페이지가 «${c.name}» 으로 보입니다.`, `Confirmed — the verifier will show «${c.name}».`),
+      redirect: t(
+        "그 주소가 다른 곳으로 넘깁니다 — 넘기지 말고 그 주소에서 바로 줘야 합니다.",
+        "That address redirects — the file must be served there directly.",
+      ),
       missing: t("아직 그 자리에 파일이 없습니다.", "There's no file there yet."),
       format: t("파일 형식이 다릅니다 — 아래 내용을 그대로 올려 주세요.", "The file's format is off — upload the text below as is."),
-      wallet: t("파일에 지금 계정 주소가 없습니다.", "The file doesn't list this account's address."),
+      wallet: t("파일에 이 신원의 지갑 주소가 없습니다.", "The file doesn't list this identity's wallet address."),
       cors: t(
         "파일은 맞지만 브라우저가 읽을 수 없습니다 — 서버가 Access-Control-Allow-Origin 을 보내야 합니다.",
         "The file is right, but browsers can't read it — the server must send Access-Control-Allow-Origin.",

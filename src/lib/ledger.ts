@@ -39,8 +39,9 @@ export function minusDec(a: string, b: string): string {
 
 /** 채움 비율 0~1. 못 읽으면 0. 게이지는 «남은 몫 / 전체» 로 부른다(쓸수록 줄어든다). */
 export function ratio(used: string, total: string): number {
-  const u = Number(used);
-  const tt = Number(total);
+  // minusDec·fmtExact 는 천 단위 쉼표를 넣는다 — Number("1,000.00") 은 NaN.
+  const u = Number(used.replace(/,/g, ""));
+  const tt = Number(total.replace(/,/g, ""));
   if (!Number.isFinite(u) || !Number.isFinite(tt) || tt <= 0) return 0;
   return Math.min(1, Math.max(0, u / tt));
 }

@@ -80,7 +80,12 @@ pub(crate) fn resolve_terms(
     let memo = match &terms.memo {
         Some(m) => {
             // 숨은 문자(제어·방향) 검사는 MCP 도 하지만 요청 파일은 아무나 쓴다 — 자율·작업 예산 경로엔 사람 눈이 없다.
-            if m.is_empty() || m.len() > MAX_MEMO_BYTES || m.chars().any(crate::policy::is_hidden_char) {
+            // `budu:` 는 지갑이 쓰는 위임장 약속 자리 — 판매자가 그 글자를 고르면 다른 위임장 아래 결제로 보이게 꾸밀 수 있다.
+            if m.is_empty()
+                || m.len() > MAX_MEMO_BYTES
+                || m.chars().any(crate::policy::is_hidden_char)
+                || m.starts_with(crate::agent_shared::MEMO_PREFIX)
+            {
                 return Err(bad("memo"));
             }
             m.as_bytes().to_vec()
@@ -372,6 +377,7 @@ mod tests {
                 |t: &mut SvmTerms| t.memo = Some("a".repeat(MAX_MEMO_BYTES + 1)),
                 |t: &mut SvmTerms| t.memo = Some("inv\u{202E}1".into()), // 방향 문자
                 |t: &mut SvmTerms| t.memo = Some("inv\n1".into()),       // 제어 문자
+                |t: &mut SvmTerms| t.memo = Some(format!("budu:{}:{}", "0".repeat(32), "1".repeat(32))), // 지갑의 약속 자리
             ] {
                 let mut t = terms();
                 f(&mut t);
