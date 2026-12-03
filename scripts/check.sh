@@ -26,7 +26,7 @@ step "tsc"
 npx tsc --noEmit
 
 step "budu-mcp: clippy · test"
-(cd budu-mcp && cargo clippy --all-targets --quiet -- -D warnings && cargo test --quiet)
+(cd packages/budu-mcp && cargo clippy --all-targets --quiet -- -D warnings && cargo test --quiet)
 
 HOST="$(rustc -vV | awk '/^host:/{print $2}')"
 if [[ ! -f "src-tauri/binaries/budu-mcp-$HOST" ]]; then
@@ -37,11 +37,11 @@ fi
 step "src-tauri: clippy · test"
 (cd src-tauri && cargo clippy --all-targets --quiet -- -D warnings && cargo test --quiet)
 
-if [[ -d budu-port/node_modules ]]; then
+if [[ -d packages/budu-port/node_modules ]]; then
   step "budu-port: test"
-  (cd budu-port && node test-parse.mjs)
+  (cd packages/budu-port && node test-parse.mjs)
 else
-  step "budu-port: node_modules 없음 — 건너뜀 (cd budu-port && npm ci)"
+  step "budu-port: node_modules 없음 — 건너뜀 (cd packages/budu-port && npm ci)"
 fi
 
 printf '\n\033[32m✓ 전부 통과\033[0m\n'

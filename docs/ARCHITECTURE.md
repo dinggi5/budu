@@ -20,11 +20,11 @@
 | 프로세스 | 폴더 | 하는 일 | 못 하는 일 |
 |---|---|---|---|
 | **GUI** (Tauri) | `src-tauri/` + `src/` | 키 파생·암호화 저장, 한도 판정, 트랜잭션 조립·자체 검증·서명, 승인 창, 내역, 정산 확인 | 판매자에게 HTTP 를 보내지 않는다 |
-| **MCP 어댑터** | `budu-mcp/` | 판매자 HTTP, 402 의 요구를 **닫힌 쪽으로** 고르기, 결제 헤더 조립·재요청, 받은 응답 저장 | 키·비번을 본 적이 없다. 한도도 GUI 가 건다 |
-| **데모 판매자** | `budu-port/` (Node) | 부산항 데이터(파고·조석·혼잡)를 x402 로 건당 판다. 공식 `@x402/express` | — |
+| **MCP 어댑터** | `packages/budu-mcp/` | 판매자 HTTP, 402 의 요구를 **닫힌 쪽으로** 고르기, 결제 헤더 조립·재요청, 받은 응답 저장 | 키·비번을 본 적이 없다. 한도도 GUI 가 건다 |
+| **데모 판매자** | `packages/budu-port/` (Node) | 부산항 데이터(파고·조석·혼잡)를 x402 로 건당 판다. 공식 `@x402/express` | — |
 
-두 Rust 크레이트는 **공유 크레이트 없이** `shared/policy.rs`(~/.budu 파일을 읽는 규칙·내역 형식)와
-`shared/solana.rs`(주소·ATA·잔액 RPC)를 `#[path]` 모듈로 같이 컴파일한다. 같은 파일을 두 곳에서 다르게 읽으면
+두 Rust 크레이트는 **공유 크레이트 없이** `packages/shared/policy.rs`(~/.budu 파일을 읽는 규칙·내역 형식)와
+`packages/shared/solana.rs`(주소·ATA·잔액 RPC)를 `#[path]` 모듈로 같이 컴파일한다. 같은 파일을 두 곳에서 다르게 읽으면
 돈이 딴 체인·딴 계정으로 가므로 정본을 하나로 둔다.
 
 **요청 파일은 아무나 쓸 수 있다**고 가정한다. 그래서 GUI 는 요청의 체인·계정·금액·받는 주소를 자기 설정과 다시 대조하고,
@@ -137,11 +137,11 @@ sequenceDiagram
 | 3 | `src-tauri/src/limits.rs` · `job.rs` · `session.rs` | 한도 장부, 프로젝트 예산(사람이 연 «이 프로젝트 N USDC 까지»), 자율 결제 세션. 키는 메모리에만(zeroize) |
 | 4 | `src-tauri/src/ipc.rs` · `ipc/watchdog.rs` | 요청·결과 파일, 승인 중재(동시에 한 건), 웹뷰가 잠들어도 창을 깨우는 감시 스레드 |
 | 5 | `src-tauri/src/confirm.rs` · `history.rs` | 정산 확정, 감사 로그(내역) |
-| 6 | `budu-mcp/src/flow.rs` · `x402.rs` · `payment.rs` | 402 고르기, 리다이렉트 가드, 한 번에 한 결제, 승인 대기, 결과 JSON |
+| 6 | `packages/budu-mcp/src/flow.rs` · `x402.rs` · `payment.rs` | 402 고르기, 리다이렉트 가드, 한 번에 한 결제, 승인 대기, 결과 JSON |
 | 6½ | `src-tauri/src/send.rs` | 사람이 하는 «보내기»(SOL: System Transfer · USDC: ATA CreateIdempotent + TransferChecked). AI 길과 따로, 늘 비밀번호. rent 는 보낼 때 실측 |
 | 7 | `src-tauri/src/keys.rs` · `wallet.rs` | BIP-39 → SLIP-0010 ed25519(팬텀과 같은 경로), Argon2id + AES-256-GCM |
-| — | `shared/policy.rs` | 두 크레이트가 같이 읽는 파일 규칙 |
-| — | `shared/agent.rs` · `src-tauri/src/agents.rs` · `budu-mcp/src/agent.rs` | 에이전트 키·요청 서명·위임장·조달 영수증 형식 / GUI 쪽 판정·위임장 서명·화면 / 사이드카 쪽 서명 |
+| — | `packages/shared/policy.rs` | 두 크레이트가 같이 읽는 파일 규칙 |
+| — | `packages/shared/agent.rs` · `src-tauri/src/agents.rs` · `packages/budu-mcp/src/agent.rs` | 에이전트 키·요청 서명·위임장·조달 영수증 형식 / GUI 쪽 판정·위임장 서명·화면 / 사이드카 쪽 서명 |
 
 프론트(`src/`)는 표시와 입력만 한다. 금액·상태 판정은 `src/lib/ledger.ts` 한 곳, 승인 시트는
 `src/components/PaymentApprovalModal.tsx`, 큰 창의 뿌리는 `src/screens/WalletScreen.tsx`.
@@ -156,7 +156,7 @@ sequenceDiagram
 | 직접 | 솔라나 JSON-RPC (reqwest) | 같은 이유. 부르는 메서드가 몇 개 안 된다 |
 | 기댐 | ed25519-dalek, argon2, aes-gcm, bip39 계열, rmcp(MCP SDK), Tauri 2 | 암호 기본 요소와 플랫폼은 직접 짜지 않는다 |
 
-정답지는 `budu-port/golden.mjs` 가 공식 `@x402/svm` ExactSvmScheme 으로 고정 입력의 tx 를 만들어
+정답지는 `packages/budu-port/golden.mjs` 가 공식 `@x402/svm` ExactSvmScheme 으로 고정 입력의 tx 를 만들어
 `src-tauri/src/svm_x402_golden.json` 에 남긴 것이다(네트워크 없이, 가짜 RPC 로).
 
 ---

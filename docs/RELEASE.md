@@ -57,7 +57,7 @@ GitHub 릴리스를 만들고(태그 `v<버전>` 은 `gh` 가 그 커밋에 만�
 
 ## 스크립트가 지키는 것
 
-- **버전 네 곳이 같다**: `package.json` · `src-tauri/tauri.conf.json` · `src-tauri/Cargo.toml` · `budu-mcp/Cargo.toml`.
+- **버전 네 곳이 같다**: `package.json` · `src-tauri/tauri.conf.json` · `src-tauri/Cargo.toml` · `packages/budu-mcp/Cargo.toml`.
 - **커밋된 소스만**: 작업 트리가 더러우면 멈추고, 빌드 도중 HEAD·트리가 바뀌면 산출물을 버린다.
 - **자격증명은 번들 단계에만**: 컴파일(cargo·npm)은 자격증명 없이 먼저 끝내고, `tauri bundle` 한 번과 `notarytool` 에만 싣는다.
   번들 단계는 `beforeBuildCommand` 를 꺼서 자격증명이 실린 환경에서 npm·cargo 가 돌지 않는다.

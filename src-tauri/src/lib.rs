@@ -47,18 +47,18 @@ mod lock;
 mod notify;
 /// ~/.budu 파일 해석 규칙의 정본 — MCP(budu-mcp)와 **같은 소스 파일**을 컴파일한다.
 /// 크레이트가 아니라 `#[path]` 모듈이라 Cargo·Tauri 빌드에 새 의존성은 없다. 조건은 파일 머리.
-#[path = "../../shared/policy.rs"]
+#[path = "../../packages/shared/policy.rs"]
 mod policy;
 mod receipt;
 mod savings;
 mod session;
 mod settings;
 mod send;
-/// 에이전트 키·위임장·영수증 — MCP 와 **같은 소스 파일**(`shared/agent.rs` 머리).
-#[path = "../../shared/agent.rs"]
+/// 에이전트 키·위임장·영수증 — MCP 와 **같은 소스 파일**(`packages/shared/agent.rs` 머리).
+#[path = "../../packages/shared/agent.rs"]
 pub(crate) mod agent_shared;
 /// 솔라나 주소·ATA·잔액 RPC — MCP 와 **같은 소스 파일**. 조건은 파일 머리.
-#[path = "../../shared/solana.rs"]
+#[path = "../../packages/shared/solana.rs"]
 mod solana;
 mod store;
 mod svm_x402;

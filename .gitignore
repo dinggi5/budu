@@ -33,13 +33,13 @@ mnemonic.txt
 # --- macOS / 에디터 ---
 .DS_Store
 .idea/
-.vscode/*
-!.vscode/extensions.json
+.vscode/
 *.swp
 
 # --- AI 코딩 에이전트 로컬 파일 ---
 .claude/
 .codex/
+CLAUDE.md
 
 # --- 로그 ---
 *.log

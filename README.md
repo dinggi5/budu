@@ -41,12 +41,13 @@
 
 ```text
 budu/
-├── src/            화면 (React)
-├── src-tauri/      앱 — 키 · 한도 · 서명 · 승인 · 내역
-├── budu-mcp/       에이전트용 MCP 서버 — 402 해석 · 재요청
-├── shared/         두 Rust 크레이트가 같이 컴파일하는 규칙 · 에이전트 키 · 솔라나 RPC
-├── budu-port/      데모 판매자 — 부산항 데이터
-└── docs/           구조 · 릴리스
+├── src/                    화면 (React)
+├── src-tauri/              앱 — 키 · 한도 · 서명 · 승인 · 내역
+├── packages/
+│   ├── budu-mcp/           에이전트용 MCP 서버 — 402 해석 · 재요청
+│   ├── shared/             두 Rust 크레이트가 같이 컴파일하는 규칙 · 에이전트 키 · 솔라나 RPC
+│   └── budu-port/          데모 판매자 — 부산항 데이터
+└── docs/                   구조 · 릴리스
 ```
 
 자세한 구조는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 에 있습니다.
