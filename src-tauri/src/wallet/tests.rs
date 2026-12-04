@@ -101,7 +101,7 @@ fn upgrade_v2_to_v3_preserves_contents() {
     let mut v2 = encrypt_with(phrase, "0xAddr", "pw", 2, KDF_M_V2, KDF_T_V2, KDF_P_V2).unwrap();
     v2.backed_up = true;
 
-    let v3 = upgraded_wallet(&v2, phrase, "pw").expect("v2는 업그레이드 대상");
+    let v3 = upgraded_wallet(&v2, phrase, "pw", false).expect("v2는 업그레이드 대상");
     assert_eq!(v3.version, 3);
     assert_eq!(
         (v3.kdf_m, v3.kdf_t, v3.kdf_p),
@@ -112,7 +112,7 @@ fn upgrade_v2_to_v3_preserves_contents() {
     assert_eq!(decrypt_wallet(&v3, "pw").unwrap().as_str(), phrase);
 
     // 이미 v3면 재암호화하지 않는다.
-    assert!(upgraded_wallet(&v3, phrase, "pw").is_none());
+    assert!(upgraded_wallet(&v3, phrase, "pw", false).is_none());
 }
 
 /// 🔴 업그레이드가 KDF 를 도는 사이 계정이 추가·전환됐으면 그 최신 목록을 싣고,
@@ -121,7 +121,7 @@ fn upgrade_v2_to_v3_preserves_contents() {
 fn upgrade_carries_latest_metadata_or_skips() {
     let phrase = "test test test test test test test test test test test junk";
     let v2 = encrypt_with(phrase, "0xAddr", "pw", 2, KDF_M_V2, KDF_T_V2, KDF_P_V2).unwrap();
-    let nw = upgraded_wallet(&v2, phrase, "pw").unwrap();
+    let nw = upgraded_wallet(&v2, phrase, "pw", false).unwrap();
 
     let mut latest = v2.clone();
     latest.accounts = vec![
@@ -309,7 +309,7 @@ fn upgrade_preserves_accounts() {
         label: "둘째".into(),
     }];
     v2.active = 1;
-    let v3 = upgraded_wallet(&v2, phrase, "pw").unwrap();
+    let v3 = upgraded_wallet(&v2, phrase, "pw", false).unwrap();
     assert_eq!(v3.accounts, v2.accounts);
     assert_eq!(v3.active_account().address, "0xOne");
 }
@@ -569,4 +569,43 @@ fn absurd_kdf_cost_is_refused_before_allocating() {
     assert!(derive_key("pw", &[0u8; 16], KDF_M_V3, u32::MAX, 1).is_err());
     assert!(derive_key("pw", &[0u8; 16], KDF_M_V3, 3, 64).is_err());
     assert!(derive_key("pw", &[0u8; 16], KDF_M_V2, KDF_T_V2, KDF_P_V2).is_ok());
+}
+
+/// 설정 보호 표시(v4): 암호문이 AAD 에 묶여 평문 `version` 을 고쳐도 표시가 남고(지연 업그레이드도 v4 로 되돌린다),
+/// v3 는 `version` 을 4 로 고쳐도 표시가 생기지 않는다.
+#[test]
+fn protected_mark_survives_version_edits() {
+    let v4 = encrypt_protected(HARDHAT, "A", "pw").unwrap();
+    assert_eq!(v4.version, 4);
+    let (p, marked) = decrypt_wallet_marked(&v4, "pw").unwrap();
+    assert_eq!(p.as_str(), HARDHAT);
+    assert!(marked);
+    assert!(decrypt_wallet_marked(&v4, "wrong").is_err());
+    assert!(upgraded_wallet(&v4, HARDHAT, "pw", true).is_none(), "이미 v4");
+
+    let mut down = v4.clone();
+    down.version = 2;
+    assert!(decrypt_wallet_marked(&down, "pw").unwrap().1, "평문 칸을 내려도 표시는 남는다");
+    let up = upgraded_wallet(&down, HARDHAT, "pw", true).expect("표시가 있으면 v4 로 되돌린다");
+    assert_eq!(up.version, 4);
+    assert!(decrypt_wallet_marked(&up, "pw").unwrap().1);
+
+    let v3 = encrypt_wallet(HARDHAT, "A", "pw").unwrap();
+    let mut fake = v3.clone();
+    fake.version = 4;
+    assert!(!decrypt_wallet_marked(&fake, "pw").unwrap().1, "평문 칸을 올려도 표시는 안 생긴다");
+    assert_eq!(upgraded_wallet(&v3, HARDHAT, "pw", true).unwrap().version, 4, "보호를 세우면 v3 → v4");
+    assert!(upgraded_wallet(&v3, HARDHAT, "pw", false).is_none());
+}
+
+/// 새로 가져온 지갑은 처음부터 보호돼 있다 — 보호 기록이 있고 지갑 파일은 v4, 백업 표시는 그대로.
+#[test]
+fn new_wallet_starts_protected() {
+    let _d = crate::store::test_dir::use_temp("wallet-protected");
+    import_wallet("pw".into(), HARDHAT.into()).unwrap();
+    let w = read_encrypted().unwrap();
+    assert_eq!(w.version, 4);
+    assert!(w.backed_up);
+    assert!(decrypt_wallet_marked(&w, "pw").unwrap().1);
+    assert!(crate::seal::read(&budu_dir().unwrap(), &w.address).is_some());
 }

@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { withUnlock } from "@/lib/sealUnlock";
 import { Check, Copy, Loader2, PanelLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useCopy } from "@/lib/useCopy";
@@ -297,7 +298,7 @@ function AgentDetail({
     id === "antigravity" ? agJson : id === "claude-code" ? `${claude} mcp remove --scope user budu; ${addCmd}` : `${codex} mcp remove budu; ${addCmd}`;
   const copyCmd = async () => {
     try {
-      await invoke("prepare_agent_key", { id });
+      await withUnlock(() => invoke("prepare_agent_key", { id }));
       copy(manualCmd);
     } catch (e) {
       setMsg({ ok: false, text: String(e) });
@@ -600,7 +601,7 @@ function Revoke({ id, name, onChanged }: { id: AgentId; name: string; onChanged:
   const [err, setErr] = useState<string | null>(null);
   const go = async () => {
     try {
-      await invoke("revoke_agent_key", { id });
+      await withUnlock(() => invoke("revoke_agent_key", { id }));
       setAsk(false);
       onChanged();
     } catch (e) {
