@@ -268,6 +268,7 @@ pub fn run() {
             seal_store::seal_check,
             seal_store::seal_accept,
             seal_store::seal_revert,
+            seal_store::seal_adopt,
             history::apply_x402_settlements,
             confirm::take_chain_updates,
             job::job_status,

@@ -1,6 +1,7 @@
 // 설정 보호의 두 창 — 평소엔 아무것도 안 보인다.
 //   SealAlert    앱 밖에서 설정이 느슨해졌을 때(큰 창만). [되돌리기] / [바뀐 값 사용](비밀번호).
-//                보호 기록이 지워졌으면 되돌릴 값이 없어 지금 값을 보여 주고 [닫기] / [바뀐 값 사용] — 닫아도 자율 결제는 멈춘 채다.
+//                보호 기록이 지워졌으면 되돌릴 값이 없다 — 알리고 지금 값을 보여 준 뒤 [닫기] 하나. 닫으면 지금 값을 새 기준으로
+//                서명한다(잠겨 있으면 비밀번호 창부터 — `seal_adopt` + `withUnlock`).
 //   UnlockPrompt 잠긴 채 보호 대상 설정을 바꾸려 할 때 — 비밀번호로 세션을 풀고 그 일을 다시 한다(`lib/sealUnlock`).
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { notifySync } from "@/lib/sync";
 import { isWindow } from "@/lib/win";
-import { setUnlockAsker } from "@/lib/sealUnlock";
+import { setUnlockAsker, withUnlock } from "@/lib/sealUnlock";
 import { modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput, FieldHint } from "@/components/ui";
 
 type SealItem = { label: string; before: string; after: string };
@@ -43,8 +44,6 @@ export function SealAlert() {
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  // [닫기](지워짐일 때만) — 다음 «seal-changed» 까지 접어 둔다. 창 포커스로는 다시 안 뜬다.
-  const [closed, setClosed] = useState(false);
 
   const load = useCallback(() => {
     invoke<SealCheck>("seal_check")
@@ -55,10 +54,7 @@ export function SealAlert() {
   useEffect(() => {
     if (!isWindow) return;
     load();
-    const un = listen("seal-changed", () => {
-      setClosed(false);
-      load();
-    });
+    const un = listen("seal-changed", load);
     window.addEventListener("focus", load);
     return () => {
       void un.then((f) => f());
@@ -69,10 +65,14 @@ export function SealAlert() {
   if (!isWindow) return null;
 
   async function run(cmd: string, args?: Record<string, unknown>) {
+    return act(() => invoke(cmd, args));
+  }
+
+  async function act(fn: () => Promise<unknown>) {
     setBusy(true);
     setErr(null);
     try {
-      await invoke(cmd, args);
+      await fn();
       setAsking(false);
       setPw("");
       notifySync();
@@ -87,7 +87,7 @@ export function SealAlert() {
   const missing = check?.state === "missing";
   return (
     <AnimatePresence>
-      {check && !closed && (
+      {check && (
         <Overlay key="seal" label={t("설정 변조 위험", "Settings tampering risk")}>
           <p className="text-md font-semibold leading-relaxed">
             <span className="text-[var(--color-danger)]">{t("(변조 위험) ", "(Tampering risk) ")}</span>
@@ -95,7 +95,10 @@ export function SealAlert() {
           </p>
           <p className="mt-3 text-md text-[var(--color-ink-500)]">
             {missing
-              ? t("무엇이 바뀌었는지 알 수 없어, 지금 값을 보여 드립니다.", "We can't tell what changed, so here are the current values.")
+              ? t(
+                  "보호 기록이 지워져 무엇이 바뀌었는지 알 수 없습니다. 지금 값은 다음과 같습니다.",
+                  "The protection record was deleted, so we can't tell what changed. The current values are:",
+                )
               : t("바뀐 값은 다음과 같습니다.", "Here's what changed.")}
           </p>
           <ul className="mt-2 flex max-h-56 flex-col gap-1.5 overflow-y-auto text-md">
@@ -113,20 +116,40 @@ export function SealAlert() {
             ))}
           </ul>
           <p className="mt-4 text-md leading-relaxed text-[var(--color-ink-500)]">
-            {missing
-              ? t(
-                  "만약 사용자 님이 바꾼 것이 아니라면, 닫기를 누르고 설정 화면에서 값을 고쳐 주시기 바랍니다.",
-                  "If you didn't make this change, press Close and fix the values in Settings.",
-                )
-              : t(
+            {missing ? (
+              t(
+                "닫으면 지금 값을 새 기준으로 삼고, 멈췄던 자율 결제를 다시 엽니다.",
+                "Closing makes these values the new baseline and resumes autopay.",
+              )
+            ) : (
+              <>
+                {t(
                   "만약 사용자 님이 바꾼 것이 아니라면, 즉시 되돌리기를 눌러 주시기 바랍니다.",
                   "If you didn't make this change, press Restore right away.",
                 )}
-            <br />
-            {t("확인하기 전까지 자율 결제는 멈춥니다.", "Autopay stays paused until you confirm.")}
+                <br />
+                {t("확인하기 전까지 자율 결제는 멈춥니다.", "Autopay stays paused until you confirm.")}
+              </>
+            )}
           </p>
 
-          {asking ? (
+          {missing ? (
+            <>
+              {err && <FieldHint>{err}</FieldHint>}
+              <div className="mt-5">
+                <button
+                  type="button"
+                  autoFocus
+                  className={cn(primaryBtn, "h-10 w-full")}
+                  disabled={busy}
+                  onClick={() => void act(() => withUnlock(() => invoke("seal_adopt")))}
+                >
+                  {busy && <Loader2 size={15} className="animate-spin" />}
+                  {t("닫기", "Close")}
+                </button>
+              </div>
+            </>
+          ) : asking ? (
             <div className="mt-5">
               <PwInput
                 value={pw}
@@ -151,16 +174,10 @@ export function SealAlert() {
             <>
               {err && <FieldHint>{err}</FieldHint>}
               <div className="mt-5 grid grid-cols-2 gap-2">
-                {missing ? (
-                  <button type="button" autoFocus className={cn(primaryBtn, "h-10")} disabled={busy} onClick={() => setClosed(true)}>
-                    {t("닫기", "Close")}
-                  </button>
-                ) : (
-                  <button type="button" autoFocus className={cn(primaryBtn, "h-10")} disabled={busy} onClick={() => void run("seal_revert")}>
-                    {busy && <Loader2 size={15} className="animate-spin" />}
-                    {t("되돌리기", "Restore")}
-                  </button>
-                )}
+                <button type="button" autoFocus className={cn(primaryBtn, "h-10")} disabled={busy} onClick={() => void run("seal_revert")}>
+                  {busy && <Loader2 size={15} className="animate-spin" />}
+                  {t("되돌리기", "Restore")}
+                </button>
                 <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { setAsking(true); setErr(null); }}>
                   {t("바뀐 값 사용", "Use new values")}
                 </button>

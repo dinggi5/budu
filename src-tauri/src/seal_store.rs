@@ -433,6 +433,18 @@ pub(crate) fn seal_accept(password: String) -> Result<(), String> {
     Ok(())
 }
 
+/// 보호 기록이 지워졌을 때의 [닫기] — 알린 지금 값을 새 기준으로 서명한다. 풀린 세션의 니모닉으로만,
+/// 잠겨 있으면 `SEAL_NEEDS_UNLOCK`(화면이 비밀번호로 풀고 다시). «지워짐» 이 아닐 때는 아무것도 안 한다 —
+/// 바뀐 칸을 아는 경우는 [되돌리기] / [바뀐 값 사용](비밀번호) 으로만.
+#[tauri::command]
+pub(crate) fn seal_adopt() -> Result<(), String> {
+    let phrase = crate::session::peek_phrase().ok_or(SEAL_NEEDS_UNLOCK)?;
+    if check(Some(&phrase)).state != "missing" {
+        return Ok(());
+    }
+    seal_now(&phrase)
+}
+
 /// [되돌리기] — 서명된 값으로 파일을 되돌린다. 권한을 줄이는 쪽이라 비밀번호를 묻지 않는다. 기록이 지워졌으면 되돌릴 값이 없다.
 #[tauri::command]
 pub(crate) fn seal_revert() -> Result<(), String> {
@@ -555,6 +567,7 @@ mod tests {
         assert!(!c.items.is_empty() && c.items.iter().all(|i| i.before.is_empty()), "지금 값을 보여 준다: {c:?}");
         let wl = ts!("화이트리스트 자율 결제", "Whitelist autopay");
         assert!(c.items.iter().any(|i| i.label == wl), "토글은 꺼져 있어도 보인다: {c:?}");
+        assert_eq!(seal_adopt().unwrap_err(), SEAL_NEEDS_UNLOCK, "잠겨 있으면 비밀번호부터");
         seal_accept("pw".into()).unwrap();
         assert!(autopay_ok(PHRASE));
         assert_eq!(check(Some(PHRASE)).state, "ok");
