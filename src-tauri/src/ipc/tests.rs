@@ -204,20 +204,6 @@ fn over_limit_request_is_refused_before_the_prompt() {
     put("pc-3", "50", "x402");
     refuse_over_limit();
     assert!(written_result().is_none());
-
-    // 옛 형식 지갑(`0x…`)이면 한도 안의 결제도 창 전에 진짜 이유와 함께 돌려보낸다.
-    let enc = crate::store::budu_dir().unwrap().join("wallet.enc");
-    fs::write(
-        &enc,
-        r#"{"version":3,"address":"0x036CbD53842c5426634e7929541eC2318f3dCF7e","salt":"AA==","nonce":"AA==","ciphertext":"AA=="}"#,
-    )
-    .unwrap();
-    put("pc-4", "1", crate::policy::KIND_X402);
-    refuse_over_limit();
-    let r = written_result().expect("옛 형식이면 거절");
-    assert_eq!((r.id.as_str(), r.status.as_str()), ("pc-4", "failed"));
-    assert!(r.detail.contains("옛 형식") || r.detail.contains("old format"), "{}", r.detail);
-    let _ = fs::remove_file(&enc);
 }
 
 fn written_result() -> Option<PaymentResult> {

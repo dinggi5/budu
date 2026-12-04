@@ -234,10 +234,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             wallet::get_wallet_status,
             wallet::create_wallet,
-            wallet::migrate_wallet,
             wallet::import_wallet,
             wallet::reveal_mnemonic,
-            wallet::repair_wallet_address,
             wallet::mark_backed_up,
             wallet::add_account,
             wallet::switch_account,

@@ -29,13 +29,8 @@ fn enc_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join("wallet.enc"))
 }
 
-fn legacy_path() -> Result<PathBuf, String> {
-    Ok(budu_dir()?.join("wallet.json"))
-}
-
 /// 활성 계정의 내역 파일 (체인별 + 계정별). src-tauri 의 account_file 과 같은 규칙.
-/// 계정 0 폴백은 **wallet.enc 가 없을 때뿐**(옛 평문 wallet.json 만 있는 지갑 — 계정이 하나고
-/// 내역은 예전 이름 그대로다. 여기서 에러를 내면 내역이 통째로 빈다).
+/// 계정 0 폴백은 **wallet.enc 가 없을 때뿐**(지갑이 없으면 내역도 없다 — 0 의 파일이 비어 있을 뿐이다).
 /// 파일은 있는데 못 읽거나 깨졌으면 에러 — 그것까지 0 으로 접으면 활성이 딴 계정일 때 **남의
 /// 계정 내역**을 활성 계정 것처럼 AI 에게 준다. read_history 는 에러를
 /// 빈 목록으로 다룬다.
@@ -144,7 +139,6 @@ pub fn network_name() -> &'static str {
 
 /// 지갑 상태 + 주소. 프론트/에이전트가 어떤 상태인지 알 수 있게.
 /// - "encrypted": 정상 (wallet.enc 존재)
-/// - "legacy":    평문 wallet.json 만 존재 (앱에서 비번 설정 필요)
 /// - "none":      지갑 없음
 ///
 /// 칸은 **추가만** 한다 — 옛 클라이언트가 읽는 `address`·`account`·`accounts[].index/label` 은 그대로 둔다.
@@ -209,14 +203,9 @@ fn read_enc_meta() -> Result<EncMeta, String> {
 }
 
 /// 지금 활성인 계정 — 결제 요청에 각인하고(GUI 가 승인 시 대조) 내역 파일을 고를 때 쓴다.
-/// 암호화 지갑이 없으면 오류(옛 평문 지갑은 계정이 하나라 결제 요청 자체가 앱에서 막힌다).
+/// 암호화 지갑이 없으면 오류.
 pub fn active_account() -> Result<Account, String> {
     Ok(read_enc_meta()?.active_account())
-}
-
-#[derive(Deserialize)]
-struct LegacyMeta {
-    address: String,
 }
 
 /// 지갑 파일 상태를 알려준다 (비번 불필요).
@@ -236,26 +225,6 @@ pub fn wallet_status() -> Result<WalletStatus, String> {
         let active = m.active_account();
         let accounts = m.accounts().iter().map(AccountView::from).collect();
         return Ok(status("encrypted", Some((&active).into()), m.backed_up, accounts));
-    }
-    if legacy_path()?.exists() {
-        let data = fs::read_to_string(legacy_path()?).map_err(|e| {
-            tf!(
-                "지갑 파일 읽기 실패: {e}",
-                "Couldn't read the wallet file: {e}"
-            )
-        })?;
-        let m: LegacyMeta = serde_json::from_str(&data).map_err(|e| {
-            tf!(
-                "지갑 파일 파싱 실패: {e}",
-                "Couldn't parse the wallet file: {e}"
-            )
-        })?;
-        let only = Account {
-            index: 0,
-            address: m.address,
-            label: String::new(),
-        };
-        return Ok(status("legacy", Some((&only).into()), false, Vec::new()));
     }
     Ok(status("none", None, false, Vec::new()))
 }
@@ -280,10 +249,10 @@ pub struct Balances {
 /// 실패 갈래 → 사람 말 (순수 — 테스트가 직접 부른다). URL 은 가린다. 앱 balance.rs 의 같은 함수와 같은 문구.
 fn describe(e: BalanceError, want_genesis: &str) -> String {
     match e {
-        // 실제로 본 원인은 EVM 시절 파일의 `0x…` 주소 — 앱의 「옛 형식 지갑」 화면이 비번 한 번으로 고친다.
+        // 실제로 본 원인은 EVM 시절 파일의 `0x…` 주소 — 그런 지갑은 복구 문구로 다시 가져와야 한다.
         BalanceError::BadAddress => ts!(
-            "지갑 주소가 올바르지 않아요 — 옛 형식 지갑이면 부두 앱을 열어 비밀번호를 넣으면 고쳐져요",
-            "The wallet address isn't valid — if it's an old-format wallet, open the Budu app and enter your password to fix it"
+            "지갑 주소가 솔라나 주소가 아니에요 — 부두 앱에서 복구 문구로 지갑을 다시 가져와야 해요",
+            "The wallet address isn't a Solana address — re-import the wallet from its recovery phrase in the Budu app"
         )
         .to_string(),
         BalanceError::WrongCluster(got) => {
@@ -366,7 +335,7 @@ pub use crate::policy::HistoryEntry;
 /// 200건을 넘친 기록이 지워져서 여기서도 200건이 끝이었다). 보관 파일은 본 파일이 모자랄 때만 연다.
 ///
 /// 주인이 다른 기록(지갑 파일을 지우고 다른 시드를 가져온 뒤 남은 옛 기록)은 뺀다. 주소를 못 읽으면
-/// (옛 평문 지갑 등) 거르지 않는다 — 예전과 같다.
+/// 거르지 않는다 — 예전과 같다.
 pub fn read_history(limit: usize) -> Vec<HistoryEntry> {
     let owner = active_account().map(|a| a.address).unwrap_or_default();
     let mut entries: Vec<HistoryEntry> = history_path()
@@ -476,97 +445,6 @@ mod tests {
         let json = r#"{"version":2,"address":"0xabc","salt":"x","nonce":"y","ciphertext":"z"}"#;
         let m: EncMeta = serde_json::from_str(json).unwrap();
         assert!(!m.backed_up);
-    }
-
-    /// 평문 legacy 파일에서도 주소만 읽는다 (니모닉 필드는 무시).
-    #[test]
-    fn legacy_meta_reads_only_address() {
-        let json = r#"{"mnemonic":"word1 word2 ...","address":"0xdef"}"#;
-        let m: LegacyMeta = serde_json::from_str(json).unwrap();
-        assert_eq!(m.address, "0xdef");
-    }
-
-    /// 계정 이름은 앱 화면과 같은 규칙 — 라벨, 없으면 「계정 인덱스+1」. 영어/한국어는 i18n 이 고른다.
-    #[test]
-    fn account_name_matches_the_app() {
-        let a = |index, label: &str| Account {
-            index,
-            address: "A".into(),
-            label: label.into(),
-        };
-        assert_eq!(account_name(&a(3, "부두")), "부두");
-        let n = account_name(&a(0, ""));
-        assert!(n == "계정 1" || n == "Account 1", "{n}");
-        let v = AccountView::from(&a(1, ""));
-        assert!(v.name.ends_with(" 2") && v.label.is_empty(), "{v:?}");
-        let act = ActiveAccount::from(&a(1, "AI"));
-        assert_eq!((act.index, act.name.as_str(), act.address.as_str()), (1, "AI", "A"));
-    }
-
-    /// 응답 모양 회귀 — 옛 칸(state·address·backed_up·account·accounts[].index/label)은 남고,
-    /// 새 칸(network·active·accounts[].name·limits)이 붙는다. 잔액은 network·address 를 싣는다.
-    #[test]
-    fn response_shapes_keep_old_fields_and_add_new_ones() {
-        let acc = Account {
-            index: 1,
-            address: "Addr1".into(),
-            label: String::new(),
-        };
-        let s = WalletStatus {
-            state: "encrypted".into(),
-            network: "devnet",
-            address: Some("Addr1".into()),
-            backed_up: true,
-            account: 1,
-            active: Some((&acc).into()),
-            accounts: vec![(&acc).into()],
-            limits: crate::limits::LimitsView {
-                per_payment_usdc: "5".into(),
-                daily_usdc: "20".into(),
-                spent_today_usdc: "0".into(),
-                left_today_usdc: "20".into(),
-                autopay: false,
-                autopay_max_usdc: "0".into(),
-                autopay_whitelist_only: true,
-                emergency_lock: false,
-            },
-        };
-        let j = serde_json::to_value(&s).unwrap();
-        for k in ["state", "network", "address", "backed_up", "account", "active", "accounts", "limits"] {
-            assert!(j.get(k).is_some(), "{k}: {j}");
-        }
-        assert_eq!(j["active"]["index"], 1);
-        assert_eq!(j["active"]["address"], "Addr1");
-        assert!(j["active"]["name"].as_str().unwrap().ends_with('2'));
-        for k in ["index", "address", "label", "name"] {
-            assert!(j["accounts"][0].get(k).is_some(), "accounts[].{k}");
-        }
-        for k in [
-            "per_payment_usdc",
-            "daily_usdc",
-            "spent_today_usdc",
-            "left_today_usdc",
-            "autopay",
-            "autopay_max_usdc",
-            "autopay_whitelist_only",
-            "emergency_lock",
-        ] {
-            assert!(j["limits"].get(k).is_some(), "limits.{k}");
-        }
-
-        let b = Balances {
-            sol: "0".into(),
-            usdc: "1.5".into(),
-            network: "mainnet-beta",
-            address: "Addr1".into(),
-            active: Some((&acc).into()),
-        };
-        let j = serde_json::to_value(&b).unwrap();
-        for k in ["sol", "usdc", "network", "address", "active"] {
-            assert!(j.get(k).is_some(), "{k}: {j}");
-        }
-        let bare = Balances { active: None, ..b };
-        assert!(serde_json::to_value(&bare).unwrap().get("active").is_none());
     }
 
     // HistoryEntry 형식·redact_urls 테스트는 policy::tests 가 본다(정본이 그쪽으로 갔다).

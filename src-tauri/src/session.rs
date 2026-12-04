@@ -89,8 +89,6 @@ pub(crate) fn unlock_session(
     let password = Zeroizing::new(password);
     let w = read_encrypted()?;
     let phrase = decrypt_wallet(&w, &password)?; // 비번 검증(틀리면 GCM 실패)
-    // EVM 시절 `0x…` 주소면 고쳐 쓴다. 실패해도 잠금 해제는 막지 않는다 — 서명 때 대조가 판단한다.
-    let w = crate::wallet::repair_legacy_addresses(&w, &phrase).unwrap_or(w);
     crate::wallet::maybe_upgrade_kdf(&w, &phrase, &password); // 옛 KDF(v2)면 v3로 강화
     let mut g = session
         .0

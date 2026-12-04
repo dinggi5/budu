@@ -1,6 +1,5 @@
 // 지갑 키 관리 (Session 2~5) — 니모닉 생성·주소 파생·비번 암호화(Argon2id + AES-256-GCM).
 // 키는 ~/.budu/wallet.enc 에 암호화 저장. 비번이 있어야만 복호화/서명 가능.
-// 기존 평문 wallet.json 은 최초 1회 마이그레이션으로 암호화 후 삭제.
 //
 // 계정 여러 개 — 시드는 하나, 계정은 HD 파생으로 늘린다.
 // 파생이 솔라나로 바뀌었다 — SLIP-0010 ed25519 m/44'/501'/{n}'/0' (keys.rs, 팬텀과 같은 경로). 주소 = base58.
@@ -68,7 +67,6 @@ pub(crate) use crate::policy::Account;
 
 /// 지갑 파일 상태. 프론트가 어떤 화면을 띄울지 결정한다.
 /// - "encrypted": wallet.enc 존재 (정상)
-/// - "legacy":    평문 wallet.json 만 존재 → 비번으로 보호 필요(마이그레이션)
 /// - "none":      지갑 없음 → 새로 생성
 #[derive(Serialize)]
 pub(crate) struct WalletStatus {
@@ -81,9 +79,6 @@ pub(crate) struct WalletStatus {
     accounts: Vec<Account>,
     /// 활성 계정의 파생 인덱스.
     active: u32,
-    /// 평문 주소가 솔라나 꼴이 아닌 계정이 있다. 화면은 비번 칸을 띄워
-    /// `repair_wallet_address` 로 고친다 — 그 전엔 잔액·받기·결제가 전부 그 주소에서 막힌다.
-    legacy_address: bool,
 }
 
 /// 아직 암호화 지갑이 없는가 (= 첫 화면이 설정/가져오기여야 하는가).
@@ -139,19 +134,8 @@ impl EncryptedWallet {
     }
 }
 
-/// 옛 평문 형식 (v1). 읽기 전용 — 마이그레이션 때만 사용.
-#[derive(Deserialize)]
-struct LegacyWallet {
-    mnemonic: String,
-    address: String,
-}
-
 fn enc_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join("wallet.enc"))
-}
-
-fn legacy_path() -> Result<PathBuf, String> {
-    Ok(budu_dir()?.join("wallet.json"))
 }
 
 /// 니모닉 문구에서 계정 `index` 의 키쌍을 파생한다.
@@ -404,7 +388,7 @@ fn write_encrypted_strict(w: &EncryptedWallet) -> Result<(), crate::store::Durab
     write_wallet_file(w, true)
 }
 
-/// **새** 지갑을 내건다 — 이미 wallet.enc 가 있으면 실패한다. 만들기·가져오기·평문 이전만 쓴다:
+/// **새** 지갑을 내건다 — 이미 wallet.enc 가 있으면 실패한다. 만들기·가져오기만 쓴다:
 /// 「없나 보고 쓰기」 사이에 다른 앱이 먼저 만들었으면 그 시드를 덮지 않는다. 실패 구분은 `write_encrypted_strict` 와 같다.
 fn create_encrypted_strict(w: &EncryptedWallet) -> Result<(), crate::store::DurableError> {
     write_wallet_file(w, false)
@@ -493,72 +477,9 @@ fn carry_metadata(
     nw.backed_up = latest.backed_up;
     nw.accounts = latest.accounts.clone();
     nw.active = latest.active;
-    // 주소도 최신 것을 — 같은 암호문(같은 시드)이라 맞는 주소는 하나인데, 그새 `repair_legacy_addresses` 가
-    // `0x…` 를 고쳐 썼으면 업그레이드 사본(옛 `w.address` 로 만듦)이 그걸 되돌려 놓는다.
+    // 주소도 최신 파일 것을 — 업그레이드 사본은 옛 `w.address` 로 만들었다. 정본은 언제나 디스크의 최신 파일이다.
     nw.address = latest.address.clone();
     Some(nw)
-}
-
-/// 평문 주소가 솔라나 꼴이 아닌가 — EVM 시절 파일의 `0x…`(base58 에 `0` 이 없다)·빈 칸.
-/// 솔라나 꼴인데 키와 안 맞는 주소는 **여기 해당하지 않는다** — 그건 변조일 수 있어 `signer_matching_file` 이 계속 막는다.
-fn is_legacy_address(a: &str) -> bool {
-    crate::solana::parse_pubkey(a).is_none()
-}
-
-/// 지갑 파일이 옛 형식인가 — 비번 없이(평문 주소만). 못 읽으면 false(다른 검사들이 그 경우를 따로 막는다).
-pub(crate) fn file_has_legacy_address() -> bool {
-    enc_path().is_ok_and(|p| p.exists()) && read_encrypted().is_ok_and(|w| has_legacy_address(&w))
-}
-
-fn has_legacy_address(w: &EncryptedWallet) -> bool {
-    w.accounts().iter().any(|a| is_legacy_address(&a.address))
-        || w.accounts.iter().any(|a| is_legacy_address(&a.address))
-}
-
-/// 솔라나 꼴이 아닌 평문 주소를 같은 니모닉에서 다시 계산한 사본 (순수). 고칠 게 없으면 None.
-/// 암호문·백업 표시·라벨·활성은 그대로 — 바뀌는 건 공개 정보(주소)뿐이다.
-fn repaired_addresses(w: &EncryptedWallet, phrase: &str) -> Result<Option<EncryptedWallet>, String> {
-    if !has_legacy_address(w) {
-        return Ok(None);
-    }
-    let mut nw = w.clone();
-    if is_legacy_address(&nw.address) {
-        nw.address = signer_for_account(phrase, 0)?.address();
-    }
-    for a in nw.accounts.iter_mut() {
-        if is_legacy_address(&a.address) {
-            a.address = signer_for_account(phrase, a.index)?.address();
-        }
-    }
-    Ok(Some(nw))
-}
-
-/// 비번을 받은 길(결제 승인·자율결제 잠금 해제·복구 문구 보기·「옛 형식」 칸)에서 `0x…` 주소를 고쳐 쓴다.
-/// 개발 2 의 솔라나 전환이 기존 파일을 옮기지 않아, 개발 1 에 만든 지갑은 잔액 조회부터 막혔다.
-/// 쓰기 직전에 잠금 안에서 최신 파일을 다시 읽고, 암호문이 달라졌으면(그새 다른 시드를 가져왔다) 손대지 않는다.
-/// 돌려주는 값 = 이후 대조에 쓸 파일 내용(고쳤으면 고친 것).
-pub(crate) fn repair_legacy_addresses(
-    w: &EncryptedWallet,
-    phrase: &str,
-) -> Result<EncryptedWallet, String> {
-    if !has_legacy_address(w) {
-        return Ok(w.clone());
-    }
-    let _g = wallet_guard();
-    let latest = read_encrypted()?;
-    if latest.ciphertext != w.ciphertext {
-        // 그새 다른 길(KDF 업그레이드는 salt·nonce 가 새로 생겨 암호문이 바뀐다)이 이미 고쳤으면 그 최신 파일로 대조하게 —
-        // 옛 사본을 돌려주면 「주소와 키가 맞지 않아요」 로 한 번 실패했다. 시드가 달라졌으면 대조가 막는다.
-        // v3 일 때만 — v2 면 이어지는 `maybe_upgrade_kdf` 가 이 최신 파일을 옛 시드로 재암호화할 수 있다.
-        return Ok(if has_legacy_address(&latest) || latest.version < 3 { w.clone() } else { latest });
-    }
-    match repaired_addresses(&latest, phrase)? {
-        Some(nw) => {
-            write_encrypted(&nw)?;
-            Ok(nw)
-        }
-        None => Ok(latest),
-    }
 }
 
 /// 비번으로 저장된 키를 복호화해 **활성 계정**(작업이 고정했으면 그 계정)의 서명자를 만든다
@@ -573,8 +494,6 @@ pub(crate) fn unlock_signer(password: &str) -> Result<SolKeypair, String> {
 pub(crate) fn unlock_signer_keep(password: &str) -> Result<(SolKeypair, Zeroizing<String>), String> {
     let w = read_encrypted()?;
     let phrase = decrypt_wallet(&w, password)?;
-    // 고치기가 실패해도(디스크·손상된 다른 계정 칸) 결제 판단은 대조에 맡긴다 — 쓰는 계정이 멀쩡하면 나간다.
-    let w = repair_legacy_addresses(&w, &phrase).unwrap_or(w);
     maybe_upgrade_kdf(&w, &phrase, password);
     let signer = signer_matching_file(&w, &phrase)?;
     Ok((signer, phrase))
@@ -613,7 +532,6 @@ fn status_of(w: &EncryptedWallet) -> WalletStatus {
         backed_up: w.backed_up,
         accounts: w.accounts(),
         active: active.index,
-        legacy_address: has_legacy_address(w),
     }
 }
 
@@ -624,35 +542,12 @@ pub(crate) fn get_wallet_status() -> Result<WalletStatus, String> {
         let w = read_encrypted()?;
         return Ok(status_of(&w));
     }
-    if legacy_path()?.exists() {
-        let data = fs::read_to_string(legacy_path()?).map_err(|e| {
-            tf!(
-                "지갑 파일 읽기 실패: {e}",
-                "Couldn't read the wallet file: {e}"
-            )
-        })?;
-        let lw: LegacyWallet = serde_json::from_str(&data).map_err(|e| {
-            tf!(
-                "지갑 파일 파싱 실패: {e}",
-                "Couldn't parse the wallet file: {e}"
-            )
-        })?;
-        return Ok(WalletStatus {
-            state: "legacy".into(),
-            address: Some(lw.address),
-            backed_up: false,
-            accounts: Vec::new(),
-            active: 0,
-            legacy_address: false,
-        });
-    }
     Ok(WalletStatus {
         state: "none".into(),
         address: None,
         backed_up: false,
         accounts: Vec::new(),
         active: 0,
-        legacy_address: false,
     })
 }
 
@@ -689,10 +584,6 @@ pub(crate) fn add_account(password: String) -> Result<WalletStatus, String> {
     ensure_no_pending_payment(None)?; // 새 계정은 어떤 요청도 각인했을 수 없다
     let mut w = read_encrypted()?;
     let phrase = decrypt_wallet(&w, &password)?;
-    // 잠금을 이미 쥐었다 — `repair_legacy_addresses` 대신 순수 함수로 고쳐 같은 쓰기에 싣는다.
-    if let Some(nw) = repaired_addresses(&w, &phrase)? {
-        w = nw;
-    }
     let list = w.accounts();
     let next = list.iter().map(|a| a.index).max().unwrap_or(0) + 1;
     let address = signer_for_account(&phrase, next)?.address();
@@ -783,71 +674,6 @@ pub(crate) fn create_wallet(password: String) -> Result<WalletInfo, String> {
     Ok(WalletInfo { address })
 }
 
-/// 기존 평문 wallet.json 을 비번으로 암호화한다 (최초 1회). 성공 시 평문 파일 삭제.
-#[tauri::command]
-pub(crate) fn migrate_wallet(password: String) -> Result<WalletInfo, String> {
-    let password = Zeroizing::new(password);
-    let _g = wallet_guard();
-    if enc_path()?.exists() {
-        return Err(ts!(
-            "이미 암호화된 지갑이 있습니다",
-            "An encrypted wallet already exists"
-        )
-        .into());
-    }
-    let legacy = legacy_path()?;
-    let data = fs::read_to_string(&legacy).map_err(|e| {
-        tf!(
-            "기존 지갑 읽기 실패: {e}",
-            "Couldn't read the existing wallet: {e}"
-        )
-    })?;
-    let lw: LegacyWallet = serde_json::from_str(&data).map_err(|e| {
-        tf!(
-            "기존 지갑 파싱 실패: {e}",
-            "Couldn't parse the existing wallet: {e}"
-        )
-    })?;
-    let mnemonic = Zeroizing::new(lw.mnemonic);
-
-    // 무결성 확인: 저장된 주소가 니모닉에서 실제 파생되는지.
-    let derived = derive_address(&mnemonic)?;
-    // base58 은 대소문자를 가린다 — 정확히 같아야 한다(EVM 시절의 대소문자 무시 비교를 쓰면 안 된다).
-    if derived != lw.address.trim() {
-        return Err(ts!(
-            "기존 지갑 파일이 손상되었습니다 (주소 불일치)",
-            "The existing wallet file is damaged (address mismatch)"
-        )
-        .into());
-    }
-
-    let w = encrypt_wallet(&mnemonic, &derived, &password)?;
-    // 🔴 평문 원본은 유일한 사본일 수 있다 — 암호화본이 **디스크까지** 내려가고 다시 읽어 풀린 뒤에만 지운다.
-    // 디렉터리 동기화가 실패했으면 원본을 남긴다(다음 실행은 암호화본을 쓰고, 평문은 사람이 지울 때까지 남는다 — 키를 잃는 것보다 낫다).
-    create_encrypted_strict(&w).map_err(|e| match e {
-        crate::store::DurableError::NotWritten(e) | crate::store::DurableError::NotDurable(e) => e,
-    })?;
-    let back = read_encrypted()?;
-    let again = decrypt_wallet(&back, &password)?;
-    if *again != *mnemonic {
-        return Err(ts!(
-            "암호화한 지갑을 다시 확인하지 못해 기존 파일을 남겼습니다",
-            "Couldn't verify the encrypted wallet, so the existing file was kept"
-        )
-        .into());
-    }
-
-    // 암호화·확인 성공 후에만 평문 파일 제거.
-    fs::remove_file(&legacy).map_err(|e| {
-        tf!(
-            "기존 평문 파일 삭제 실패: {e}",
-            "Couldn't delete the old unencrypted file: {e}"
-        )
-    })?;
-
-    Ok(WalletInfo { address: derived })
-}
-
 /// 복구 문구 정규화: 앞뒤·중간 공백과 줄바꿈을 단일 공백으로 모으고 영문 소문자로 바꾼다.
 /// (붙여넣을 때 섞여 들어오는 줄바꿈·중복 공백·대문자를 흡수한다. BIP-39 영문 단어는 전부
 /// 소문자 ASCII라 소문자화는 유효한 문구를 절대 깨지 않는다 — 비-ASCII 입력은 그대로 두되
@@ -921,21 +747,7 @@ pub(crate) fn reveal_mnemonic(password: String) -> Result<Vec<String>, String> {
     let password = Zeroizing::new(password);
     let w = read_encrypted()?;
     let phrase = decrypt_wallet(&w, &password)?;
-    // 백업이 먼저다 — 주소 고치기가 실패해도 12단어는 보여 준다.
-    let _ = repair_legacy_addresses(&w, &phrase);
     Ok(phrase.split_whitespace().map(|s| s.to_string()).collect())
-}
-
-/// 「옛 형식 지갑」 화면의 비번 칸. 비번으로 니모닉을 풀어 `0x…` 주소를 솔라나 주소로 고쳐 쓰고 새 상태를 돌려준다.
-/// 솔라나 꼴인데 키와 다른 주소는 고치지 않는다(`is_legacy_address`) — 그 경우 화면은 그대로 막힌 채 남는다.
-#[tauri::command]
-pub(crate) fn repair_wallet_address(password: String) -> Result<WalletStatus, String> {
-    let password = Zeroizing::new(password);
-    let w = read_encrypted()?;
-    let phrase = decrypt_wallet(&w, &password)?;
-    let w = repair_legacy_addresses(&w, &phrase)?;
-    maybe_upgrade_kdf(&w, &phrase, &password);
-    Ok(status_of(&w))
 }
 
 /// 사용자가 시드 백업을 마쳤다고 표시한다. 비번은 필요 없다(비밀이 아닌 메타데이터).

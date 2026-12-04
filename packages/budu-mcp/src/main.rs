@@ -169,7 +169,7 @@ impl WalletServer {
     #[tool(
         title = "Wallet status",
         description = "Returns the wallet's state, network, active account and limits. Read only, no password. \
-        state: encrypted (normal), legacy (old file — the user must open the app), or none (no wallet yet). \
+        state: encrypted (normal) or none (no wallet yet). \
         network: \"devnet\" (test money) or \"mainnet-beta\" (real money) — say which when you talk about balances or payments. \
         active: the account balances, history and payments use — {index, name, address}. Call the account by `name` \
         (the same name the app shows, e.g. \"Account 1\"); never by `index`, which counts from 0 and does not match \

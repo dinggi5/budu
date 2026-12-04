@@ -254,7 +254,6 @@ pub(super) fn watchdog(app: tauri::AppHandle) {
 pub(super) enum Refusal {
     Over,
     Unreadable,
-    Legacy,
     /// 에이전트 서명이 틀렸다(요청을 누가 고쳤다).
     Agent,
     /// 이 AI의 위임장 밖.
@@ -273,7 +272,6 @@ pub(super) static PRECHECKED: std::sync::Mutex<String> = std::sync::Mutex::new(S
 ///
 /// 승인 진행 중·이미 결말이 적힌 요청은 건드리지 않는다(`reject_payment` 와 같은 잠금·같은 판정). 요청의 체인이 지금과
 /// 다르면 손대지 않는다 — 장부가 체인별이라 엉뚱한 장부로 판정하게 되고, 그 요청은 승인 단계가 어차피 거부한다.
-/// 단 지갑이 옛 형식이면 체인과 상관없이 돌려보낸다 — 승인 창이 없는 화면이라 요청이 5분 동안 조용히 남는다.
 pub(super) fn refuse_over_limit() {
     let Some(req) = live_request() else {
         return;
@@ -283,48 +281,34 @@ pub(super) fn refuse_over_limit() {
             return;
         }
     }
-    let legacy = crate::wallet::file_has_legacy_address();
     let who = crate::agents::who(&req);
     let agent = who.as_ref().map(|w| w.agent.clone()).unwrap_or_default();
     let mandate_id = who.as_ref().map(|w| w.mandate_id().to_string()).unwrap_or_default();
     // 계정도 같아야 판정한다 — 한도·위임장 사용액·«막힘» 기록이 모두 **활성 계정**의 파일을 본다. 다른 계정의 요청이면
     // 남의 장부로 판정하고 남의 내역에 적게 된다. 그 요청은 승인 단계가 어차피 거부한다(`ensure_request_account`).
     if req.kind != crate::policy::KIND_X402
-        || (!legacy && (ensure_request_chain(&req).is_err() || ensure_request_account(&req).is_err()))
+        || ensure_request_chain(&req).is_err()
+        || ensure_request_account(&req).is_err()
     {
         return;
     }
-    // 지갑 파일이 옛 형식(`0x…` 주소)이면 승인 창 대신 「옛 형식 화면」 이 떠 있어 사람은 결제를 볼 수 없다
-    // — 감시 스레드가 「창이 응답 없음」 으로 오판해 엉뚱한 안내를 하던 것을, 진짜 이유와 함께 창 전에 돌려보낸다.
-    let verdict = if legacy {
-        Err((
-            ts!(
-                "이 지갑은 옛 형식(이더리움 주소)이라 아직 결제할 수 없어요 — 사용자가 부두 앱을 열어 비밀번호를 넣으면 고쳐져요",
-                "This wallet still uses the old format (an Ethereum address), so it can't pay yet — the user needs to open the Budu app and enter their password to fix it"
-            )
-            .to_string(),
-            Some("reason:precheck.legacy".to_string()),
-            Refusal::Legacy,
-        ))
-    } else {
-        crate::limits::precheck_usdc(&req.amount)
-            .map(|_| ())
-            .map_err(|v| match v {
-                crate::limits::Precheck::Over { message, code } => (message, code, Refusal::Over),
-                crate::limits::Precheck::Unreadable { message, code } => (message, code, Refusal::Unreadable),
-            })
-            .and_then(|_| match &who {
-                Err(m) => {
-                    let code = matches!(crate::agents::verdict(&req), crate::agents::Verdict::BadSig)
-                        .then(|| "reason:precheck.agent.bad_sig".to_string());
-                    Err((m.clone(), code, Refusal::Agent))
-                }
-                // 위임장 밖이면 창을 띄우지 않는다 — 대신 알림으로 사람에게 알린다(아래).
-                Ok(w) => w
-                    .check_reason(&req.to, crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX))
-                    .map_err(|deny| (deny.message(), Some(deny.code()), Refusal::Mandate)),
-            })
-    };
+    let verdict = crate::limits::precheck_usdc(&req.amount)
+        .map(|_| ())
+        .map_err(|v| match v {
+            crate::limits::Precheck::Over { message, code } => (message, code, Refusal::Over),
+            crate::limits::Precheck::Unreadable { message, code } => (message, code, Refusal::Unreadable),
+        })
+        .and_then(|_| match &who {
+            Err(m) => {
+                let code = matches!(crate::agents::verdict(&req), crate::agents::Verdict::BadSig)
+                    .then(|| "reason:precheck.agent.bad_sig".to_string());
+                Err((m.clone(), code, Refusal::Agent))
+            }
+            // 위임장 밖이면 창을 띄우지 않는다 — 대신 알림으로 사람에게 알린다(아래).
+            Ok(w) => w
+                .check_reason(&req.to, crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX))
+                .map_err(|deny| (deny.message(), Some(deny.code()), Refusal::Mandate)),
+        });
     let Ok(_lock) = APPROVAL_ARBITER.lock() else {
         return;
     };
@@ -349,7 +333,6 @@ pub(super) fn refuse_over_limit() {
         format!(
             "{} — {why}",
             match kind {
-                Refusal::Legacy => ts!("승인 창 전 지갑 검사", "Wallet check before approval"),
                 Refusal::Agent => ts!("승인 창 전 에이전트 검사", "Agent check before approval"),
                 Refusal::Mandate => ts!("AI 예산 밖", "Outside the mandate"),
                 _ => ts!("승인 창 전 한도 검사", "Limit check before approval"),
@@ -378,11 +361,6 @@ pub(super) fn refuse_over_limit() {
             crate::agents::outside_message(&why)
         } else if kind == Refusal::Agent {
             why.clone()
-        } else if kind == Refusal::Legacy {
-            tf!(
-                "{why}. 승인 창을 띄우지 않았어요 — 아무것도 결제하지 않았습니다. 같은 결제를 다시 시도하지 말고 사용자에게 알리세요.",
-                "{why}. No approval prompt was shown and nothing was paid. Don't retry it — tell the user."
-            )
         } else if kind == Refusal::Over {
             tf!(
                 "{why}. 한도를 넘는 결제라 승인 창을 띄우지 않았어요 — 아무것도 결제하지 않았습니다. 같은 결제를 다시 시도하지 말고 사용자에게 알리세요.",

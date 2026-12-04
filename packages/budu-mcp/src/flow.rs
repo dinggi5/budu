@@ -99,11 +99,6 @@ fn app_unavailable() -> String {
             "The wallet hasn't been created yet. Create one in the wallet app, then try again."
         )
         .to_string(),
-        Ok(s) if s == "legacy" => ts!(
-            "지갑에 비밀번호가 아직 없어요. 지갑 앱에서 비밀번호 설정을 끝낸 뒤 다시 시도하세요.",
-            "The wallet isn't password-protected yet. Finish setting a password in the wallet app, then try again."
-        )
-        .to_string(),
         // 지갑은 있는데 하트비트가 없다 = 앱이 꺼져 있다. 상태를 못 읽는 경우도 여기로 —
         // 「앱을 켜라」가 둘 다에 맞는 안내다(지갑 파일은 앱이 만든다).
         _ => ts!(
