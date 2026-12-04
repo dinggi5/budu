@@ -657,7 +657,7 @@ pub(crate) fn save_settings_edit(
         Some(cur) => merge_edit(&cur, &form, &changed, base_chain_id)?,
         None => form,
     };
-    // 설정 보호 — 한도·자율 결제·화이트리스트 칸이 바뀌면 다시 서명한다(잠긴 채 자율 결제를 넓히면 잠금부터).
+    // 설정 보호 — 한도·자율 결제·화이트리스트 칸이 바뀌면 다시 서명한다(잠긴 채면 방향과 무관하게 잠금부터).
     let next = merged.clone().normalize();
     let change = crate::seal_store::Change::begin(
         |v| {

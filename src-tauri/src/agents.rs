@@ -41,7 +41,7 @@ pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
     }
     let dir = budu_dir()?;
     let path = a::key_path(&dir, id).expect("id 확인함");
-    // 등록부가 바뀌는 경우(새 키·등록부 바로잡기)는 설정 보호를 거친다 — 잠긴 채 자율 결제가 켜져 있으면 잠금을 풀고 다시.
+    // 등록부가 바뀌는 경우(새 키·등록부 바로잡기)는 설정 보호를 거친다 — 잠긴 채면 잠금을 풀고 다시.
     // 판정에 쓰는 키는 키 파일의 것, 없으면 «새 키»(서명된 어떤 키와도 다르다).
     let existing = read_pubkey(&path, id);
     let change = if existing.is_some() && registry().key_of(id) == existing.as_deref() {
@@ -136,7 +136,7 @@ pub(crate) fn prepare_agent_key(id: String) -> Result<String, String> {
 }
 
 /// «키 회수» — 키 파일과 등록을 지운다. 떠 있는 사이드카도 다음 요청부터 키 없는 연결이 되고, 이 키의 위임장은 풀린다.
-/// 권한을 줄이는 일이라 비밀번호를 묻지 않는다. 다시 쓰려면 AI 연결 화면에서 «다시 등록».
+/// 설정 보호가 서 있고 잠겨 있으면 비밀번호부터(회수도 서명에 남아야 앱 밖에서 되살린 등록을 가려낸다). 다시 쓰려면 AI 연결 화면에서 «다시 등록».
 #[tauri::command]
 pub(crate) fn revoke_agent_key(id: String) -> Result<(), String> {
     if !a::agent_id_ok(&id) {

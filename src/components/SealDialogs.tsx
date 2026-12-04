@@ -152,7 +152,7 @@ export function SealAlert() {
               {err && <FieldHint>{err}</FieldHint>}
               <div className="mt-5 grid grid-cols-2 gap-2">
                 {missing ? (
-                  <button type="button" autoFocus className={secondaryBtn} disabled={busy} onClick={() => setClosed(true)}>
+                  <button type="button" autoFocus className={cn(primaryBtn, "h-10")} disabled={busy} onClick={() => setClosed(true)}>
                     {t("닫기", "Close")}
                   </button>
                 ) : (
