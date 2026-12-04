@@ -22,7 +22,6 @@ const T = ko
       devnet: "테스트 네트워크(devnet)",
       error: "검증하다 멈췄습니다. 링크가 손상됐을 수 있습니다.",
       wallet: "지갑",
-      claimed: (n) => `링크에 적힌 이름 ${n} — 확인 안 됨`,
       failWho: "아래에서 어긋난 줄을 확인하세요.",
       rows: {
         settled: "체인에서 정산됨",
@@ -108,7 +107,6 @@ const T = ko
       devnet: "Test network (devnet)",
       error: "Verification stopped. The link may be damaged.",
       wallet: "Wallet",
-      claimed: (n) => `Name in the link: ${n} — not verified`,
       failWho: "See the line that doesn't match below.",
       rows: {
         settled: "Settled on-chain",
@@ -225,10 +223,6 @@ function render(j, tx, chain) {
   } else {
     head.append(el("p", "who mono", short(j.headline.signer.wallet)));
     head.append(el("p", "sub", T.wallet));
-    // 링크가 적어 온 이름은 서명 밖 글자(누구나 링크를 고쳐 쓸 수 있다) — 도메인이 확인한 이름(«»)과 섞이지 않게
-    // 괄호 없이 «확인 안 됨» 을 붙여 한 줄 아래 흐리게.
-    const label = j.headline.signer.label;
-    if (label) head.append(el("p", "sub muted", T.claimed(label)));
   }
   if (chain.id === V.CHAINS.devnet.id) head.append(el("p", "sub fail", T.devnet));
   const ul = el("ul", "rows");
