@@ -5,12 +5,11 @@ const ko = (navigator.language || "").toLowerCase().startsWith("ko");
 const T = ko
   ? {
       eyebrow: "부두 결제 검증",
-      title: "이 결제, 누가 허락했나요?",
       go: "검증",
       hint: "부두가 만든 검증 링크나 정산 tx 를 붙여 넣으세요.",
-      foot1: "이 페이지는 서버 없이, 브라우저가 솔라나 RPC 와 회사 도메인을 직접 조회합니다. 외부 스크립트는 없습니다.",
+      foot1: "해당 페이지를 통해 브라우저가 솔라나 RPC와 회사 도메인을 직접 조회합니다.",
       foot2: "범위 검사는 결제 한 건 기준입니다 — 누적 사용액은 결제 한 건으로는 알 수 없습니다.",
-      rpc: "RPC 바꾸기",
+      rpc: "RPC 변경",
       placeholder: "검증 링크 또는 tx",
       loading: "조회 중…",
       bad: "검증 링크나 tx 서명을 알아볼 수 없습니다.",
@@ -92,10 +91,9 @@ const T = ko
     }
   : {
       eyebrow: "Budu payment verifier",
-      title: "Who authorized this payment?",
       go: "Verify",
       hint: "Paste a Budu verification link or a settlement tx.",
-      foot1: "No server: your browser queries Solana RPC and the company domain directly. No third-party scripts.",
+      foot1: "Through this page, your browser queries Solana RPC and the company domain directly.",
       foot2: "Scope is checked per payment — cumulative spending can't be known from one payment.",
       rpc: "Change RPC",
       placeholder: "Verification link or tx",
