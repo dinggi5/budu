@@ -39,9 +39,23 @@ pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
     if !a::agent_id_ok(id) {
         return Err(tf!("모르는 AI 이름입니다: {id}", "Unknown AI name: {id}"));
     }
-    let _g = reg_lock();
     let dir = budu_dir()?;
     let path = a::key_path(&dir, id).expect("id 확인함");
+    // 등록부가 바뀌는 경우(새 키·등록부 바로잡기)는 설정 보호를 거친다 — 잠긴 채 자율 결제가 켜져 있으면 잠금을 풀고 다시.
+    // 판정에 쓰는 키는 키 파일의 것, 없으면 «새 키»(서명된 어떤 키와도 다르다).
+    let existing = read_pubkey(&path, id);
+    let change = if existing.is_some() && registry().key_of(id) == existing.as_deref() {
+        None
+    } else {
+        let probe = existing.clone().unwrap_or_else(|| "(new)".into());
+        Some(crate::seal_store::Change::begin(
+            |v| {
+                v.agents.insert(id.to_string(), probe);
+            },
+            None,
+        )?)
+    };
+    let _g = reg_lock();
     let mut reg = read_registry_strict(&dir)?;
     // 키 파일이 멀쩡하면 그 키를 쓴다 — 등록부만 어긋났으면(쓰다 실패 등) 등록부를 바로잡는다. 새 키를 만들면 위임장이 풀린다.
     if let Some(pk) = read_pubkey(&path, id) {
@@ -49,6 +63,10 @@ pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
             reg.agents.retain(|e| e.id != id);
             reg.agents.push(a::RegEntry { id: id.into(), pubkey: pk.clone(), registered_at: now_secs() });
             write_json(a::registry_path(&dir), &reg)?;
+            drop(_g);
+            if let Some(c) = change {
+                c.done();
+            }
         }
         return Ok(pk);
     }
@@ -61,7 +79,33 @@ pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
     reg.agents.retain(|e| e.id != id);
     reg.agents.push(a::RegEntry { id: id.into(), pubkey: pubkey.clone(), registered_at: now_secs() });
     write_json(a::registry_path(&dir), &reg)?;
+    drop(_g);
+    if let Some(c) = change {
+        c.done();
+    }
     Ok(pubkey)
+}
+
+/// [되돌리기] — 등록부를 서명된 이름 → 키로 되돌린다(`seal_store::seal_revert`). 같은 키의 항목은 등록 시각을 지킨다.
+/// 키 파일은 건드리지 않는다 — 키 파일과 등록부가 어긋난 AI 는 그 키로 서명한 요청이 «등록 안 된 키» 가 되어 사람에게 간다.
+pub(crate) fn restore_registry(sealed: &std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    let _g = reg_lock();
+    let dir = budu_dir()?;
+    let cur = read_registry_strict(&dir).unwrap_or_default();
+    let mut agents: Vec<a::RegEntry> = Vec::new();
+    for (id, pk) in sealed {
+        let at = cur
+            .agents
+            .iter()
+            .find(|e| &e.id == id && &e.pubkey == pk)
+            .map_or_else(now_secs, |e| e.registered_at);
+        agents.push(a::RegEntry { id: id.clone(), pubkey: pk.clone(), registered_at: at });
+    }
+    let next = a::Registry { agents };
+    if next == cur {
+        return Ok(());
+    }
+    write_json(a::registry_path(&dir), &next)
 }
 
 /// 등록부 — 없으면 빈 것, **있는데 못 읽으면 오류**. 깨진 등록부를 빈 것으로 읽고 한 AI만 적어 쓰면 다른 AI의 등록이 지워진다.
@@ -98,11 +142,19 @@ pub(crate) fn revoke_agent_key(id: String) -> Result<(), String> {
     if !a::agent_id_ok(&id) {
         return Err(tf!("모르는 AI 이름입니다: {id}", "Unknown AI name: {id}"));
     }
+    let change = crate::seal_store::Change::begin(
+        |v| {
+            v.agents.remove(&id);
+        },
+        None,
+    )?;
     let _g = reg_lock();
     let dir = budu_dir()?;
     let mut reg = read_registry_strict(&dir)?;
     reg.agents.retain(|e| e.id != id);
     write_json(a::registry_path(&dir), &reg)?;
+    drop(_g);
+    change.done();
     if let Some(p) = a::key_path(&dir, &id) {
         match std::fs::remove_file(&p) {
             Ok(()) => {}

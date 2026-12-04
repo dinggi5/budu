@@ -52,6 +52,9 @@ mod notify;
 mod policy;
 mod receipt;
 mod savings;
+/// 설정 보호 규칙(느슨함·바뀐 칸) — 쓰기·잠금 해제·자율 결제 문·팝업은 `seal_store`.
+mod seal;
+mod seal_store;
 mod session;
 mod settings;
 mod send;
@@ -69,6 +72,9 @@ mod wallet;
 mod x402;
 
 use session::SessionKey;
+
+/// 앱 핸들 — 명령 인자로 받지 못하는 깊은 곳(설정 보호의 세션 확인·팝업 알림)이 쓴다. `setup` 에서 한 번 넣는다.
+pub(crate) static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 
 /// 자리비움 잠금이 blur 뒤 기다리는 시간(ms) — 같은 앱의 다른 창이 포커스를 받는 데 충분하고,
 /// 사람이 다른 앱에서 무언가를 하기엔 짧다.
@@ -158,6 +164,7 @@ pub fn run() {
         .manage(tray::PopoverState::default())
         .manage(appwin::ApprovalState::default())
         .setup(|app| {
+            let _ = APP.set(app.handle().clone());
             // 언어를 제일 먼저 정한다 — 트레이 메뉴부터 이미 사람이 읽는 글자다.
             i18n::init();
             // 화면 모드도 창이 뜨기 전에 — 첫 화면이 다른 모드로 깜빡이지 않게.
@@ -258,6 +265,9 @@ pub fn run() {
             session::lock_session,
             session::session_status,
             session::auto_approve_payment,
+            seal_store::seal_check,
+            seal_store::seal_accept,
+            seal_store::seal_revert,
             history::apply_x402_settlements,
             confirm::take_chain_updates,
             job::job_status,

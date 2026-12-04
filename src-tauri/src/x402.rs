@@ -145,7 +145,7 @@ pub(crate) async fn sign_x402_payment(
             let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, &who).await?;
             // 자동 학습은 사용자가 켰을 때만(기본 꺼짐, 개발 14) — 화이트리스트는 직접 넣은 주소가 기본이다.
             if crate::settings::read_settings().auto_learn_trusted {
-                record_trusted(&to_addr);
+                record_trusted(&to_addr, phrase.clone());
             }
             Ok((signed, keep_key.then_some(phrase)))
         }),

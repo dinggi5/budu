@@ -257,6 +257,12 @@ fn derive_key(
     Ok(key)
 }
 
+/// v4 = v3 + **설정 보호 표시**. 암호문을 이 글자(AES-GCM 추가 인증 데이터)에 묶는다 — 비밀번호 없이는 v4 를 만들 수도,
+/// v4 에서 표시만 떼어 낼 수도 없다(평문 `version` 칸을 3 으로 고쳐도 복호화가 AAD 로 다시 시도해 표시를 알아본다).
+/// 설정 보호(`seal_store`)가 «보호 기록이 없다» 를 «처음» 과 «누가 지웠다» 로 가르는 데 쓴다. 옛 빌드(1.3.1 이하)는
+/// v4 를 못 연다 — v2→v3 처럼 앞으로만 올라가는 형식이다(복구 문구로는 언제든 복원된다).
+const WALLET_AAD_V4: &[u8] = b"budu.wallet.v4.settings-protected";
+
 /// 니모닉을 비번으로 암호화해서 저장용 구조체로 만든다 (파라미터 지정 — 테스트가 v2 재현용으로도 사용).
 fn encrypt_with(
     phrase: &str,
@@ -267,6 +273,20 @@ fn encrypt_with(
     t: u32,
     p: u32,
 ) -> Result<EncryptedWallet, String> {
+    encrypt_inner(phrase, address, password, version, m, t, p, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encrypt_inner(
+    phrase: &str,
+    address: &str,
+    password: &str,
+    version: u32,
+    m: u32,
+    t: u32,
+    p: u32,
+    aad: Option<&[u8]>,
+) -> Result<EncryptedWallet, String> {
     let mut salt = [0u8; 16];
     OsRng.fill_bytes(&mut salt);
     let mut nonce_bytes = [0u8; 12];
@@ -276,9 +296,11 @@ fn encrypt_with(
     let cipher = Aes256Gcm::new_from_slice(&*key)
         .map_err(|e| tf!("암호기 생성 실패: {e}", "Couldn't set up encryption: {e}"))?;
     let nonce = Nonce::from_slice(&nonce_bytes);
-    let ciphertext = cipher
-        .encrypt(nonce, phrase.as_bytes())
-        .map_err(|e| tf!("암호화 실패: {e}", "Encryption failed: {e}"))?;
+    let ciphertext = match aad {
+        Some(aad) => cipher.encrypt(nonce, aes_gcm::aead::Payload { msg: phrase.as_bytes(), aad }),
+        None => cipher.encrypt(nonce, phrase.as_bytes()),
+    }
+    .map_err(|e| tf!("암호화 실패: {e}", "Encryption failed: {e}"))?;
 
     Ok(EncryptedWallet {
         version,
@@ -295,9 +317,14 @@ fn encrypt_with(
     })
 }
 
-/// 니모닉을 비번으로 암호화한다 — 항상 최신(v3, 강화 KDF)으로 쓴다.
+/// 니모닉을 비번으로 암호화한다 — 강화 KDF(v3). 설정 보호 표시는 `encrypt_protected`.
 fn encrypt_wallet(phrase: &str, address: &str, password: &str) -> Result<EncryptedWallet, String> {
     encrypt_with(phrase, address, password, 3, KDF_M_V3, KDF_T_V3, KDF_P_V3)
+}
+
+/// v4 — 설정 보호를 한 번 세운 지갑(`WALLET_AAD_V4`).
+fn encrypt_protected(phrase: &str, address: &str, password: &str) -> Result<EncryptedWallet, String> {
+    encrypt_inner(phrase, address, password, 4, KDF_M_V3, KDF_T_V3, KDF_P_V3, Some(WALLET_AAD_V4))
 }
 
 /// 암호화된 지갑에서 니모닉을 복호화한다. 비번이 틀리면 GCM 인증 실패 → 에러.
@@ -306,6 +333,15 @@ pub(crate) fn decrypt_wallet(
     w: &EncryptedWallet,
     password: &str,
 ) -> Result<Zeroizing<String>, String> {
+    decrypt_wallet_marked(w, password).map(|(p, _)| p)
+}
+
+/// `decrypt_wallet` + 설정 보호 표시(v4 AAD 로 풀렸는가). 평문 `version` 칸은 누구나 고칠 수 있어서
+/// 칸이 가리키는 쪽을 먼저 해 보고, 안 되면 다른 쪽으로 한 번 더 해 본다 — 표시를 떼어 낼 수도, 붙일 수도 없다.
+pub(crate) fn decrypt_wallet_marked(
+    w: &EncryptedWallet,
+    password: &str,
+) -> Result<(Zeroizing<String>, bool), String> {
     let salt = B64
         .decode(&w.salt)
         .map_err(|e| tf!("솔트 디코드 실패: {e}", "Couldn't decode the salt: {e}"))?;
@@ -333,12 +369,24 @@ pub(crate) fn decrypt_wallet(
         .into());
     }
     let nonce = Nonce::from_slice(&nonce_bytes);
-    let plaintext = cipher.decrypt(nonce, ciphertext.as_ref()).map_err(|_| {
+    let with_aad = || {
+        cipher
+            .decrypt(nonce, aes_gcm::aead::Payload { msg: ciphertext.as_ref(), aad: WALLET_AAD_V4 })
+            .ok()
+    };
+    let plain = || cipher.decrypt(nonce, ciphertext.as_ref()).ok();
+    let found = if w.version >= 4 {
+        with_aad().map(|p| (p, true)).or_else(|| plain().map(|p| (p, false)))
+    } else {
+        plain().map(|p| (p, false)).or_else(|| with_aad().map(|p| (p, true)))
+    };
+    let (plaintext, marked) = found.ok_or_else(|| {
         ts!("비밀번호가 올바르지 않습니다", "That password isn't right").to_string()
     })?;
+    let plaintext = Zeroizing::new(plaintext);
 
-    String::from_utf8(plaintext)
-        .map(Zeroizing::new)
+    String::from_utf8(plaintext.to_vec())
+        .map(|p| (Zeroizing::new(p), marked))
         .map_err(|e| {
             tf!(
                 "복호화 데이터 손상: {e}",
@@ -433,12 +481,21 @@ pub(crate) fn read_encrypted() -> Result<EncryptedWallet, String> {
 }
 
 /// v2(옛 KDF) 지갑을 강화 파라미터(v3)로 재암호화한 사본을 만든다. 이미 v3면 None.
+/// `protect` = 설정 보호 표시를 지녀야 한다(이미 표시가 있었다·방금 보호를 세웠다) → v4 가 아니면 v4 로.
+/// 🔴 표시가 있는 지갑을 v3 로 다시 쓰면 표시가 사라진다 — 누가 평문 `version` 을 2 로 고쳐도 여기서 v4 로 되돌린다.
 /// 순수 함수 — 디스크에 안 쓴다(쓰기는 maybe_upgrade_kdf). backed_up·계정 목록은 보존.
-fn upgraded_wallet(w: &EncryptedWallet, phrase: &str, password: &str) -> Option<EncryptedWallet> {
-    if w.version >= 3 {
-        return None;
-    }
-    let mut nw = encrypt_wallet(phrase, &w.address, password).ok()?;
+fn upgraded_wallet(w: &EncryptedWallet, phrase: &str, password: &str, protect: bool) -> Option<EncryptedWallet> {
+    let mut nw = if protect {
+        if w.version >= 4 {
+            return None;
+        }
+        encrypt_protected(phrase, &w.address, password).ok()?
+    } else {
+        if w.version >= 3 {
+            return None;
+        }
+        encrypt_wallet(phrase, &w.address, password).ok()?
+    };
     nw.backed_up = w.backed_up;
     nw.accounts = w.accounts.clone();
     nw.active = w.active;
@@ -451,8 +508,8 @@ fn upgraded_wallet(w: &EncryptedWallet, phrase: &str, password: &str) -> Option<
 ///
 /// 재암호화(KDF)는 잠금 밖에서 하고, 쓰기 직전에 잠금 안에서 **최신 파일을 다시 읽는다**:
 /// 그새 바뀐 계정 목록·활성·백업 표시를 싣고, 암호문이 달라졌으면(다른 시드를 가져왔다·이미 업그레이드됐다) 쓰지 않는다.
-pub(crate) fn maybe_upgrade_kdf(w: &EncryptedWallet, phrase: &str, password: &str) {
-    let Some(nw) = upgraded_wallet(w, phrase, password) else {
+pub(crate) fn maybe_upgrade_kdf(w: &EncryptedWallet, phrase: &str, password: &str, protect: bool) {
+    let Some(nw) = upgraded_wallet(w, phrase, password, protect) else {
         return;
     };
     let _g = wallet_guard();
@@ -471,7 +528,7 @@ fn carry_metadata(
     started: &EncryptedWallet,
     latest: &EncryptedWallet,
 ) -> Option<EncryptedWallet> {
-    if latest.version >= 3 || latest.ciphertext != started.ciphertext {
+    if latest.version != started.version || latest.ciphertext != started.ciphertext {
         return None;
     }
     nw.backed_up = latest.backed_up;
@@ -493,8 +550,8 @@ pub(crate) fn unlock_signer(password: &str) -> Result<SolKeypair, String> {
 /// **메모리에만** 든다(`job.rs`). 비번을 두 번 풀지 않으려고 같은 복호화에서 꺼낸다.
 pub(crate) fn unlock_signer_keep(password: &str) -> Result<(SolKeypair, Zeroizing<String>), String> {
     let w = read_encrypted()?;
-    let phrase = decrypt_wallet(&w, password)?;
-    maybe_upgrade_kdf(&w, &phrase, password);
+    let (phrase, marked) = decrypt_wallet_marked(&w, password)?;
+    maybe_upgrade_kdf(&w, &phrase, password, marked);
     let signer = signer_matching_file(&w, &phrase)?;
     Ok((signer, phrase))
 }
@@ -668,7 +725,13 @@ pub(crate) fn create_wallet(password: String) -> Result<WalletInfo, String> {
     let phrase = keys::generate_phrase();
     let address = derive_address(&phrase)?;
 
-    let w = encrypt_wallet(&phrase, &address, &password)?;
+    // 새 지갑은 처음부터 설정 보호를 세운다 — 보호 기록을 먼저 쓰고, 써졌을 때만 표시(v4). 못 썼으면 v3 로 두고
+    // 첫 잠금 해제가 세운다(`seal_store::on_unlock`).
+    let w = if crate::seal_store::seal_now(&phrase).is_ok() {
+        encrypt_protected(&phrase, &address, &password)?
+    } else {
+        encrypt_wallet(&phrase, &address, &password)?
+    };
     create_encrypted(&w)?;
 
     Ok(WalletInfo { address })
@@ -722,6 +785,21 @@ fn build_imported_wallet(phrase: &str, password: &str) -> Result<EncryptedWallet
     Ok(w)
 }
 
+/// 가져온 지갑도 처음부터 설정 보호를 세운다(`create_wallet` 과 같은 순서 — 기록 먼저, 표시는 그다음).
+fn protect_imported(w: EncryptedWallet, phrase: &str, password: &str) -> EncryptedWallet {
+    let normalized = normalize_mnemonic(phrase);
+    if crate::seal_store::seal_now(&normalized).is_err() {
+        return w;
+    }
+    match encrypt_protected(&normalized, &w.address, password) {
+        Ok(mut nw) => {
+            nw.backed_up = w.backed_up;
+            nw
+        }
+        Err(_) => w,
+    }
+}
+
 /// 기존 복구 문구(BIP-39 12~24단어)를 가져와 비번으로 암호화 저장한다.
 /// 다른 지갑에서 옮겨오거나 비번을 잊어 재설정할 때 사용. wallet.enc 가 이미 있으면 거부한다
 /// (덮어쓰면 기존 키가 영구 유실되므로 — 가져오려면 사용자가 명시적으로 정리해야 한다).
@@ -734,6 +812,7 @@ pub(crate) fn import_wallet(password: String, phrase: String) -> Result<WalletIn
         return Err(ts!("이미 지갑이 있습니다", "A wallet already exists").into());
     }
     let w = build_imported_wallet(&phrase, &password)?;
+    let w = protect_imported(w, &phrase, &password);
     let address = w.address.clone();
     create_encrypted(&w)?;
     Ok(WalletInfo { address })
