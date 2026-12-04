@@ -168,10 +168,22 @@ impl WalletServer {
 
     #[tool(
         title = "Wallet status",
-        description = "Returns the wallet's state and address. state is encrypted (normal), legacy, or none. \
-        address is the ACTIVE account's address; accounts lists every account in the wallet (index, address, \
-        label) and account is the active index. Balances, history, and payment requests all use the active \
-        account, and only the user can switch accounts, in the wallet app. No password needed — read only.",
+        description = "Returns the wallet's state, network, active account and limits. Read only, no password. \
+        state: encrypted (normal), legacy (old file — the user must open the app), or none (no wallet yet). \
+        network: \"devnet\" (test money) or \"mainnet-beta\" (real money) — say which when you talk about balances or payments. \
+        active: the account balances, history and payments use — {index, name, address}. Call the account by `name` \
+        (the same name the app shows, e.g. \"Account 1\"); never by `index`, which counts from 0 and does not match \
+        what the user sees. Only the user can switch accounts, in the app. accounts lists every account with the \
+        same fields plus label; address and account repeat the active address and index for older callers. \
+        backed_up: whether the user has confirmed backing up the recovery phrase (it says nothing about funds). \
+        limits (enforced by the app; shown here so you can tell the user before paying): per_payment_usdc, \
+        daily_usdc, spent_today_usdc and left_today_usdc (today = UTC day) are USDC amounts, or \"unlimited\", or \
+        \"unknown\" (the app could not read it and refuses payments until the user saves the limits again). \
+        A payment over per_payment_usdc or over left_today_usdc is refused with no approval window — do not try it. \
+        autopay: whether payments up to autopay_max_usdc may go through without the password — only while the \
+        wallet is unlocked in the app, and only to whitelisted addresses when autopay_whitelist_only is true; \
+        otherwise the user approves each payment. emergency_lock: true means every payment is refused until the \
+        user turns it off in the app.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_wallet_status(&self) -> Result<CallToolResult, McpError> {
@@ -181,15 +193,16 @@ impl WalletServer {
 
     #[tool(
         title = "Balances",
-        description = "Reads the active account's USDC (for payments) and SOL balances on the active Solana cluster (devnet or mainnet-beta, per the user's setting). x402 payments need no SOL — the facilitator pays the network fee — so a SOL balance of 0 does not block paying. USDC is 0 until the wallet's USDC token account exists. Errors if there is no wallet.",
+        description = "Reads the active account's USDC (for payments) and SOL balances on the active Solana cluster. \
+        The result says whose and where: network is \"devnet\" (test money) or \"mainnet-beta\" (real money), address is \
+        the address that was read, and active is that account — {index, name, address}; call it by `name` (as the app \
+        shows it), never by `index`. x402 payments need no SOL — the facilitator pays the network fee — so a SOL \
+        balance of 0 does not block paying. USDC is 0 until the wallet's USDC token account exists. Errors if there \
+        is no wallet.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     async fn get_balances(&self) -> Result<CallToolResult, McpError> {
-        let status = wallet::wallet_status().map_err(|e| McpError::internal_error(e, None))?;
-        let addr = status
-            .address
-            .ok_or_else(|| McpError::internal_error("There is no wallet yet", None))?;
-        let balances = wallet::get_balances(&addr)
+        let balances = wallet::active_balances()
             .await
             .map_err(|e| McpError::internal_error(e, None))?;
         json_result(&balances)
@@ -201,7 +214,7 @@ impl WalletServer {
         signed (x402 signed, awaiting settlement), settled (settled; checked=true means the wallet found its own signature in that \
         transaction on-chain, otherwise settle_tx is only the seller's word), settle_failed, expired (the blockhash expired with \
         the signature never on-chain — nothing was paid; the daily limit is given back if it is still the same UTC day), reverted (the transaction failed on-chain — \
-        nothing was paid). job is the task label the payment was made under; undelivered=true means the content never fully arrived. For x402 on Solana the wallet never submits anything itself: detail is the wallet's \
+        nothing was paid). The list is for the active account on the active network (see get_wallet_status for which). job is the task label the payment was made under; undelivered=true means the content never fully arrived. For x402 on Solana the wallet never submits anything itself: detail is the wallet's \
         own signature on the payment, and the seller's facilitator submits it. An entry stays signed when no \
         settlement answer came back — it may still settle until the blockhash expires (about a minute), so \
         never pay again on the strength of a signed entry alone; ask the user. \
@@ -284,7 +297,11 @@ impl ServerHandler for WalletServer {
                  stays on the user's Mac. Payments over the user's per-payment or daily limit are refused before any approval prompt (the reason comes back — do not retry them); anything \
                  outside a project budget the user granted (or to a new seller) waits for the human to approve with their password.\n\n\
                  Reading is free: get_wallet_status, get_balances and get_history never move money and need no \
-                 approval. Check get_balances before paying — payments are in USDC and need no SOL.\n\n\
+                 approval. Check get_balances before paying — payments are in USDC and need no SOL. \
+                 get_wallet_status says which network is active (devnet = test money, mainnet-beta = real money), \
+                 which account is active, and the user's limits, autopay and emergency lock — read it before paying \
+                 and tell the user up front when a payment would be over a limit. Call accounts by their `name` as \
+                 the app shows it, never by their 0-based index.\n\n\
                  Paying: x402_fetch calls a URL or API (GET, or POST etc. with a JSON body) and pays only if the \
                  server answers 402 with a Solana USDC `exact` offer. The wallet app opens an approval window and, \
                  by default, a human approves with their password (it waits up to 5 minutes). Only when the user \

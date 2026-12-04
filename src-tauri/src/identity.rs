@@ -208,15 +208,25 @@ pub(crate) async fn check_identity() -> IdentityCheck {
 }
 
 /// 검증 링크 묶음(순수 — 테스트용). `#` 뒤는 서버로 가지 않는다.
-fn link_for(settle_tx: &str, payment_sig: &str, chain_id: u64, mandate: Option<&crate::agent_shared::SignedNote>, receipt: Option<&crate::agent_shared::SignedNote>, org: &str) -> String {
+fn link_for(settle_tx: &str, payment_sig: &str, chain_id: u64, mandate: Option<&crate::agent_shared::SignedNote>, receipt: Option<&crate::agent_shared::SignedNote>, org: &str, wallet_name: &str) -> String {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
     let net = if chain_id == crate::policy::SOLANA_DEVNET_ID { "devnet" } else { "mainnet" };
     let mut url = format!("{VERIFY_PAGE}#tx={settle_tx}&net={net}");
     // `s` = 우리 부분 서명 — 판매자가 말한 정산 tx 가 정말 이 결제인지 페이지가 대조한다(영수증이 없어도).
-    let bundle = serde_json::json!({ "m": mandate, "r": receipt, "o": org, "s": payment_sig });
+    let mut bundle = serde_json::json!({ "m": mandate, "r": receipt, "o": org, "s": payment_sig });
+    // `w` = 지갑(계정) 이름 — 서명 밖이라 누구든 바꿀 수 있는 글자다. 페이지는 주소 아래 «지갑» 자리에 작게만 쓴다.
+    let w = wallet_label(wallet_name);
+    if !w.is_empty() {
+        bundle["w"] = w.into();
+    }
     url.push_str("&p=");
     url.push_str(&B64.encode(bundle.to_string()));
     url
+}
+
+/// 링크에 실을 지갑 이름 — 숨은 글자(방향·제어 문자)를 빼고 24자까지(앱의 계정 이름 상한).
+fn wallet_label(s: &str) -> String {
+    s.chars().filter(|c| !crate::policy::is_hidden_char(*c)).collect::<String>().trim().chars().take(24).collect()
 }
 
 /// 결제 내역의 한 줄(지갑 서명 = `detail`) → 웹 검증 링크. 체인에서 정산된 결제만.
@@ -239,13 +249,17 @@ pub(crate) fn verify_link(signature: String) -> Result<String, String> {
         })?)
     };
     // 회사 파일에 적힌 지갑의 결제만 도메인을 싣는다.
-    let active = crate::wallet::active_account().map(|a| a.address).unwrap_or_default();
+    let active = crate::wallet::active_account().ok();
+    let addr = active.as_ref().map(|a| a.address.clone()).unwrap_or_default();
     let org = crate::settings::read_settings()
         .org
-        .filter(|o| !o.wallet.is_empty() && o.wallet == active)
+        .filter(|o| !o.wallet.is_empty() && o.wallet == addr)
         .map(|o| o.domain)
         .unwrap_or_default();
-    Ok(link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), e.receipt.as_ref(), &org))
+    // 이름은 사용자가 붙인 라벨만 — 「계정 1」 같은 기본 이름은 밖에서 보면 아무 뜻이 없다.
+    // 내역 파일이 활성 계정 것이라 이 결제의 계정 = 활성 계정이다.
+    let name = active.map(|a| a.label).unwrap_or_default();
+    Ok(link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), e.receipt.as_ref(), &org, &name))
 }
 
 #[cfg(test)]
@@ -279,9 +293,9 @@ mod tests {
 
     #[test]
     fn link_carries_payment_sig_and_bundle() {
-        assert!(link_for("TX", "SIG", 103, None, None, "").starts_with(&format!("{VERIFY_PAGE}#tx=TX&net=devnet&p=")));
+        assert!(link_for("TX", "SIG", 103, None, None, "", "").starts_with(&format!("{VERIFY_PAGE}#tx=TX&net=devnet&p=")));
         let n = crate::agent_shared::SignedNote { message: "{}".into(), signer: "S".into(), sig: "G".into() };
-        let url = link_for("TX", "SIG", 101, Some(&n), None, "haeun.co.kr");
+        let url = link_for("TX", "SIG", 101, Some(&n), None, "haeun.co.kr", "");
         let p = url.split("&p=").nth(1).unwrap();
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
         let j: serde_json::Value = serde_json::from_slice(&B64.decode(p).unwrap()).unwrap();
@@ -289,6 +303,19 @@ mod tests {
         assert_eq!(j["m"]["signer"], "S");
         assert!(j["r"].is_null());
         assert_eq!(j["s"], "SIG");
+        assert!(j.get("w").is_none(), "이름이 없으면 칸도 없다");
         assert!(url.contains("net=mainnet"));
+    }
+
+    /// 지갑 이름은 숨은 글자를 빼고 24자까지 — 페이지(`verify.js cleanLabel`)도 같은 규칙으로 한 번 더 거른다.
+    #[test]
+    fn link_carries_cleaned_wallet_name() {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
+        let url = link_for("TX", "SIG", 101, None, None, "", " 부두\u{202E}운영 ");
+        let p = url.split("&p=").nth(1).unwrap();
+        let j: serde_json::Value = serde_json::from_slice(&B64.decode(p).unwrap()).unwrap();
+        assert_eq!(j["w"], "부두운영");
+        assert_eq!(wallet_label(&"가".repeat(40)).chars().count(), 24);
+        assert_eq!(wallet_label("\u{200B}\u{200B}"), "");
     }
 }

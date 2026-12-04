@@ -222,7 +222,9 @@ function render(j, tx, chain) {
     head.append(el("p", "sub", T.signedBy(j.headline.signer.name)));
   } else {
     head.append(el("p", "who mono", short(j.headline.signer.wallet)));
-    head.append(el("p", "sub", T.wallet));
+    // 링크가 적어 온 이름은 서명 밖 글자 — «지갑» 자리에 작게만.
+    const label = j.headline.signer.label;
+    head.append(el("p", "sub", label ? `${T.wallet} · «${label}»` : T.wallet));
   }
   if (chain.id === V.CHAINS.devnet.id) head.append(el("p", "sub fail", T.devnet));
   const ul = el("ul", "rows");
