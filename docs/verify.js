@@ -288,13 +288,8 @@ export function parseOrgFile(text) {
 
 // ── 검증 링크 ─────────────────────────────────────────────────────────────────────────────────
 
-/// `#tx=…&net=…&p=…` → {tx, net, bundle:{m, r, o}}. 모양이 틀린 칸은 버린다(판정은 뒤에서).
-/// 링크의 지갑 이름(`w`) — 서명 밖 글자라 숨은 글자(제어·방향·폭 없는 문자·사설 영역)를 빼고 24자까지(앱 `identity.rs wallet_label`).
-export function cleanLabel(v) {
-  if (typeof v !== "string") return "";
-  return Array.from(v.replace(/[\p{C}]/gu, "").trim()).slice(0, 24).join("");
-}
-
+/// `#tx=…&net=…&p=…` → {tx, net, bundle:{m, r, o, s}}. 모양이 틀린 칸은 버린다(판정은 뒤에서).
+/// 모르는 칸은 조용히 무시한다 — 1.3.1 이 만든 링크엔 계정 이름 `w` 가 있다(1.3.2 부터 안 싣고, 안 보인다).
 export function parseLink(input) {
   const s = String(input ?? "").trim();
   const i = s.indexOf("#");
@@ -308,7 +303,7 @@ export function parseLink(input) {
   if (p) {
     const j = parseJson(b64urlDecode(p) ?? "");
     broken = !j; // 묶음이 있는데 못 읽으면 조용히 버리지 않는다 — 대조 없이 «✓» 가 되지 않게
-    if (j) bundle = { m: j.m ?? null, r: j.r ?? null, o: typeof j.o === "string" ? j.o : "", s: typeof j.s === "string" ? j.s : "", w: cleanLabel(j.w) };
+    if (j) bundle = { m: j.m ?? null, r: j.r ?? null, o: typeof j.o === "string" ? j.o : "", s: typeof j.s === "string" ? j.s : "" };
   }
   return { tx: b58len(tx, 64) ? tx : "", net, bundle, broken };
 }
@@ -409,9 +404,7 @@ export async function judge({ tx, chain, finalized, bundle, org }) {
   }
 
   const state = rows.some((x) => x.state === "fail") ? "fail" : rows.some((x) => x.state === "warn") ? "warn" : "ok";
-  // `label` 은 링크가 적어 온 지갑 이름 — 서명이 없어 판정에 안 쓰고, 보여 주기만 한다.
-  const label = cleanLabel(b.w);
-  const headline = state === "fail" ? { state } : { state, signer: orgName ? { name: orgName, org: o } : { wallet: tx.payer, label } };
+  const headline = state === "fail" ? { state } : { state, signer: orgName ? { name: orgName, org: o } : { wallet: tx.payer } };
   return { rows, headline };
 }
 
