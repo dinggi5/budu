@@ -339,9 +339,14 @@ pub use crate::policy::HistoryEntry;
 /// 주인이 다른 기록(지갑 파일을 지우고 다른 시드를 가져온 뒤 남은 옛 기록)은 뺀다. 주소를 못 읽으면
 /// 거르지 않는다 — 예전과 같다.
 pub fn read_history(limit: usize) -> Vec<HistoryEntry> {
+    read_history_where(limit, |_| true)
+}
+
+/// `read_history` + 거름 — 거른 뒤에 `limit` 을 채운다(본 파일이 모자라면 보관 파일까지).
+fn read_history_where(limit: usize, keep: impl Fn(&HistoryEntry) -> bool) -> Vec<HistoryEntry> {
     let owner = active_account().map(|a| a.address).unwrap_or_default();
     let mut entries: Vec<HistoryEntry> = history_path()
-        .map(|p| crate::policy::read_sent_history(&p, limit, &owner))
+        .map(|p| crate::policy::read_sent_history_where(&p, limit, &owner, keep))
         .unwrap_or_default();
     let is_en = crate::i18n::lang() == crate::i18n::Lang::En;
     for e in &mut entries {
@@ -350,14 +355,52 @@ pub fn read_history(limit: usize) -> Vec<HistoryEntry> {
         }
         e.detail = redact_urls(&e.detail);
     }
-    let mut list = entries;
-    list.truncate(limit);
-    list
+    entries.truncate(limit);
+    entries
+}
+
+/// 이 AI 의 결제인가 — `agent` 칸(앱이 등록된 키로 요청 서명을 확인한 경우에만 적는 이름)이 내 이름과 같은 기록.
+/// Claude 가 한 결제는 Claude 만 본다. 서명이 없던 기록(키 없는 연결·칸이 생기기 전의 옛 결제)은 누가 냈는지 몰라 빠지고,
+/// 받은 돈(received)은 AI 가 낸 게 아니라 빠진다.
+fn is_agents(e: &HistoryEntry, me: &str) -> bool {
+    !me.is_empty() && e.agent == me
+}
+
+/// `get_history` 도구용 — 이 사이드카(`BUDU_AGENT`)의 결제만, 새것 먼저 `limit` 건.
+/// 이름은 키 파일이 아니라 등록 이름으로 정한다 — 사람이 키를 회수해도 그 AI 가 제 옛 결제(결말 확인이 남은 `signed` 등)는
+/// 볼 수 있어야 한다. 이 거름은 권한 경계가 아니라 보기 정리다(내역 파일은 같은 사용자의 프로세스면 읽을 수 있다).
+/// 이름이 없는 연결(옛 수동 설정)은 빈 목록 대신 오류로 — 빈 목록을 «결제 없음» 으로 읽으면 나갔을 수 있는 돈을 놓친다.
+pub fn read_own_history(limit: usize) -> Result<Vec<HistoryEntry>, String> {
+    let me = crate::agent::agent_id().ok_or_else(|| {
+        ts!(
+            "이 연결은 부두에 AI 이름으로 등록되지 않아 결제 내역을 볼 수 없습니다. 결제 결과는 부두 앱의 내역에서 확인하십시오(같은 결제를 다시 내기 전에).",
+            "This connection isn't registered with Budu under an AI name, so it can't read payment history. Check the result in the Budu app's history before paying again."
+        )
+        .to_string()
+    })?;
+    Ok(read_history_where(limit, |e| is_agents(e, &me)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(agent: &str, ts: u64) -> HistoryEntry {
+        serde_json::from_value(serde_json::json!({
+            "ts": ts, "token": "USDC", "to": "x", "amount": "1", "status": "settled", "detail": "d", "agent": agent
+        }))
+        .unwrap()
+    }
+
+    /// 내역은 이 AI 의 결제만 — 다른 AI·키 없는 연결·옛 기록(agent 빈 값)은 빠진다.
+    #[test]
+    fn history_is_only_this_agents() {
+        let list = [entry("claude-code", 3), entry("codex", 2), entry("", 1)];
+        let mine: Vec<_> = list.iter().filter(|e| is_agents(e, "claude-code")).collect();
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].agent, "claude-code");
+        assert!(!list.iter().any(|e| is_agents(e, "")));
+    }
 
     /// 지정 RPC 가 딴 클러스터면 잔액을 내지 않는다 — 판정은 shared/solana.rs(genesis 대조), 여기는 문구.
     /// 원시 오류의 URL(지정 RPC 의 API 키)은 AI 에게 가기 전에 가려진다.

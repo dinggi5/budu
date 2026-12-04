@@ -460,38 +460,49 @@ pub fn history_archive_path(hot: &Path) -> PathBuf {
     hot.with_extension("archive.jsonl")
 }
 
-/// 보관 파일의 기록(최신순). 없으면 빈 목록. 못 읽는 줄(덧붙이다 죽은 마지막 줄)은 건너뛴다.
+/// 보관 파일에서 `keep` 을 통과한 기록을 **최신부터** `n` 건까지만 — 뒤 줄부터 풀고 채우면 멈춘다.
+/// 거름이 있으면(이 AI 의 결제만) 몇만 줄짜리 보관 파일을 부를 때마다 통째로 파싱하지 않게. 못 읽는 줄은 건너뛴다.
 ///
 /// 🔴 **바이트로 읽는다** — 덧붙이다 끊겨 한글이 잘린 줄이 하나라도 있으면 `read_to_string` 이 통째로 실패해 보관된
 /// 기록 **전부**가 GUI·MCP·CLI 에서 사라져 보였다. 잘린 줄만 걸러진다.
-pub fn read_history_archive(path: &Path) -> Vec<HistoryEntry> {
+pub fn read_history_archive_newest(path: &Path, n: usize, keep: impl Fn(&HistoryEntry) -> bool) -> Vec<HistoryEntry> {
     let Ok(bytes) = std::fs::read(path) else {
         return Vec::new();
     };
     let raw = String::from_utf8_lossy(&bytes);
-    let mut list: Vec<HistoryEntry> = raw
-        .lines()
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
-    list.reverse();
-    list
+    raw.lines()
+        .rev()
+        .filter_map(|l| serde_json::from_str::<HistoryEntry>(l).ok())
+        .filter(|e| keep(e))
+        .take(n)
+        .collect()
 }
 
 /// 보낸 기록 중 최신 `want` 건(최신순) — 본 파일 다음에 보관 파일. 보관 파일은 본 파일이 모자랄 때만 연다.
 /// 본 파일을 못 읽으면 빈 목록(예전과 같다 — 보여 줄 게 없을 뿐 지우지 않는다).
 /// `owner` = 지금 계정의 주소 — 주인이 다른 기록(다른 시드의 옛 기록)은 뺀다. 빈 값이면 거르지 않는다.
 pub fn read_sent_history(hot: &Path, want: usize, owner: &str) -> Vec<HistoryEntry> {
+    read_sent_history_where(hot, want, owner, |_| true)
+}
+
+/// `read_sent_history` + 거름(`keep`). 거른 뒤의 건수로 보관 파일을 열지 정한다 — 먼저 자르면 남의 기록이 본 파일을
+/// 채워 제 기록이 보관 파일에 있는데도 안 보였다(MCP 의 «이 AI 의 결제만»).
+pub fn read_sent_history_where(
+    hot: &Path,
+    want: usize,
+    owner: &str,
+    keep: impl Fn(&HistoryEntry) -> bool,
+) -> Vec<HistoryEntry> {
     let mut list: Vec<HistoryEntry> = std::fs::read_to_string(hot)
         .ok()
         .and_then(|s| serde_json::from_str::<Vec<HistoryEntry>>(&s).ok())
         .unwrap_or_default();
-    list.retain(|e| history_owned_by(e, owner));
+    list.retain(|e| history_owned_by(e, owner) && keep(e));
     if list.len() < want {
-        list.extend(
-            read_history_archive(&history_archive_path(hot))
-                .into_iter()
-                .filter(|e| history_owned_by(e, owner)),
-        );
+        let need = want - list.len();
+        list.extend(read_history_archive_newest(&history_archive_path(hot), need, |e| {
+            history_owned_by(e, owner) && keep(e)
+        }));
     }
     list.truncate(want);
     list
@@ -951,6 +962,28 @@ pub fn format_reason_code(raw: &str, english: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 거른 뒤의 건수로 보관 파일을 연다 — 남의 기록 200건이 본 파일을 채워도 보관 파일의 제 기록이 나온다.
+    #[test]
+    fn filtered_history_reaches_the_archive() {
+        let dir = std::env::temp_dir().join(format!("budu-hist-where-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hot = dir.join("history.json");
+        let e = |agent: &str, ts: u64| -> HistoryEntry {
+            serde_json::from_value(serde_json::json!({
+                "ts": ts, "token": "USDC", "to": "x", "amount": "1", "status": "settled", "detail": format!("d{ts}"), "agent": agent
+            }))
+            .unwrap()
+        };
+        let others: Vec<HistoryEntry> = (0..200).map(|i| e("codex", 1000 + i)).collect();
+        std::fs::write(&hot, serde_json::to_string(&others).unwrap()).unwrap();
+        std::fs::write(history_archive_path(&hot), format!("{}\n", serde_json::to_string(&e("claude-code", 5)).unwrap())).unwrap();
+        let mine = read_sent_history_where(&hot, 20, "", |x| x.agent == "claude-code");
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].ts, 5);
+        assert_eq!(read_sent_history(&hot, 20, "").len(), 20);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// 작업 이름표는 숨은 문자를 버리고 공백을 접고 80자에서 자른다.
     #[test]
