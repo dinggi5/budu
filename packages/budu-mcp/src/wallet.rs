@@ -249,10 +249,11 @@ pub struct Balances {
 /// 실패 갈래 → 사람 말 (순수 — 테스트가 직접 부른다). URL 은 가린다. 앱 balance.rs 의 같은 함수와 같은 문구.
 fn describe(e: BalanceError, want_genesis: &str) -> String {
     match e {
-        // 실제로 본 원인은 EVM 시절 파일의 `0x…` 주소 — 그런 지갑은 복구 문구로 다시 가져와야 한다.
+        // 실제로 본 원인은 EVM 시절 파일의 `0x…` 주소. 「다시 가져오기」는 wallet.enc 가 있으면 거부되므로
+        // (import_wallet) 단어를 먼저 적어 두고(시드 백업은 이런 지갑에서도 열린다) 파일을 치워야 한다 — 그 순서를 그대로 말한다.
         BalanceError::BadAddress => ts!(
-            "지갑 주소가 솔라나 주소가 아니에요 — 부두 앱에서 복구 문구로 지갑을 다시 가져와야 해요",
-            "The wallet address isn't a Solana address — re-import the wallet from its recovery phrase in the Budu app"
+            "지갑 주소가 솔라나 주소가 아니에요 — 부두 앱의 시드 백업에서 단어를 적어 두고 ~/.budu/wallet.enc 를 지운 뒤 그 단어로 다시 가져와야 해요",
+            "The wallet address isn't a Solana address — in the Budu app, write down your words from Back up your words, delete ~/.budu/wallet.enc, then import those words again"
         )
         .to_string(),
         BalanceError::WrongCluster(got) => {

@@ -899,8 +899,8 @@ pub fn format_reason_code(raw: &str, english: bool) -> Option<String> {
             "Emergency lock (x402 signature)".into(),
         ),
         "precheck.legacy" => pick(
-            "승인 창 전 지갑 검사 — 이 지갑은 옛 형식(이더리움 주소)이라 아직 결제할 수 없어요 — 사용자가 부두 앱을 열어 비밀번호를 넣으면 고쳐져요".into(),
-            "Wallet check before approval — This wallet still uses the old format (an Ethereum address), so it can't pay yet — the user needs to open the Budu app and enter their password to fix it".into(),
+            "승인 창 전 지갑 검사 — 이 지갑은 옛 형식(이더리움 주소)이라 결제할 수 없었어요 — 부두 앱의 시드 백업에서 단어를 적어 두고 ~/.budu/wallet.enc 를 지운 뒤 그 단어로 다시 가져오면 돼요".into(),
+            "Wallet check before approval — This wallet still uses the old format (an Ethereum address), so it couldn't pay — write down the words from Back up your words in the Budu app, delete ~/.budu/wallet.enc, then import those words again".into(),
         ),
         "precheck.agent.bad_sig" => pick(
             "승인 창 전 에이전트 검사 — 결제 요청의 에이전트 서명이 맞지 않습니다 — 누가 요청을 고쳤을 수 있어 처리하지 않았습니다. 아무것도 결제하지 않았습니다".into(),

@@ -17,8 +17,6 @@ import { AgentBoard } from "./connect/AgentBoard";
  *  🔴 클라이언트 카드 **안**에 두면 안 된다. 처음엔 "등록 안 된 Claude Code" 와
  *  "다른 AI 앱" 두 갈래에만 넣었는데, 정작 흔한 경우들이 다 빠졌다:
  *    - 이미 등록돼 있으면(cli_registered) 그 카드는 "등록돼 있어요" 한 줄로 끝난다.
- *    - Claude 데스크톱은 확장 런처가 **설치본**의 budu-mcp 를 찾아 exec 하므로
- *      똑같이 영향을 받는데 그 카드에는 아예 안 그렸다.
  *  버전이 갈린다는 건 특정 클라이언트가 아니라 **이 맥의 상태**다 → 화면 위에 한 번. */
 function StaleInstallNote({ installed, running }: { installed: string; running: string }) {
   return (

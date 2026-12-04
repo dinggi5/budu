@@ -249,7 +249,7 @@ impl Settings {
 }
 
 /// 지갑 파일이 이미 있는가 — settings.json 이 없거나 필드가 비었을 때 "진짜 신규 설치"와
-/// "기존 사용자"를 가른다. 암호화본(wallet.enc)과 옛 평문(wallet.json) 둘 다 본다.
+/// "기존 사용자"를 가른다. 암호화본(wallet.enc)만 본다 — 옛 평문(wallet.json)은 1.3.1 부터 지갑으로 치지 않는다.
 /// (언어 기본값도 같은 질문을 쓴다 — i18n::init)
 pub(crate) fn wallet_exists() -> bool {
     budu_dir()
