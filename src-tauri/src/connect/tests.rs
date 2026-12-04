@@ -1,14 +1,5 @@
 use super::*;
 
-// 확장 감지: manifest 의 name 이 정확히 "budu" 일 때만 우리 것으로 본다.
-#[test]
-fn manifest_detection() {
-    assert!(manifest_is_budu(r#"{"name":"budu","version":"0.1.2"}"#));
-    assert!(!manifest_is_budu(r#"{"name":"budu-fake"}"#));
-    assert!(!manifest_is_budu(r#"{"version":"1.0"}"#)); // name 없음
-    assert!(!manifest_is_budu("not json"));
-}
-
 // CLI 등록 감지: 사용자 범위 mcpServers 의 command 를 돌려준다(이름만 보지 않는다 —
 // 옛 경로를 가리키는 등록을 "등록됨"으로 속이지 않기 위해.).
 #[test]
@@ -149,17 +140,6 @@ fn bundle_version_smoke() {
     }
 }
 
-// 확장 꺼 둠 감지: isEnabled 가 **명시적으로 false** 일 때만. 모르면 꺼졌다고 단정하지 않는다.
-#[test]
-fn ext_disabled_detection() {
-    assert!(ext_settings_disabled(r#"{"isEnabled": false}"#));
-    assert!(!ext_settings_disabled(r#"{"isEnabled": true}"#)); // 실측 모양
-    assert!(!ext_settings_disabled(r#"{}"#));
-    assert!(!ext_settings_disabled(r#"{"isEnabled": "false"}"#));
-    assert!(!ext_settings_disabled(""));
-    assert!(!ext_settings_disabled("broken"));
-}
-
 // 자가 복구 대상: 우리 것이었고 그대로 두면 죽거나 옛 사본을 띄우는 등록만 고친다.
 #[test]
 fn heal_only_dead_temp_or_other_bundle() {
@@ -218,26 +198,6 @@ fn reregister_json_real() {
     assert_eq!(after["env"]["BUDU_X"], "1");
     assert_eq!(after["args"][0], "--x");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-// 실물 스모크: 이 맥에 budu 확장이 깔려 있으면 그 폴더를 찾고, 설정 파일 이름(<폴더명>.json)으로
-// 켬/끔을 읽을 수 있어야 한다. 안 깔린 맥에선 둘 다 「없음·안 꺼짐」.
-#[test]
-fn desktop_ext_smoke() {
-    match budu_ext_dir() {
-        Some(dir) => {
-            assert!(desktop_ext_installed());
-            let id = dir.file_name().unwrap().to_string_lossy().into_owned();
-            let settings = claude_support_dir()
-                .unwrap()
-                .join("Claude Extensions Settings")
-                .join(format!("{id}.json"));
-            if let Ok(json) = std::fs::read_to_string(settings) {
-                assert_eq!(desktop_ext_disabled(), ext_settings_disabled(&json));
-            }
-        }
-        None => assert!(!desktop_ext_disabled()),
-    }
 }
 
 #[test]
