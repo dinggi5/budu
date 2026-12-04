@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, ChevronDown, Gauge, Globe, Loader2, Network, Power, Settings as SettingsIcon, Zap } from "lucide-react";
+import { Check, ChevronDown, CreditCard, Loader2, Network, Power, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { CHAINS, chainFromId, type ChainConfig } from "@/lib/chain";
 import type { NetLimits, Settings } from "@/lib/types";
@@ -28,6 +28,8 @@ import {
 } from "@/screens/settings/parts";
 
 const RPC_CUSTOM = "__custom__";
+/** 큰 창 왼쪽 목록의 «보안 및 결제» — 그 안에 «결제»·«보안» 두 묶음. */
+const PAY_SEC_KO = "보안 및 결제";
 
 // Settings 의 boolean 필드만 — toggle() 이 실수로 문자열/숫자 필드를 뒤집지 못하게 좁힌다.
 type BoolSettingKey =
@@ -77,6 +79,7 @@ export function SettingsScreen({
   /** 처음 열 묶음 — "app" 이면 «앱»(언어). */
   initialGroup?: "app";
 }) {
+  const PAY_SEC = t(PAY_SEC_KO, "Security & payments");
   const [s, setS] = useState<Settings | null>(current);
   // 폼을 채운 원본 — 저장할 때 「이 창에서 바꾼 칸」만 골라내는 기준.
   // 창이 둘이면 다른 창이 그 사이 저장했을 수 있다. 예전처럼 폼 전체를 보내면, 손대지도 않은 자율 결제·한도·
@@ -312,7 +315,7 @@ export function SettingsScreen({
       setError(msg);
       // 큰 창은 한 묶음만 보인다 — 오류가 가리키는 칸이 숨은 묶음에 있으면 그 묶음으로 옮긴다.
       if (isWindow) {
-        const g = /RPC/.test(msg) ? 3 : /네트워크|network|체인|chain/i.test(msg) ? 2 : /자율 결제|autopay|자동 잠금|auto-lock/i.test(msg) ? 1 : /한도|limit/i.test(msg) ? 0 : -1;
+        const g = /RPC|자율 결제|autopay|자동 잠금|auto-lock|한도|limit/i.test(msg) ? 0 : /네트워크|network|체인|chain/i.test(msg) ? 1 : -1;
         if (g >= 0) setNavSel(g);
       }
       setBusy(false);
@@ -326,7 +329,7 @@ export function SettingsScreen({
   }
 
   // 큰 창 — 왼쪽 묶음 목록에서 고른 묶음 하나만 오른쪽에. 값은 폼 하나라 묶음을 옮겨도 그대로다.
-  const groups = [t("한도", "Limits"), t("자율 결제", "Autopay"), t("네트워크", "Network"), t("RPC 서버", "RPC server"), t("앱", "App"), t("회사 신원", "Company identity"), t("정보", "About")];
+  const groups = [PAY_SEC, t("네트워크", "Network"), t("앱", "App"), t("회사 신원", "Company identity"), t("정보", "About")];
   // «앱» = 언어를 바꿔 다시 읽은 뒤 그 묶음으로 돌아올 때(WalletScreen).
   const [navSel, setNavSel] = useState(() => (initialGroup === "app" ? Math.max(0, groups.indexOf(t("앱", "App"))) : 0));
   const body = (
@@ -343,10 +346,12 @@ export function SettingsScreen({
         ) : (
           // 저장 중(busy)엔 폼 전체를 잠가, 그 사이 입력이 조용히 버려지지 않게 한다.
           <fieldset disabled={busy} className="flex flex-col gap-3 win:gap-0 border-0 p-0 m-0 min-w-0">
-            {/* 한도 — 단일/하루 누적 한도(USDC) */}
+            {/* 보안 및 결제 — 결제: 한도·자율 결제·화이트리스트 / 보안: 잠금·알림 금액·RPC 서버.
+                앱 밖에서 바뀐 설정을 막는 «설정 보호» 는 안 보이는 장치라 여기 칸이 없다(바뀌었을 때만 팝업 — SealDialogs). */}
             <Section
-              icon={<Gauge size={13} className="text-[var(--color-ok)]" />}
-              title={t("한도", "Limits")}
+              icon={<CreditCard size={13} className="text-[var(--color-ok)]" />}
+              title={t("결제", "Payments")}
+              group={PAY_SEC}
               delay={0}
             >
               <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
@@ -365,15 +370,8 @@ export function SettingsScreen({
                   onDaily={(v) => limitField("daily_usdc", v)}
                 />
               </div>
-            </Section>
 
-            {/* 자율 결제 — 한도 이하 AI 결제를 비번 없이 자동 승인 */}
-            <Section
-              icon={<Zap size={13} className="text-[var(--color-ok)]" />}
-              title={t("자율 결제", "Autopay")}
-              delay={0.04}
-            >
-              <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
+              <p className="mt-6 text-md leading-relaxed text-[var(--color-ink-500)]">
                 {t(
                   "설정 금액 이하의 결제를 자동으로 승인합니다. (0으로 두면 상시 비밀번호)",
                   "Payments up to the amount you set are approved automatically. (0 means always ask for the password.)",
@@ -389,19 +387,9 @@ export function SettingsScreen({
                 />
               </div>
 
-              {/* 잠금·알림은 자율 결제에만 의미가 있다 — 금액이 0(꺼짐)이면 흐리게. 미리 맞춰 둘 수는 있다. */}
+              {/* 알림·화이트리스트는 자율 결제에만 의미가 있다 — 금액이 0(꺼짐)이면 흐리게. 미리 맞춰 둘 수는 있다. */}
               <div className={cn("transition-opacity duration-[var(--duration-base)]", autopayOff && "opacity-40")}>
                 <RowGroup>
-                  <LockRow value={s.auto_lock_mins} onChange={(v) => field("auto_lock_mins", v)} />
-                  <ToggleRow
-                    title={t("자리 비우면 자동 잠금", "Lock when you step away")}
-                    desc={t(
-                      "다른 앱으로 전환하거나 화면이 전환되면 세션을 즉시 잠가 보호합니다.",
-                      "Switching to another app or another screen locks the session at once.",
-                    )}
-                    checked={s.lock_on_blur}
-                    onToggle={() => toggle("lock_on_blur")}
-                  />
                   <ToggleRow
                     title={t("자율 결제 알림", "Autopay notifications")}
                     desc={t(
@@ -411,15 +399,6 @@ export function SettingsScreen({
                     checked={s.notify_auto}
                     onToggle={() => toggle("notify_auto")}
                   />
-                  {/* 알림이 꺼져 있으면 의미 없는 토글이라 행 자체를 접는다. */}
-                  {s.notify_auto && (
-                    <ToggleRow
-                      title={t("알림에 금액 숨기기", "Hide amounts in notifications")}
-                      desc={t("알림에 금액이 보이지 않게 합니다.", "Notifications don't show the amount.")}
-                      checked={s.notify_hide_amount}
-                      onToggle={() => toggle("notify_hide_amount")}
-                    />
-                  )}
                   <ToggleRow
                     title={t("화이트리스트 자율 결제", "Whitelist autopay")}
                     desc={t(
@@ -440,6 +419,83 @@ export function SettingsScreen({
                 onToggleAutoLearn={() => toggle("auto_learn_trusted")}
                 locked={s.chain_id !== savedChain}
               />
+            </Section>
+
+            <Section
+              icon={<ShieldCheck size={13} className="text-[var(--color-ok)]" />}
+              title={t("보안", "Security")}
+              group={PAY_SEC}
+              delay={0.04}
+            >
+              {/* 잠금은 자율 결제 세션에만 의미가 있다 — 자율이 꺼져 있으면 흐리게. */}
+              <div className={cn("transition-opacity duration-[var(--duration-base)]", autopayOff && "opacity-40")}>
+                <RowGroup first>
+                  <LockRow value={s.auto_lock_mins} onChange={(v) => field("auto_lock_mins", v)} />
+                  <ToggleRow
+                    title={t("자리 비우면 자동 잠금", "Lock when you step away")}
+                    desc={t(
+                      "다른 앱으로 전환하거나 화면이 전환되면 세션을 즉시 잠가 보호합니다.",
+                      "Switching to another app or another screen locks the session at once.",
+                    )}
+                    checked={s.lock_on_blur}
+                    onToggle={() => toggle("lock_on_blur")}
+                  />
+                  {/* 알림이 꺼져 있으면 의미 없는 토글이라 행 자체를 접는다. */}
+                  {s.notify_auto && (
+                    <ToggleRow
+                      title={t("알림에 금액 숨기기", "Hide amounts in notifications")}
+                      desc={t("알림에 금액이 보이지 않게 합니다.", "Notifications don't show the amount.")}
+                      checked={s.notify_hide_amount}
+                      onToggle={() => toggle("notify_hide_amount")}
+                    />
+                  )}
+                </RowGroup>
+              </div>
+
+              {/* RPC 서버 — 프라이버시: 공개 RPC는 내 IP↔지갑을 볼 수 있음 */}
+              <p className="mt-6 text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{t("RPC 서버", "RPC server")}</p>
+              <div className="mt-1.5">
+                <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
+                  {t(
+                    "메인넷이나 프라이버시가 중요하면 본인 엔드포인트(Helius·QuickNode 등)를 넣으십시오.",
+                    "On mainnet, or if privacy matters, use your own endpoint (Helius, QuickNode and so on).",
+                  )}
+                </p>
+                <div className="relative mt-4">
+                  <select
+                    value={rpcCustom ? RPC_CUSTOM : presetUrl(s.rpc_url, chain)}
+                    aria-label={t("RPC 엔드포인트", "RPC endpoint")}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === RPC_CUSTOM) {
+                        setRpcCustom(true);
+                      } else {
+                        setRpcCustom(false);
+                        field("rpc_url", v);
+                      }
+                    }}
+                    className={cn(inputBase, "appearance-none pr-10 text-md cursor-pointer")}
+                  >
+                    {presets.map((p) => (
+                      <option key={p.label} value={p.url}>
+                        {p.label}
+                      </option>
+                    ))}
+                    <option value={RPC_CUSTOM}>{t("직접 입력…", "Enter your own…")}</option>
+                  </select>
+                  <ChevronDown size={15} aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]" />
+                </div>
+                {rpcCustom && (
+                  <input
+                    value={s.rpc_url}
+                    onChange={(e) => field("rpc_url", e.target.value)}
+                    placeholder="https://…"
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    className={cn(inputBase, "mt-2 text-sm")}
+                  />
+                )}
+              </div>
             </Section>
 
             {/* 네트워크 — 데브넷 ↔ 메인넷 런타임 전환.
@@ -476,54 +532,6 @@ export function SettingsScreen({
                 <p className="mt-2.5 text-sm text-[var(--color-danger)]">
                   {t("메인넷은 실제 자금이 오갑니다.", "Mainnet moves real funds.")}
                 </p>
-              )}
-            </Section>
-
-            {/* RPC 서버 — 프라이버시: 공개 RPC는 내 IP↔지갑을 볼 수 있음 */}
-            <Section
-              icon={<Globe size={13} className="text-[var(--color-ok)]" />}
-              title={t("RPC 서버", "RPC server")}
-              delay={0.12}
-            >
-              <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
-                {t(
-                  "메인넷이나 프라이버시가 중요하면 본인 엔드포인트(Helius·QuickNode 등)를 넣으십시오.",
-                  "On mainnet, or if privacy matters, use your own endpoint (Helius, QuickNode and so on).",
-                )}
-              </p>
-              <div className="relative mt-4">
-                <select
-                  value={rpcCustom ? RPC_CUSTOM : presetUrl(s.rpc_url, chain)}
-                  aria-label={t("RPC 엔드포인트", "RPC endpoint")}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v === RPC_CUSTOM) {
-                      setRpcCustom(true);
-                    } else {
-                      setRpcCustom(false);
-                      field("rpc_url", v);
-                    }
-                  }}
-                  className={cn(inputBase, "appearance-none pr-10 text-md cursor-pointer")}
-                >
-                  {presets.map((p) => (
-                    <option key={p.label} value={p.url}>
-                      {p.label}
-                    </option>
-                  ))}
-                  <option value={RPC_CUSTOM}>{t("직접 입력…", "Enter your own…")}</option>
-                </select>
-                <ChevronDown size={15} aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]" />
-              </div>
-              {rpcCustom && (
-                <input
-                  value={s.rpc_url}
-                  onChange={(e) => field("rpc_url", e.target.value)}
-                  placeholder="https://…"
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  className={cn(inputBase, "mt-2 text-sm")}
-                />
               )}
             </Section>
 
