@@ -21,7 +21,7 @@ export type WalletStatus = {
 
 /** 잔액 (솔라나). `sol` = 네이티브(수수료) 토큰 — x402 결제엔 필요 없다(수수료는 페이실리테이터).
  *  `usdc` = 결제에 쓰는 돈. 내 USDC 토큰 계정이 아직 없으면 "0.000000". */
-export type Balances = { sol: string; usdc: string };
+export type Balances = { sol: string; usdc: string; network?: string; address?: string };
 
 /** 네트워크 하나의 한도 셋. */
 export type NetLimits = { single_usdc: string; daily_usdc: string; auto_approve_usdc: string };

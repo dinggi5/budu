@@ -202,6 +202,18 @@ await t("link-parse", () => {
   assert.equal(V.parseLink(r.payment_sig).tx, r.payment_sig);
   assert.equal(V.parseLink("garbage").tx, "");
   assert.equal(V.parseLink(`#tx=${r.payment_sig}&p=!!!`).broken, true);
+  // 지갑 이름: 없으면 빈 글자, 숨은 글자는 빠지고 24자까지.
+  assert.equal(l.bundle.w, "");
+  const w = V.parseLink(`#tx=${r.payment_sig}&p=${V.b64urlEncode(JSON.stringify({ ...full, w: " 부두\u202e운영 " }))}`);
+  assert.equal(w.bundle.w, "부두운영");
+  assert.equal(V.cleanLabel("가".repeat(40)).length, 24);
+  assert.equal(V.cleanLabel(42), "");
+});
+
+await t("wallet-label-in-headline", async () => {
+  const j = await run({ bundle: { ...full, o: "", w: "부두\u200b" } });
+  assert.equal(j.headline.state, "ok");
+  assert.deepEqual(j.headline.signer, { wallet: m.from, label: "부두" });
 });
 
 console.log(`verify ok (${n})`);

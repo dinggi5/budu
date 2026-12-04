@@ -9,6 +9,8 @@ pub mod chain;
 pub mod fetch;
 pub mod flow;
 pub mod i18n;
+/// 한도·자율 결제·긴급 잠금을 AI 에게 읽기 전용으로(정본은 앱).
+pub mod limits;
 pub mod payment;
 /// `initialize` 앞 비표준 요청 처리(이슈 #10).
 pub mod preinit;

@@ -13,10 +13,14 @@ use crate::solana::{self, BalanceError, BalanceQuery};
 /// 잔액 — 보기 좋게 다듬기 전의 십진수 문자열.
 /// `sol` = 네이티브(수수료) 토큰. x402 결제엔 필요 없다 — 보여 주기만.
 /// `usdc` = 결제에 쓰는 돈. 내 USDC ATA 가 아직 없으면 **0**.
+/// MCP(`budu-mcp` wallet.rs `Balances`)와 같은 모양 — `network`(devnet | mainnet-beta)·`address`(읽은 주소)까지
+/// 양쪽에 있고, 계정 이름(`active`)은 MCP 만 싣는다(앱은 화면이 이미 계정을 안다).
 #[derive(Serialize)]
 pub(crate) struct Balances {
     sol: String,
     usdc: String,
+    network: &'static str,
+    address: String,
 }
 
 /// 실패 갈래 → 사람 말 (순수 — 테스트가 직접 부른다). URL 은 가린다(지정 RPC 의 API 키).
@@ -83,6 +87,8 @@ pub(crate) async fn get_balances(addr_hex: String) -> Result<Balances, String> {
     Ok(Balances {
         sol: solana::format_units(raw.lamports, 9),
         usdc: solana::format_units(raw.usdc_units, chain.usdc_decimals),
+        network: solana::cluster_name_of(chain.genesis_hash).unwrap_or("unknown"),
+        address: addr_hex.trim().to_string(),
     })
 }
 

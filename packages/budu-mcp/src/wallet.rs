@@ -88,20 +88,83 @@ pub use crate::policy::redact_urls;
 /// GUI 와 같은 타입(shared/policy.rs) — wallet.enc 의 항목이자 MCP 상태의 항목.
 pub use crate::policy::Account;
 
+/// 사용자에게 보이는 계정 이름 — 앱 `accountName`(src/lib/format.ts)과 같은 규칙: 라벨, 없으면 「계정 N」
+/// (N = 파생 인덱스 + 1). AI 가 파생 인덱스(0부터)를 그대로 말하면 화면의 「계정 1」을 «0번 계정» 이라 부른다.
+pub fn account_name(a: &Account) -> String {
+    if a.label.is_empty() {
+        tf!("계정 {}", "Account {}", a.index + 1)
+    } else {
+        a.label.clone()
+    }
+}
+
+/// 계정 하나 + 화면 이름. `Account` 의 칸을 그대로 두고(옛 클라이언트 호환) `name` 만 덧붙인다.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct AccountView {
+    pub index: u32,
+    pub address: String,
+    pub label: String,
+    /// 사용자에게 부를 이름 — 앱 화면과 같다.
+    pub name: String,
+}
+
+impl From<&Account> for AccountView {
+    fn from(a: &Account) -> Self {
+        AccountView {
+            index: a.index,
+            address: a.address.clone(),
+            label: a.label.clone(),
+            name: account_name(a),
+        }
+    }
+}
+
+/// 활성 계정 한 덩어리 — 상태·잔액 응답이 같은 모양으로 싣는다.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ActiveAccount {
+    pub index: u32,
+    pub name: String,
+    pub address: String,
+}
+
+impl From<&Account> for ActiveAccount {
+    fn from(a: &Account) -> Self {
+        ActiveAccount {
+            index: a.index,
+            name: account_name(a),
+            address: a.address.clone(),
+        }
+    }
+}
+
+/// 활성 클러스터 이름 — `"devnet"` | `"mainnet-beta"`. mainnet-beta 면 진짜 돈이다.
+pub fn network_name() -> &'static str {
+    solana::cluster_name_of(active_chain().genesis_hash).unwrap_or("unknown")
+}
+
 /// 지갑 상태 + 주소. 프론트/에이전트가 어떤 상태인지 알 수 있게.
 /// - "encrypted": 정상 (wallet.enc 존재)
 /// - "legacy":    평문 wallet.json 만 존재 (앱에서 비번 설정 필요)
 /// - "none":      지갑 없음
+///
+/// 칸은 **추가만** 한다 — 옛 클라이언트가 읽는 `address`·`account`·`accounts[].index/label` 은 그대로 둔다.
 #[derive(Serialize)]
 pub struct WalletStatus {
     pub state: String,
+    /// 활성 클러스터 — `"devnet"`(시험용 돈) | `"mainnet-beta"`(진짜 돈).
+    pub network: &'static str,
     /// **활성 계정**의 주소. 잔액·내역·결제 요청이 이 계정 기준이다.
     pub address: Option<String>,
+    /// 시드 문구(복구 단어)를 사용자가 백업했다고 확인했나.
     pub backed_up: bool,
-    /// 활성 계정의 파생 인덱스.
+    /// 활성 계정의 파생 인덱스(0부터). 사용자에게 말할 땐 `active.name` 을 쓴다.
     pub account: u32,
+    /// 활성 계정 — 인덱스·화면 이름·주소. 지갑이 없으면 null.
+    pub active: Option<ActiveAccount>,
     /// 모든 계정(인덱스 순). encrypted 가 아니면 비어 있다. 계정 전환은 앱에서만 한다.
-    pub accounts: Vec<Account>,
+    pub accounts: Vec<AccountView>,
+    /// 한도·자율 결제·긴급 잠금(읽기 전용 — 막는 건 앱이다).
+    pub limits: crate::limits::LimitsView,
 }
 
 /// wallet.enc 에서 공개 정보(주소·백업여부·계정 목록)만 읽는다. 니모닉(ciphertext)은 무시.
@@ -158,16 +221,21 @@ struct LegacyMeta {
 
 /// 지갑 파일 상태를 알려준다 (비번 불필요).
 pub fn wallet_status() -> Result<WalletStatus, String> {
+    let status = |state: &str, active: Option<ActiveAccount>, backed_up: bool, accounts: Vec<AccountView>| WalletStatus {
+        state: state.into(),
+        network: network_name(),
+        address: active.as_ref().map(|a| a.address.clone()),
+        backed_up,
+        account: active.as_ref().map_or(0, |a| a.index),
+        active,
+        accounts,
+        limits: crate::limits::read_limits(),
+    };
     if enc_path()?.exists() {
         let m = read_enc_meta()?;
         let active = m.active_account();
-        return Ok(WalletStatus {
-            state: "encrypted".into(),
-            address: Some(active.address),
-            backed_up: m.backed_up,
-            account: active.index,
-            accounts: m.accounts(),
-        });
+        let accounts = m.accounts().iter().map(AccountView::from).collect();
+        return Ok(status("encrypted", Some((&active).into()), m.backed_up, accounts));
     }
     if legacy_path()?.exists() {
         let data = fs::read_to_string(legacy_path()?).map_err(|e| {
@@ -182,29 +250,31 @@ pub fn wallet_status() -> Result<WalletStatus, String> {
                 "Couldn't parse the wallet file: {e}"
             )
         })?;
-        return Ok(WalletStatus {
-            state: "legacy".into(),
-            address: Some(m.address),
-            backed_up: false,
-            account: 0,
-            accounts: Vec::new(),
-        });
+        let only = Account {
+            index: 0,
+            address: m.address,
+            label: String::new(),
+        };
+        return Ok(status("legacy", Some((&only).into()), false, Vec::new()));
     }
-    Ok(WalletStatus {
-        state: "none".into(),
-        address: None,
-        backed_up: false,
-        account: 0,
-        accounts: Vec::new(),
-    })
+    Ok(status("none", None, false, Vec::new()))
 }
 
 /// 잔액 — 십진수 문자열. `sol` = 네이티브(수수료) 토큰 — x402 결제엔 필요 없다(수수료는 페이실리테이터가 낸다).
-/// `usdc` = 결제에 쓰는 돈. 내 USDC ATA 가 아직 없으면 0. 앱(src-tauri balance.rs)과 같은 모양.
+/// `usdc` = 결제에 쓰는 돈. 내 USDC ATA 가 아직 없으면 0. 앱(src-tauri balance.rs)과 같은 모양 —
+/// `sol`·`usdc`·`network`·`address` 는 양쪽에 다 있고, `active` 는 MCP 만(앱은 화면이 계정을 안다).
+/// 잔액이 **어느 계정·어느 네트워크** 것인지 같이 싣는다 — 상태 조회와 잔액 조회 사이에 사용자가 계정이나
+/// 네트워크를 바꾸면 따로 물은 값끼리 엇갈린다.
 #[derive(Serialize)]
 pub struct Balances {
     pub sol: String,
     pub usdc: String,
+    pub network: &'static str,
+    /// 잔액을 읽은 주소.
+    pub address: String,
+    /// 그 주소의 계정(MCP 만 채운다).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active: Option<ActiveAccount>,
 }
 
 /// 실패 갈래 → 사람 말 (순수 — 테스트가 직접 부른다). URL 은 가린다. 앱 balance.rs 의 같은 함수와 같은 문구.
@@ -269,7 +339,20 @@ pub async fn get_balances(address: &str) -> Result<Balances, String> {
     Ok(Balances {
         sol: solana::format_units(raw.lamports, 9),
         usdc: solana::format_units(raw.usdc_units, chain.usdc_decimals),
+        network: solana::cluster_name_of(chain.genesis_hash).unwrap_or("unknown"),
+        address: address.trim().to_string(),
+        active: None,
     })
+}
+
+/// 활성 계정의 잔액 — 주소와 계정 이름을 **한 번 읽은 상태**에서 같이 꺼내 잔액에 붙인다(엇갈릴 틈 없음).
+pub async fn active_balances() -> Result<Balances, String> {
+    let active = wallet_status()?
+        .active
+        .ok_or_else(|| ts!("아직 지갑이 없습니다", "There is no wallet yet").to_string())?;
+    let mut b = get_balances(&active.address).await?;
+    b.active = Some(active);
+    Ok(b)
 }
 
 /// 거래 내역 1건 — src-tauri 가 기록한 history 파일을 **같은 타입**으로 읽는다(`policy::HistoryEntry`).
@@ -401,6 +484,89 @@ mod tests {
         let json = r#"{"mnemonic":"word1 word2 ...","address":"0xdef"}"#;
         let m: LegacyMeta = serde_json::from_str(json).unwrap();
         assert_eq!(m.address, "0xdef");
+    }
+
+    /// 계정 이름은 앱 화면과 같은 규칙 — 라벨, 없으면 「계정 인덱스+1」. 영어/한국어는 i18n 이 고른다.
+    #[test]
+    fn account_name_matches_the_app() {
+        let a = |index, label: &str| Account {
+            index,
+            address: "A".into(),
+            label: label.into(),
+        };
+        assert_eq!(account_name(&a(3, "부두")), "부두");
+        let n = account_name(&a(0, ""));
+        assert!(n == "계정 1" || n == "Account 1", "{n}");
+        let v = AccountView::from(&a(1, ""));
+        assert!(v.name.ends_with(" 2") && v.label.is_empty(), "{v:?}");
+        let act = ActiveAccount::from(&a(1, "AI"));
+        assert_eq!((act.index, act.name.as_str(), act.address.as_str()), (1, "AI", "A"));
+    }
+
+    /// 응답 모양 회귀 — 옛 칸(state·address·backed_up·account·accounts[].index/label)은 남고,
+    /// 새 칸(network·active·accounts[].name·limits)이 붙는다. 잔액은 network·address 를 싣는다.
+    #[test]
+    fn response_shapes_keep_old_fields_and_add_new_ones() {
+        let acc = Account {
+            index: 1,
+            address: "Addr1".into(),
+            label: String::new(),
+        };
+        let s = WalletStatus {
+            state: "encrypted".into(),
+            network: "devnet",
+            address: Some("Addr1".into()),
+            backed_up: true,
+            account: 1,
+            active: Some((&acc).into()),
+            accounts: vec![(&acc).into()],
+            limits: crate::limits::LimitsView {
+                per_payment_usdc: "5".into(),
+                daily_usdc: "20".into(),
+                spent_today_usdc: "0".into(),
+                left_today_usdc: "20".into(),
+                autopay: false,
+                autopay_max_usdc: "0".into(),
+                autopay_whitelist_only: true,
+                emergency_lock: false,
+            },
+        };
+        let j = serde_json::to_value(&s).unwrap();
+        for k in ["state", "network", "address", "backed_up", "account", "active", "accounts", "limits"] {
+            assert!(j.get(k).is_some(), "{k}: {j}");
+        }
+        assert_eq!(j["active"]["index"], 1);
+        assert_eq!(j["active"]["address"], "Addr1");
+        assert!(j["active"]["name"].as_str().unwrap().ends_with('2'));
+        for k in ["index", "address", "label", "name"] {
+            assert!(j["accounts"][0].get(k).is_some(), "accounts[].{k}");
+        }
+        for k in [
+            "per_payment_usdc",
+            "daily_usdc",
+            "spent_today_usdc",
+            "left_today_usdc",
+            "autopay",
+            "autopay_max_usdc",
+            "autopay_whitelist_only",
+            "emergency_lock",
+        ] {
+            assert!(j["limits"].get(k).is_some(), "limits.{k}");
+        }
+
+        let b = Balances {
+            sol: "0".into(),
+            usdc: "1.5".into(),
+            network: "mainnet-beta",
+            address: "Addr1".into(),
+            active: Some((&acc).into()),
+        };
+        let j = serde_json::to_value(&b).unwrap();
+        for k in ["sol", "usdc", "network", "address", "active"] {
+            assert!(j.get(k).is_some(), "{k}: {j}");
+        }
+        let bare = Balances { active: None, ..b };
+        assert!(serde_json::to_value(&bare).unwrap().get("active").is_none());
     }
 
     // HistoryEntry 형식·redact_urls 테스트는 policy::tests 가 본다(정본이 그쪽으로 갔다).
