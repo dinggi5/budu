@@ -217,8 +217,8 @@ function formatReasonCode(body: string): string | null {
       return t("긴급 잠금 (x402 서명)", "Emergency lock (x402 signature)");
     case "precheck.legacy":
       return t(
-        "승인 창 전 지갑 검사 — 이 지갑은 옛 형식(이더리움 주소)이라 아직 결제할 수 없어요 — 사용자가 부두 앱을 열어 비밀번호를 넣으면 고쳐져요",
-        "Wallet check before approval — This wallet still uses the old format (an Ethereum address), so it can't pay yet — the user needs to open the Budu app and enter their password to fix it",
+        "승인 창 전 지갑 검사 — 이 지갑은 옛 형식(이더리움 주소)이라 결제할 수 없었어요 — 부두 앱의 시드 백업에서 단어를 적어 두고 ~/.budu/wallet.enc 를 지운 뒤 그 단어로 다시 가져오면 돼요",
+        "Wallet check before approval — This wallet still uses the old format (an Ethereum address), so it couldn't pay — write down the words from Back up your words in the Budu app, delete ~/.budu/wallet.enc, then import those words again",
       );
     case "precheck.agent.bad_sig":
       return t(
