@@ -128,7 +128,7 @@ struct X402Args {
     #[serde(default)]
     #[schemars(transform = plain_optional)]
     job: Option<String>,
-    /// Skip the wallet's response cache and buy a fresh copy. By default, a plain GET the wallet already
+    /// Skip the wallet's response cache and buy a fresh copy. By default, a plain GET this AI already
     /// paid for is answered from its cache for as long as the seller allows (its Cache-Control max-age),
     /// at no cost — the result then says `status: "cached"` with the amount `saved`.
     #[serde(default)]
@@ -254,9 +254,9 @@ impl WalletServer {
         for Downloads access), the result comes back first and `saving_file` names where the file will appear. \
         Never send a password as an argument. Arguments: url (required), method, headers, body (JSON object), memo \
         (what the payment is for — the user reads it to decide), job (one label for the whole task, the same on every \
-        payment of that task — the user can grant a budget for it), fresh (skip the cache). A plain GET already paid \
-        for is answered from the wallet's cache, free, while the seller's Cache-Control max-age allows — even when \
-        another project or AI bought it — then `status` is \"cached\", `saved` is the amount not spent again and \
+        payment of that task — the user can grant a budget for it), fresh (skip the cache). A plain GET this AI already \
+        paid for is answered from the wallet's cache, free, while the seller's Cache-Control max-age allows — even when \
+        another of its projects bought it, never when another AI did — then `status` is \"cached\", `saved` is the amount not spent again and \
         there is no http_status. More than 10 payments to one seller within a minute are refused before any approval \
         window. Returns: \
         payment, paid, status, http_status, body, and amount/pay_to/settlement when paid; \

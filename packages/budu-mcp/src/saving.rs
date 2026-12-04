@@ -3,8 +3,9 @@
 //   - 응답 캐시: 결제하고 끝까지 받은 글자 응답을 판매자가 `Cache-Control: max-age` 로 허락한 동안만 보관한다.
 //     그 사이 같은 URL(인자 없는 GET)을 다시 부르면 판매자에게 묻지도 않고 0원으로 돌려준다. 허락이 없으면
 //     (헤더 없음·no-store·no-cache) 보관하지 않는다 — 신선도는 데이터를 아는 판매자가 정한다.
-//     열쇠는 체인 · 지갑 계정 · URL. 같은 계정 안에서는 **다른 프로젝트·다른 AI 가 산 것도** 돌려준다(이미 이 지갑이 산
-//     데이터다). 그래서 프로젝트 영수증엔 처음 산 프로젝트의 결제만 남는다. 리다이렉트로 다른 주소가 판 내용은 보관하지 않는다.
+//     열쇠는 체인 · 지갑 계정 · AI · URL. 같은 AI 안에서는 **다른 프로젝트가 산 것도** 돌려주지만(그래서 프로젝트 영수증엔
+//     처음 산 프로젝트의 결제만 남는다), **다른 AI 가 산 것은 돌려주지 않는다** — 내역(`get_history`)처럼 AI 끼리는 서로의 구매를
+//     모른다. 같은 데이터라도 AI 마다 한 번씩 산다. 리다이렉트로 다른 주소가 판 내용은 보관하지 않는다.
 //     만료된 파일은 다음 보관 때 같이 지운다.
 //   - 절약 기록: 캐시가 답할 때마다 `savings[-체인].jsonl` 에 한 줄. GUI 가 «오늘 중복 n건 · x 절약» 으로 센다.
 //   - 판매자별 빈도 한도: 같은 판매자에게 1분에 `SELLER_PER_MIN` 건을 넘게 결제하려 하면 승인 창 전에 멈춘다
@@ -75,6 +76,10 @@ pub struct CachedResponse {
     pub chain_id: u64,
     /// 산 지갑 계정의 주소 — 다른 계정이 산 것은 돌려주지 않는다.
     pub account: String,
+    /// 산 AI(사이드카의 `BUDU_AGENT`, 키 없는 연결은 빈 값) — 다른 AI 가 산 것은 돌려주지 않는다.
+    /// 내역과 같은 원칙: AI 끼리는 서로의 구매를 모른다(같은 데이터라도 AI 마다 한 번씩 산다).
+    #[serde(default)]
+    pub agent: String,
     pub url: String,
     pub stored_at: u64,
     pub expires_at: u64,
@@ -99,24 +104,27 @@ impl CachedResponse {
     }
 }
 
-/// 캐시 열쇠 — 정규화한 URL(`reqwest::Url` 의 문자열)과 활성 계정 주소.
+/// 캐시 열쇠 — 정규화한 URL(`reqwest::Url` 의 문자열)·활성 계정 주소·이 AI 의 이름.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CacheKey {
     pub url: String,
     pub account: String,
+    pub agent: String,
 }
 
 fn cache_dir() -> Result<PathBuf, String> {
     Ok(crate::wallet::budu_dir()?.join("cache"))
 }
 
-/// 캐시 파일 이름 = sha256(체인 ‖ 계정 ‖ URL) — URL 을 파일 이름에 그대로 두지 않는다.
+/// 캐시 파일 이름 = sha256(체인 ‖ 계정 ‖ AI ‖ URL) — URL 을 파일 이름에 그대로 두지 않는다.
 fn cache_name(chain_id: u64, key: &CacheKey) -> String {
     use sha2::Digest as _;
     let mut h = sha2::Sha256::new();
     h.update(chain_id.to_le_bytes());
     h.update((key.account.len() as u64).to_le_bytes());
     h.update(key.account.as_bytes());
+    h.update((key.agent.len() as u64).to_le_bytes());
+    h.update(key.agent.as_bytes());
     h.update(key.url.as_bytes());
     let d = h.finalize();
     let hex: String = d.iter().map(|b| format!("{b:02x}")).collect();
@@ -137,8 +145,8 @@ pub fn storable(ok: bool, body: &FetchedBody) -> bool {
 pub fn lookup_in(dir: &Path, chain_id: u64, key: &CacheKey, now: u64) -> Option<CachedResponse> {
     let path = dir.join(cache_name(chain_id, key));
     let c: CachedResponse = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
-    // 이름이 겹친 다른 URL·체인·계정이면 쓰지 않는다. 만료된 건 지운다.
-    if c.v != 2 || c.chain_id != chain_id || c.url != key.url || c.account != key.account {
+    // 이름이 겹친 다른 URL·체인·계정·AI 면 쓰지 않는다. 만료된 건 지운다. v2(AI 칸 없음 — AI 끼리 공유하던 판)는 안 쓴다.
+    if c.v != 3 || c.chain_id != chain_id || c.url != key.url || c.account != key.account || c.agent != key.agent {
         return None;
     }
     if now >= c.expires_at {
@@ -154,6 +162,7 @@ pub fn store_in(dir: &Path, c: &CachedResponse) -> Result<(), String> {
     let key = CacheKey {
         url: c.url.clone(),
         account: c.account.clone(),
+        agent: c.agent.clone(),
     };
     crate::payment::write_atomic_pub(&dir.join(cache_name(c.chain_id, &key)), &bytes)
 }
@@ -184,9 +193,10 @@ pub fn lookup(chain_id: u64, key: &CacheKey) -> Option<CachedResponse> {
 pub fn store(chain_id: u64, key: &CacheKey, ttl: u64, body: &FetchedBody, amount: &str, pay_to: &str) {
     let now = crate::payment::now_secs();
     let c = CachedResponse {
-        v: 2,
+        v: 3,
         chain_id,
         account: key.account.clone(),
+        agent: key.agent.clone(),
         url: key.url.clone(),
         stored_at: now,
         expires_at: now + ttl.min(MAX_TTL_SECS),
@@ -353,14 +363,16 @@ mod tests {
         CacheKey {
             url: url.into(),
             account: account.into(),
+            agent: "claude-code".into(),
         }
     }
 
     fn sample(url: &str, expires_at: u64) -> CachedResponse {
         CachedResponse {
-            v: 2,
+            v: 3,
             chain_id: 103,
             account: "ACC".into(),
+            agent: "claude-code".into(),
             url: url.into(),
             stored_at: 100,
             expires_at,
@@ -383,6 +395,10 @@ mod tests {
         assert_eq!(lookup_in(&d, 101, &k, 150), None, "다른 체인");
         assert_eq!(lookup_in(&d, 103, &key("http://localhost:4021/tide", "ACC"), 150), None, "다른 URL");
         assert_eq!(lookup_in(&d, 103, &key("http://localhost:4021/wave", "OTHER"), 150), None, "다른 계정");
+        let codex = CacheKey { agent: "codex".into(), ..key("http://localhost:4021/wave", "ACC") };
+        assert_eq!(lookup_in(&d, 103, &codex, 150), None, "다른 AI 가 산 것");
+        let keyless = CacheKey { agent: String::new(), ..key("http://localhost:4021/wave", "ACC") };
+        assert_eq!(lookup_in(&d, 103, &keyless, 150), None, "키 없는 연결도 남");
         assert_eq!(lookup_in(&d, 103, &k, 200), None, "만료");
         assert!(!d.join(cache_name(103, &k)).exists(), "만료된 건 지운다");
         // 다른 URL 의 만료 파일은 정리 때 지운다.
