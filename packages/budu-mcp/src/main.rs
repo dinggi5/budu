@@ -211,7 +211,10 @@ impl WalletServer {
 
     #[tool(
         title = "History",
-        description = "Returns the active account's recent transaction attempts, newest first. status is one of sent, blocked, failed, \
+        description = "Returns the recent payments this AI made (requests signed with its agent key), newest first — payments by \
+        other AIs, by connections without a key, and from before keys existed are not shown. A connection not registered \
+        under an AI name gets an error instead of a list — check the Budu app then. \
+        status is one of sent, blocked, failed, \
         signed (x402 signed, awaiting settlement), settled (settled; checked=true means the wallet found its own signature in that \
         transaction on-chain, otherwise settle_tx is only the seller's word), settle_failed, expired (the blockhash expired with \
         the signature never on-chain — nothing was paid; the daily limit is given back if it is still the same UTC day), reverted (the transaction failed on-chain — \
@@ -227,7 +230,11 @@ impl WalletServer {
         Parameters(args): Parameters<HistoryArgs>,
     ) -> Result<CallToolResult, McpError> {
         // 조달 영수증 원문은 줄마다 1~2KB 라 AI 토큰만 먹는다 — 빼고 준다(영수증은 앱의 내역·CSV 에 있다).
-        let mut list = wallet::read_history(args.limit.unwrap_or(20));
+        // 이름 없는 연결 — 프로토콜 오류가 아니라 도구 결과의 오류로 준다(AI 가 «앱에서 확인» 을 읽게).
+        let mut list = match wallet::read_own_history(args.limit.unwrap_or(20)) {
+            Ok(l) => l,
+            Err(e) => return Ok(CallToolResult::error(vec![Content::text(e)])),
+        };
         for e in &mut list {
             e.receipt = None;
         }
