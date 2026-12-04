@@ -1,8 +1,5 @@
-// AI 연결 — Claude 데스크톱/Claude Code 연결을 앱 밖(릴리스 페이지·터미널)이
-// 아니라 앱 안에서 끝낸다.
-//
-//   Claude 데스크톱: 앱 Resources 에 동봉한 확장(budu.mcpb)을 열면 설치 다이얼로그가 뜬다.
-//   Claude Code:     claude CLI 를 찾아 `mcp add --scope user` 등록을 대행한다.
+// AI 연결 — Claude Code·Codex·Antigravity 연결을 앱 밖(릴리스 페이지·터미널)이
+// 아니라 앱 안에서 끝낸다. 각 CLI·설정 파일을 찾아 사용자 범위 MCP 등록을 대행한다.
 //
 // 여기의 "감지"는 전부 이 맥의 파일 상태를 읽는 것뿐이다(네트워크 0). 파일이 있다고
 // 연결이 살아 있다는 뜻은 아니므로, 연결 여부의 최종 진실은 ipc::get_agent_status
@@ -13,22 +10,9 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// Claude 데스크톱 번들 ID — /Applications/Claude.app 에서 실측한 공개 값.
-/// `open -b` 로 이 앱을 콕 집어 열어야, .mcpb 기본 핸들러가 다른 앱으로 바뀐
-/// 환경에서도 설치 다이얼로그가 Claude 에 뜬다.
-const CLAUDE_DESKTOP_BUNDLE_ID: &str = "com.anthropic.claudefordesktop";
-
 /// AI 연결 화면이 그리는 상태 한 벌. 전부 로컬 파일 감지 결과다.
 #[derive(Serialize)]
 pub(crate) struct ConnectStatus {
-    /// Claude 데스크톱 앱이 설치돼 있는지 (/Applications · ~/Applications).
-    pub(crate) desktop_installed: bool,
-    /// Claude 데스크톱에 Budu 확장이 설치돼 있는지 — 확장 폴더의 manifest 를 읽는
-    /// 최선 노력 감지. 폴더 구조가 바뀌면 false 로 남을 수 있다(연결 배지가 보완).
-    pub(crate) desktop_ext_installed: bool,
-    /// 확장은 깔려 있는데 Claude 데스크톱 설정에서 **꺼 둔** 상태. 이때는 「준비됨」이 아니다 —
-    /// Claude 를 켜도 우리를 안 띄운다. 설정 파일을 못 읽으면 false(꺼졌다고 단정하지 않는다).
-    pub(crate) desktop_ext_disabled: bool,
     /// 찾아낸 claude CLI 절대경로. 없으면 None → 프론트가 수동 명령 복사로 안내.
     pub(crate) cli_path: Option<String>,
     /// ~/.claude.json 사용자 범위(mcpServers)에 budu 가 등록돼 있고, 그 command 가
@@ -192,74 +176,6 @@ fn classify_installed_mismatch(
     (installed != running_version).then_some(installed)
 }
 
-/// Claude 데스크톱 설치 여부. 표준 폴더 둘을 먼저 보고(비용 0), 없을 때만 Spotlight 로
-/// 번들 ID 를 찾는다(다른 폴더·볼륨에 설치해도 `open -b` 는 여는데
-/// 감지만 "미설치"라 하면 연결 버튼이 사라진다). mcpb 런처와 같은 패턴: /usr/bin 절대경로.
-fn desktop_installed() -> bool {
-    if PathBuf::from("/Applications/Claude.app").is_dir()
-        || dirs::home_dir().is_some_and(|h| h.join("Applications/Claude.app").is_dir())
-    {
-        return true;
-    }
-    Command::new("/usr/bin/mdfind")
-        .arg(format!(
-            "kMDItemCFBundleIdentifier == '{CLAUDE_DESKTOP_BUNDLE_ID}'"
-        ))
-        .output()
-        .is_ok_and(|o| o.status.success() && !o.stdout.trim_ascii().is_empty())
-}
-
-/// 확장 manifest JSON 이 우리 확장(budu)인가 — 감지 로직의 순수 심장부(테스트 대상).
-fn manifest_is_budu(json: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(json)
-        .ok()
-        .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(|n| n == "budu"))
-        .unwrap_or(false)
-}
-
-fn claude_support_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|h| h.join("Library/Application Support/Claude"))
-}
-
-/// Claude 데스크톱 확장 폴더에서 budu 확장의 폴더를 찾는다. 폴더가 없으면(확장을 하나도
-/// 안 깔았으면 안 생긴다) None. 폴더 이름(예: `local.mcpb.dinggi5.budu`)이 곧 확장 id 다.
-fn budu_ext_dir() -> Option<PathBuf> {
-    let entries = std::fs::read_dir(claude_support_dir()?.join("Claude Extensions")).ok()?;
-    entries.flatten().map(|e| e.path()).find(|p| {
-        std::fs::read_to_string(p.join("manifest.json"))
-            .map(|s| manifest_is_budu(&s))
-            .unwrap_or(false)
-    })
-}
-
-fn desktop_ext_installed() -> bool {
-    budu_ext_dir().is_some()
-}
-
-/// 확장 설정 JSON 이 「꺼 둠」인가 — 순수 심장부(테스트 대상). `isEnabled` 가 **명시적으로 false** 일 때만.
-/// 파일이 없거나 깨졌거나 칸이 없으면 꺼졌다고 단정하지 않는다(실측: 켜 둔 확장 = `{"isEnabled": true}`).
-fn ext_settings_disabled(json: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(json)
-        .ok()
-        .and_then(|v| v.get("isEnabled").and_then(|b| b.as_bool()))
-        == Some(false)
-}
-
-/// budu 확장이 깔려 있고 Claude 데스크톱 설정에서 꺼 둔 상태인가.
-fn desktop_ext_disabled() -> bool {
-    let (Some(dir), Some(support)) = (budu_ext_dir(), claude_support_dir()) else {
-        return false;
-    };
-    let Some(id) = dir.file_name() else {
-        return false;
-    };
-    let mut name = id.to_os_string();
-    name.push(".json");
-    std::fs::read_to_string(support.join("Claude Extensions Settings").join(name))
-        .map(|s| ext_settings_disabled(&s))
-        .unwrap_or(false)
-}
-
 /// claude CLI 를 찾는다. GUI 앱의 PATH 는 셸과 달라(로그인 셸 rc 를 안 읽는다)
 /// `which` 에 기댈 수 없으므로, 알려진 설치 위치를 먼저 보고 PATH → Claude 데스크톱 내장본 순으로 본다.
 ///
@@ -415,9 +331,6 @@ pub(crate) fn get_connect_status() -> ConnectStatus {
         _ => false,
     };
     ConnectStatus {
-        desktop_installed: desktop_installed(),
-        desktop_ext_installed: desktop_ext_installed(),
-        desktop_ext_disabled: desktop_ext_disabled(),
         cli_path: find_claude_cli().map(|p| p.to_string_lossy().into_owned()),
         cli_registered: matches,
         cli_registered_other: registered_cmd.is_some() && !matches,
@@ -483,56 +396,6 @@ pub(crate) fn codex_toml_budu_keyed(toml: &str) -> bool {
         }
     }
     false
-}
-
-/// 동봉한 확장(budu.mcpb)을 Claude 데스크톱으로 연다 → 설치 다이얼로그 직행.
-/// 설치 승인 자체는 Claude 데스크톱 UI 에서 사람이 누른다(우리는 문만 두드린다).
-#[tauri::command]
-pub(crate) fn connect_claude_desktop(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri::path::BaseDirectory;
-    use tauri::Manager;
-    if !desktop_installed() {
-        return Err(ts!(
-            "Claude 데스크톱이 설치돼 있지 않습니다. claude.ai/download 에서 먼저 설치하십시오.",
-            "The Claude desktop app isn't installed. Get it from claude.ai/download first."
-        )
-        .into());
-    }
-    let mcpb = app
-        .path()
-        .resolve("budu.mcpb", BaseDirectory::Resource)
-        .map_err(|e| {
-            tf!(
-                "동봉된 확장을 찾지 못했습니다: {e}",
-                "Couldn't find the bundled extension: {e}"
-            )
-        })?;
-    if !mcpb.is_file() {
-        return Err(ts!(
-            "동봉된 확장(budu.mcpb)이 이 빌드에 없습니다. 앱을 다시 설치해 보십시오.",
-            "This build has no bundled extension (budu.mcpb). Try reinstalling the app."
-        )
-        .into());
-    }
-    // /usr/bin/open 절대경로 — PATH 의 가짜 open 을 타지 않게 (mcpb 런처와 같은 원칙).
-    let out = Command::new("/usr/bin/open")
-        .args(["-b", CLAUDE_DESKTOP_BUNDLE_ID])
-        .arg(&mcpb)
-        .output()
-        .map_err(|e| {
-            tf!(
-                "Claude 데스크톱을 열지 못했습니다: {e}",
-                "Couldn't open the Claude desktop app: {e}"
-            )
-        })?;
-    if !out.status.success() {
-        return Err(tf!(
-            "Claude 데스크톱을 열지 못했습니다: {}",
-            "Couldn't open the Claude desktop app: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(())
 }
 
 /// claude CLI 에 사용자 범위 MCP 등록을 대행한다:

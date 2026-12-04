@@ -11,7 +11,7 @@ use crate::policy::{self, SettingsFile};
 use crate::store::{budu_dir, write_json};
 
 /// 한도 기본값 (사용자가 설정 화면에서 조정 가능). 권한 모델의 가드레일.
-/// 신규 기본 체인은 메인넷이라 이 값이 곧 **첫 사용자의 실돈 한도**다 — USDC 5/20 은 «AI 소액 결제 가드레일» 로 적정하다. (원본 지갑의 ETH 한도 칸은 읽을 때 무시되고 다음 저장 때 빠진다.)
+/// 신규 기본 체인은 메인넷이라 이 값이 곧 **첫 사용자의 실돈 한도**다 — USDC 5/20 은 «AI 소액 결제 가드레일» 로 적정하다. (옛 EVM 시절 파일의 ETH 한도 칸은 읽을 때 무시되고 다음 저장 때 빠진다.)
 const DEFAULT_SINGLE_USDC: &str = "5";
 const DEFAULT_DAILY_USDC: &str = "20";
 
@@ -554,7 +554,7 @@ pub(crate) fn get_lang() -> String {
 }
 
 /// 한도 설정을 저장한다. 모든 값이 십진수로 파싱되는지 검증 후 기록.
-#[tauri::command]
+/// 화면 명령이 아니다 — 화면은 `save_settings_edit`(바뀐 칸만 합쳐 여기로)로 들어온다.
 pub(crate) fn set_settings(mut settings: Settings) -> Result<(), String> {
     // 체인을 먼저 검증한다(미지원 거부). 한도는 아래에서 **체인마다 그 체인의 decimals** 로 검증한다.
     chain_by_id(settings.chain_id).ok_or(ts!(

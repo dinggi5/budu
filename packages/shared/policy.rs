@@ -49,8 +49,8 @@ pub const NEW_INSTALL_CHAIN_ID: u64 = SOLANA_MAINNET_ID;
 pub const BUDU_DIR_NAME: &str = ".budu";
 
 /// 🔴 시작 가드 — 데이터 폴더가 `.jigap` 이면 **컴파일 자체가 안 된다**.
-/// `~/.jigap` 은 이 코드의 원본 지갑 앱이 쓰는 실제 메인넷 지갑 폴더다. 같은 폴더·잠금 파일·승인 요청 폴더를
-/// 쓰면 남의 지갑을 건드린다. 사람이 규칙을 기억하는 데 기대지 않고 빌드가 막는다.
+/// `~/.jigap` 은 개발 맥에 함께 있는 다른 지갑 앱의 실제 메인넷 지갑 폴더다. 같은 폴더·잠금 파일·승인 요청 폴더를
+/// 쓰면 그 지갑을 건드린다. 사람이 규칙을 기억하는 데 기대지 않고 빌드가 막는다.
 const FORBIDDEN_DIR_NAME: &str = ".jigap";
 const fn same_bytes(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -646,7 +646,7 @@ pub fn remove_request_if_mine(path: &Path, id: &str) -> bool {
 //
 // 요청 id 하나에 파일 둘. **파일마다 쓰는 쪽은 하나뿐이다**(두 프로세스가 같은 파일을 고치지 않는다):
 //   - `<id>.json`       — GUI 가 쓴다. 승인 처리의 상태(sending → done | failed | unknown)와 결과.
-//   - `<id>.proof.json` — 원본 지갑의 직접 제출 증거 자리. 부두 MCP 는 쓰지 않는다(GUI 는 디렉터리째 청소만).
+//   - `<id>.proof.json` — 옛 직접 제출 경로의 증거 자리. 부두 MCP 는 쓰지 않는다(GUI 는 디렉터리째 청소만).
 //
 // 순서 규약(경합을 닫는 것은 이 순서다 — 두 프로세스 사이엔 잠금이 없다):
 //   GUI  : 기록을 `sending` 으로 **먼저 쓰고** → 그다음 요청 파일이 아직 있는지 본다 → 있으면 진행.
@@ -668,7 +668,7 @@ pub const ATTEMPT_SENDING: &str = "sending";
 pub const ATTEMPT_DONE: &str = "done";
 /// 확실히 아무것도 안 나갔다(비번 오류·한도·잠금·체인이 거절). 요청은 살아 있어 다시 승인할 수 있다.
 pub const ATTEMPT_FAILED: &str = "failed";
-/// 서명한 트랜잭션을 냈는데 **받혔는지 모른다**. GUI 가 직접 제출하던 원본 지갑의 갈래라 부두의 x402-svm 경로는
+/// 서명한 트랜잭션을 냈는데 **받혔는지 모른다**. GUI 가 직접 제출하던 옛 갈래라 부두의 x402-svm 경로는
 /// 이 값을 만들지 않는다 — 읽는 쪽은 옛 기록을 위해 «나갔을 수 있음» 으로 닫힌 채 남긴다.
 pub const ATTEMPT_UNKNOWN: &str = "unknown";
 /// 자율 승인이 조건(세션 잠김·한도·신뢰 주소 등)에 걸려 **사람에게 넘겼다** — 아무것도 시작하지 않았다.

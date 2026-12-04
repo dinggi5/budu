@@ -78,16 +78,6 @@ export function ScreenHeader({
 /** 하위 화면의 열 폭 — 팝오버 448, 큰 창은 상한 없이 꽉. 넓어지면 설정은 두 단으로 흐른다. */
 export const pageColumn = "w-full max-w-md win:max-w-none";
 
-/** 큰 창 묶음 머리 — 15px 굵은 제목. 선은 긋지 않는다(묶음은 여백과 글자 위계로 나눈다). */
-export function LedgerHead({ title, tag }: { title: string; tag?: React.ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <h2 className="text-md font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{title}</h2>
-      {tag}
-    </div>
-  );
-}
-
 // 화면 전체를 덮는 모달 배경 — 팝오버 모서리를 넘어 사각으로 칠해지지 않게 같이 둥글린다.
 // items-start + 카드의 my-auto 조합인 이유: items-center 로 가운데 정렬하면 카드가 창보다
 // 길 때 위아래가 동시에 잘리고 스크롤로도 닿지 않는다(플렉스 오버플로 함정). auto 마진은

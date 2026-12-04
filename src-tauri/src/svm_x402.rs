@@ -260,7 +260,7 @@ fn decode_message(b: &[u8]) -> Result<Message, String> {
 }
 
 /// 🔴 **자체 검증** — 서명할 바이트가 사람이 승인한 조건(`t`)과 같은 결제인지, 서명 직전에 바이트를 다시 풀어 본다.
-/// 원본 지갑이 EIP-712 필드를 승인 창과 대조하던 자리. 하나라도 어긋나면 서명하지 않는다.
+/// 승인 창에 보인 조건과 서명할 결제를 대조하는 자리. 하나라도 어긋나면 서명하지 않는다.
 pub(crate) fn verify_message(msg: &[u8], t: &PayTerms) -> Result<(), String> {
     let m = decode_message(msg)?;
     let [n_sig, ro_signed, ro_unsigned] = m.header.map(|x| x as usize);

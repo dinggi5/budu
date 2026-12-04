@@ -59,7 +59,6 @@
      다크는 아래 @media 에서 같은 이름의 값을 바꾼다(그래서 dark: 색 클래스가 필요 없다). */
   --color-ok: #004B95;
   --color-ok-hover: #003E7D;
-  --color-ok-active: #003366;
   --color-ok-tint: #E6EDF4;
   --color-ok-fg: #FFFFFF;
   --color-danger: #C43326;
@@ -97,12 +96,6 @@
     "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* 간격 — 한 단계 더 넓게 (마間) */
-  --spacing-tight: 0.5rem;
-  --spacing-snug: 1rem;
-  --spacing-relax: 1.75rem;
-  --spacing-loose: 3rem;
-
   /* 그림자 — 2단, 부드럽게 */
   --shadow-soft: 0 1px 2px rgba(24, 24, 22, 0.04),
                  0 2px 6px rgba(24, 24, 22, 0.03);
@@ -111,7 +104,6 @@
 
   /* 모션 — 통일된 easing */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --duration-fast: 150ms;
   --duration-base: 220ms;
   --duration-slow: 360ms;
@@ -143,7 +135,6 @@
     color: var(--color-night-ink);
     --color-ok: #5B9EEB;
     --color-ok-hover: #70ACEF;
-    --color-ok-active: #478CE0;
     --color-ok-tint: rgba(91, 158, 235, 0.16);
     --color-ok-fg: #14130F;
     --color-danger: #EE6759;

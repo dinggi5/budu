@@ -1,19 +1,13 @@
 // 표시용 포맷 헬퍼 + 공용 상수.
 
-import { locale, t } from "./i18n";
-
-/** 단일 거래 안전 상한 (백엔드 상수와 일치). */
-export const MAX_USDC = 5;
+import { t } from "./i18n";
 
 /** 결제 승인 대기 시간(초). MCP/백엔드 타임아웃과 일치(5분). */
 export const PAYMENT_TTL = 300;
 
-/** 남은 승인 시간(초). `approveBy`가 있으면 그 마감까지 — seed 모드 결제는 5분보다 짧다.
- *  없으면 요청 생성 시각 + 5분. */
-export function secsLeft(created: number, approveBy?: number): number {
-  const now = Math.floor(Date.now() / 1000);
-  const end = approveBy ? Math.min(approveBy, created + PAYMENT_TTL) : created + PAYMENT_TTL;
-  return Math.max(0, end - now);
+/** 남은 승인 시간(초) — 요청 생성 시각 + 5분. */
+export function secsLeft(created: number): number {
+  return Math.max(0, created + PAYMENT_TTL - Math.floor(Date.now() / 1000));
 }
 
 /** 남은 초를 m:ss 로. */
@@ -56,13 +50,3 @@ export function fmtExact(s: string | undefined): string {
   return frac ? `${int}.${frac}` : int;
 }
 
-/** 유닉스 초 → 상대 시각 ("방금", "N분 전", 날짜). */
-export function fmtRelTime(ts: number): string {
-  const diff = Date.now() / 1000 - ts;
-  const n = (v: number) => Math.floor(v);
-  if (diff < 60) return t("방금", "just now");
-  if (diff < 3600) return t(`${n(diff / 60)}분 전`, `${n(diff / 60)}m ago`);
-  if (diff < 86400) return t(`${n(diff / 3600)}시간 전`, `${n(diff / 3600)}h ago`);
-  if (diff < 7 * 86400) return t(`${n(diff / 86400)}일 전`, `${n(diff / 86400)}d ago`);
-  return new Date(ts * 1000).toLocaleDateString(locale(), { month: "short", day: "numeric" });
-}
