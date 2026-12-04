@@ -34,7 +34,10 @@ pub(crate) fn normalize_domain(s: &str) -> Option<String> {
     let labels: Vec<&str> = host.split('.').collect();
     let label_ok = |l: &&str| !l.is_empty() && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
     // 끝 라벨에 글자가 없으면(10.0.0.1 같은 IP) 받지 않는다 — 링크를 연 사람의 브라우저가 내부망으로 요청하게 된다.
-    let tld_ok = labels.last().is_some_and(|l| l.bytes().any(|b| b.is_ascii_lowercase()));
+    // 끝 라벨은 글자만(또는 punycode) — `10.0.0.0x1` 같은 16진 옥텟도 URL 파서는 IP 로 읽는다(JS 와 같음).
+    let tld_ok = labels.last().is_some_and(|l| {
+        (l.len() >= 2 && l.bytes().all(|b| b.is_ascii_lowercase())) || l.strip_prefix("xn--").is_some_and(|r| !r.is_empty())
+    });
     if labels.len() < 2 || !labels.iter().all(label_ok) || !tld_ok || host.len() > 253 {
         return None;
     }
@@ -239,7 +242,7 @@ pub(crate) fn verify_link(signature: String) -> Result<String, String> {
     let active = crate::wallet::active_account().map(|a| a.address).unwrap_or_default();
     let org = crate::settings::read_settings()
         .org
-        .filter(|o| o.wallet.is_empty() || o.wallet == active)
+        .filter(|o| !o.wallet.is_empty() && o.wallet == active)
         .map(|o| o.domain)
         .unwrap_or_default();
     Ok(link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), e.receipt.as_ref(), &org))
@@ -253,7 +256,7 @@ mod tests {
     fn domain_rules_match_the_web_page() {
         assert_eq!(normalize_domain("https://Dinggi5.GitHub.io/budu/").as_deref(), Some("dinggi5.github.io/budu"));
         assert_eq!(normalize_domain(" haeun.co.kr ").as_deref(), Some("haeun.co.kr"));
-        for bad in ["localhost", "a.b:8080", "a.com/../x", "a.com/?q", "http://a.com", "a.com/x y", "", "a..com", "10.0.0.1", "169.254.169.254"] {
+        for bad in ["localhost", "a.b:8080", "a.com/../x", "a.com/?q", "http://a.com", "a.com/x y", "", "a..com", "10.0.0.1", "169.254.169.254", "10.0.0.0x1", "127.0.0.0x1"] {
             assert_eq!(normalize_domain(bad), None, "{bad}");
         }
     }

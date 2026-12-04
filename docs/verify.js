@@ -269,7 +269,8 @@ export function normalizeOrg(s) {
   const [host, ...path] = t.split("/");
   const h = host.toLowerCase();
   // 끝 라벨에 글자가 없으면(IP) 받지 않는다 — 링크를 연 사람의 브라우저가 내부망으로 요청하게 된다(Rust 와 같음).
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) || !/[a-z]/.test(h.split(".").at(-1)) || h.length > 253) return null;
+  // 끝 라벨은 글자만(또는 punycode) — `10.0.0.0x1` 같은 16진 옥텟도 브라우저는 IP 로 읽는다(Rust 와 같음).
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) || !/^([a-z]{2,}|xn--[a-z0-9-]+)$/.test(h.split(".").at(-1)) || h.length > 253) return null;
   if (path.some((p) => !/^[A-Za-z0-9._~-]+$/.test(p) || p === "." || p === "..")) return null;
   return [h, ...path].join("/");
 }
@@ -296,12 +297,14 @@ export function parseLink(input) {
   if (i < 0 && !s.includes("=")) tx = s; // tx 서명만 붙여 넣은 경우
   const net = q.get("net") === "devnet" ? "devnet" : q.get("net") === "mainnet" ? "mainnet" : null;
   let bundle = null;
+  let broken = false;
   const p = q.get("p");
   if (p) {
     const j = parseJson(b64urlDecode(p) ?? "");
+    broken = !j; // 묶음이 있는데 못 읽으면 조용히 버리지 않는다 — 대조 없이 «✓» 가 되지 않게
     if (j) bundle = { m: j.m ?? null, r: j.r ?? null, o: typeof j.o === "string" ? j.o : "", s: typeof j.s === "string" ? j.s : "" };
   }
-  return { tx: b58len(tx, 64) ? tx : "", net, bundle };
+  return { tx: b58len(tx, 64) ? tx : "", net, bundle, broken };
 }
 
 // ── 판정 ──────────────────────────────────────────────────────────────────────────────────────
@@ -356,12 +359,16 @@ export async function judge({ tx, chain, finalized, bundle, org }) {
   // 5 결제 ↔ 위임장 끈 — 메모의 약속(지갑 서명 안) 또는 영수증(에이전트 키)
   const memo = parseMandateMemo(tx.memo);
   if (memo) {
-    if (!b.m) rows.push(row("link", "skip", { why: "no-mandate", via: "memo" })); // 약속은 있다 — 위임장은 검증 링크로
+    // 약속은 있는데 위임장이 안 왔다 — AI 예산 결제인데 그 범위를 못 봤으니 «✓» 가 아니라 «확인 못 함».
+    if (!b.m) rows.push(row("link", "warn", { why: "no-mandate", via: "memo" }));
     else if (!canSign) rows.push(row("link", "warn", { why: "browser", via: "memo" }));
     else if (memo.hash === (await mandateHash(b.m.message)) && mandateOk) rows.push(row("link", "ok", { via: "memo" }));
     else rows.push(row("link", "fail", { why: "hash", via: "memo" }));
   } else if (m && receiptOk && r.mandate === m.id) {
-    rows.push(row("link", "ok", { via: "receipt" }));
+    // 위임장 결제에서 해시가 빠지는 건 판매자 메모가 있을 때뿐(x402.rs). 메모가 없거나 지갑의 난수(소문자 hex 32자)면
+    // 지갑이 위임장 없이 낸 결제다 — 에이전트 키의 영수증 주장만으로 위임장 결제로 올리지 않는다.
+    const walletMemo = tx.memo === null || /^[0-9a-f]{32}$/.test(tx.memo);
+    rows.push(walletMemo ? row("link", "warn", { why: "memo-random", via: "receipt" }) : row("link", "ok", { via: "receipt" }));
   } else {
     // 판매자 메모가 있던 결제에 영수증까지 없으면(응답을 못 받음·옛 버전) 끈이 «틀린» 게 아니라 «없는» 것이다.
     rows.push(row("link", b.m ? "warn" : "skip", { why: b.m ? "none" : "", via: "" }));
@@ -404,6 +411,7 @@ export async function judge({ tx, chain, finalized, bundle, org }) {
 
 async function rpc(url, method, params) {
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(15_000),
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -427,9 +435,13 @@ export async function fetchTx(chain, rpcUrl, txid) {
 /// 도메인의 budu.json. CORS 가 없거나 못 받으면 {error} — «틀림» 이 아니라 «확인 못 함».
 export async function fetchOrg(org) {
   try {
-    const res = await fetch(orgUrl(org), { cache: "no-store", redirect: "error" });
+    // 링크를 연 사람의 탭이 멈추거나 큰 응답에 묶이지 않게 — 앱(identity.rs)과 같은 10초 · 64KB.
+    const res = await fetch(orgUrl(org), { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return { error: "missing" };
-    const f = parseOrgFile(await res.text());
+    if (Number(res.headers.get("content-length") || 0) > 65_536) return { error: "format" };
+    const text = await res.text();
+    if (text.length > 65_536) return { error: "format" };
+    const f = parseOrgFile(text);
     return f ?? { error: "format" };
   } catch {
     return { error: "unreachable" };
