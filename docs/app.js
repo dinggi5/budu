@@ -67,6 +67,7 @@ const T = ko
         "link:hash": "결제 메모의 해시가 이 AI 예산과 다릅니다.",
         "link:none": "이 결제를 AI 예산에 잇는 근거(메모 해시·영수증)가 없습니다.",
         "link:no-mandate": "결제 메모에 AI 예산 해시가 있습니다 — 검증 링크로 열면 누가 서명했는지까지 봅니다.",
+        "link:memo-random": "지갑이 위임장 없이 낸 결제 모양입니다 — 영수증만으로는 AI 예산 결제로 보지 않습니다.",
         "link:browser": "서명을 검증하지 못해 연결은 확인하지 못했습니다.",
         "link:skip": "AI 예산 없음.",
         "scope:": "판매자 · 기간 · 금액이 모두 AI 예산 안입니다.",
@@ -153,6 +154,7 @@ const T = ko
         "link:hash": "The memo's hash doesn't match this AI budget.",
         "link:none": "Nothing links this payment to the AI budget (memo hash or receipt).",
         "link:no-mandate": "The memo carries an AI budget hash — open the verification link to see who signed it.",
+        "link:memo-random": "Looks like a payment the wallet made without a budget — a receipt alone doesn't make it one.",
         "link:browser": "Signatures couldn't be checked, so the link wasn't either.",
         "link:skip": "No AI budget.",
         "scope:": "Seller, period and amount are all within the AI budget.",
@@ -266,14 +268,16 @@ function render(j, tx, chain) {
 // 겹친 실행(해시 바뀜·다시 제출)에서 늦게 온 앞 결과가 새 결과를 덮지 않게 — 마지막 호출만 그린다.
 let seq = 0;
 async function run(input) {
-  const my = ++seq;
-  const live = () => my === seq;
   const link = V.parseLink(input);
   if (!link.tx) return message(T.bad, "fail");
+  if (link.broken) return message(T.error, "fail");
   if (link.net) $("net").value = link.net;
   const chain = V.CHAINS[$("net").value];
   const rpcUrl = $("rpc").value.trim() || chain.rpc;
   if (!/^https:\/\//.test(rpcUrl)) return message(T.rpcfail, "fail");
+  // 번호는 입력 검사를 지난 뒤에 — 앞에서 돌아간 호출이 진행 중인 실행의 버튼 복구를 막지 않게.
+  const my = ++seq;
+  const live = () => my === seq;
   $("go").disabled = true;
   message(T.loading);
   try {

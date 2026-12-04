@@ -50,7 +50,7 @@ await t("b58-b64", () => {
 await t("org-normalize", () => {
   assert.equal(V.normalizeOrg("https://Dinggi5.GitHub.io/budu/"), "dinggi5.github.io/budu");
   assert.equal(V.normalizeOrg("haeun.co.kr"), "haeun.co.kr");
-  for (const bad of ["localhost", "a.b:8080", "a.com/../x", "a.com/?q", "http://a.com", "a.com/x y", "10.0.0.1", "169.254.169.254"]) assert.equal(V.normalizeOrg(bad), null, bad);
+  for (const bad of ["localhost", "a.b:8080", "a.com/../x", "a.com/?q", "http://a.com", "a.com/x y", "10.0.0.1", "169.254.169.254", "10.0.0.0x1", "a.b1"]) assert.equal(V.normalizeOrg(bad), null, bad);
   assert.deepEqual(V.parseOrgFile(JSON.stringify({ v: 1, name: "부두", wallets: [vec.mandate.signer, "x"] })), {
     name: "부두",
     wallets: [vec.mandate.signer],
@@ -99,7 +99,7 @@ await t("all-ok", async () => {
 });
 
 await t("tx-only", async () => {
-  const j = await run({ bundle: null });
+  const j = await run({ tx: { memo: "inv-1" }, bundle: null });
   assert.equal(j.headline.state, "ok");
   assert.equal(j.headline.signer.wallet, m.from);
   assert.equal(states(j).mandate, "skip");
@@ -125,6 +125,17 @@ await t("receipt-without-mandate-is-unverified", async () => {
   const j = await run({ tx: { memo: "inv-1" }, bundle: { m: null, r: vec.receipt, o: "" } });
   assert.equal(why(j, "receipt"), "signer-unknown");
   assert.equal(j.headline.state, "warn");
+});
+
+await t("receipt-link-needs-seller-memo", async () => {
+  // 메모 없음·지갑 난수 메모 = 위임장 없이 낸 결제 — 영수증만으로 위임장 결제가 되지 않는다
+  assert.equal(why(await run({ tx: { memo: null } }), "link"), "memo-random");
+  assert.equal(why(await run({ tx: { memo: "0123456789abcdef0123456789abcdef" } }), "link"), "memo-random");
+});
+
+await t("memo-commitment-without-mandate-warns", async () => {
+  const j = await run({ bundle: { m: null, r: null, o: "" } });
+  assert.equal(states(j).link, "warn");
 });
 
 await t("payment-sig-must-match", async () => {
@@ -190,6 +201,7 @@ await t("link-parse", () => {
   assert.equal(l.bundle.o, full.o);
   assert.equal(V.parseLink(r.payment_sig).tx, r.payment_sig);
   assert.equal(V.parseLink("garbage").tx, "");
+  assert.equal(V.parseLink(`#tx=${r.payment_sig}&p=!!!`).broken, true);
 });
 
 console.log(`verify ok (${n})`);
