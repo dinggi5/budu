@@ -963,28 +963,6 @@ pub fn format_reason_code(raw: &str, english: bool) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// 거른 뒤의 건수로 보관 파일을 연다 — 남의 기록 200건이 본 파일을 채워도 보관 파일의 제 기록이 나온다.
-    #[test]
-    fn filtered_history_reaches_the_archive() {
-        let dir = std::env::temp_dir().join(format!("budu-hist-where-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let hot = dir.join("history.json");
-        let e = |agent: &str, ts: u64| -> HistoryEntry {
-            serde_json::from_value(serde_json::json!({
-                "ts": ts, "token": "USDC", "to": "x", "amount": "1", "status": "settled", "detail": format!("d{ts}"), "agent": agent
-            }))
-            .unwrap()
-        };
-        let others: Vec<HistoryEntry> = (0..200).map(|i| e("codex", 1000 + i)).collect();
-        std::fs::write(&hot, serde_json::to_string(&others).unwrap()).unwrap();
-        std::fs::write(history_archive_path(&hot), format!("{}\n", serde_json::to_string(&e("claude-code", 5)).unwrap())).unwrap();
-        let mine = read_sent_history_where(&hot, 20, "", |x| x.agent == "claude-code");
-        assert_eq!(mine.len(), 1);
-        assert_eq!(mine[0].ts, 5);
-        assert_eq!(read_sent_history(&hot, 20, "").len(), 20);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     /// 작업 이름표는 숨은 문자를 버리고 공백을 접고 80자에서 자른다.
     #[test]
     fn clip_job_cleans_and_caps() {
@@ -1513,5 +1491,27 @@ mod tests {
             format_reason_code("  reason:lock.emergency  ", true).as_deref(),
             Some("Emergency lock (x402 signature)")
         );
+    }
+
+    /// 거른 뒤의 건수로 보관 파일을 연다 — 남의 기록 200건이 본 파일을 채워도 보관 파일의 제 기록이 나온다.
+    #[test]
+    fn filtered_history_reaches_the_archive() {
+        let dir = std::env::temp_dir().join(format!("budu-hist-where-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hot = dir.join("history.json");
+        let e = |agent: &str, ts: u64| -> HistoryEntry {
+            serde_json::from_value(serde_json::json!({
+                "ts": ts, "token": "USDC", "to": "x", "amount": "1", "status": "settled", "detail": format!("d{ts}"), "agent": agent
+            }))
+            .unwrap()
+        };
+        let others: Vec<HistoryEntry> = (0..200).map(|i| e("codex", 1000 + i)).collect();
+        std::fs::write(&hot, serde_json::to_string(&others).unwrap()).unwrap();
+        std::fs::write(history_archive_path(&hot), format!("{}\n", serde_json::to_string(&e("claude-code", 5)).unwrap())).unwrap();
+        let mine = read_sent_history_where(&hot, 20, "", |x| x.agent == "claude-code");
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].ts, 5);
+        assert_eq!(read_sent_history(&hot, 20, "").len(), 20);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
