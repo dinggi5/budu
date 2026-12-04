@@ -320,14 +320,16 @@ pub async fn run_x402(
 ) -> Result<X402Outcome, String> {
     let url = url.trim().to_string();
     // 0) 같은 URL 을 이미 샀고 판매자가 허락한 신선도 안이면 묻지 않고 0원으로 돌려준다(saving.rs 머리).
-    // 인자 없는 GET 만 — method·헤더·본문이 있으면 같은 요청인지 URL 만으론 모른다. 열쇠는 정규화한 URL + 활성 계정
-    // (다른 지갑 계정이 산 것은 돌려주지 않는다). 계정을 못 읽으면 캐시를 쓰지 않는다.
+    // 인자 없는 GET 만 — method·헤더·본문이 있으면 같은 요청인지 URL 만으론 모른다. 열쇠는 정규화한 URL + 활성 계정 + 이 AI
+    // (다른 지갑 계정·다른 AI 가 산 것은 돌려주지 않는다). 계정을 못 읽으면 캐시를 쓰지 않는다.
     let cache_key = request
         .is_plain_get()
         .then(|| {
             let u = reqwest::Url::parse(&url).ok()?.to_string();
             let account = crate::wallet::active_account().ok()?.address;
-            Some(crate::saving::CacheKey { url: u, account })
+            // 키가 있을 때만 그 이름 — 내역의 `agent` 칸도 서명이 맞을 때만 적힌다(키를 회수한 연결은 키 없는 연결과 같은 칸).
+            let agent = crate::agent::current().map(|(id, _)| id).unwrap_or_default();
+            Some(crate::saving::CacheKey { url: u, account, agent })
         })
         .flatten();
     if let (Some(key), false) = (&cache_key, fresh) {
