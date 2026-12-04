@@ -1,0 +1,239 @@
+// 설정 보호의 두 창 — 평소엔 아무것도 안 보인다.
+//   SealAlert    앱 밖에서 설정이 느슨해졌을 때(큰 창만). [되돌리기] / [바뀐 값 사용](비밀번호).
+//   UnlockPrompt 잠긴 채 자율 결제를 넓히려 할 때 — 비밀번호로 세션을 풀고 그 일을 다시 한다(`lib/sealUnlock`).
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion } from "framer-motion";
+import { Loader2 } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { t } from "@/lib/i18n";
+import { notifySync } from "@/lib/sync";
+import { isWindow } from "@/lib/win";
+import { setUnlockAsker } from "@/lib/sealUnlock";
+import { modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput, FieldHint } from "@/components/ui";
+
+type SealItem = { label: string; before: string; after: string };
+export type SealCheck = { state: "ok" | "changed" | "missing"; items: SealItem[] };
+
+function Overlay({ children, label }: { children: React.ReactNode; label: string }) {
+  return (
+    <motion.div className={modalOverlay} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+      <motion.div
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={label}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 6 }}
+        transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
+        className={cn(modalCard, "px-6 py-6")}
+      >
+        {children}
+      </motion.div>
+    </motion.div>
+  );
+}
+
+export function SealAlert() {
+  const [check, setCheck] = useState<SealCheck | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    invoke<SealCheck>("seal_check")
+      .then((c) => setCheck(c.state === "ok" ? null : c))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!isWindow) return;
+    load();
+    const un = listen("seal-changed", load);
+    window.addEventListener("focus", load);
+    return () => {
+      void un.then((f) => f());
+      window.removeEventListener("focus", load);
+    };
+  }, [load]);
+
+  if (!isWindow) return null;
+
+  async function run(cmd: string, args?: Record<string, unknown>) {
+    setBusy(true);
+    setErr(null);
+    try {
+      await invoke(cmd, args);
+      setAsking(false);
+      setPw("");
+      notifySync();
+      load();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const missing = check?.state === "missing";
+  return (
+    <AnimatePresence>
+      {check && (
+        <Overlay key="seal" label={t("설정 변조 위험", "Settings tampering risk")}>
+          <p className="text-md font-semibold leading-relaxed">
+            <span className="text-[var(--color-danger)]">{t("(변조 위험) ", "(Tampering risk) ")}</span>
+            {t("앱 외부에서 앱 설정을 강제로 바꿨습니다.", "The app's settings were changed from outside the app.")}
+          </p>
+          <p className="mt-3 text-md text-[var(--color-ink-500)]">
+            {t("바뀐 값은 다음과 같습니다.", "Here's what changed.")}
+          </p>
+          <ul className="mt-2 flex flex-col gap-1.5 text-md">
+            {missing ? (
+              <li className="text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
+                · {t("바뀐 항목을 확인할 수 없습니다.", "The changed items can't be identified.")}
+              </li>
+            ) : (
+              check.items.map((it, i) => (
+                <li key={i} className="text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] break-all">
+                  · {it.label}
+                  {it.before || it.after ? (
+                    <span className="num text-[var(--color-ink-500)]">
+                      {"  "}
+                      {it.before} → <span className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{it.after}</span>
+                    </span>
+                  ) : null}
+                </li>
+              ))
+            )}
+          </ul>
+          <p className="mt-4 text-md leading-relaxed text-[var(--color-ink-500)]">
+            {missing
+              ? t(
+                  "만약 사용자 님이 바꾼 것이 아니라면, 설정 화면에서 값을 확인해 주시기 바랍니다.",
+                  "If you didn't make this change, check the values in Settings.",
+                )
+              : t(
+                  "만약 사용자 님이 바꾼 것이 아니라면, 즉시 되돌리기를 눌러 주시기 바랍니다.",
+                  "If you didn't make this change, press Restore right away.",
+                )}
+            <br />
+            {t("확인하기 전까지 자율 결제는 멈춥니다.", "Autopay stays paused until you confirm.")}
+          </p>
+
+          {asking ? (
+            <div className="mt-5">
+              <PwInput
+                value={pw}
+                onChange={setPw}
+                placeholder={t("지갑 비밀번호", "Wallet password")}
+                autoFocus
+                disabled={busy}
+                onEnter={() => pw && void run("seal_accept", { password: pw })}
+              />
+              {err && <FieldHint>{err}</FieldHint>}
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { setAsking(false); setPw(""); setErr(null); }}>
+                  {t("취소", "Cancel")}
+                </button>
+                <button type="button" className={cn(primaryBtn, "h-10")} disabled={busy || !pw} onClick={() => void run("seal_accept", { password: pw })}>
+                  {busy && <Loader2 size={15} className="animate-spin" />}
+                  {t("바뀐 값 사용", "Use new values")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {err && <FieldHint>{err}</FieldHint>}
+              <div className={cn("mt-5 grid gap-2", missing ? "grid-cols-1" : "grid-cols-2")}>
+                {!missing && (
+                  <button type="button" autoFocus className={cn(primaryBtn, "h-10")} disabled={busy} onClick={() => void run("seal_revert")}>
+                    {busy && <Loader2 size={15} className="animate-spin" />}
+                    {t("되돌리기", "Restore")}
+                  </button>
+                )}
+                <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { setAsking(true); setErr(null); }}>
+                  {t("바뀐 값 사용", "Use new values")}
+                </button>
+              </div>
+            </>
+          )}
+        </Overlay>
+      )}
+    </AnimatePresence>
+  );
+}
+
+export function UnlockPrompt() {
+  const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const resolver = useRef<((ok: boolean) => void) | null>(null);
+
+  useEffect(() => {
+    setUnlockAsker(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolver.current?.(false);
+          resolver.current = resolve;
+          setPw("");
+          setErr(null);
+          setOpen(true);
+        }),
+    );
+    return () => {
+      setUnlockAsker(null);
+      resolver.current?.(false);
+    };
+  }, []);
+
+  function finish(ok: boolean) {
+    setOpen(false);
+    setPw("");
+    resolver.current?.(ok);
+    resolver.current = null;
+  }
+
+  async function unlock() {
+    if (!pw) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await invoke("unlock_session", { password: pw });
+      finish(true);
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <Overlay key="unlock" label={t("잠금 해제", "Unlock")}>
+          <p className="text-md font-semibold">{t("잠금을 해제하십시오", "Unlock to continue")}</p>
+          <p className="mt-2 text-md leading-relaxed text-[var(--color-ink-500)]">
+            {t("자율 결제가 켜져 있어, 이 설정을 바꾸려면 비밀번호가 필요합니다.", "Autopay is on, so changing this setting needs your password.")}
+          </p>
+          <div className="mt-4">
+            <PwInput value={pw} onChange={setPw} placeholder={t("지갑 비밀번호", "Wallet password")} autoFocus disabled={busy} onEnter={() => void unlock()} />
+            {err && <FieldHint>{err}</FieldHint>}
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <button type="button" className={secondaryBtn} disabled={busy} onClick={() => finish(false)}>
+              {t("취소", "Cancel")}
+            </button>
+            <button type="button" className={cn(primaryBtn, "h-10")} disabled={busy || !pw} onClick={() => void unlock()}>
+              {busy && <Loader2 size={15} className="animate-spin" />}
+              {t("잠금 해제", "Unlock")}
+            </button>
+          </div>
+        </Overlay>
+      )}
+    </AnimatePresence>
+  );
+}
