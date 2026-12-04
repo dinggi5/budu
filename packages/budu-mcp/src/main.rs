@@ -178,10 +178,11 @@ impl WalletServer {
         backed_up: whether the user has confirmed backing up the recovery phrase (it says nothing about funds). \
         limits (enforced by the app; shown here so you can tell the user before paying): per_payment_usdc, \
         daily_usdc, spent_today_usdc and left_today_usdc (today = UTC day) are USDC amounts, or \"unlimited\", or \
-        \"unknown\" (the app could not read it and refuses payments until the user saves the limits again). \
+        \"unknown\" (the wallet could not read that value — payments may be refused until the user checks Settings in the app). \
         A payment over per_payment_usdc or over left_today_usdc is refused with no approval window — do not try it. \
         autopay: whether payments up to autopay_max_usdc may go through without the password — only while the \
-        wallet is unlocked in the app, and only to whitelisted addresses when autopay_whitelist_only is true; \
+        wallet is unlocked in the app, only for requests signed by a registered AI key, and only to whitelisted \
+        addresses when autopay_whitelist_only is true; \
         otherwise the user approves each payment. emergency_lock: true means every payment is refused until the \
         user turns it off in the app.",
         annotations(read_only_hint = true, open_world_hint = false)
