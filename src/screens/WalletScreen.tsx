@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn";
 import { accountName } from "@/lib/format";
 import { chainFromId, ChainProvider } from "@/lib/chain";
 import { useCopy } from "@/lib/useCopy";
+import { SealAlert, UnlockPrompt } from "@/components/SealDialogs";
 import { shell, modalOverlay, modalCard, secondaryBtn, ActionButton, HeaderIconButton } from "@/components/ui";
 import { Rail, WindowHome, type RailPage } from "@/screens/WindowHome";
 import { BalanceCard } from "@/components/BalanceCard";
@@ -472,6 +473,9 @@ export function WalletScreen({
   const withModal = (node: React.ReactNode) => (
     <ChainProvider value={chain}>
       {node}
+      {/* 설정 보호 — 평소엔 안 보인다. 승인 시트가 그 위에 뜨도록 앞에 둔다. */}
+      <SealAlert />
+      <UnlockPrompt />
       <AnimatePresence>
         {pending && isApprover && (
           <PaymentApprovalModal

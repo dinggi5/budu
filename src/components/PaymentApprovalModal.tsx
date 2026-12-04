@@ -71,6 +71,14 @@ export function PaymentApprovalModal({
     return () => clearInterval(h);
   }, [request.created]);
 
+  // 설정 보호 — 앱 밖에서 설정이 바뀌어 자율 결제가 멈춘 상태면 이 창이 왜 떴는지 한 줄로 알린다.
+  const [sealHeld, setSealHeld] = useState(false);
+  useEffect(() => {
+    invoke<{ state: string }>("seal_check")
+      .then((c) => setSealHeld(c.state !== "ok"))
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     // 요청의 체인으로 묻는다 — 자율 결제 판정과 같은 목록(창이 떠 있는 동안 네트워크를 바꿔도).
     invoke<boolean>("is_trusted_addr", { to: request.to, chainId: request.chain_id || null })
@@ -486,8 +494,14 @@ export function PaymentApprovalModal({
         )}
 
         {/* 알아 둘 것·막는 것 — 한곳에. */}
-        {(openJob || repeatSecs != null || locked || !tokenOk || memoHidden || roomError || insufficient) && (
+        {(openJob || repeatSecs != null || sealHeld || locked || !tokenOk || memoHidden || roomError || insufficient) && (
           <div className="mt-4 flex flex-col gap-1.5">
+            {sealHeld && (
+              <p className={caution}>
+                <ShieldAlert size={12} className="shrink-0 mt-px" />
+                {t("앱 밖에서 설정이 바뀌어 자율 결제를 멈췄습니다.", "Settings were changed outside the app, so autopay is paused.")}
+              </p>
+            )}
             {openJob && (
               <p className="text-sm leading-snug text-[var(--color-ink-500)] num">
                 {t(

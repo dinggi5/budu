@@ -652,11 +652,50 @@ pub(crate) fn save_settings_edit(
     changed: Vec<String>,
     base_chain_id: u64,
 ) -> Result<(), String> {
-    let Some(cur) = read_settings_for_update() else {
-        return set_settings(form);
+    // 파일을 못 읽는 상태(깨짐)면 예전처럼 폼 전체를 쓴다 — 그게 깨진 설정을 푸는 길이다.
+    let merged = match read_settings_for_update() {
+        Some(cur) => merge_edit(&cur, &form, &changed, base_chain_id)?,
+        None => form,
     };
-    let merged = merge_edit(&cur, &form, &changed, base_chain_id)?;
-    set_settings(merged)
+    // 설정 보호 — 한도·자율 결제·화이트리스트 칸이 바뀌면 다시 서명한다(잠긴 채면 방향과 무관하게 잠금부터).
+    let next = merged.clone().normalize();
+    let change = crate::seal_store::Change::begin(
+        |v| {
+            v.limits = crate::seal_store::to_seal_limits(&next.limits);
+            v.auto_trusted_only = next.auto_trusted_only;
+            v.auto_learn_trusted = next.auto_learn_trusted;
+        },
+        None,
+    )?;
+    set_settings(merged)?;
+    change.done();
+    Ok(())
+}
+
+/// [되돌리기] — 한도·자율 결제 칸을 서명된 값으로(`seal_store::seal_revert`). 나머지 칸(네트워크·잠금·언어 …)은 그대로다.
+pub(crate) fn restore_sealed(s: &crate::seal::Sealed) -> Result<(), String> {
+    let mut st = read_settings_for_update()
+        .ok_or(ts!("설정 파일을 읽지 못했습니다", "Couldn't read the settings file"))?
+        .normalize();
+    for (id, l) in &s.limits {
+        st.limits.insert(
+            id.clone(),
+            NetLimits {
+                single_usdc: l.single_usdc.clone(),
+                daily_usdc: l.daily_usdc.clone(),
+                auto_approve_usdc: l.auto_approve_usdc.clone(),
+            },
+        );
+    }
+    // 서명에 없는 네트워크(모르는 키 포함)의 자율은 끈다 — 남겨 두면 되돌린 뒤에도 느슨한 채라 팝업이 다시 뜬다.
+    for (id, l) in st.limits.iter_mut() {
+        if !s.limits.contains_key(id) {
+            l.auto_approve_usdc = "0".into();
+        }
+    }
+    st.auto_trusted_only = s.auto_trusted_only;
+    st.auto_learn_trusted = s.auto_learn_trusted;
+    save_settings(&st.normalize())
 }
 
 /// `save_settings_edit` 의 판단만 (IO 없이 테스트하려고).

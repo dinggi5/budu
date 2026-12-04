@@ -24,8 +24,8 @@ fn trusted_path_for(chain_id: u64) -> Result<PathBuf, String> {
     Ok(budu_dir()?.join(crate::policy::chain_file_name(chain_id, "trusted")))
 }
 
-/// 고치기용(체인 고정) — 없으면 빈 목록, 있는데 못 읽으면 Err.
-fn read_trusted_for(chain_id: u64) -> Result<Vec<String>, String> {
+/// 고치기용(체인 고정) — 없으면 빈 목록, 있는데 못 읽으면 Err. 설정 보호도 이걸로 지금 값을 읽는다.
+pub(crate) fn read_trusted_for(chain_id: u64) -> Result<Vec<String>, String> {
     read_list(&trusted_path_for(chain_id)?)
 }
 
@@ -52,7 +52,7 @@ fn read_list(path: &std::path::Path) -> Result<Vec<String>, String> {
 /// 주소 정규화 = 앞뒤 공백만 걷는다. 🔴 대소문자는 **그대로**.
 /// 솔라나 주소(base58)는 대소문자가 다르면 **다른 주소**다 — EVM 시절처럼 소문자로 접으면, 신뢰 주소의 글자 하나만
 /// 대소문자를 바꾼 다른 주소(아무도 키를 모르는 32바이트 — 보내면 돈이 사라진다)가 「신뢰 주소」로 자동 결제를 통과한다.
-fn normalize_addr(addr: &str) -> String {
+pub(crate) fn normalize_addr(addr: &str) -> String {
     addr.trim().to_string()
 }
 
@@ -76,16 +76,43 @@ fn trusted_guard() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// 사람이 비번으로 승인한 송금/서명의 받는 주소를 학습한다. 기록 실패가 결제를 막진 않는다.
-pub(crate) fn record_trusted(addr: &str) {
+/// `phrase` = 방금 비밀번호로 푼 12단어 — 학습한 주소까지 설정 보호를 다시 서명한다(안 하면 다음 자율 결제가 «앱 밖에서 바뀜» 으로 멈춘다).
+pub(crate) fn record_trusted(addr: &str, phrase: zeroize::Zeroizing<String>) {
+    let chain = crate::chain::active_chain().chain_id;
+    let a = normalize_addr(addr);
+    let Ok(change) = crate::seal_store::Change::begin(
+        |v| {
+            let l = v.trusted.entry(chain.to_string()).or_default();
+            if !l.contains(&a) {
+                l.push(a.clone());
+            }
+        },
+        Some(phrase),
+    ) else {
+        return;
+    };
     let _g = trusted_guard();
-    let Ok(mut list) = read_trusted_checked() else {
+    let Ok(mut list) = read_trusted_for(chain) else {
         return; // 못 읽는 목록을 한 줄로 덮지 않는다 — 학습을 한 번 건너뛸 뿐이다.
     };
     if add_trusted(&mut list, addr) {
-        if let Ok(p) = trusted_path() {
-            let _ = write_json(p, &list);
+        if let Ok(p) = trusted_path_for(chain) {
+            if write_json(p, &list).is_ok() {
+                drop(_g);
+                change.done();
+            }
         }
     }
+}
+
+/// [되돌리기] — 한 체인의 목록을 통째로 바꾼다(`seal_store::seal_revert`).
+pub(crate) fn replace_trusted_for(chain_id: u64, list: &[String]) -> Result<(), String> {
+    let _g = trusted_guard();
+    let cur = read_trusted_for(chain_id).unwrap_or_default();
+    if cur == list {
+        return Ok(());
+    }
+    write_json(trusted_path_for(chain_id)?, &list)
 }
 
 pub(crate) fn is_trusted(addr: &str) -> bool {
@@ -146,6 +173,15 @@ pub(crate) fn add_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), 
         )
         .to_string());
     }
+    let change = crate::seal_store::Change::begin(
+        |v| {
+            let l = v.trusted.entry(chain.to_string()).or_default();
+            if !l.contains(&a) {
+                l.push(a.clone());
+            }
+        },
+        None,
+    )?;
     let _g = trusted_guard();
     let mut list = read_trusted_for(chain).map_err(|e| {
         tf!(
@@ -155,6 +191,8 @@ pub(crate) fn add_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), 
     })?;
     if add_trusted(&mut list, &a) {
         write_json(trusted_path_for(chain)?, &list)?;
+        drop(_g);
+        change.done();
     }
     Ok(())
 }
@@ -171,6 +209,15 @@ fn remove_trusted(list: &mut Vec<String>, addr: &str) -> bool {
 #[tauri::command]
 pub(crate) fn remove_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), String> {
     let chain = check_chain(chain_id)?;
+    let gone = normalize_addr(&to);
+    let change = crate::seal_store::Change::begin(
+        |v| {
+            if let Some(l) = v.trusted.get_mut(&chain.to_string()) {
+                l.retain(|x| x != &gone);
+            }
+        },
+        None,
+    )?;
     let _g = trusted_guard();
     let mut list = read_trusted_for(chain).map_err(|e| {
         tf!(
@@ -180,6 +227,8 @@ pub(crate) fn remove_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(
     })?;
     if remove_trusted(&mut list, &to) {
         write_json(trusted_path_for(chain)?, &list)?;
+        drop(_g);
+        change.done();
     }
     Ok(())
 }

@@ -23,9 +23,7 @@ use crate::notify::{auto_pay_notice, show_notification};
 use crate::settings::{read_settings, Settings};
 use crate::store::now_secs;
 use crate::trusted::is_trusted;
-use crate::wallet::{
-    decrypt_wallet, read_encrypted, with_pinned_account,
-};
+use crate::wallet::{read_encrypted, with_pinned_account};
 use crate::x402::do_sign_x402;
 
 /// 자율 승인 불가(세션 잠김·한도 초과·자율 꺼짐) 신호. 프론트가 이걸 보면 사람 승인 모달을 띄운다.
@@ -79,6 +77,25 @@ fn session_signer(state: &SessionKey, idle_secs: u64) -> Option<SolKeypair> {
     crate::wallet::session_signer_for(&phrase).ok()
 }
 
+/// 세션이 풀려 있으면 그 니모닉(유휴 시간이 지났으면 잠그고 None). 마지막 활동 시각은 건드리지 않는다 —
+/// 설정 보호가 «다시 서명할 수 있나» 를 볼 때 쓴다(명령 인자로 세션을 받지 못하는 곳이라 앱 핸들로 찾는다).
+pub(crate) fn peek_phrase() -> Option<Zeroizing<String>> {
+    use tauri::Manager as _;
+    let app = crate::APP.get()?;
+    let state = app.state::<SessionKey>();
+    let idle = auto_lock_secs(&read_settings());
+    let mut g = state.0.lock().ok()?;
+    let expired = g
+        .as_ref()
+        .map(|inner| idle > 0 && now_secs().saturating_sub(inner.last_active) > idle)
+        .unwrap_or(true);
+    if expired {
+        *g = None;
+        return None;
+    }
+    g.as_ref().map(|inner| inner.mnemonic.clone())
+}
+
 /// 비번으로 세션을 잠금 해제한다 — 복호화한 니모닉을 메모리에만 보관(디스크 X).
 /// 이후 자율 한도 이하 결제는 비번 없이 자동 승인된다. 비번이 틀리면 복호화에서 거부.
 #[tauri::command]
@@ -88,8 +105,10 @@ pub(crate) fn unlock_session(
 ) -> Result<(), String> {
     let password = Zeroizing::new(password);
     let w = read_encrypted()?;
-    let phrase = decrypt_wallet(&w, &password)?; // 비번 검증(틀리면 GCM 실패)
-    crate::wallet::maybe_upgrade_kdf(&w, &phrase, &password); // 옛 KDF(v2)면 v3로 강화
+    let (phrase, marked) = crate::wallet::decrypt_wallet_marked(&w, &password)?; // 비번 검증(틀리면 GCM 실패)
+    // 설정 보호 — 처음이면 지금 값으로 세우고, 앱 밖에서 느슨해졌으면 팝업. 지갑 파일 표시(v4)는 그 결과를 따른다.
+    let protect = crate::seal_store::on_unlock(&phrase, marked);
+    crate::wallet::maybe_upgrade_kdf(&w, &phrase, &password, protect); // 옛 KDF(v2)면 v3로, 보호를 세웠으면 v4로
     let mut g = session
         .0
         .lock()
@@ -208,10 +227,27 @@ async fn auto_approve_pinned(
     }
     // 자율 한도 판정 — USDC 표시 결제(x402 서명·USDC 송금)만, 한도 이하만.
     // 음수 한도는 0(자율 꺼짐)으로, 음수 금액은 오류로 — 거대 수 둔갑 함정 차단(parse_usdc_nonneg).
+    // 🔴 **설정 보호** — 지갑 키로 서명된 설정보다 파일이 느슨하면(앱 밖에서 한도를 올리거나 주소·AI 키를 넣음) 자율로 처리하지 않는다.
+    // 값은 그대로 쓰되 이 결제는 사람이 승인 창에서 보고, 큰 창에는 바뀐 값 팝업이 뜬다(`seal_store`).
+    // 통과하면 그 **서명된 값**으로 아래 판정을 한 번 더 하고 결제 끝까지 들고 간다 — 검사와 판정 사이에 파일을 바꿔치기해도 안 먹힌다.
+    let sealed = match peek_phrase() {
+        Some(p) => match crate::seal_store::autopay_sealed(&p) {
+            Some(s) => s,
+            None => {
+                crate::seal_store::refused();
+                return Err(NEEDS_PASSWORD.into());
+            }
+        },
+        None => return Err(NEEDS_PASSWORD.into()),
+    };
+    let chain_id = active_chain().chain_id;
     let dec = active_chain().usdc_decimals;
     let settings = crate::settings::read_settings_for_active_chain();
-    let auto_limit: u128 =
-        parse_usdc_nonneg(&settings.auto_approve_usdc, dec).unwrap_or(0);
+    let auto_limit: u128 = parse_usdc_nonneg(
+        &crate::seal_store::sealed_auto(&sealed, chain_id, &settings.auto_approve_usdc),
+        dec,
+    )
+    .unwrap_or(0);
     let amount: u128 = parse_usdc_nonneg(&req.amount, dec)?;
     if !within_auto_limit(&req.token, amount, auto_limit) {
         return Err(NEEDS_PASSWORD.into());
@@ -219,13 +255,17 @@ async fn auto_approve_pinned(
 
     // 🔴 자율 결제는 **등록된 에이전트 키로 서명한 요청만**. 키 없는 연결(옛 사이드카·다시 등록 안 한 AI)과
     // 등록 안 된 키는 늘 사람에게 묻는다 — 요청 파일은 같은 사용자의 아무 프로세스나 쓸 수 있다.
-    if !matches!(crate::agents::verdict(&req), crate::agents::Verdict::Registered { .. }) {
-        return Err(NEEDS_PASSWORD.into());
+    // 그 키가 서명된 등록부의 그 이름 키여야 한다(등록부 파일만 바꿔치기한 키는 사람에게).
+    match crate::agents::verdict(&req) {
+        crate::agents::Verdict::Registered { id, pubkey } if sealed.agents.get(&id) == Some(&pubkey) => {}
+        _ => return Err(NEEDS_PASSWORD.into()),
     }
 
     // 화이트리스트 가드 — 목록에 없는 주소는 자율 대상이 아니다(금액 한도만으로는 처음 보는 주소로도 비번 없이
     // 나가는 구멍). 목록은 사용자가 직접 넣는다(승인 때 자동 학습은 옵션, 기본 꺼짐).
-    if settings.auto_trusted_only && !is_trusted(&req.to) {
+    if (settings.auto_trusted_only || sealed.auto_trusted_only)
+        && !(is_trusted(&req.to) && crate::seal_store::sealed_trusts(&sealed, chain_id, &req.to))
+    {
         return Err(NEEDS_PASSWORD.into());
     }
 
@@ -244,7 +284,7 @@ async fn auto_approve_pinned(
     let _in_flight = crate::ipc::begin_approval(&req)?;
     // 여기서부터의 결말은 전부 결제 시도 기록에 남는다(ipc::finish_approval) — 사람 승인과
     // **같은 함수**로 끝낸다. NEEDS_PASSWORD 도 기록상 「실패(안 나감)」라 곧이어 사람이 승인할 수 있다.
-    let outcome = auto_work(&req, &session, &settings).await;
+    let outcome = crate::seal_store::with_autopay_seal(sealed, auto_work(&req, &session, &settings)).await;
     let result = crate::ipc::finish_approval(&req, outcome)?;
 
     // 자율 결제 사후 통지 — 비번 없이 돈이 나간 유일한 경로이므로,
