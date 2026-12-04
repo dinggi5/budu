@@ -7,7 +7,7 @@ export type WalletInfo = { address: string };
 export type Account = { index: number; address: string; label: string };
 
 export type WalletStatus = {
-  state: "encrypted" | "legacy" | "none";
+  state: "encrypted" | "none";
   /** **활성 계정**의 주소. 잔액·받기·보내기·내역이 이 주소 기준이다. */
   address: string | null;
   backed_up: boolean;
@@ -15,8 +15,6 @@ export type WalletStatus = {
   accounts: Account[];
   /** 활성 계정의 파생 인덱스. */
   active: number;
-  /** 평문 주소가 솔라나 꼴이 아닌 계정이 있다(EVM 시절 `0x…` 파일) → 옛 형식 화면에서 비번으로 고친다. */
-  legacy_address: boolean;
 };
 
 /** 잔액 (솔라나). `sol` = 네이티브(수수료) 토큰 — x402 결제엔 필요 없다(수수료는 페이실리테이터).

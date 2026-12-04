@@ -78,11 +78,11 @@ pub fn budu_dir_in(home: &Path) -> PathBuf {
 
 // ── 지갑 유무 ───────────────────────────────────────────────────────────────────────────────
 
-/// `~/.budu` 에 지갑 파일이 이미 있는가 — 암호화본(wallet.enc)과 옛 평문(wallet.json) 둘 다 본다.
+/// `~/.budu` 에 지갑 파일(wallet.enc)이 이미 있는가. 옛 평문 wallet.json 은 더 읽지 않으니 지갑으로 치지 않는다.
 /// settings.json 이 없거나 필드가 비었을 때 「진짜 신규 설치」와 「기존 사용자」를 가르는 질문이고,
 /// 체인 기본값(아래)·언어 기본값(i18n::init)·설정 기본값(Settings) 이 전부 같은 답을 봐야 한다.
 pub fn wallet_exists_in(dir: &Path) -> bool {
-    dir.join("wallet.enc").exists() || dir.join("wallet.json").exists()
+    dir.join("wallet.enc").exists()
 }
 
 // ── settings.json → 체인 ────────────────────────────────────────────────────────────────────
@@ -1254,9 +1254,11 @@ mod tests {
             SettingsFile::Text(r#"{"chain_id":101}"#.to_string())
         );
         assert_eq!(SettingsFile::read(&dir), SettingsFile::Unreadable);
-        // 지갑 유무: 둘 중 하나만 있어도 true.
+        // 지갑 유무: wallet.enc 만 본다 — 옛 평문 wallet.json 은 지갑이 아니다.
         assert!(!wallet_exists_in(&dir));
         std::fs::write(dir.join("wallet.json"), "{}").unwrap();
+        assert!(!wallet_exists_in(&dir));
+        std::fs::write(dir.join("wallet.enc"), "{}").unwrap();
         assert!(wallet_exists_in(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
     }

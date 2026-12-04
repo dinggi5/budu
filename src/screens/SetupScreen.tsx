@@ -1,14 +1,13 @@
-// 비번 설정 / 마이그레이션 / 복구 문구 가져오기 — 첫 진입 화면.
-// - none + create : 새 지갑 생성 (생성 직후 시드 백업 플로우)
-// - none + import : 다른 지갑의 12~24단어를 가져와 비번으로 암호화 (이미 시드 보유 → 백업 생략)
-// - legacy        : 평문 wallet.json 을 비번으로 암호화(마이그레이션)
+// 비번 설정 / 복구 문구 가져오기 — 첫 진입 화면.
+// - create : 새 지갑 생성 (생성 직후 시드 백업 플로우)
+// - import : 다른 지갑의 12~24단어를 가져와 비번으로 암호화 (이미 시드 보유 → 백업 생략)
 
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { motion } from "framer-motion";
 import { Loader2, Lock, ShieldCheck, KeyRound, Download } from "lucide-react";
 import { cn } from "@/lib/cn";
-import type { WalletInfo, WalletStatus } from "@/lib/types";
+import type { WalletInfo } from "@/lib/types";
 import { cardBase, enter, primaryBtn, shell, FieldHint, FlowIcon, PwInput } from "@/components/ui";
 import { BackupFlow } from "@/screens/BackupFlow";
 import { t } from "@/lib/i18n";
@@ -16,14 +15,7 @@ import { t } from "@/lib/i18n";
 // BIP-39 표준 길이. 백엔드(import_wallet)와 같은 집합으로 버튼 활성을 가볍게 게이팅한다.
 const VALID_WORD_COUNTS = [12, 15, 18, 21, 24];
 
-export function SetupScreen({
-  status,
-  onDone,
-}: {
-  status: WalletStatus;
-  onDone: (address: string, backedUp: boolean) => void;
-}) {
-  const isLegacy = status.state === "legacy";
+export function SetupScreen({ onDone }: { onDone: (address: string, backedUp: boolean) => void }) {
   const [mode, setMode] = useState<"create" | "import">("create");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
@@ -34,7 +26,7 @@ export function SetupScreen({
   // 새 지갑 생성 직후 → 시드 백업 플로우. (비번을 들고 있어 바로 열람 가능)
   const [created, setCreated] = useState<{ address: string; pw: string } | null>(null);
 
-  const isImport = !isLegacy && mode === "import";
+  const isImport = mode === "import";
 
   const tooShort = pw.length > 0 && pw.length < 8;
   const mismatch = pw2.length > 0 && pw !== pw2;
@@ -44,23 +36,16 @@ export function SetupScreen({
   const wordCount = phrase.trim().split(/\s+/).filter(Boolean).length;
   const phraseOk = VALID_WORD_COUNTS.includes(wordCount);
 
-  const canSubmit = pwOk && !busy; // create / migrate
+  const canSubmit = pwOk && !busy;
   const canImport = pwOk && phraseOk && !busy;
 
-  // create(none) 와 migrate(legacy) 공용.
   async function submit() {
     if (!canSubmit) return;
     setBusy(true);
     setError(null);
     try {
-      const cmd = isLegacy ? "migrate_wallet" : "create_wallet";
-      const w = await invoke<WalletInfo>(cmd, { password: pw });
-      if (isLegacy) {
-        // 마이그레이션은 기존 지갑 — 백업은 경고 배너로 유도한다(투어 없음).
-        onDone(w.address, false);
-      } else {
-        setCreated({ address: w.address, pw });
-      }
+      const w = await invoke<WalletInfo>("create_wallet", { password: pw });
+      setCreated({ address: w.address, pw });
     } catch (e) {
       setError(String(e));
       setBusy(false);
@@ -107,9 +92,7 @@ export function SetupScreen({
 
   const title = isImport
     ? t("복구 문구로 가져오기", "Import a recovery phrase")
-    : isLegacy
-      ? t("지갑을 비밀번호로 보호하기", "Protect your wallet with a password")
-      : t("새 지갑 만들기", "Create a new wallet");
+    : t("새 지갑 만들기", "Create a new wallet");
 
   return (
     <main className={shell}>
@@ -133,19 +116,6 @@ export function SetupScreen({
               <>
                 Enter another wallet's recovery phrase (12–24 words)
                 <br />to bring that wallet into Budu. It's encrypted on this Mac with a new password.
-              </>,
-            )
-          ) : isLegacy ? (
-            t(
-              <>
-                지금은 키가 잠금 없이 저장돼 있습니다.
-                <br />
-                비밀번호로 암호화하면 이 비번이 있어야만 결제할 수 있습니다.
-              </>,
-              <>
-                Right now your key is stored unlocked.
-                <br />
-                Encrypt it with a password and nothing can be sent without that password.
               </>,
             )
           ) : (
@@ -204,7 +174,7 @@ export function SetupScreen({
           </div>
         )}
 
-        {!isImport && !isLegacy && (
+        {!isImport && (
           <p className="mt-3 text-center text-sm leading-relaxed text-[var(--color-ink-300)]">
             {t(
               "다음 단계에서 복구용 12단어를 백업합니다. 비밀번호를 잊으면 이 12단어로만 되찾을 수 있습니다 — Budu 가져오기나 팬텀·솔플레어 같은 솔라나 지갑에서.",
@@ -252,37 +222,31 @@ export function SetupScreen({
           ) : (
             <Lock size={15} />
           )}
-          {isImport
-            ? t("가져오기", "Import")
-            : isLegacy
-              ? t("비밀번호로 보호", "Protect with password")
-              : t("지갑 만들기", "Create wallet")}
+          {isImport ? t("가져오기", "Import") : t("지갑 만들기", "Create wallet")}
         </button>
 
-        {!isLegacy && (
-          <div className="mt-5 pt-5 border-t border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)] text-center">
-            {isImport ? (
-              <button
-                type="button"
-                onClick={() => switchMode("create")}
-                disabled={busy}
-                className="text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] transition-colors disabled:opacity-50"
-              >
-                {t("← 새 지갑 만들기로 돌아가기", "← Back to creating a new wallet")}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => switchMode("import")}
-                disabled={busy}
-                className="text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] transition-colors disabled:opacity-50"
-              >
-                {t("이미 복구 문구가 있습니까?", "Already have a recovery phrase?")}{" "}
-                <span className="text-[var(--color-ok)]">{t("가져오기", "Import it")}</span>
-              </button>
-            )}
-          </div>
-        )}
+        <div className="mt-5 pt-5 border-t border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)] text-center">
+          {isImport ? (
+            <button
+              type="button"
+              onClick={() => switchMode("create")}
+              disabled={busy}
+              className="text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] transition-colors disabled:opacity-50"
+            >
+              {t("← 새 지갑 만들기로 돌아가기", "← Back to creating a new wallet")}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => switchMode("import")}
+              disabled={busy}
+              className="text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] transition-colors disabled:opacity-50"
+            >
+              {t("이미 복구 문구가 있습니까?", "Already have a recovery phrase?")}{" "}
+              <span className="text-[var(--color-ok)]">{t("가져오기", "Import it")}</span>
+            </button>
+          )}
+        </div>
       </motion.section>
 
       <div />

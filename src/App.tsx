@@ -1,4 +1,4 @@
-// 앱 루트 — 지갑 상태(생성/마이그레이션/정상)에 따라 첫 화면을 고른다.
+// 앱 루트 — 지갑 상태(없음/정상)에 따라 첫 화면을 고른다.
 //
 // 파일 지도 — 전체 구조는 docs/ARCHITECTURE.md.
 //   lib/types.ts        백엔드와 주고받는 공유 타입
@@ -8,7 +8,7 @@
 //   components/ui.tsx   셸·카드·버튼 스타일, components/win.tsx 큰 창 공용 조각
 //   components/…        BalanceCard·ReceiveCard·PaymentApprovalModal(승인 시트)·JobBar·SessionBar·banners
 //   screens/WalletScreen  큰 창(레일 + 페이지) / 팝오버(미니)의 뿌리. 페이지 = WindowHome · ledger/* · Settings · Connect · Help · BackupFlow
-//   screens/SetupScreen·LegacyWalletScreen  지갑 만들기·복원 / 옛 형식 지갑 고치기
+//   screens/SetupScreen  지갑 만들기·복원
 
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -16,7 +16,6 @@ import type { WalletStatus } from "@/lib/types";
 import { initLang, t } from "@/lib/i18n";
 import { shell } from "@/components/ui";
 import { SetupScreen } from "@/screens/SetupScreen";
-import { LegacyWalletScreen } from "@/screens/LegacyWalletScreen";
 import { WalletScreen } from "@/screens/WalletScreen";
 import { isWindow, markWindowKind } from "@/lib/win";
 import { notifySync, useSync } from "@/lib/sync";
@@ -110,11 +109,10 @@ function AppView() {
     );
   }
 
-  // 비번 미설정 (legacy 평문 / 신규) → 보호 화면
+  // 지갑 없음 → 만들기·가져오기
   if (status!.state !== "encrypted") {
     return (
       <SetupScreen
-        status={status!}
         onDone={(address, backedUp) =>
           // 방금 만든(가져온) 지갑은 계정 0 하나다.
           setStatus({
@@ -123,16 +121,10 @@ function AppView() {
             backed_up: backedUp,
             accounts: [{ index: 0, address, label: "" }],
             active: 0,
-            legacy_address: false,
           })
         }
       />
     );
-  }
-
-  // 개발 1(EVM 틀) 시절 파일 — 주소가 `0x…` 라 지갑 화면은 잔액부터 막힌다. 비번 한 번으로 고친다.
-  if (status!.legacy_address) {
-    return <LegacyWalletScreen onDone={setStatus} />;
   }
 
   return (

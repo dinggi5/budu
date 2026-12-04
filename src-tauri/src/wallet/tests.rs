@@ -154,21 +154,6 @@ fn upgrade_carries_latest_metadata_or_skips() {
         carry_metadata(nw.clone(), &v2, &nw).is_none(),
         "이미 v3 면 안 쓴다"
     );
-
-    // 그새 `0x…` 주소를 고쳐 썼으면 업그레이드가 옛 주소로 되돌리지 않는다.
-    let mut repaired = v2.clone();
-    repaired.address = "oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96".into();
-    let out = carry_metadata(nw.clone(), &v2, &repaired).unwrap();
-    assert_eq!(out.address, "oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96");
-}
-
-// `0x…`·빈 주소만 「옛 형식」, 솔라나 꼴은(키와 맞든 안 맞든) 아니다.
-#[test]
-fn legacy_address_detection() {
-    assert!(is_legacy_address("0x036CbD53842c5426634e7929541eC2318f3dCF7e"));
-    assert!(is_legacy_address(""));
-    assert!(!is_legacy_address("oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96"));
-    assert!(!is_legacy_address("AqynRZwvVqUPRwRJXvm6odUb3t93fDjnWe3p6BeuUFxD"));
 }
 
 // 정규화: 줄바꿈·중복 공백·대문자를 흡수해 표준 12단어로 정리한다.
@@ -406,43 +391,17 @@ async fn account_flow_in_temp_home() {
     assert!(unlock_signer("pw").is_err());
     assert!(session_signer_for(phrase).is_err());
     assert_eq!(read_encrypted().unwrap().address, "AqynRZwvVqUPRwRJXvm6odUb3t93fDjnWe3p6BeuUFxD");
-    assert!(!get_wallet_status().unwrap().legacy_address);
     write_encrypted(&good).unwrap();
     assert!(session_signer_for(phrase).is_ok());
 
-    // ⑥-2 EVM 시절 `0x…` 주소는 비번 없는 길에선 그대로 막히고(상태에 legacy_address),
-    //     비번을 받은 길(결제 승인)에서 같은 니모닉으로 다시 계산해 고쳐 쓴다 — 암호문·라벨·활성은 그대로.
+    // ⑥-2 EVM 시절 `0x…` 주소는 어느 길로도 고쳐 쓰지 않는다(옛 복구 경로는 지웠다) — 비번이 맞아도 서명자를
+    //     안 만들고 파일도 그대로다. 그런 지갑은 복구 문구로 다시 가져와야 한다.
     let mut evm = read_encrypted().unwrap();
     evm.address = "0x036CbD53842c5426634e7929541eC2318f3dCF7e".into();
-    if let Some(a) = evm.accounts.iter_mut().find(|a| a.index == 1) {
-        a.address = "0xAbCdEf0000000000000000000000000000000001".into();
-    }
     write_encrypted(&evm).unwrap();
     assert!(session_signer_for(phrase).is_err());
-    assert!(get_wallet_status().unwrap().legacy_address);
-    assert!(unlock_signer("wrong").is_err()); // 틀린 비번은 아무것도 안 고친다
-    assert!(read_encrypted().unwrap().address.starts_with("0x"));
-    assert_eq!(
-        unlock_signer("pw").unwrap().address(),
-        "oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96"
-    );
-    let fixed = read_encrypted().unwrap();
-    assert_eq!(fixed.address, "oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96");
-    assert_eq!(fixed.ciphertext, evm.ciphertext);
-    assert_eq!(fixed.active, evm.active);
-    let acc1 = fixed.accounts().into_iter().find(|a| a.index == 1).unwrap();
-    assert_eq!(acc1.address, "AqynRZwvVqUPRwRJXvm6odUb3t93fDjnWe3p6BeuUFxD");
-    assert!(!get_wallet_status().unwrap().legacy_address);
-    assert!(session_signer_for(phrase).is_ok());
-
-    // ⑥-3 「옛 형식」 화면의 비번 칸 — 같은 고치기, 상태를 돌려준다. 고칠 게 없으면 그대로.
-    write_encrypted(&evm).unwrap();
-    assert!(repair_wallet_address("wrong".into()).is_err());
-    let st = repair_wallet_address("pw".into()).unwrap();
-    assert!(!st.legacy_address);
-    assert_eq!(read_encrypted().unwrap().address, "oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96");
-    let st = repair_wallet_address("pw".into()).unwrap();
-    assert!(!st.legacy_address);
+    assert!(unlock_signer("pw").is_err());
+    assert_eq!(read_encrypted().unwrap().address, evm.address);
     write_encrypted(&good).unwrap();
 
     // ⑦ 요청 계정 대조: 계정 1 로 각인된 요청은 활성 0 에서 거부, 1 로 바꾸면 통과.
@@ -582,29 +541,16 @@ fn new_wallet_never_overwrites_wallet_enc() {
     assert!(decrypt_wallet(&read_encrypted().unwrap(), "pw").is_ok());
 }
 
-/// 🔴 평문 wallet.json 은 유일한 사본일 수 있다. 암호화본이 **디스크까지** 내려가고 다시 풀린 뒤에만 지운다.
+/// 옛 평문 wallet.json 은 더 읽지 않는다 — 그것만 있으면 지갑이 없는 것과 같다(평문 니모닉을 읽는 경로를 없앴다).
 #[test]
-fn migrate_keeps_plaintext_unless_encrypted_copy_is_durable() {
-    let legacy = format!(
-        r#"{{"mnemonic":"{HARDHAT}","address":"oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96"}}"#
-    );
-    for (fail, enc_left) in [
-        (crate::store::fault::Fail::NotWritten, false),
-        (crate::store::fault::Fail::NotDurable, true),
-    ] {
-        let _d = crate::store::test_dir::use_temp("wallet-migrate");
-        fs::write(legacy_path().unwrap(), &legacy).unwrap();
-        crate::store::fault::next(fail);
-        assert!(migrate_wallet("pw".into()).is_err(), "{fail:?}");
-        assert!(legacy_path().unwrap().exists(), "{fail:?}: 평문 원본을 남긴다");
-        assert_eq!(enc_path().unwrap().exists(), enc_left, "{fail:?}");
-    }
-    let _d = crate::store::test_dir::use_temp("wallet-migrate");
-    fs::write(legacy_path().unwrap(), &legacy).unwrap();
-    let info = migrate_wallet("pw".into()).unwrap();
-    assert_eq!(info.address, "oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96");
-    assert!(!legacy_path().unwrap().exists(), "확인 뒤에만 지운다");
-    assert_eq!(decrypt_wallet(&read_encrypted().unwrap(), "pw").unwrap().as_str(), HARDHAT);
+fn plaintext_wallet_json_is_ignored() {
+    let _d = crate::store::test_dir::use_temp("wallet-plaintext");
+    let dir = crate::store::budu_dir().unwrap();
+    fs::write(dir.join("wallet.json"), format!(r#"{{"mnemonic":"{HARDHAT}","address":"x"}}"#)).unwrap();
+    let st = get_wallet_status().unwrap();
+    assert_eq!(st.state, "none");
+    assert!(st.address.is_none());
+    assert!(needs_setup());
 }
 
 #[test]

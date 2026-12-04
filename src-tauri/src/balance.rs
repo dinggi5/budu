@@ -26,10 +26,10 @@ pub(crate) struct Balances {
 /// 실패 갈래 → 사람 말 (순수 — 테스트가 직접 부른다). URL 은 가린다(지정 RPC 의 API 키).
 pub(crate) fn describe(e: BalanceError, want_genesis: &str) -> String {
     match e {
-        // 실제로 본 원인은 EVM 시절 파일의 `0x…` 주소 — 앱의 「옛 형식 지갑」 화면이 비번 한 번으로 고친다.
+        // 실제로 본 원인은 EVM 시절 파일의 `0x…` 주소 — 그런 지갑은 복구 문구로 다시 가져와야 한다.
         BalanceError::BadAddress => ts!(
-            "지갑 주소가 올바르지 않습니다 — 옛 형식 지갑이면 부두 앱을 열어 비밀번호를 넣으면 고쳐집니다",
-            "The wallet address isn't valid — if it's an old-format wallet, open the Budu app and enter your password to fix it"
+            "지갑 주소가 솔라나 주소가 아닙니다 — 복구 문구로 지갑을 다시 가져와야 합니다",
+            "The wallet address isn't a Solana address — re-import the wallet from its recovery phrase"
         )
         .to_string(),
         BalanceError::WrongCluster(got) => {
