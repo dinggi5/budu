@@ -44,8 +44,18 @@ pub struct LimitsView {
 }
 
 /// 십진수 USDC → base unit. 자릿수 넘침·음수·빈 값은 None(앱 `parse_usdc_nonneg` 처럼 조용히 버리지 않는다).
+/// 부호는 앱과 같이 받는다 — 앱은 입력한 글자 그대로 저장하므로 `+1` 같은 값이 파일에 있을 수 있다. `-0` 은 0.
 fn parse_usdc(s: &str) -> Option<u128> {
     let t = s.trim();
+    let (neg, t) = match t.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, t.strip_prefix('+').unwrap_or(t)),
+    };
+    let v = parse_unsigned(t)?;
+    (!neg || v == 0).then_some(v)
+}
+
+fn parse_unsigned(t: &str) -> Option<u128> {
     let (int, frac) = t.split_once('.').unwrap_or((t, ""));
     if int.is_empty() && frac.is_empty() {
         return None;
@@ -201,7 +211,10 @@ mod tests {
         assert_eq!(parse_usdc("0.25"), Some(250_000));
         assert_eq!(parse_usdc(" .5 "), Some(500_000));
         assert_eq!(parse_usdc("1.000000"), Some(1_000_000));
-        for bad in ["", ".", "-1", "1.0000001", "1e3", "abc", "1,000"] {
+        assert_eq!(parse_usdc("+1"), Some(1_000_000));
+        assert_eq!(parse_usdc("-0"), Some(0));
+        assert_eq!(parse_usdc("-0.00"), Some(0));
+        for bad in ["", ".", "-1", "+-1", "--0", "1.0000001", "1e3", "abc", "1,000"] {
             assert_eq!(parse_usdc(bad), None, "{bad}");
         }
         assert_eq!(fmt_usdc(19_750_000), "19.75");
