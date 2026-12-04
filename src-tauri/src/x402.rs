@@ -145,7 +145,7 @@ pub(crate) async fn sign_x402_payment(
             let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, &who).await?;
             // 자동 학습은 사용자가 켰을 때만(기본 꺼짐, 개발 14) — 화이트리스트는 직접 넣은 주소가 기본이다.
             if crate::settings::read_settings().auto_learn_trusted {
-                record_trusted(&to_addr);
+                record_trusted(&to_addr, phrase.clone());
             }
             Ok((signed, keep_key.then_some(phrase)))
         }),
@@ -237,8 +237,10 @@ async fn do_sign_x402_inner(
 
     // 한도 검사 + 예약. 락은 빠른 파일 I/O 구간만 잡는다. 한도 초과면 여기서 거부.
     let settings = crate::settings::read_settings_for_active_chain();
-    let single: u128 = parse_limit_usdc(&settings.single_usdc, dec)?;
-    let daily: u128 = parse_limit_usdc(&settings.daily_usdc, dec)?;
+    // 자율 결제 도중이면 검사 때 읽은 서명 값과 엄격한 쪽 — 그 사이 파일로 한도를 풀어도 안 먹힌다(`seal_store`).
+    let (single_s, daily_s) = crate::seal_store::autopay_caps(&settings.single_usdc, &settings.daily_usdc);
+    let single: u128 = parse_limit_usdc(&single_s, dec)?;
+    let daily: u128 = parse_limit_usdc(&daily_s, dec)?;
     let reserved_day = match reserve_spend("USDC", value, single, daily, dec).await {
         Ok(d) => d,
         Err(e) => {

@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { withUnlock } from "@/lib/sealUnlock";
 import { cn } from "@/lib/cn";
 import type { ConnectError, ConnectStatus } from "@/lib/types";
 import { inkSoft } from "@/components/win";
@@ -53,7 +54,7 @@ function useRunner(cmd: string, refresh: () => void) {
     setBusy(true);
     setError(null);
     try {
-      await invoke(cmd);
+      await withUnlock(() => invoke(cmd));
       refresh(); // 등록 직후 상태 태그가 바로 바뀌게.
     } catch (e) {
       // 백엔드는 ConnectError 객체를 준다. invoke 자체가 던지면 문자열일 수 있어 모양을 보고 갈라 받는다.

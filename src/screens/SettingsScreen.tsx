@@ -12,6 +12,7 @@ import { cardBase, inputBase, pageColumn, pageShell, primaryBtn, ScreenHeader , 
 import { isWindow } from "@/lib/win";
 import { RailPage, Selectable, ink, inkSoft } from "@/components/win";
 import { holdLangReload, t } from "@/lib/i18n";
+import { withUnlock } from "@/lib/sealUnlock";
 import {
   NavCtx,
   Section,
@@ -167,7 +168,7 @@ export function SettingsScreen({
 
   async function revokeTrusted(addr: string) {
     try {
-      await invoke("remove_trusted_addr", { to: addr, chainId: trustedChain ?? savedChain });
+      await withUnlock(() => invoke("remove_trusted_addr", { to: addr, chainId: trustedChain ?? savedChain }));
       setTrusted((prev) => (prev ? prev.filter((a) => a !== addr) : prev));
     } catch {
       /* 철회 실패는 목록 유지 — 다음 시도에서 다시 */
@@ -178,7 +179,7 @@ export function SettingsScreen({
   async function addTrusted(addr: string): Promise<string | null> {
     const a = addr.trim();
     try {
-      await invoke("add_trusted_addr", { to: a, chainId: trustedChain ?? savedChain });
+      await withUnlock(() => invoke("add_trusted_addr", { to: a, chainId: trustedChain ?? savedChain }));
       setTrusted((prev) => (prev && !prev.includes(a) ? [...prev, a] : prev));
       return null;
     } catch (e) {
@@ -291,11 +292,14 @@ export function SettingsScreen({
           if (!from || from.limits?.[id]?.[k] !== l[k]) changed.push(`limits.${id}.${k}`);
         }
       }
-      await invoke("save_settings_edit", {
-        form: s,
-        changed,
-        baseChainId: from?.chain_id ?? s.chain_id,
-      });
+      // 잠긴 채 보호 대상 칸(한도·자율 결제)을 바꾸는 저장이면 비밀번호로 잠금을 풀고 다시(설정 보호 — `lib/sealUnlock`).
+      await withUnlock(() =>
+        invoke("save_settings_edit", {
+          form: s,
+          changed,
+          baseChainId: from?.chain_id ?? s.chain_id,
+        }),
+      );
       if (closed.current) return; // 저장 도중 닫혔으면 늦은 setState 를 막는다
       // 설정에 머문다. 폼 기준을 지금 값으로 — 부모가 다시 읽어 온 값(백엔드가 정규화한 것)이 오면 위 effect 가 갈아 끼운다.
       base.current = s;
