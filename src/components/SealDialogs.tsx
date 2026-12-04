@@ -1,6 +1,7 @@
 // 설정 보호의 두 창 — 평소엔 아무것도 안 보인다.
 //   SealAlert    앱 밖에서 설정이 느슨해졌을 때(큰 창만). [되돌리기] / [바뀐 값 사용](비밀번호).
-//   UnlockPrompt 잠긴 채 자율 결제를 넓히려 할 때 — 비밀번호로 세션을 풀고 그 일을 다시 한다(`lib/sealUnlock`).
+//                보호 기록이 지워졌으면 되돌릴 값이 없어 지금 값을 보여 주고 [닫기] / [바뀐 값 사용] — 닫아도 자율 결제는 멈춘 채다.
+//   UnlockPrompt 잠긴 채 보호 대상 설정을 바꾸려 할 때 — 비밀번호로 세션을 풀고 그 일을 다시 한다(`lib/sealUnlock`).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -42,6 +43,8 @@ export function SealAlert() {
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // [닫기](지워짐일 때만) — 다음 «seal-changed» 까지 접어 둔다. 창 포커스로는 다시 안 뜬다.
+  const [closed, setClosed] = useState(false);
 
   const load = useCallback(() => {
     invoke<SealCheck>("seal_check")
@@ -52,7 +55,10 @@ export function SealAlert() {
   useEffect(() => {
     if (!isWindow) return;
     load();
-    const un = listen("seal-changed", load);
+    const un = listen("seal-changed", () => {
+      setClosed(false);
+      load();
+    });
     window.addEventListener("focus", load);
     return () => {
       void un.then((f) => f());
@@ -81,39 +87,36 @@ export function SealAlert() {
   const missing = check?.state === "missing";
   return (
     <AnimatePresence>
-      {check && (
+      {check && !closed && (
         <Overlay key="seal" label={t("설정 변조 위험", "Settings tampering risk")}>
           <p className="text-md font-semibold leading-relaxed">
             <span className="text-[var(--color-danger)]">{t("(변조 위험) ", "(Tampering risk) ")}</span>
             {t("앱 외부에서 앱 설정을 강제로 바꿨습니다.", "The app's settings were changed from outside the app.")}
           </p>
           <p className="mt-3 text-md text-[var(--color-ink-500)]">
-            {t("바뀐 값은 다음과 같습니다.", "Here's what changed.")}
+            {missing
+              ? t("무엇이 바뀌었는지 알 수 없어, 지금 값을 보여 드립니다.", "We can't tell what changed, so here are the current values.")
+              : t("바뀐 값은 다음과 같습니다.", "Here's what changed.")}
           </p>
-          <ul className="mt-2 flex flex-col gap-1.5 text-md">
-            {missing ? (
-              <li className="text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
-                · {t("바뀐 항목을 확인할 수 없습니다.", "The changed items can't be identified.")}
+          <ul className="mt-2 flex max-h-56 flex-col gap-1.5 overflow-y-auto text-md">
+            {check.items.map((it, i) => (
+              <li key={i} className="text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] break-all">
+                · {it.label}
+                {it.after ? (
+                  <span className="num text-[var(--color-ink-500)]">
+                    {"  "}
+                    {it.before ? `${it.before} → ` : ""}
+                    <span className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{it.after}</span>
+                  </span>
+                ) : null}
               </li>
-            ) : (
-              check.items.map((it, i) => (
-                <li key={i} className="text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] break-all">
-                  · {it.label}
-                  {it.before || it.after ? (
-                    <span className="num text-[var(--color-ink-500)]">
-                      {"  "}
-                      {it.before} → <span className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{it.after}</span>
-                    </span>
-                  ) : null}
-                </li>
-              ))
-            )}
+            ))}
           </ul>
           <p className="mt-4 text-md leading-relaxed text-[var(--color-ink-500)]">
             {missing
               ? t(
-                  "만약 사용자 님이 바꾼 것이 아니라면, 설정 화면에서 값을 확인해 주시기 바랍니다.",
-                  "If you didn't make this change, check the values in Settings.",
+                  "만약 사용자 님이 바꾼 것이 아니라면, 닫기를 누르고 설정 화면에서 값을 고쳐 주시기 바랍니다.",
+                  "If you didn't make this change, press Close and fix the values in Settings.",
                 )
               : t(
                   "만약 사용자 님이 바꾼 것이 아니라면, 즉시 되돌리기를 눌러 주시기 바랍니다.",
@@ -147,8 +150,12 @@ export function SealAlert() {
           ) : (
             <>
               {err && <FieldHint>{err}</FieldHint>}
-              <div className={cn("mt-5 grid gap-2", missing ? "grid-cols-1" : "grid-cols-2")}>
-                {!missing && (
+              <div className="mt-5 grid grid-cols-2 gap-2">
+                {missing ? (
+                  <button type="button" autoFocus className={secondaryBtn} disabled={busy} onClick={() => setClosed(true)}>
+                    {t("닫기", "Close")}
+                  </button>
+                ) : (
                   <button type="button" autoFocus className={cn(primaryBtn, "h-10")} disabled={busy} onClick={() => void run("seal_revert")}>
                     {busy && <Loader2 size={15} className="animate-spin" />}
                     {t("되돌리기", "Restore")}
@@ -217,7 +224,7 @@ export function UnlockPrompt() {
         <Overlay key="unlock" label={t("잠금 해제", "Unlock")}>
           <p className="text-md font-semibold">{t("잠금을 해제하십시오", "Unlock to continue")}</p>
           <p className="mt-2 text-md leading-relaxed text-[var(--color-ink-500)]">
-            {t("자율 결제가 켜져 있어, 이 설정을 바꾸려면 비밀번호가 필요합니다.", "Autopay is on, so changing this setting needs your password.")}
+            {t("이 설정을 바꾸려면 비밀번호가 필요합니다.", "Changing this setting needs your password.")}
           </p>
           <div className="mt-4">
             <PwInput value={pw} onChange={setPw} placeholder={t("지갑 비밀번호", "Wallet password")} autoFocus disabled={busy} onEnter={() => void unlock()} />

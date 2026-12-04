@@ -5,16 +5,21 @@
 //   - 서명은 지갑 키(계정 0)로만 한다 — 잠금 해제된 세션(메모리의 니모닉)이나 방금 넣은 비밀번호로. 디스크의 평문 주소는 믿지 않는다.
 //   - 새 지갑은 만들 때, 옛 지갑(1.3.1 이하)은 1.3.2 의 첫 잠금 해제 때 지금 값 그대로 서명한다(사람이 할 일 없음).
 //     그때 지갑 파일에 «보호를 세웠다» 표시(wallet.rs v4)를 남긴다 — 나중에 보호 기록이 없어지면 «처음» 이 아니라 «지워짐» 이다.
-//   - 앱 안의 변경은 잠금이 풀려 있으면 그 자리에서 다시 서명한다. 잠겨 있는데 자율 결제가 켜진 채로 느슨해지는 변경이면
-//     `SEAL_NEEDS_UNLOCK` — 화면이 비밀번호로 잠금을 풀고 다시 시도한다(조이는 변경·자율이 다 꺼진 상태는 그냥 쓴다).
-//   - 앱 밖에서 느슨해졌으면(그리고 자율 결제가 켜져 있으면) 값은 그대로 쓰되 자율 결제만 승인 창으로 가고, 큰 창에
+//   - 앱 안의 변경은 **언제나** 그 자리에서 다시 서명한다 — 서명이 곧 «앱이 믿는 지금 값» 이어야 앱 밖의 변경을 가려낸다.
+//     잠겨 있으면 방향(조임·풂)·자율 여부와 무관하게 `SEAL_NEEDS_UNLOCK` — 화면이 비밀번호로 잠금을 풀고 다시 시도한다.
+//     (조이는 변경을 서명 없이 두면, 앱 밖에서 그걸 조용히 되돌려도 서명과 같아 보인다 — 1차 리뷰.)
+//   - 앱 밖에서 느슨해졌으면 값은 그대로 쓰되 자율 결제만 승인 창으로 가고, 큰 창에
 //     «앱 외부에서 앱 설정을 강제로 바꿨습니다» 팝업이 뜬다. [되돌리기] = 서명된 값으로 / [바뀐 값 사용] = 비밀번호로 다시 서명.
-//   - 자율 결제가 어느 네트워크에서도 꺼져 있으면 지킬 문이 없다 — 잠금 해제 때 지금 값으로 다시 서명한다(팝업 없음).
-//     그 사이 앱 밖에서 넣은 주소는 그때 받아들여진다(설정 화면의 화이트리스트에 보인다) — 알고 둔 빈틈.
+//     자율이 꺼져 있어도 똑같다 — 꺼 둔 채 주소를 넣고 나중에 사람이 자율을 켜게 만드는 길을 막는다.
+//   - 옛 기록을 다시 끼우는 것(되감기)은 이 프로세스가 본 가장 새 기록보다 오래된 기록을 «지워짐» 으로 본다.
+//     앱을 다시 켜면 이 기억은 사라진다 — 알고 둔 빈틈(docs/ARCHITECTURE.md).
+//   - 자율 결제 한 건은 검사 때 읽은 서명 값을 끝까지 들고 간다 — 검사 뒤에 파일을 풀어도 그 결제엔 안 먹힌다.
 
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use zeroize::Zeroizing;
 
 use crate::agent_shared::{self as a, SignedNote};
@@ -32,6 +37,13 @@ static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// (표시는 비밀번호로만 읽을 수 있어서 잠긴 동안엔 이것밖에 없다).
 static MISSING: AtomicBool = AtomicBool::new(false);
 
+/// 이 프로세스가 본(쓴) 가장 새 기록 — 기록 파일 경로마다 (발행 시각, 값). 이보다 오래된 기록은 되감기다.
+static LATEST: Mutex<BTreeMap<PathBuf, (u64, Sealed)>> = Mutex::new(BTreeMap::new());
+
+fn latest() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, (u64, Sealed)>> {
+    LATEST.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn account0_of(phrase: &str) -> Result<String, String> {
     crate::wallet::signer_for_account(phrase, 0).map(|k| k.address())
 }
@@ -41,8 +53,20 @@ fn file_account0() -> Option<String> {
     crate::wallet::read_encrypted().ok().map(|w| w.address.trim().to_string())
 }
 
+/// 서명이 맞는 기록의 값. 이미 본 것보다 오래된 기록(되감기)이면 None 이고 «지워짐» 으로 친다.
 fn sealed_for(account0: &str) -> Option<Sealed> {
-    seal::read(&budu_dir().ok()?, account0).map(|b| b.sealed)
+    let dir = budu_dir().ok()?;
+    let b = seal::read(&dir, account0)?;
+    let path = seal::seal_path(&dir);
+    let mut seen = latest();
+    if let Some((at, v)) = seen.get(&path) {
+        if b.issued_at < *at || (b.issued_at == *at && b.sealed != *v) {
+            MISSING.store(true, Ordering::SeqCst);
+            return None;
+        }
+    }
+    seen.insert(path, (b.issued_at, b.sealed.clone()));
+    Some(b.sealed)
 }
 
 pub(crate) fn to_seal_limits(m: &BTreeMap<String, crate::settings::NetLimits>) -> BTreeMap<String, SealLimits> {
@@ -67,7 +91,11 @@ pub(crate) fn current() -> Result<Sealed, String> {
     for id in crate::policy::SUPPORTED_CHAIN_IDS {
         trusted.insert(id.to_string(), crate::trusted::read_trusted_for(id)?);
     }
-    let agents = crate::agents::registry().agents.into_iter().map(|e| (e.id, e.pubkey)).collect();
+    // 같은 이름이 둘이면 첫 항목 — 결제 판정(`Registry::key_of`)과 같은 규칙이어야 둘이 다른 키를 보지 않는다.
+    let mut agents = BTreeMap::new();
+    for e in crate::agents::registry().agents {
+        agents.entry(e.id).or_insert(e.pubkey);
+    }
     Ok(Sealed {
         limits: to_seal_limits(&s.limits),
         auto_trusted_only: s.auto_trusted_only,
@@ -79,15 +107,19 @@ pub(crate) fn current() -> Result<Sealed, String> {
 
 fn write(phrase: &str, v: &Sealed) -> Result<(), String> {
     let signer = crate::wallet::signer_for_account(phrase, 0)?;
-    let body = seal::body_text(&signer.address(), now_secs(), v);
+    let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let path = seal::seal_path(&budu_dir()?);
+    // 발행 시각은 늘 앞으로만 — 같은 초에 두 번 써도 앞의 기록이 «더 새것» 으로 남지 않게.
+    let at = now_secs().max(latest().get(&path).map_or(0, |(t, _)| t + 1));
+    let body = seal::body_text(&signer.address(), at, v);
     let msg = a::offchain_message(body.as_bytes()).ok_or(ts!("설정이 너무 깁니다", "The settings are too long"))?;
     let note = SignedNote {
         message: body,
         signer: signer.address(),
         sig: bs58::encode(signer.sign(&msg)).into_string(),
     };
-    let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
-    write_json(seal::seal_path(&budu_dir()?), &note)?;
+    write_json(path.clone(), &note)?;
+    latest().insert(path, (at, v.clone()));
     MISSING.store(false, Ordering::SeqCst);
     Ok(())
 }
@@ -97,11 +129,8 @@ pub(crate) fn seal_now(phrase: &str) -> Result<(), String> {
     write(phrase, &current()?)
 }
 
-/// 지켜야 할 일이 생겼나 — 자율 결제가 켜져 있고, 기록이 지워졌거나 파일이 기록보다 느슨하다.
+/// 앱 밖의 변경이 있나 — 기록이 지워졌거나(되감기 포함) 파일이 기록보다 느슨하다. 자율이 꺼져 있어도 똑같이 본다.
 fn danger(cur: &Sealed, sealed: Option<&Sealed>, missing: bool) -> bool {
-    if !seal::autopay_on(cur) {
-        return false;
-    }
     match sealed {
         Some(s) => seal::loosens(cur, s),
         None => missing,
@@ -110,16 +139,54 @@ fn danger(cur: &Sealed, sealed: Option<&Sealed>, missing: bool) -> bool {
 
 // ── 자율 결제 문 ─────────────────────────────────────────────────────────────────────────────
 
-/// 자율 결제를 해도 되는가 — 니모닉에서 파생한 계정 0 의 서명이 맞고, 파일이 그보다 느슨하지 않을 때만.
-/// 아니면 승인 창(사람)으로 간다. 팝업을 띄우는 건 부르는 쪽(`refused`).
-pub(crate) fn autopay_ok(phrase: &str) -> bool {
+/// 자율 결제를 해도 되는가 — 니모닉에서 파생한 계정 0 의 서명이 맞고, 파일이 그보다 느슨하지 않을 때만 그 **서명된 값**.
+/// 부르는 쪽은 이 값으로 다시 판정하고(`sealed_auto`·`sealed_trusts`), 결제 끝까지 들고 간다(`with_autopay_seal`) —
+/// 검사 뒤에 파일을 바꿔치기해도 그 결제엔 안 먹힌다. None 이면 승인 창(사람). 팝업은 부르는 쪽(`refused`).
+pub(crate) fn autopay_sealed(phrase: &str) -> Option<Sealed> {
     let (Ok(a0), Ok(cur)) = (account0_of(phrase), current()) else {
-        return false;
+        return None;
     };
-    match sealed_for(&a0) {
-        Some(s) => !seal::loosens(&cur, &s),
-        None => false,
+    sealed_for(&a0).filter(|s| !seal::loosens(&cur, s))
+}
+
+#[cfg(test)]
+pub(crate) fn autopay_ok(phrase: &str) -> bool {
+    autopay_sealed(phrase).is_some()
+}
+
+/// 서명된 값의 이 네트워크 자율 금액과 파일 값 중 엄격한 쪽. 서명에 없는 네트워크면 꺼짐.
+pub(crate) fn sealed_auto(s: &Sealed, chain_id: u64, file: &str) -> String {
+    match s.limits.get(&chain_id.to_string()) {
+        Some(l) => seal::auto_stricter(file, &l.auto_approve_usdc),
+        None => "0".into(),
     }
+}
+
+/// 서명된 화이트리스트에 이 주소가 있나.
+pub(crate) fn sealed_trusts(s: &Sealed, chain_id: u64, addr: &str) -> bool {
+    let addr = crate::trusted::normalize_addr(addr);
+    s.trusted.get(&chain_id.to_string()).is_some_and(|l| l.contains(&addr))
+}
+
+tokio::task_local! {
+    /// 자율 결제 한 건이 검사 때 읽은 서명 값.
+    static AUTOPAY: Sealed;
+}
+
+/// 자율 결제 한 건을 그 서명 값과 함께 돈다. 안쪽은 힙에 올린다(`chain::with_pinned_chain` 의 스택 이유와 같다).
+pub(crate) fn with_autopay_seal<F: std::future::Future>(s: Sealed, fut: F) -> impl std::future::Future<Output = F::Output> {
+    AUTOPAY.scope(s, Box::pin(fut))
+}
+
+/// 결제당·하루 한도 — 자율 결제 도중이면 서명된 값과 엄격한 쪽, 아니면(사람이 승인) 파일 그대로.
+pub(crate) fn autopay_caps(single: &str, daily: &str) -> (String, String) {
+    let id = crate::chain::active_chain().chain_id.to_string();
+    AUTOPAY
+        .try_with(|s| match s.limits.get(&id) {
+            Some(l) => (seal::cap_stricter(single, &l.single_usdc), seal::cap_stricter(daily, &l.daily_usdc)),
+            None => (single.to_string(), daily.to_string()),
+        })
+        .unwrap_or_else(|_| (single.to_string(), daily.to_string()))
 }
 
 /// 자율 결제를 막았다 — 바뀐 값이 있으면 팝업을 띄운다(기록이 깨졌을 뿐인 다른 이유면 조용히 승인 창으로만).
@@ -138,13 +205,13 @@ pub(crate) fn on_unlock(phrase: &str, marked: bool) -> bool {
         return marked;
     };
     let sealed = sealed_for(&a0);
-    let missing = sealed.is_none() && marked;
+    let missing = sealed.is_none() && (marked || MISSING.load(Ordering::SeqCst));
     if danger(&cur, sealed.as_ref(), missing) {
         MISSING.store(missing, Ordering::SeqCst);
         notify();
         return true;
     }
-    // 지킬 일이 없다 — 처음(옛 지갑)·조이기만 한 변경·자율이 다 꺼진 상태. 지금 값으로 맞춘다.
+    // 앱 밖의 변경이 없다 — 처음(옛 지갑)이거나 조이기만 했다. 지금 값으로 맞춘다.
     if sealed.as_ref() == Some(&cur) {
         return true;
     }
@@ -160,7 +227,8 @@ pub(crate) struct Change {
 
 impl Change {
     /// `edit` = 지금 값에 이 변경을 얹는 함수(판정용 — 실제 쓰기는 부르는 쪽).
-    /// 세션이 풀려 있으면 그 니모닉으로, 아니면 `phrase`(방금 넣은 비밀번호에서 푼 것 — 승인 창의 자동 학습)로 다시 서명한다.
+    /// `phrase`(방금 넣은 비밀번호에서 푼 것 — 승인 창의 자동 학습)나 풀린 세션의 니모닉으로 다시 서명한다.
+    /// 둘 다 없는데 보호 대상 칸이 바뀌면 `SEAL_NEEDS_UNLOCK`.
     pub(crate) fn begin(edit: impl FnOnce(&mut Sealed), phrase: Option<Zeroizing<String>>) -> Result<Change, String> {
         let Ok(cur) = current() else {
             // 지금 값을 모르면(화이트리스트 파일 깨짐) 판정하지 않는다 — 그 일의 자체 검사가 막는다. 다시 서명도 안 한다.
@@ -174,14 +242,14 @@ impl Change {
             let reseal = !danger(&cur, sealed.as_ref(), sealed.is_none() && MISSING.load(Ordering::SeqCst));
             return Ok(Change { reseal: reseal.then_some(p) });
         }
-        // 잠겨 있다 — 자율 결제가 켜진 채 서명보다 느슨해지는 변경만 멈춘다.
-        if cand == cur || !seal::autopay_on(&cand) {
+        // 잠겨 있다 — 보호 대상 칸이 바뀌면(방향 무관) 잠금부터. 서명 없이 쓴 값은 앱 밖의 변경과 구별되지 않는다.
+        if cand == cur {
             return Ok(Change { reseal: None });
         }
-        let sealed = file_account0().and_then(|a0| sealed_for(&a0));
-        match sealed {
-            Some(s) if !seal::loosens(&cand, &s) => Ok(Change { reseal: None }),
-            _ => Err(SEAL_NEEDS_UNLOCK.into()),
+        match file_account0().and_then(|a0| sealed_for(&a0)) {
+            // 아직 기록이 없다 — 옛 지갑의 첫 잠금 해제 전이면 그때 지금 값으로 세운다(지워졌으면 그때 «지워짐»).
+            None => Ok(Change { reseal: None }),
+            Some(_) => Err(SEAL_NEEDS_UNLOCK.into()),
         }
     }
 
@@ -265,12 +333,14 @@ fn item(d: &Diff) -> SealItem {
                 "daily_usdc" => ts!("하루 한도", "daily limit"),
                 _ => ts!("자율 결제 금액", "autopay amount"),
             };
-            let (before, after) = if *name == "auto_approve_usdc" && before.trim() == "0" {
-                (ts!("꺼짐", "off").to_string(), amount(after))
-            } else {
-                (amount(before), amount(after))
+            let shown = |v: &str| {
+                if *name == "auto_approve_usdc" && v.trim() == "0" {
+                    ts!("꺼짐", "off").to_string()
+                } else {
+                    amount(v)
+                }
             };
-            SealItem { label: format!("{} {what}", net_name(id)), before, after }
+            SealItem { label: format!("{} {what}", net_name(id)), before: shown(before), after: shown(after) }
         }
         Diff::Toggle(name, before, after) => SealItem {
             label: match *name {
@@ -318,7 +388,14 @@ fn check(phrase: Option<&str>) -> SealCheck {
     }
     match sealed {
         Some(s) => SealCheck { state: "changed", items: seal::diffs(&s, &cur).iter().map(item).collect() },
-        None => SealCheck { state: "missing", items: Vec::new() },
+        // 무엇이 바뀌었는지 모른다 — 지금 값을 보여 준다(그대로 받아들일지 사람이 보고 정하게).
+        None => SealCheck {
+            state: "missing",
+            items: seal::diffs(&Sealed::default(), &cur)
+                .iter()
+                .map(|d| SealItem { before: String::new(), ..item(d) })
+                .collect(),
+        },
     }
 }
 
@@ -374,20 +451,21 @@ mod tests {
         }
     }
 
-    /// 지킬 일 = 자율이 켜져 있고(어느 네트워크든) 기록보다 느슨하거나 기록이 지워짐. 자율이 다 꺼져 있으면 언제나 아니다.
+    /// 앱 밖의 변경 = 기록보다 느슨하거나 기록이 지워짐. 자율이 꺼져 있어도 똑같다(꺼 둔 채 넣고 나중에 켜게 만드는 길).
     #[test]
-    fn danger_needs_autopay_on() {
+    fn danger_regardless_of_autopay() {
         let sealed = v("1");
         let mut loose = v("1");
         loose.auto_trusted_only = false;
         assert!(danger(&loose, Some(&sealed), false));
         assert!(!danger(&v("1"), Some(&sealed), false));
+        assert!(!danger(&v("0"), Some(&sealed), false), "조이기만 함");
         let mut off = v("0");
         off.auto_trusted_only = false;
-        assert!(!danger(&off, Some(&sealed), false), "자율이 꺼져 있으면 지킬 문이 없다");
+        assert!(danger(&off, Some(&sealed), false), "자율을 꺼도 푼 칸은 푼 칸");
         assert!(danger(&v("1"), None, true), "표시는 있는데 기록이 지워짐");
+        assert!(danger(&v("0"), None, true));
         assert!(!danger(&v("1"), None, false), "처음(옛 지갑)");
-        assert!(!danger(&v("0"), None, true));
     }
 
     const PHRASE: &str = "test test test test test test test test test test test junk";
@@ -407,8 +485,8 @@ mod tests {
     }
 
     /// 한 바퀴 — 옛 지갑의 첫 잠금 해제가 보호를 세우고, 앱 밖에서 주소를 넣으면 자율 결제가 멈추고 팝업, [되돌리기] 로 풀린다.
-    /// 기록을 지우면 «지워짐», [바뀐 값 사용] 으로 다시 서명. 자율이 다 꺼져 있으면 잠금 해제가 그냥 받아들인다.
-    /// 잠긴 채(세션 없음) 자율을 넓히는 앱 안의 변경은 `SEAL_NEEDS_UNLOCK`, 조이는 변경은 그냥 된다.
+    /// 기록을 지우거나 옛 기록으로 되감으면 «지워짐», [바뀐 값 사용] 으로 다시 서명. 앱 밖에서 조이기만 했으면 잠금 해제가 받아들이고,
+    /// 자율이 꺼져 있어도 푼 칸은 받아들이지 않는다. 잠긴 채(세션 없음) 보호 대상 칸을 바꾸는 앱 안의 변경은 방향과 무관하게 `SEAL_NEEDS_UNLOCK`.
     #[test]
     fn protection_round_trip() {
         let _d = crate::store::test_dir::use_temp("seal-flow");
@@ -432,31 +510,75 @@ mod tests {
         assert!(autopay_ok(PHRASE));
         assert!(crate::trusted::read_trusted_for(crate::chain::active_chain().chain_id).unwrap().is_empty());
 
-        // 잠긴 채 — 넓히는 변경은 잠금부터, 조이는 변경은 그냥.
+        // 잠긴 채 — 넓히는 변경도 조이는 변경도 잠금부터(서명 없이 둔 조임은 앱 밖에서 조용히 되돌릴 수 있다). 안 바뀌면 그냥.
         let e = crate::trusted::add_trusted_addr(EVIL.into(), None).unwrap_err();
         assert_eq!(e, SEAL_NEEDS_UNLOCK);
-        assert!(crate::trusted::remove_trusted_addr(EVIL.into(), None).is_ok());
+        assert!(crate::trusted::remove_trusted_addr(EVIL.into(), None).is_ok(), "없는 주소 빼기 = 바뀐 것 없음");
+        let tighten = |v: &mut Sealed| v.limits.values_mut().for_each(|l| l.daily_usdc = "1".into());
+        assert_eq!(Change::begin(tighten, None).err().as_deref(), Some(SEAL_NEEDS_UNLOCK));
+        assert!(Change::begin(tighten, Some(PHRASE.to_string().into())).unwrap().reseal.is_some(), "비밀번호에서 푼 니모닉이면 다시 서명");
+
+        // 옛 기록으로 되감기 — 이 프로세스가 본 것보다 오래된 기록은 «지워짐».
+        let path = seal::seal_path(&budu_dir().unwrap());
+        let old = std::fs::read(&path).unwrap();
+        seal_now(PHRASE).unwrap();
+        std::fs::write(&path, &old).unwrap();
+        assert!(!autopay_ok(PHRASE), "되감은 기록");
+        assert_eq!(check(Some(PHRASE)).state, "missing");
+        seal_now(PHRASE).unwrap();
+        assert!(autopay_ok(PHRASE));
 
         // 기록을 지우면 — 표시가 있으니 «지워짐».
         std::fs::remove_file(seal::seal_path(&budu_dir().unwrap())).unwrap();
         assert!(on_unlock(PHRASE, true));
         assert!(!autopay_ok(PHRASE));
-        assert_eq!(check(Some(PHRASE)).state, "missing");
+        let c = check(Some(PHRASE));
+        assert_eq!(c.state, "missing");
+        assert!(!c.items.is_empty() && c.items.iter().all(|i| i.before.is_empty()), "지금 값을 보여 준다: {c:?}");
         seal_accept("pw".into()).unwrap();
         assert!(autopay_ok(PHRASE));
         assert_eq!(check(Some(PHRASE)).state, "ok");
 
-        // 자율이 다 꺼져 있으면 지킬 문이 없다 — 앱 안의 변경도 잠금 없이, 잠금 해제는 지금 값을 받아들인다.
+        // 앱 밖에서 조이기만 했으면(자율 끔) 팝업 없이 잠금 해제가 받아들인다.
+        let a0 = account0_of(PHRASE).unwrap();
         set_auto("0");
-        assert!(crate::trusted::add_trusted_addr(EVIL.into(), None).is_ok());
         assert_eq!(check(Some(PHRASE)).state, "ok");
         assert!(on_unlock(PHRASE, true));
-        let a0 = account0_of(PHRASE).unwrap();
-        assert!(sealed_for(&a0).unwrap().trusted.values().any(|l| l.iter().any(|x| x == EVIL)), "잠금 해제가 주소까지 받아들였다");
+        assert!(sealed_for(&a0).unwrap().limits.values().all(|l| l.auto_approve_usdc == "0"));
+        // 자율이 꺼져 있어도 앱 밖에서 넣은 주소는 바뀐 값 — 잠금 해제가 받아들이지 않는다.
+        put_trusted_outside(&[EVIL]);
+        assert_eq!(check(Some(PHRASE)).state, "changed");
+        assert!(on_unlock(PHRASE, true));
+        assert!(!sealed_for(&a0).unwrap().trusted.values().any(|l| l.iter().any(|x| x == EVIL)));
         // 앱 밖에서 자율을 켜는 것 자체가 넓히는 변경이다.
+        seal_revert().unwrap();
         set_auto("1");
         assert!(!autopay_ok(PHRASE));
         assert_eq!(check(Some(PHRASE)).state, "changed");
+    }
+
+    /// 같은 이름이 둘인 등록부는 첫 항목으로 본다(결제 판정 `key_of` 와 같게).
+    #[test]
+    fn duplicate_agent_uses_first_entry() {
+        let _d = crate::store::test_dir::use_temp("seal-dup");
+        let reg = a::Registry {
+            agents: vec![
+                a::RegEntry { id: "claude-code".into(), pubkey: "FIRST".into(), registered_at: 1 },
+                a::RegEntry { id: "claude-code".into(), pubkey: "SECOND".into(), registered_at: 2 },
+            ],
+        };
+        write_json(a::registry_path(&budu_dir().unwrap()), &reg).unwrap();
+        assert_eq!(current().unwrap().agents.get("claude-code").map(String::as_str), reg.key_of("claude-code"));
+    }
+
+    /// 자율 결제 한 건 안에서만 한도를 서명 값과 엄격한 쪽으로 — 밖(사람 승인)은 파일 그대로.
+    #[tokio::test]
+    async fn autopay_caps_only_inside_autopay() {
+        assert_eq!(autopay_caps("50", "500"), ("50".to_string(), "500".to_string()));
+        let id = crate::chain::active_chain().chain_id.to_string();
+        let s = Sealed { limits: [(id, lim("5", "20", "1"))].into(), ..Default::default() };
+        let got = with_autopay_seal(s, async { autopay_caps("50", "0") }).await;
+        assert_eq!(got, ("5".to_string(), "20".to_string()));
     }
 
     #[test]

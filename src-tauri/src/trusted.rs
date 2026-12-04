@@ -52,7 +52,7 @@ fn read_list(path: &std::path::Path) -> Result<Vec<String>, String> {
 /// 주소 정규화 = 앞뒤 공백만 걷는다. 🔴 대소문자는 **그대로**.
 /// 솔라나 주소(base58)는 대소문자가 다르면 **다른 주소**다 — EVM 시절처럼 소문자로 접으면, 신뢰 주소의 글자 하나만
 /// 대소문자를 바꾼 다른 주소(아무도 키를 모르는 32바이트 — 보내면 돈이 사라진다)가 「신뢰 주소」로 자동 결제를 통과한다.
-fn normalize_addr(addr: &str) -> String {
+pub(crate) fn normalize_addr(addr: &str) -> String {
     addr.trim().to_string()
 }
 

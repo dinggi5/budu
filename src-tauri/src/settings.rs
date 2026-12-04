@@ -687,6 +687,12 @@ pub(crate) fn restore_sealed(s: &crate::seal::Sealed) -> Result<(), String> {
             },
         );
     }
+    // 서명에 없는 네트워크(모르는 키 포함)의 자율은 끈다 — 남겨 두면 되돌린 뒤에도 느슨한 채라 팝업이 다시 뜬다.
+    for (id, l) in st.limits.iter_mut() {
+        if !s.limits.contains_key(id) {
+            l.auto_approve_usdc = "0".into();
+        }
+    }
     st.auto_trusted_only = s.auto_trusted_only;
     st.auto_learn_trusted = s.auto_learn_trusted;
     save_settings(&st.normalize())

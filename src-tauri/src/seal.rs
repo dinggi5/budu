@@ -79,7 +79,7 @@ pub(crate) fn read(dir: &Path, account0: &str) -> Option<SealBody> {
 
 /// 한도 한 칸 — 0 = 한도 없음. 둘 중 작은 쪽(0 은 무한대로 본다). 어느 쪽이든 못 읽으면 파일 그대로
 /// (결제 단계가 «모름» 으로 막는다).
-fn cap_stricter(file: &str, sealed: &str) -> String {
+pub(crate) fn cap_stricter(file: &str, sealed: &str) -> String {
     let (Ok(f), Ok(s)) = (crate::policy::parse_amount(file, USDC_DEC), crate::policy::parse_amount(sealed, USDC_DEC)) else {
         return file.to_string();
     };
@@ -92,7 +92,7 @@ fn cap_stricter(file: &str, sealed: &str) -> String {
 }
 
 /// 자율 결제 금액 — 0 = 꺼짐이 가장 엄격하다. 파일 칸을 못 읽으면 꺼짐.
-fn auto_stricter(file: &str, sealed: &str) -> String {
+pub(crate) fn auto_stricter(file: &str, sealed: &str) -> String {
     match (crate::policy::parse_amount(file, USDC_DEC), crate::policy::parse_amount(sealed, USDC_DEC)) {
         (Ok(f), Ok(s)) if s < f => sealed.to_string(),
         (Ok(_), Ok(_)) => file.to_string(),
@@ -144,13 +144,6 @@ fn stricter(file: &Sealed, sealed: &Sealed) -> Sealed {
 /// `file` 이 서명된 값보다 어딘가 느슨한가 — 그러면 자율 결제를 멈춘다.
 pub(crate) fn loosens(file: &Sealed, sealed: &Sealed) -> bool {
     stricter(file, sealed) != *file
-}
-
-/// 자율 결제가 하나라도 켜져 있는가(어느 네트워크든 자율 금액 > 0). 다 꺼져 있으면 보호할 문이 없다.
-pub(crate) fn autopay_on(v: &Sealed) -> bool {
-    v.limits
-        .values()
-        .any(|l| crate::policy::parse_amount(&l.auto_approve_usdc, USDC_DEC).map_or(true, |n| n > 0))
 }
 
 /// 서명된 값과 파일 값이 다른 칸 하나 — 팝업이 보여 준다. 사람이 읽는 이름은 `seal_store` 가 붙인다.
@@ -294,18 +287,6 @@ mod tests {
         assert!(d.contains(&Diff::Agent("codex".into(), AgentChange::Added)));
         assert_eq!(d.len(), 6);
         assert!(diffs(&base(), &base()).is_empty());
-    }
-
-    #[test]
-    fn autopay_on_any_network() {
-        let mut v = base();
-        assert!(autopay_on(&v));
-        v.limits.insert("101".into(), lim("5", "20", "0"));
-        assert!(!autopay_on(&v));
-        v.limits.insert("103".into(), lim("5", "20", "0.5"));
-        assert!(autopay_on(&v));
-        v.limits.insert("103".into(), lim("5", "20", "x")); // 못 읽으면 켜진 것으로(보호하는 쪽)
-        assert!(autopay_on(&v));
     }
 
     /// 서명자 = 계정 0, 본문 = 설정 보호, 글자 한 자라도 바뀌면 None.
