@@ -27,10 +27,11 @@ pub(crate) struct Balances {
 pub(crate) fn describe(e: BalanceError, want_genesis: &str) -> String {
     match e {
         // 실제로 본 원인은 EVM 시절 파일의 `0x…` 주소. 「다시 가져오기」는 wallet.enc 가 있으면 거부되므로
-        // (import_wallet) 단어를 먼저 적어 두고(시드 백업은 이런 지갑에서도 열린다) 파일을 치워야 한다 — 그 순서를 그대로 말한다.
+        // (import_wallet) 단어를 먼저 적어 두고(시드 백업은 이런 지갑에서도 열린다) 파일을 치워야 한다.
+        // 지우지 말고 이름만 바꾸게 한다 — 단어를 잘못 적었을 때 되돌릴 유일한 사본이다. 앱은 파일을 다시 안 읽으니 다시 열기까지 — 그 순서를 그대로 말한다.
         BalanceError::BadAddress => ts!(
-            "지갑 주소가 솔라나 주소가 아닙니다 — 시드 백업에서 단어를 적어 두고 ~/.budu/wallet.enc 를 지운 뒤 그 단어로 다시 가져오십시오",
-            "The wallet address isn't a Solana address — write down your words from Back up your words, delete ~/.budu/wallet.enc, then import those words again"
+            "지갑 주소가 솔라나 주소가 아닙니다 — 시드 백업에서 단어를 적어 두고 ~/.budu/wallet.enc 를 wallet.enc.old 로 이름을 바꾼 뒤 앱을 다시 열어 그 단어로 가져오십시오",
+            "The wallet address isn't a Solana address — write down your words from Back up your words, rename ~/.budu/wallet.enc to wallet.enc.old, reopen the app, then import those words"
         )
         .to_string(),
         BalanceError::WrongCluster(got) => {
