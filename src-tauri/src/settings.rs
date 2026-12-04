@@ -10,14 +10,10 @@ use crate::limits::parse_usdc_nonneg;
 use crate::policy::{self, SettingsFile};
 use crate::store::{budu_dir, write_json};
 
-/// 한도 기본값 (사용자가 설정 화면에서 조정 가능). 권한 모델의 가드레일.
-/// 신규 기본 체인은 메인넷이라 이 값이 곧 **첫 사용자의 실돈 한도**다 — USDC 5/20 은 «AI 소액 결제 가드레일» 로 적정하다. (옛 EVM 시절 파일의 ETH 한도 칸은 읽을 때 무시되고 다음 저장 때 빠진다.)
-const DEFAULT_SINGLE_USDC: &str = "5";
-const DEFAULT_DAILY_USDC: &str = "20";
-
-/// 자율 결제 기본값. 자율 한도 0 = 자율 결제 꺼짐 = 항상 사람 비번 승인(=기존 동작).
-/// 보호자가 설정에서 켜야만 작동한다 → 디폴트는 보안 우선.
-const DEFAULT_AUTO_APPROVE_USDC: &str = "0";
+/// 한도 기본값 (사용자가 설정 화면에서 조정 가능). 권한 모델의 가드레일. 정본은 `policy`(MCP 가 같은 값을 보여 준다).
+/// 신규 기본 체인은 메인넷이라 이 값이 곧 **첫 사용자의 실돈 한도**다 — USDC 5/20 은 «AI 소액 결제 가드레일» 로 적정하다.
+/// 자율 결제 기본 0 = 꺼짐 = 항상 사람 비번 승인 — 보호자가 설정에서 켜야만 작동한다.
+use crate::policy::{DEFAULT_AUTO_APPROVE_USDC, DEFAULT_DAILY_USDC, DEFAULT_SINGLE_USDC};
 /// 세션 자동 잠금까지 유휴 시간(분). 0 = 유휴 잠금 안 함(앱 종료·긴급 잠금 시엔 항상 잠김).
 const DEFAULT_AUTO_LOCK_MINS: &str = "30";
 /// 설정 화면 자동 잠금 목록(분). 0 = 잠그지 않음. 목록 밖의 옛 값은 읽을 때 `snap_lock_mins` 가 짧은 쪽으로 접는다.

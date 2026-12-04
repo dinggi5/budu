@@ -169,84 +169,27 @@ fn limit_known(s: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 토큰 자릿수보다 긴 소수는 거부한다. alloy `parse_units` 는 넘친 자리를 **조용히 버려서**
-/// 한도 「0.0000001 USDC」가 0 = 무제한이 됐고, 금액 「1.1234567」은 1.123456 으로 나갔다. 끝의 0 은 자리로 안 센다.
-fn check_decimals(s: &str, dec: u8) -> Result<(), String> {
-    let t = s.trim();
-    // 십진수 꼴만 받는다 — 부호 하나·숫자·점 하나, 숫자는 적어도 한 자리. alloy 는 "." 를 0 으로 읽어
-    // 한도 칸의 「.」 이 0 = 무제한이 됐다. `_` 구분자·지수 표기도 여기서 막는다.
-    let body = t.strip_prefix(['+', '-']).unwrap_or(t);
-    if !body.bytes().any(|b| b.is_ascii_digit())
-        || !body.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-        || body.matches('.').count() > 1
-    {
-        return Err(ts!("숫자로 입력해 주십시오", "Enter a number").into());
-    }
-    let frac = t.split_once('.').map(|(_, f)| f.trim_end_matches('0')).unwrap_or("");
-    if frac.len() > dec as usize {
-        return Err(tf!(
+/// USDC 금액/한도 문자열을 base unit 으로 파싱한다. **음수는 거부**한다(「-0」 은 0).
+/// 규칙의 정본은 `policy::parse_amount`(MCP 와 같은 함수) — 여기는 사람에게 할 말만 고른다.
+/// (옛 alloy `parse_units` 는 음수를 2의 보수 거대 수로, 넘친 소수 자리를 조용히 버려서 한도가 「무제한」으로 둔갑했다.)
+pub(crate) fn parse_usdc_nonneg(s: &str, dec: u8) -> Result<u128, String> {
+    use crate::policy::AmountError as E;
+    crate::policy::parse_amount(s, dec).map_err(|e| match e {
+        E::NotNumber => ts!("숫자로 입력해 주십시오", "Enter a number").to_string(),
+        E::TooManyDecimals => tf!(
             "소수점 아래는 {dec}자리까지만 쓸 수 있습니다",
             "Use at most {dec} digits after the decimal point"
-        ));
-    }
-    // 정수부가 너무 길면 거부한다. 옛 alloy `parse_units` 는 자릿수를 맞추는 곱셈이 **넘치면 감아서**
-    // `2^250+1` USDC 가 1 USDC 가 됐다 — 화면엔 거대한 수, 한도 검사·송금은 1. 개발 6 에 금액이 u128 이 되면서 상한을
-    // 77 → 38 자리로: 10^38 < 2^128 이라 넘칠 수 없다(USDC 로 10^32 달러 — 실제 금액은 이 근처에도 안 간다).
-    let int = t.split_once('.').map_or(t, |(i, _)| i);
-    let int = int.trim_start_matches(['+', '-']).trim_start_matches('0');
-    if int.len() + dec as usize > 38 {
-        return Err(ts!("금액이 너무 큽니다", "That amount is too large").into());
-    }
-    Ok(())
-}
-
-/// USDC 금액/한도 문자열을 base unit 으로 파싱한다. **음수는 거부**한다(「-0」 은 0).
-/// (예전 alloy `parse_units` 는 "-1" 을 I256 으로 받아 `get_absolute()` 가 2의 보수 거대 U256 을 돌려줬다
-///  → 음수 한도가 "무제한"으로, 음수 금액이 거대 송금으로 둔갑하는 함정. 개발 6 에 손으로 짠 `parse_units` 로 바꿨다.)
-pub(crate) fn parse_usdc_nonneg(s: &str, dec: u8) -> Result<u128, String> {
-    parse_units(s, dec)
-}
-
-/// 십진수 문자열 → base unit. `check_decimals` 가 꼴·소수 자리·정수 자리를
-/// 먼저 막으므로(정수+소수 ≤ 38자리 → 10^38 < u128::MAX ≈ 3.4×10^38) 곱셈은 넘칠 수 없지만, 그래도 checked 로 닫는다.
-fn parse_units(s: &str, dec: u8) -> Result<u128, String> {
-    check_decimals(s, dec)?;
-    let t = s.trim();
-    let (neg, body) = match t.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, t.strip_prefix('+').unwrap_or(t)),
-    };
-    let (int, frac) = body.split_once('.').unwrap_or((body, ""));
-    let frac = frac.trim_end_matches('0');
-    let too_large = || ts!("금액이 너무 큽니다", "That amount is too large").to_string();
-    let int_v: u128 = if int.is_empty() {
-        0
-    } else {
-        int.parse().map_err(|_| too_large())?
-    };
-    let frac_v: u128 = if frac.is_empty() {
-        0
-    } else {
-        format!("{frac:0<width$}", width = dec as usize)
-            .parse()
-            .map_err(|_| too_large())?
-    };
-    let v = 10u128
-        .checked_pow(dec as u32)
-        .and_then(|scale| int_v.checked_mul(scale))
-        .and_then(|x| x.checked_add(frac_v))
-        .ok_or_else(too_large)?;
-    if neg && v != 0 {
-        return Err(ts!(
+        ),
+        E::TooLarge => ts!("금액이 너무 큽니다", "That amount is too large").to_string(),
+        E::Negative => ts!(
             "음수 금액은 허용되지 않습니다",
             "A negative amount isn't allowed"
         )
-        .into());
-    }
-    Ok(v)
+        .to_string(),
+    })
 }
 
-/// base unit → 십진수, 소수 자리를 다 채운다("1.000000"). 끝 0 을 지우려면 `trim_units`.
+/// base unit → 십진수, 소수 자리를 다 채운다("1.000000"). 끝 0 을 지우려면 `policy::format_amount`.
 fn format_units(v: u128, dec: u8) -> String {
     if dec == 0 {
         return v.to_string();
@@ -355,7 +298,7 @@ fn enforce_caps_detailed(
 ) -> Result<(), ReserveError> {
     let prefix = if precheck { "precheck.limit" } else { "limit" };
     if single_cap != 0 && amount > single_cap {
-        let s = trim_units(&format_units(single_cap, decimals));
+        let s = crate::policy::format_amount(single_cap, decimals);
         return Err(ReserveError {
             message: tf!(
                 "단일 거래 한도({s} {unit})를 초과했습니다",
@@ -366,7 +309,7 @@ fn enforce_caps_detailed(
     }
     if daily_cap != 0 && spent_today.saturating_add(amount) > daily_cap {
         let remaining = daily_cap.saturating_sub(spent_today);
-        let r = trim_units(&format_units(remaining, decimals));
+        let r = crate::policy::format_amount(remaining, decimals);
         return Err(ReserveError {
             message: tf!(
                 "오늘 한도를 초과했습니다 — 남은 한도 {r} {unit}",
@@ -429,7 +372,7 @@ fn room_for_detailed(
     decimals: u8,
 ) -> Result<LimitRoom, ReserveError> {
     enforce_caps_detailed(amount, single, spent, daily, "USDC", decimals, true)?;
-    let fmt = |v: u128| trim_units(&format_units(v, decimals));
+    let fmt = |v: u128| crate::policy::format_amount(v, decimals);
     let cap = |v: u128| if v == 0 { String::new() } else { fmt(v) };
     Ok(LimitRoom {
         single: cap(single),
@@ -441,21 +384,6 @@ fn room_for_detailed(
             fmt(daily.saturating_sub(spent.saturating_add(amount)))
         },
     })
-}
-
-/// `format_units` 의 끝 0 을 지운다("0.010000" → "0.01", "5.000000" → "5").
-fn trim_units(s: &str) -> String {
-    match s.split_once('.') {
-        Some((i, f)) => {
-            let f = f.trim_end_matches('0');
-            if f.is_empty() {
-                i.to_string()
-            } else {
-                format!("{i}.{f}")
-            }
-        }
-        None => s.to_string(),
-    }
 }
 
 /// 🔴 **승인 창 전 한도 검사**.

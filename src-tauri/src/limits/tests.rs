@@ -70,7 +70,7 @@ fn hand_rolled_units_match_old_behavior() {
     assert_eq!(format_units(10_000, 6), "0.010000");
     assert_eq!(format_units(7, 0), "7");
     assert_eq!(format_units(0, 18), "0.000000000000000000");
-    assert_eq!(trim_units(&format_units(5_000_000, 6)), "5");
+    assert_eq!(crate::policy::format_amount(5_000_000, 6), "5");
 }
 
 // 예약 장부 쓰기의 실패 갈래를 실제로 밟는다.

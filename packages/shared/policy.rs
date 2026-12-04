@@ -309,6 +309,86 @@ pub fn pick_active(list: &[Account], active: u32) -> Account {
         .expect("normalize_accounts 는 계정 0 을 항상 넣는다")
 }
 
+// ── 한도 금액 ───────────────────────────────────────────────────────────────────────────────
+// 설정 파일의 한도 칸(십진 문자열)을 읽는 규칙. GUI 가 결제를 막을 때와 MCP 가 AI 에게 한도를 보여 줄 때
+// 같은 글자를 같은 수로 읽어야 한다 — 두 벌이던 때 `+1`·`-0` 을 MCP 만 못 읽었다(1.3.1 리뷰).
+
+/// 한도 기본값(USDC 십진 문자열). 설정 파일이 아직 없을 때 GUI 가 쓰고, MCP 가 같은 값을 보여 준다.
+pub const DEFAULT_SINGLE_USDC: &str = "5";
+pub const DEFAULT_DAILY_USDC: &str = "20";
+/// 자율 결제 기본값 — 0 = 꺼짐(항상 사람 비밀번호).
+pub const DEFAULT_AUTO_APPROVE_USDC: &str = "0";
+
+/// 금액 글자를 못 읽은 까닭. 사람에게 할 말은 각 크레이트가 제 언어로 고른다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AmountError {
+    /// 숫자 꼴이 아님(빈 값·`.`·지수·구분자 포함).
+    NotNumber,
+    /// 소수 자리가 토큰 자릿수보다 길다(끝의 0 은 안 센다).
+    TooManyDecimals,
+    /// 정수부가 너무 길다(u128 을 넘길 수 있는 자릿수).
+    TooLarge,
+    /// 0 이 아닌 음수. `-0` 은 0 으로 받는다.
+    Negative,
+}
+
+/// 십진 문자열 → base unit. 부호 하나(`+`·`-`)·숫자·점 하나, 숫자는 적어도 한 자리.
+/// 넘친 소수 자리를 **조용히 버리지 않는다** — 옛 alloy `parse_units` 가 「0.0000001」 한도를 0(=무제한)으로 읽었다.
+/// 정수+소수 자릿수 ≤ 38 이라 10^38 < u128::MAX 로 곱셈이 넘칠 수 없지만 checked 로 닫는다.
+pub fn parse_amount(s: &str, dec: u8) -> Result<u128, AmountError> {
+    let t = s.trim();
+    let (neg, body) = match t.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, t.strip_prefix('+').unwrap_or(t)),
+    };
+    if !body.bytes().any(|b| b.is_ascii_digit())
+        || !body.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        || body.matches('.').count() > 1
+    {
+        return Err(AmountError::NotNumber);
+    }
+    let (int, frac) = body.split_once('.').unwrap_or((body, ""));
+    let frac = frac.trim_end_matches('0');
+    if frac.len() > dec as usize {
+        return Err(AmountError::TooManyDecimals);
+    }
+    let int = int.trim_start_matches('0');
+    if int.len() + dec as usize > 38 {
+        return Err(AmountError::TooLarge);
+    }
+    let int_v: u128 = if int.is_empty() { 0 } else { int.parse().map_err(|_| AmountError::TooLarge)? };
+    let frac_v: u128 = if frac.is_empty() {
+        0
+    } else {
+        format!("{frac:0<width$}", width = dec as usize)
+            .parse()
+            .map_err(|_| AmountError::TooLarge)?
+    };
+    let v = 10u128
+        .checked_pow(dec as u32)
+        .and_then(|scale| int_v.checked_mul(scale))
+        .and_then(|x| x.checked_add(frac_v))
+        .ok_or(AmountError::TooLarge)?;
+    if neg && v != 0 {
+        return Err(AmountError::Negative);
+    }
+    Ok(v)
+}
+
+/// base unit → 사람이 읽는 십진(끝의 0 은 뗀다: 19750000, 6 → "19.75", 20000000 → "20").
+pub fn format_amount(v: u128, dec: u8) -> String {
+    if dec == 0 {
+        return v.to_string();
+    }
+    let base = 10u128.pow(dec as u32);
+    let (i, f) = (v / base, v % base);
+    if f == 0 {
+        return i.to_string();
+    }
+    let f = format!("{f:0width$}", width = dec as usize);
+    format!("{i}.{}", f.trim_end_matches('0'))
+}
+
 // ── history 파일 항목 ───────────────────────────────────────────────────────────────────────────
 
 /// 송금 시도 1건의 기록(감사 로그) — GUI 가 history 파일에 쓰고 MCP 가 그대로 읽는다.
@@ -962,6 +1042,33 @@ pub fn format_reason_code(raw: &str, english: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 한도 금액 — 부호·끝 0·넘친 소수·너무 긴 정수. GUI 와 MCP 가 이 한 함수로 읽는다.
+    #[test]
+    fn amount_parse_and_format() {
+        use AmountError::*;
+        assert_eq!(parse_amount("5", 6), Ok(5_000_000));
+        assert_eq!(parse_amount(" .5 ", 6), Ok(500_000));
+        assert_eq!(parse_amount("1.000000", 6), Ok(1_000_000));
+        assert_eq!(parse_amount("1.0000000", 6), Ok(1_000_000));
+        assert_eq!(parse_amount("+1", 6), Ok(1_000_000));
+        assert_eq!(parse_amount("-0.00", 6), Ok(0));
+        assert_eq!(parse_amount("007", 6), Ok(7_000_000));
+        for bad in ["", ".", "+-1", "--0", "1e3", "abc", "1,000", "1_000", "1.2.3"] {
+            assert_eq!(parse_amount(bad, 6), Err(NotNumber), "{bad}");
+        }
+        assert_eq!(parse_amount("1.0000001", 6), Err(TooManyDecimals));
+        assert_eq!(parse_amount("-1", 6), Err(Negative));
+        assert_eq!(parse_amount(&"9".repeat(33), 6), Err(TooLarge));
+        assert!(parse_amount(&"9".repeat(32), 6).is_ok());
+        assert_eq!(format_amount(19_750_000, 6), "19.75");
+        assert_eq!(format_amount(20_000_000, 6), "20");
+        assert_eq!(format_amount(1, 6), "0.000001");
+        assert_eq!(format_amount(0, 6), "0");
+        for d in [DEFAULT_SINGLE_USDC, DEFAULT_DAILY_USDC, DEFAULT_AUTO_APPROVE_USDC] {
+            assert!(parse_amount(d, 6).is_ok());
+        }
+    }
 
     /// 작업 이름표는 숨은 문자를 버리고 공백을 접고 80자에서 자른다.
     #[test]

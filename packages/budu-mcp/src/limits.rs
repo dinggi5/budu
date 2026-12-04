@@ -13,9 +13,10 @@ use crate::policy::SettingsFile;
 /// USDC 소수 자릿수 — 두 클러스터 모두 6.
 const DEC: u8 = 6;
 
-/// 앱의 신규·보수 기본값(`settings.rs` DEFAULT_*) — 설정 파일이 아직 없을 때 앱이 쓰는 값과 같아야 한다.
-const DEFAULT_SINGLE: u128 = 5_000_000;
-const DEFAULT_DAILY: u128 = 20_000_000;
+/// 앱의 신규 기본값 — 설정 파일이 아직 없을 때 앱이 쓰는 값(정본 `policy::DEFAULT_*`).
+fn default_cap(s: &str) -> Cap {
+    parse_usdc(s).map_or(Cap::Unknown, Cap::Known)
+}
 
 /// 한도 한 칸. 0 = 그 한도 없음(앱 규칙).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,43 +44,13 @@ pub struct LimitsView {
     pub emergency_lock: bool,
 }
 
-/// 십진수 USDC → base unit. 자릿수 넘침·음수·빈 값은 None(앱 `parse_usdc_nonneg` 처럼 조용히 버리지 않는다).
-/// 부호는 앱과 같이 받는다 — 앱은 입력한 글자 그대로 저장하므로 `+1` 같은 값이 파일에 있을 수 있다. `-0` 은 0.
+/// 십진수 USDC → base unit. 앱과 **같은 함수**(`policy::parse_amount`) — 못 읽으면 None(조용히 버리지 않는다).
 fn parse_usdc(s: &str) -> Option<u128> {
-    let t = s.trim();
-    let (neg, t) = match t.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, t.strip_prefix('+').unwrap_or(t)),
-    };
-    let v = parse_unsigned(t)?;
-    (!neg || v == 0).then_some(v)
-}
-
-fn parse_unsigned(t: &str) -> Option<u128> {
-    let (int, frac) = t.split_once('.').unwrap_or((t, ""));
-    if int.is_empty() && frac.is_empty() {
-        return None;
-    }
-    let frac = frac.trim_end_matches('0');
-    if !int.bytes().all(|b| b.is_ascii_digit())
-        || !frac.bytes().all(|b| b.is_ascii_digit())
-        || frac.len() > DEC as usize
-    {
-        return None;
-    }
-    let int: u128 = if int.is_empty() { 0 } else { int.parse().ok()? };
-    let frac: u128 = format!("{frac:0<width$}", width = DEC as usize).parse().ok()?;
-    int.checked_mul(10u128.pow(DEC as u32))?.checked_add(frac)
+    crate::policy::parse_amount(s, DEC).ok()
 }
 
 fn fmt_usdc(v: u128) -> String {
-    let base = 10u128.pow(DEC as u32);
-    let (i, f) = (v / base, v % base);
-    if f == 0 {
-        return i.to_string();
-    }
-    let f = format!("{f:0width$}", width = DEC as usize);
-    format!("{i}.{}", f.trim_end_matches('0'))
+    crate::policy::format_amount(v, DEC)
 }
 
 fn cap_text(c: Cap) -> String {
@@ -95,7 +66,14 @@ fn cap_text(c: Cap) -> String {
 /// 자율 금액은 없으면 앱 기본 "0"(꺼짐), 못 읽으면 꺼짐.
 fn caps_in(file: &SettingsFile, chain_id: u64) -> (Cap, Cap, u128, bool) {
     let text = match file {
-        SettingsFile::Missing => return (Cap::Known(DEFAULT_SINGLE), Cap::Known(DEFAULT_DAILY), 0, true),
+        SettingsFile::Missing => {
+            return (
+                default_cap(crate::policy::DEFAULT_SINGLE_USDC),
+                default_cap(crate::policy::DEFAULT_DAILY_USDC),
+                0,
+                true,
+            )
+        }
         SettingsFile::Unreadable => return (Cap::Unknown, Cap::Unknown, 0, true),
         SettingsFile::Text(t) => t,
     };
@@ -241,7 +219,7 @@ mod tests {
         let (s, d, a, _) = caps_in(&SettingsFile::Text(r#"{"single_usdc":"2"}"#.into()), 103);
         assert_eq!((s, d, a), (Cap::Known(2_000_000), Cap::Unknown, 0));
         let (s, d, _, t) = caps_in(&SettingsFile::Missing, 101);
-        assert_eq!((s, d, t), (Cap::Known(DEFAULT_SINGLE), Cap::Known(DEFAULT_DAILY), true));
+        assert_eq!((s, d, t), (Cap::Known(5_000_000), Cap::Known(20_000_000), true));
         let (s, d, a, _) = caps_in(&SettingsFile::Text("{broken".into()), 101);
         assert_eq!((s, d, a), (Cap::Unknown, Cap::Unknown, 0));
         assert_eq!(caps_in(&SettingsFile::Unreadable, 101).0, Cap::Unknown);
