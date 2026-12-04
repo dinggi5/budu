@@ -34,7 +34,7 @@ const T = ko
         org: "회사 도메인",
       },
       why: {
-        "settled:failed": "체인에서 실패한 트랜잭션입니다 — 돈이 나가지 않았습니다.",
+        "settled:failed": "체인에서 실패한 트랜잭션입니다 — 금액이 결제되지 않았습니다.",
         "settled:confirmed": "확정(finalized) 전입니다. 잠시 뒤 다시 보면 확정됩니다.",
         "payment:": (x) => `${fmt(x.amount)} USDC → ${short(x.payTo)}`,
         "payment:signers": "서명자가 둘(수수료 지불자 · 지갑)이 아닙니다.",
