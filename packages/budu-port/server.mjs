@@ -59,6 +59,16 @@ const NET = resolveNetwork(process.env.NETWORK);
 const HOST = (process.env.HOST || "0.0.0.0").trim();
 const PORT = Number(process.env.PORT || 4021);
 const FACILITATOR = (process.env.FACILITATOR_URL || NET.defaultFacilitator).trim();
+const FACILITATOR_API_KEY = (process.env.FACILITATOR_API_KEY || "").trim();
+const FACILITATOR_AUTH_HEADER = (process.env.FACILITATOR_AUTH_HEADER || "").trim();
+
+/** 페이실리테이터 유료 운영용 인증 헤더(`verify` · `settle` · `supported`). 미설정이면 익명 호출. */
+export function buildFacilitatorAuthHeaders(apiKey = FACILITATOR_API_KEY, authHeader = FACILITATOR_AUTH_HEADER) {
+  const value = authHeader || (apiKey ? `Bearer ${apiKey}` : "");
+  if (!value) return undefined;
+  const h = { Authorization: value };
+  return async () => ({ verify: h, settle: h, supported: h });
+}
 
 const sellerFile = new URL("./.seller-devnet.json", import.meta.url);
 // PAY_TO 를 주면 파일은 없어도 된다. 메인넷은 데브넷 테스트 키(.seller-devnet.json)를 절대 쓰지 않는다.
@@ -89,10 +99,10 @@ const PAY_TO =
     ? JSON.parse(fs.readFileSync(sellerFile, "utf8")).address
     : "11111111111111111111111111111111");
 
-const resourceServer = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR })).register(
-  NET.id,
-  new ExactSvmScheme(),
-);
+const facilitatorAuth = buildFacilitatorAuthHeaders();
+const resourceServer = new x402ResourceServer(
+  new HTTPFacilitatorClient({ url: FACILITATOR, ...(facilitatorAuth ? { createAuthHeaders: facilitatorAuth } : {}) }),
+).register(NET.id, new ExactSvmScheme());
 
 const offer = (price, description) => ({
   accepts: [{ scheme: "exact", price, network: NET.id, payTo: PAY_TO, maxTimeoutSeconds: 120 }],
@@ -349,6 +359,8 @@ export function parseVsslXml(xml) {
       facility: arr?.facility || dep?.facility || "",
       etryptMs: arr?.etryptMs ?? null,
       tkoffMs: dep?.tkoffMs ?? null,
+      arrStatus: arr?.reqstSeNm ?? "",
+      depStatus: dep?.reqstSeNm ?? "",
     });
   }
   if (totalCount > 0 && vessels.length === 0) {
@@ -366,14 +378,20 @@ export function facilityGroup(name) {
   return stripped || s;
 }
 
-/** 선박 목록을 기준 시각(`nowMs`)의 재항·정박지·입항예정 집계로 정리한다. */
+/** 선박 목록을 기준 시각(`nowMs`)의 재항·정박지·입항예정 집계로 정리한다.
+ *  - 출항은 `depStatus === "최종"` 이고 출항 시각이 지난 경우만 확정 출항으로 제외한다(최초·변경 예정 출항은 미확정 출항으로 별도 집계).
+ *  - 입항 상세 시각을 전혀 읽을 수 없는 행이 전체를 차지하면 빈 0척 응답을 팔지 않도록 예외를 던진다. */
 export function summarizeCongestion(vessels, nowMs = Date.now(), meta = {}) {
   const seen = new Set();
   const anchorMap = new Map();
   const termMap = new Map();
   let inPort = 0;
+  let confirmedInPort = 0;
   let anchorageInPort = 0;
   let scheduled = 0;
+  let unconfirmedDepartures = 0;
+  let unclassified = 0;
+  let classified = 0;
   let counted = 0;
 
   for (const v of vessels) {
@@ -382,10 +400,20 @@ export function summarizeCongestion(vessels, nowMs = Date.now(), meta = {}) {
     seen.add(key);
     counted += 1;
 
-    if (v.tkoffMs != null && v.tkoffMs <= nowMs) continue; // 이미 출항
+    const depConfirmed = v.depStatus === "최종";
+    if (v.tkoffMs != null && v.tkoffMs <= nowMs) {
+      classified += 1;
+      if (depConfirmed) continue; // 최종 확정 출항
+      unconfirmedDepartures += 1;
+      continue;
+    }
     const isScheduled = v.etryptMs != null && v.etryptMs > nowMs;
     const isInPort = v.etryptMs != null && v.etryptMs <= nowMs;
-    if (!isScheduled && !isInPort) continue;
+    if (!isScheduled && !isInPort) {
+      unclassified += 1;
+      continue;
+    }
+    classified += 1;
 
     const group = facilityGroup(v.facility);
     const isAnchorage = ANCHORAGE_RE.test(group);
@@ -394,12 +422,17 @@ export function summarizeCongestion(vessels, nowMs = Date.now(), meta = {}) {
     if (isInPort) {
       entry.in_port += 1;
       inPort += 1;
+      if (v.arrStatus === "최종") confirmedInPort += 1;
       if (isAnchorage) anchorageInPort += 1;
     } else {
       entry.scheduled += 1;
       scheduled += 1;
     }
     target.set(group, entry);
+  }
+
+  if (counted > 0 && classified === 0) {
+    throw new Error("해양수산부 선박운항 응답에서 입출항 상세 시각을 분류하지 못함");
   }
 
   const byCount = (a, b) => b.in_port - a.in_port || b.scheduled - a.scheduled || a.name.localeCompare(b.name, "ko");
@@ -415,12 +448,15 @@ export function summarizeCongestion(vessels, nowMs = Date.now(), meta = {}) {
       fetched_vessels: counted,
       truncated: totalReported > counted,
       in_port_vessels: inPort,
+      confirmed_in_port_vessels: confirmedInPort,
       anchorage_vessels: anchorageInPort,
       scheduled_arrivals: scheduled,
+      unconfirmed_departures: unconfirmedDepartures,
+      unclassified_vessels: unclassified,
     },
     anchorages: [...anchorMap.values()].sort(byCount),
     terminals: [...termMap.values()].sort(byCount),
-    note: "해양수산부 입출항 신고 기준 재항·정박지 선박 집계입니다(터미널별 예상 대기 시간은 공개 API가 없어 포함하지 않습니다).",
+    note: "조회 기간(window_kst) 내 입항 신고 선박 기준 집계입니다(이전 입항 재항 선박 및 터미널별 예상 대기 시간은 포함하지 않으며, 최종 확정 재항 수는 confirmed_in_port_vessels 를 참고하세요).",
   };
 }
 
@@ -475,7 +511,7 @@ app.get("/", (_req, res) => {
     endpoints: [
       { path: "/wave", price: "0.01 USDC", data: "부산 인근 파고·풍속·수온 최신 관측", source: KMA_KEY ? "kma (기상청 API허브 해양관측)" : "sample (기상청 키 미설정)" },
       { path: "/tide", price: "0.01 USDC", data: "부산항 만조·간조 예보", source: DATA_GO_KR_KEY ? "khoa (국립해양조사원 조석예보)" : "sample (공공데이터포털 키 미설정)" },
-      { path: "/congestion", price: "0.05 USDC", data: "부산항 정박지·터미널별 재항·입항 선박 현황", source: DATA_GO_KR_KEY ? "mof (해양수산부 선박운항정보 Port-MIS)" : "sample (공공데이터포털 키 미설정)" },
+      { path: "/congestion", price: "0.05 USDC", data: "부산항 최근 2일 입항 신고 기준 정박지·터미널별 선박 현황", source: DATA_GO_KR_KEY ? "mof (해양수산부 선박운항정보 Port-MIS)" : "sample (공공데이터포털 키 미설정)" },
       { path: "/busan-arrival-brief", price: "0.06 USDC", data: "입항 판단 묶음 — 파고·조석·혼잡을 한 번에(따로 사면 0.07 USDC, 결제 세 번)", source: "위 세 엔드포인트와 같음" },
     ],
     fresh_secs: FRESH_SECS,
@@ -543,7 +579,7 @@ const CONGESTION_FAILED = "해양수산부 선박운항 정보를 가져오지 �
 const BRIEF_FAILED = "부산항 실데이터를 가져오지 못했어요 — 결제는 정산되지 않습니다. 잠시 뒤 다시 시도하세요.";
 
 /** 502 detail 에 인증키·쿼리 파라미터 값이 절대 섞이지 않게 마스킹한다. */
-export function safeErrorDetail(err, secrets = [KMA_KEY, DATA_GO_KR_KEY]) {
+export function safeErrorDetail(err, secrets = [KMA_KEY, DATA_GO_KR_KEY, FACILITATOR_API_KEY, FACILITATOR_AUTH_HEADER]) {
   let msg = String(err?.message ?? err);
   for (const s of secrets) {
     if (!s) continue;

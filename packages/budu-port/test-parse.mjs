@@ -8,6 +8,7 @@ const {
   arrivalBrief,
   resolveNetwork,
   isValidSolanaAddress,
+  buildFacilitatorAuthHeaders,
   decodeServiceKey,
   safeErrorDetail,
   parseQueryDate,
@@ -62,6 +63,13 @@ assert.equal(isValidSolanaAddress("0x036CbD53842c5426634e7929541eC2318f3dCF7e"),
 assert.equal(isValidSolanaAddress("short"), false);
 assert.equal(isValidSolanaAddress("2".repeat(32)), false); // 길이는 32자지만 디코드하면 32바이트가 아님
 assert.equal(isValidSolanaAddress("z".repeat(44)), false); // 32바이트 초과
+assert.equal(buildFacilitatorAuthHeaders("", ""), undefined);
+const authFn = buildFacilitatorAuthHeaders("payai-test-key", "");
+assert.deepEqual(await authFn(), {
+  verify: { Authorization: "Bearer payai-test-key" },
+  settle: { Authorization: "Bearer payai-test-key" },
+  supported: { Authorization: "Bearer payai-test-key" },
+});
 console.log("network ok");
 
 // decodeServiceKey — 평문 키는 그대로, Encoding 키(%XX)는 한 번만 푼다.
@@ -182,10 +190,17 @@ const cong = summarizeCongestion(parsedVssl.vessels, nowMs, { total_reported: 10
 assert.equal(cong.source, "mof");
 assert.equal(cong.summary.truncated, true);
 assert.equal(cong.summary.in_port_vessels, 2); // 에스엠 뭄바이 + PERFECT
+assert.equal(cong.summary.confirmed_in_port_vessels, 0); // 둘 다 변경·최초 신고
 assert.equal(cong.summary.anchorage_vessels, 1); // PERFECT (남외항 N-3박지)
 assert.equal(cong.summary.scheduled_arrivals, 1); // 입항예정호
+assert.equal(cong.summary.unconfirmed_departures, 0); // 이미출항호는 최종 확정 출항
 assert.deepEqual(cong.anchorages, [{ name: "남외항 N-3박지", in_port: 1, scheduled: 0 }]);
 assert.deepEqual(cong.terminals, [{ name: "신항 3부두", in_port: 1, scheduled: 1 }]);
+// 모든 행이 입출항 상세 시각이 없으면 0척으로 팔지 않고 예외
+assert.throws(
+  () => summarizeCongestion([{ clsgn: "X", name: "NO_DETAIL", facility: "", etryptMs: null, tkoffMs: null, arrStatus: "", depStatus: "" }], nowMs),
+  /분류하지 못함/,
+);
 assert.throws(
   () => parseVsslXml("<response><header><resultCode>00</resultCode></header><body><totalCount>5</totalCount><items/></body></response>"),
   /파싱하지 못함/,
@@ -196,9 +211,10 @@ console.log("parseVsslXml ok");
 const usd = (p) => Number(p.replace("$", ""));
 assert.ok(usd(PRICES["/busan-arrival-brief"]) < usd(PRICES["/wave"]) + usd(PRICES["/tide"]) + usd(PRICES["/congestion"]));
 assert.equal(FRESH_SECS["/busan-arrival-brief"], Math.min(FRESH_SECS["/wave"], FRESH_SECS["/tide"], FRESH_SECS["/congestion"]));
-const brief = await arrivalBrief();
-assert.ok(brief.wave.source && brief.tide.source && brief.congestion.source);
-await assert.rejects(arrivalBrief(async () => { throw new Error("down"); }));
-await assert.rejects(arrivalBrief(undefined, async () => { throw new Error("tide down"); }));
-await assert.rejects(arrivalBrief(undefined, undefined, async () => { throw new Error("congestion down"); }));
+const okStub = (source) => async () => ({ source });
+const brief = await arrivalBrief(okStub("sample"), okStub("khoa"), okStub("mof"));
+assert.deepEqual([brief.wave.source, brief.tide.source, brief.congestion.source], ["sample", "khoa", "mof"]);
+await assert.rejects(arrivalBrief(async () => { throw new Error("wave down"); }, okStub("khoa"), okStub("mof")), /wave down/);
+await assert.rejects(arrivalBrief(okStub("kma"), async () => { throw new Error("tide down"); }, okStub("mof")), /tide down/);
+await assert.rejects(arrivalBrief(okStub("kma"), okStub("khoa"), async () => { throw new Error("congestion down"); }), /congestion down/);
 console.log("brief ok");
