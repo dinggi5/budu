@@ -129,19 +129,7 @@ budu/
 
 <br />
 
-### 설치
-
-**macOS · Apple Silicon**
-
-1. [Releases](https://github.com/dinggi5/budu/releases/latest) 에서 `Budu-<버전>.dmg` 를 받습니다.
-2. `Budu.app` 을 응용 프로그램 폴더로 옮깁니다.
-3. 지갑을 만들고 복구 단어를 종이에 적습니다.
-4. 왼쪽 «AI 연결» 에서 쓰는 AI 를 연결합니다.
-
-설정 → 네트워크에서 데브넷을 고르면 시험용 토큰으로 써 볼 수 있습니다.
-USDC 는 [faucet.circle.com](https://faucet.circle.com), SOL 은 [faucet.solana.com](https://faucet.solana.com) 에서 받습니다.
-
-**개발**
+### 개발
 
 ```bash
 npm ci
