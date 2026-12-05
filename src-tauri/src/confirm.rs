@@ -26,8 +26,8 @@ const TICK_SECS: u64 = 10;
 /// 서명 목록 한 페이지·최대 페이지 — 1,000건 안에서 서명 시각보다 오래된 데까지 못 내려가면 판정을 미룬다.
 const PAGE: u64 = 100;
 const MAX_PAGES: usize = 10;
-/// 블록해시를 받은 slot 보다 이만큼 이른 tx 까지 본다(RPC 노드 사이 slot 차이 — 1차 리뷰 P2: 예전엔 이 컴퓨터 시계로 끊어서
-/// 맥 시계가 빠르면 우리 tx 앞에서 목록을 끊고 「만료」 로 적을 수 있었다).
+/// 블록해시를 받은 slot 보다 이만큼 이른 tx 까지 본다(RPC 노드 사이 slot 차이). 이 컴퓨터 시계로 끊으면
+/// 맥 시계가 빠를 때 우리 tx 앞에서 목록을 끊고 「만료」 로 적는다.
 const SLACK_SLOTS: u64 = 300;
 /// 만료 판정 여유 — finalized 높이가 마지막 유효 높이를 이만큼 넘은 뒤에만 「없음」 을 말한다(노드 사이 색인 차이).
 const EXPIRY_MARGIN: u64 = 32;
@@ -75,8 +75,8 @@ fn seen_put(tx: &str, commitment: &str, v: (String, bool)) {
 }
 
 /// `getTransaction` 결과에서 (signatures[1], 실패했나). 없거나 모양이 다르면 None (순수 — 테스트용).
-/// 서명이 하나뿐인 tx(입금·faucet 등 — 우리 결제 모양이 아님)는 `("", _)` — 「우리 것 아님」 으로 캐시된다(
-/// 예전엔 None → 「못 읽음」 이라 그런 tx 가 내 계정에 하나만 있어도 모든 판정이 영원히 보류됐다).
+/// 서명이 하나뿐인 tx(입금·faucet 등 — 우리 결제 모양이 아님)는 `("", _)` — 「우리 것 아님」 으로 캐시된다
+/// (「못 읽음」 으로 두면 그런 tx 하나 때문에 모든 판정이 영원히 보류된다).
 fn second_sig_of(v: &Value) -> Option<(String, bool)> {
     let sigs = v["transaction"]["signatures"].as_array()?;
     let sig = match sigs.get(1) {
@@ -457,7 +457,7 @@ mod tests {
     async fn live_confirm_reads_devnet_payment() {
         let c = reqwest::Client::new();
         let rpc = crate::chain::SOLANA_DEVNET.default_rpc;
-        // 개발 4 실결제 — 판매자가 준 tx id.
+        // 실결제 — 판매자가 준 tx id.
         let tx = "5fe1Q947rzY4FZqwn5Ztwf2yc9rBzzpm63DstCzH4Rv4QzSHFMMZ1PvHfg3tMPqWCFJoNigjoV4NJTxdRTTfV5ur";
         let got = fetch_tx(&c, rpc, tx, "confirmed").await.unwrap().unwrap();
         println!("signatures[1] = {}  failed = {}", got.0, got.1);

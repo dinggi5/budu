@@ -40,7 +40,7 @@ fn default_settings_values() {
     assert_eq!(s.auto_lock_mins, "30");
     assert!(s.rpc_url.is_empty()); // 빈 값 = 활성 체인 공식 RPC 따라감
     assert!(!s.lock_on_blur);
-    assert_eq!(s.chain_id, policy::NEW_INSTALL_CHAIN_ID); // 신규 기본 = 메인넷(개발 14)
+    assert_eq!(s.chain_id, policy::NEW_INSTALL_CHAIN_ID); // 신규 기본 = 메인넷
 }
 
 // 🔴 다른 필드 하나가 깨져 통째로 못 읽는 파일에서도 사용자가 정한 한도는 살아남는다
@@ -141,7 +141,7 @@ fn read_chain_matches_backend_selection() {
         let front = settings_for_read(&file, true).chain_id;
         assert_eq!(front, backend, "갈렸다: {text}");
     }
-    // 개발 1 빌드가 쓴 EVM 8453 — 화면·저장 경로 모두 데브넷으로 접혀야 한도만 바꾼 저장이 통과한다.
+    // 옛 빌드가 쓴 EVM 8453 — 화면·저장 경로 모두 데브넷으로 접혀야 한도만 바꾼 저장이 통과한다.
     let evm = SettingsFile::Text(
         r#"{"single_usdc":"5","daily_usdc":"20","single_eth":"0.01","daily_eth":"0.05","chain_id":8453,"rpc_url":"https://base-mainnet.example"}"#.into(),
     );
@@ -340,7 +340,7 @@ fn set_settings_rejects_unknown_chain() {
 
 // redact_urls 테스트는 policy::tests 가 본다(정본이 그쪽으로 갔다).
 
-// 개발 14 — 한도는 네트워크별. 옛 파일(한도가 평평한 칸뿐)은 그 값을 **두 네트워크에 복사**한다(누구의 한도도 풀리지 않게).
+// 한도는 네트워크별. 옛 파일(한도가 평평한 칸뿐)은 그 값을 **두 네트워크에 복사**한다(누구의 한도도 풀리지 않게).
 #[test]
 fn legacy_limits_copy_to_every_network() {
     let f = SettingsFile::Text(
@@ -425,7 +425,7 @@ fn new_install_is_mainnet_with_limits() {
     assert_eq!(settings_for_read(&SettingsFile::Missing, true).chain_id, policy::FALLBACK_CHAIN_ID);
 }
 
-// 2차 리뷰 전 반영(개발 14 1차 P2-1) — 깨진 파일에서 살리지 못한 **숨은 체인**의 「모름」 때문에 저장이 막히면 안 된다.
+// 깨진 파일에서 살리지 못한 **숨은 체인**의 「모름」 때문에 저장이 막히면 안 된다.
 // 보이는(활성) 체인 칸만 채우면 저장된다. 숨은 체인의 「모름」은 그대로 남아 결제 단계가 막는다.
 #[test]
 fn save_passes_with_unknown_hidden_network() {

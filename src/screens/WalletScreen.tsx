@@ -106,7 +106,7 @@ export function WalletScreen({
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [showConnect, setShowConnect] = useState(false);
-  // 큰 창의 판매자 페이지. 작업은 개발 9 에 내역(장부)과 합쳤다 — 장부의 왼쪽 단에서 고른다.
+  // 큰 창의 판매자 페이지. 작업은 내역(장부)의 왼쪽 단에서 고른다.
   const [ledgerScope, setLedgerScope] = useState<Scope>("all");
   const [showSellers, setShowSellers] = useState(false);
   // AI 에이전트(MCP)가 보낸 결제 승인 요청. 1초마다 폴링한다.

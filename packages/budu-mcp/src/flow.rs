@@ -127,7 +127,6 @@ pub enum X402Outcome {
     /// 결제가 필요했지만 사용자가 승인하지 않았다(rejected | failed).
     Declined { status: String, detail: String },
     /// 🔴 **돈이 나갔을 수 있는데 콘텐츠를 못 받았다** — 서명이 서버에 닿은 뒤 연결이 끊긴 경우("unknown").
-    /// 다른 reason 값은 옛 직접 제출 갈래의 것이다(부두는 그 갈래를 뺐다). 개발 3 에서 솔라나 흐름으로 다시 정한다.
     /// 이 갈래가 따로 있는 이유: 이걸 `Declined`(안 냈다)나 `Err`(진행 불가)로 뭉치면 AI 가
     /// **다시 결제한다**. tx 해시와 「다시 요청하면 또 결제된다」를 구조로 들고 나간다.
     PaidNoContent {
@@ -432,11 +431,8 @@ pub async fn run_x402(
     let picked_explorer = (picked.explorer_tx_prefix, picked.explorer_tx_suffix);
     let amount_usdc = x402::base_units_to_usdc(&req.amount)?;
     // 🔴 승인 창·내역·알림에 보이는 리소스 URL은 **우리가 실제로 요청한 최종 URL**이다.
-    // 예전엔 402 응답이 주장한 `resource` 문자열을 우선 썼다 — 그러면 evil.example 이
-    // `resource: "https://api.trusted.io/x"` 라고 적어 두는 것만으로 **사람이 보는 창에 신뢰
-    // 도메인이 뜬다**(비번을 넣는 판단 근거가 공격자가 쓴 문자열이 된다). 예전엔 ERC-8004
-    // 도메인 대조만 final_url 로 옮겼고 **표시는 주장값 그대로 남아** 있었다 — 같은 창에서 위쪽
-    // URL(주장)과 아래쪽 경고의 「실제 요청 주소」(final_url)가 서로 다를 수 있었다.
+    // 402 응답이 주장한 `resource` 를 보이면 evil.example 이 `resource: "https://api.trusted.io/x"` 라고
+    // 적는 것만으로 **사람이 보는 창에 신뢰 도메인이 뜬다**(비번을 넣는 판단 근거가 공격자가 쓴 문자열이 된다).
     // 서버의 주장은 프로토콜 제출(V2 raw 에코)에만 쓰고, 사람에게는 보여주지 않는다.
     let resource = final_url.to_string();
     // 팝업에 보일 사유: 호출자 memo > 서버 description(V1 요구별/V2 최상위) > 빈 값.
@@ -585,7 +581,7 @@ pub async fn run_x402(
             Ok(fresh) => req.raw = fresh,
             Err(why) => {
                 // 내역은 「정산 대기」 로 둔다 — 「정산 실패」 는 «나갔을 수 있음» 으로 읽히는 상태라 AI 에게 한 말(안 나감)과
-                // 반대가 된다. 이 서명은 블록해시가 만료되면 개발 5 의 만료 확인이 「만료 · 안 나감」 으로 닫고
+                // 반대가 된다. 이 서명은 블록해시가 만료되면 체인 확인(confirm.rs)이 「만료 · 안 나감」 으로 닫고
                 // 한도를 돌려준다. 그 전까지는 한도 예약이 붙잡혀 있다.
                 return Ok(X402Outcome::Declined {
                     status: "failed".into(),
@@ -834,7 +830,7 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
     let mut recorded = false;
     if http_ok && !settlement.is_empty() {
         // 정산 tx 는 판매자 말이다 — 솔라나 서명 꼴(64바이트 base58)이 아니면 내역에 잇지 않는다.
-        // 체인에서 signatures[1] 을 대조하는 확인은 개발 5.
+        // 체인에서 signatures[1] 을 대조하는 건 GUI 의 체인 확인(confirm.rs).
         // 실패 보고는 tx 없이도 잇는다 — 엉터리 tx 칸 때문에 내역이 「signed」 로 남지 않게.
         if let Some((tx, success)) = x402::parse_settlement(&settlement)
             .map(|(tx, ok)| (if x402::is_tx_hash(&tx) { tx } else { String::new() }, ok))
@@ -884,7 +880,7 @@ async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         seller_settlement_link(http_ok, &settlement, explorer);
 
     // 🔴 서명 갈래에서 2xx 인데 정산 증빙이 `success:false` 라고 말하면 「정산 성공」이 아니다 —
-    // 예전엔 HTTP 2xx 만 보고 `payment:"confirmed"` 로 말했고, 같은 응답을 GUI 내역은 「정산 실패」로 적었다. 서명은 서버 손에
+    // HTTP 2xx 만 보고 «확인됨» 이라 하면 GUI 내역(「정산 실패」)과 어긋난다. 서명은 서버 손에
     // 있으니 나중에 정산될 수도 있다 → `ok=false` 로 두면 `payment_state` 가 「모름」으로 말한다.
     let ok = http_ok && !x402::settlement_says_failed(&settlement);
     // 리다이렉트를 따라 다른 주소가 판 내용이면 보관하지 않는다 — 처음 부른 주소의 이름으로 남의 데이터를 내지 않게.

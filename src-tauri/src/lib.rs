@@ -105,10 +105,7 @@ fn raise_main_window(app: tauri::AppHandle) {
 ///
 /// 🔴 이 커맨드가 없으면 팝오버에서 ⌘W 는 **아무 일도 하지 않는다**. macOS 에서 ⌘W 는 앱 메뉴의
 /// 「닫기」(`performClose:`)로 가는데, 팝오버는 `decorations: false` 라 닫기 버튼이 없어
-/// AppKit 이 그 항목을 비활성화한다 → `CloseRequested` 가 아예 안 날아온다. 예전엔
-/// 그 이벤트에 `hide_by_user` 를 달아 놓고 「⌘W 로도 닫힌다」고 적었지만, 실물에서 키를
-/// 눌러 본 적이 없어(보조 접근 권한이 없어 자동화가 막혔다) 실물 확인에서야
-/// 드러났다. 릴리스 노트 v0.4.0 에도 된다고 적혀 있었다 — 발행 전에 잡았다.
+/// AppKit 이 그 항목을 비활성화한다 → `CloseRequested` 가 아예 안 날아온다.
 ///
 /// 창 닫기(`CloseRequested`)와 **같은 `hide_by_user` 를 탄다** — 「닫아 둠」 표식·만료
 /// 직전 되살리기 규칙이 두 경로에서 갈리지 않게.
@@ -321,7 +318,7 @@ pub fn run() {
         .expect("error while running tauri application")
         .run(|app, event| {
             // 숨겨진 창을 Dock 아이콘 클릭으로 복원 (macOS applicationShouldHandleReopen).
-            // 개발 7 부터 큰 창이 본 창이자 승인 창 — 독을 누르면 언제나 그 창.
+            // 큰 창이 본 창이자 승인 창 — 독을 누르면 언제나 그 창.
             if let tauri::RunEvent::Reopen { .. } = event {
                 appwin::show(app);
             }

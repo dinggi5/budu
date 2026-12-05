@@ -27,7 +27,7 @@ const PORT = Number(process.env.PORT || 4021);
 const FACILITATOR = process.env.FACILITATOR_URL || "https://x402.org/facilitator";
 
 const sellerFile = new URL("./.seller-devnet.json", import.meta.url);
-// PAY_TO 를 주면 파일은 없어도 된다 — 예전엔 파일 검사가 먼저라 PAY_TO 를 줘도 멈췄다.
+// PAY_TO 를 주면 파일은 없어도 된다.
 // 단위 테스트(BUDU_PORT_NO_LISTEN)는 주소가 필요 없다.
 const NO_LISTEN = process.env.BUDU_PORT_NO_LISTEN === "1";
 if (!process.env.PAY_TO && !NO_LISTEN && !fs.existsSync(sellerFile)) {

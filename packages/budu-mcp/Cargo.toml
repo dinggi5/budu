@@ -10,7 +10,7 @@ description = "부두 MCP 어댑터 — AI 에이전트가 로컬 지갑을 조�
 # RPC_URL / USDC_ADDRESS 등 체인 상수는 src-tauri/src/chain.rs 와 의도적으로 중복(공유 크레이트
 # 안 만드는 정책 — Tauri 빌드 위험 0). 단, ~/.budu 파일을 **읽는 규칙**(체인 선택·계정 정규화·
 # 데이터 파일 이름·지정 RPC·조회 스위치·내역 항목 형식·URL 가리기)은 두 크레이트가 갈리면 돈이 딴 체인·딴 계정으로 가므로 shared/policy.rs 한 파일을
-# `#[path]` 모듈로 양쪽에서 컴파일한다(개발 56) — 크레이트가 아니라 여기 의존성엔 아무것도 안 붙는다.
+# `#[path]` 모듈로 양쪽에서 컴파일한다 — 크레이트가 아니라 여기 의존성엔 아무것도 안 붙는다.
 
 [dependencies]
 # MCP 서버 (공식 Rust SDK). stdio 전송 + 매크로 기반 도구 정의.
@@ -21,7 +21,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
-# 솔라나 주소·ATA(PDA) (개발 2) — shared/solana.rs 를 GUI 와 같이 컴파일하므로 같은 버전.
+# 솔라나 주소·ATA(PDA) — shared/solana.rs 를 GUI 와 같이 컴파일하므로 같은 버전.
 bs58 = "0.5"
 curve25519-dalek = "4"
 # 홈 디렉터리(~/.budu) 탐색.

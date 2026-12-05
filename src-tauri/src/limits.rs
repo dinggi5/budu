@@ -322,8 +322,7 @@ fn enforce_caps_detailed(
 }
 
 /// 오늘 누적 사용액을 보기 좋은 십진수로 돌려준다.
-/// 🔴 장부를 못 읽으면 **오류**다 — 예전엔 화면용이라며 0 을 돌려줘, 결제는 막히는데 설정·보내기
-/// 화면은 「오늘 남은 한도」를 꽉 찬 값으로 보였다. 판정은 결제 검사와 같은 `spend_for_reserve`.
+/// 🔴 장부를 못 읽으면 **오류**다 — 0 을 돌려주면 결제는 막히는데 화면은 「오늘 남은 한도」를 꽉 찬 값으로 보인다. 판정은 결제 검사와 같은 `spend_for_reserve`.
 #[tauri::command]
 pub(crate) fn get_today_spend() -> Result<SpendView, String> {
     let s = spend_for_reserve().ok_or_else(|| {

@@ -5,7 +5,7 @@
 // 두 크레이트 어느 쪽 모듈도 참조하지 않는다 — i18n 문구는 각 크레이트가 `BalanceError` 를 받아 붙인다.
 //
 // 담는 것: 주소(base58) · ATA(PDA) 계산 · 잔액 JSON-RPC · 단위 문자열. 키·서명은 없다(키는 GUI 만 — keys.rs).
-// 메시지 직렬화·명령은 개발 3 에서 GUI 쪽에 손으로 짠다.
+// 메시지 직렬화·명령은 GUI 쪽에서 손으로 짠다.
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

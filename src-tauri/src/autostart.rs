@@ -125,7 +125,7 @@ pub(crate) fn reconcile(app: &AppHandle) {
     let _ = save_settings(&s);
 }
 
-/// 개발 7 이전에 켠 자동 시작의 plist 에 `--autostart` 인자를 싣는다.
+/// 옛 빌드가 켠 자동 시작의 plist 에 `--autostart` 인자를 싣는다.
 ///
 /// 인자가 없으면 로그인 때 `launched_by_autostart()` 가 false 라 큰 창이 매번 뜬다. `is_enabled()` 는 파일 유무만 봐서
 /// reconcile 의 다른 갈래로는 고쳐지지 않는다. **plist 가 지금 이 실행 파일을 가리킬 때만** 다시 쓴다 — 아니면 디버그

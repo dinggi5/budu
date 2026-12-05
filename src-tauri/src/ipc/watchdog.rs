@@ -416,8 +416,7 @@ pub(super) struct TickOut {
     pub(super) wake: bool,
 }
 
-/// 감시 스레드 한 차례의 판단. 예전엔 이 판단이 1초 루프 안에 흩어져 있어
-/// 「언제 깨우고·언제 죽었다고 보고·언제 고정을 푸는가」를 테스트가 볼 수 없었다.
+/// 감시 스레드 한 차례의 판단 — 「언제 깨우고·언제 죽었다고 보고·언제 고정을 푸는가」를 테스트가 보게 루프 밖에 둔다.
 ///
 /// **프론트가 깨어 있으면 하트비트·되살리기 말고는 아무것도 하지 않는다** — 폴링이 이미 같은 일(고정 수렴·모달·
 /// 자율 승인)을 한다. 요청이 오자마자 창을 띄우면 창 없이 조용히 끝나야 하는 자율 결제까지 창이 튀어나온다.
@@ -450,7 +449,7 @@ pub(super) fn watch_tick(st: &mut WatchState, i: TickIn) -> TickOut {
         return out;
     }
     // 여기서부터는 "프론트가 잔다" — 고정 수렴도 우리가 대신한다. 닫아 둔 요청(Hold·Remind)엔 고정을 걸지 않는다
-    // (개발 7 1차 리뷰 P3 — 숨은 창에 고정이 남지 않게. Remind 는 `appwin::show` 가 표식을 지운 뒤 스스로 고정한다).
+    // (숨은 창에 고정이 남지 않게. Remind 는 `appwin::show` 가 표식을 지운 뒤 스스로 고정한다).
     let pinned = i.live && i.dismissal == Dismissal::No;
     // Remind 차례는 `appwin::show` 가 창을 띄우고 표식을 지운 뒤 스스로 고정한다. 여기서 고정을 건드리면
     // (`last_pinned == Some(true)` → `set_pinned(false)`) 방금 건 고정을 풀 수 있고, `last_wake` 를 0 으로 지우면

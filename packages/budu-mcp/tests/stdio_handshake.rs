@@ -1,7 +1,6 @@
 // 실제 `budu-mcp` 바이너리로 stdio 핸드셰이크를 끝과 끝으로 본다 (이슈 #10).
 //
-// Antigravity 순서: `server/discover`(비표준) → `initialize`. 예전엔 첫 줄에서 rmcp 가 끝나
-// `initialize` 가 EOF 를 만났다. 지금은 `-32601` 을 받고 `initialize` 가 정상 응답해야 한다.
+// Antigravity 순서: `server/discover`(비표준) → `initialize`. `-32601` 을 받고 `initialize` 가 정상 응답해야 한다.
 // 대조군으로 Claude Code·Codex 순서(`initialize` 가 첫 줄)도 그대로 되는지 본다.
 //
 // HOME 을 빈 임시 폴더로 바꿔 돌린다 — 하트비트·생존 파일이 사용자의 ~/.budu 에 쓰이지 않게.

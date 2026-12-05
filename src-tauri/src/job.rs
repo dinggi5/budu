@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::store::now_secs;
 
-/// 작업 예산의 시간 상한 = 설정의 «자동 잠금» 과 같은 값(개발 14, 시간 손잡이는 하나).
+/// 작업 예산의 시간 상한 = 설정의 «자동 잠금» 과 같은 값(시간 손잡이는 하나).
 /// 마지막으로 쓴(열거나 늘리거나 예산으로 결제한) 뒤 이만큼 아무 결제도 없으면 닫는다. 0(«잠그지 않음») 이면 시간으로는 안 닫는다.
 /// 설정을 바꾸면 바로 적용되게 저장하지 않고 볼 때마다 읽는다(깨진 값은 자율 세션과 같이 30분).
 fn idle_secs() -> u64 {
@@ -568,7 +568,7 @@ mod tests {
         assert_eq!(job_status().unwrap().spent, "0.06");
         let b = check_budget("다음 작업", "1", "0.5").unwrap();
         after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGY", Some(b), Some(Zeroizing::new("k".into())), Some(None), None);
-        // 🔴 1차 리뷰 P2: 앞 작업(같은 이름이 아니어도)의 서명이 만료돼도 새 예산의 사용액은 안 준다.
+        // 🔴 앞 작업(같은 이름이 아니어도)의 서명이 만료돼도 새 예산의 사용액은 안 준다.
         release_signature("SIG0");
         assert_eq!(job_status().unwrap().spent, "0.5");
         // 떼어 둔 뒤 예산이 바뀌었으면 그 몫을 돌려줘도 새 예산은 그대로다.
@@ -578,7 +578,7 @@ mod tests {
         assert_eq!(job_status().unwrap().spent, "0.5");
         assert!(!covers(&req("오슬로호", SELLER, "0.01")));
         assert_eq!(job_status().unwrap().chain_id, 101, "다른 체인으로 다시 열면 새 예산");
-        // 2차 리뷰: **같은 이름**으로 새로 연 예산도 앞 예산 서명의 만료로 늘지 않는다.
+        // **같은 이름**으로 새로 연 예산도 앞 예산 서명의 만료로 늘지 않는다.
         clear();
         let b = check_budget("다음 작업", "1", "0.5").unwrap();
         after_human_approval("다음 작업", 103, ME, OTHER, "0.5", "SIGN", Some(b), Some(Zeroizing::new("k".into())), Some(None), None);

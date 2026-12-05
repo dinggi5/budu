@@ -390,7 +390,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
         return Err(in_flight_message());
     }
     // 🔴 **결제 시도 기록을 먼저 쓰고, 그다음 요청이 아직 있는지 본다**.
-    // MCP 는 시간 초과 때 요청을 먼저 지우고 그다음 기록을 읽는다(shared/policy.rs 순서 규약) — 이 순서가
+    // MCP 는 시간 초과 때 요청을 먼저 지우고 그다음 기록을 읽는다(shared/policy/attempt.rs 순서 규약) — 이 순서가
     // 둘 다 지켜져야 「GUI 는 요청을 보고 전송을 시작했는데 MCP 는 아무것도 못 보고 『응답 없음』이라
     // 답한다」가 불가능해진다. 두 프로세스 사이엔 잠금이 없어서, 닫는 것은 순서뿐이다.
     // 기록이 있는데 못 읽으면 다시 승인하지 않는다 — 깨진 게 `sending`·`done` 이었으면 두 번째 결제다.
