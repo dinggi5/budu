@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 저장소 전체 검사 한 줄 — `npm run check`.
 #
-#   디자인 규칙(글자 3단계 · 색 2가지) → 타입(tsc) → MCP 크레이트(clippy -D warnings · test) → 사이드카 → 앱 크레이트(clippy · test) → budu-port 단위 테스트
+#   디자인 규칙(글자 3단계 · 색 2가지) → 타입(tsc) → 공유 크레이트(clippy · test) → MCP 크레이트(clippy -D warnings · test) → 사이드카 → 앱 크레이트(clippy · test) → budu-port 단위 테스트
 #
 # 앱 크레이트는 Tauri 빌드 스크립트가 사이드카(`src-tauri/binaries/budu-mcp-<트리플>`)를 요구한다.
 # 없으면 먼저 만든다 — 새 워크트리에서 첫 `cargo clippy` 가 «resource path doesn't exist» 로 죽는 걸 막는다.

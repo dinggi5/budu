@@ -9,7 +9,7 @@
     "beforeBuildCommand": "npm run sidecars && npm run build",
     "frontendDist": "../dist",
     "additionalWatchFolders": [
-      "../packages/budu-shared"
+      "../packages/budu-shared/src"
     ]
   },
   "app": {

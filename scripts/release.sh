@@ -64,13 +64,14 @@ step "사전 점검"
 
 [[ "$(uname)" == "Darwin" ]] || die "맥에서만 돈다"
 
-# 버전은 세 곳이 같아야 한다 — 앱 «정보» 와 사이드카가 보고하는 버전, DMG 이름이 갈리지 않게.
+# 버전은 다섯 곳이 같아야 한다 — 앱 «정보» 와 사이드카가 보고하는 버전, DMG 이름이 갈리지 않게.
 V_PKG="$(node -p "require('./package.json').version")"
 V_CONF="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 V_APP="$(awk -F'"' '/^version/{print $2; exit}' src-tauri/Cargo.toml)"
 V_MCP="$(awk -F'"' '/^version/{print $2; exit}' packages/budu-mcp/Cargo.toml)"
-[[ "$V_PKG" == "$V_CONF" && "$V_PKG" == "$V_APP" && "$V_PKG" == "$V_MCP" ]] || die \
-  "버전이 어긋난다: package.json $V_PKG · tauri.conf.json $V_CONF · src-tauri $V_APP · budu-mcp $V_MCP"
+V_SHR="$(awk -F'"' '/^version/{print $2; exit}' packages/budu-shared/Cargo.toml)"
+[[ "$V_PKG" == "$V_CONF" && "$V_PKG" == "$V_APP" && "$V_PKG" == "$V_MCP" && "$V_PKG" == "$V_SHR" ]] || die \
+  "버전이 어긋난다: package.json $V_PKG · tauri.conf.json $V_CONF · src-tauri $V_APP · budu-mcp $V_MCP · budu-shared $V_SHR"
 VERSION="$V_PKG"
 info "버전 $VERSION"
 

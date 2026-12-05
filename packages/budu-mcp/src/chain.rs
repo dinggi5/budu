@@ -1,9 +1,9 @@
 // 클러스터 설정 — 잔액 조회·x402 고르기·익스플로러 링크에 쓰는 값.
 //
-// src-tauri/src/chain.rs 와 평행한 별도 사본이다(두 크레이트는 의도적으로 분리 — 공유 크레이트를 만들지 않는다).
+// src-tauri/src/chain.rs 와 평행한 별도 사본이다(RPC·x402 표기·익스플로러는 크레이트마다 따로 둔다).
 // 활성 클러스터는 GUI 와 공유하는 settings.json 의 chain_id 로 **런타임 선택**한다(두 프로세스가 자동으로 같은 클러스터).
 // 그 선택 판정과 번호·데이터 파일 이름 규칙은 budu-shared/policy.rs 를, 민트·genesis 상수는 budu-shared/solana.rs 를
-// GUI 와 **같은 소스로** 컴파일한다 — 사본으로 남는 건 RPC·x402 표기·익스플로러뿐이다.
+// 공유 크레이트에서 GUI 와 같이 쓴다 — 사본으로 남는 건 RPC·x402 표기·익스플로러뿐이다.
 
 use crate::policy;
 use crate::solana;
