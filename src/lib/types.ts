@@ -21,6 +21,21 @@ export type WalletStatus = {
  *  `usdc` = 결제에 쓰는 돈. 내 USDC 토큰 계정이 아직 없으면 "0.000000". */
 export type Balances = { sol: string; usdc: string; network?: string; address?: string };
 
+/** 사용자가 홈 토큰 목록에 추가한 SPL / Token-2022 토큰. */
+export type CustomToken = {
+  mint: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  program: string;
+};
+
+/** 추가 토큰의 잔액 한 줄. */
+export type TokenBalance = CustomToken & {
+  balance: string;
+  raw: string;
+};
+
 /** 네트워크 하나의 한도 셋. */
 export type NetLimits = { single_usdc: string; daily_usdc: string; auto_approve_usdc: string };
 

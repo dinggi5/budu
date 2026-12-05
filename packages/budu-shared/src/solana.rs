@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 
 /// 기존 SPL Token 프로그램.
 pub const TOKEN_PROGRAM_ID: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+/// Token-2022 (Token Extensions) 프로그램 — PYUSD · USDG 등.
+pub const TOKEN_2022_PROGRAM_ID: &str = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 /// Associated Token Account 프로그램.
 pub const ASSOCIATED_TOKEN_PROGRAM_ID: &str = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 
@@ -66,12 +68,21 @@ fn find_program_address(seeds: &[&[u8]], program: &[u8; 32]) -> Option<([u8; 32]
     None
 }
 
-/// 지갑 `owner` 의 `mint` 연결 토큰 계정(ATA) 주소. 시드 = [owner, 토큰 프로그램, mint].
+/// 지갑 `owner` 의 `mint` 연결 토큰 계정(ATA) 주소 (기존 SPL Token 프로그램).
 /// 입력이 base58 32바이트가 아니면 None.
 pub fn associated_token_address(owner: &str, mint: &str) -> Option<String> {
+    associated_token_address_for_program(owner, mint, TOKEN_PROGRAM_ID)
+}
+
+/// 지정 토큰 프로그램(SPL Token 또는 Token-2022) 기준 ATA 주소. 시드 = [owner, 토큰 프로그램, mint].
+pub fn associated_token_address_for_program(
+    owner: &str,
+    mint: &str,
+    token_program: &str,
+) -> Option<String> {
     let owner = parse_pubkey(owner)?;
     let mint = parse_pubkey(mint)?;
-    let token = parse_pubkey(TOKEN_PROGRAM_ID)?;
+    let token = parse_pubkey(token_program)?;
     let ata_prog = parse_pubkey(ASSOCIATED_TOKEN_PROGRAM_ID)?;
     find_program_address(&[&owner, &token, &mint], &ata_prog).map(|(a, _)| encode_pubkey(&a))
 }
@@ -168,20 +179,19 @@ fn lamports_from(result: &Value) -> Result<u64, RpcError> {
 ///
 /// `getTokenAccountBalance` 를 쓰지 않은 이유: 계정이 없으면 오류(-32602 "could not find account")로 답해
 /// 「없음」과 「진짜 오류」를 문구 매칭으로 갈라야 한다. 여기는 null 하나로 갈린다.
-fn token_units_from(
-    result: &Value,
+/// `getAccountInfo` 의 `value` 객체(또는 `getMultipleAccounts` 의 원소 하나) → 토큰 base unit.
+fn token_units_from_value(
+    value: &Value,
     owner: &str,
     mint: &str,
     decimals: u8,
+    expected_program: &str,
 ) -> Result<u64, RpcError> {
-    let value = result
-        .get("value")
-        .ok_or_else(|| RpcError::Shape("getAccountInfo value".into()))?;
     if value.is_null() {
         return Ok(0);
     }
-    if value.get("owner").and_then(Value::as_str) != Some(TOKEN_PROGRAM_ID) {
-        return Err(RpcError::Shape("token account is not owned by the SPL Token program".into()));
+    if value.get("owner").and_then(Value::as_str) != Some(expected_program) {
+        return Err(RpcError::Shape("token account program mismatch".into()));
     }
     let info = value
         .pointer("/data/parsed/info")
@@ -202,6 +212,18 @@ fn token_units_from(
         .and_then(Value::as_str)
         .and_then(|s| s.parse::<u64>().ok())
         .ok_or_else(|| RpcError::Shape("tokenAmount.amount".into()))
+}
+
+fn token_units_from(
+    result: &Value,
+    owner: &str,
+    mint: &str,
+    decimals: u8,
+) -> Result<u64, RpcError> {
+    let value = result
+        .get("value")
+        .ok_or_else(|| RpcError::Shape("getAccountInfo value".into()))?;
+    token_units_from_value(value, owner, mint, decimals, TOKEN_PROGRAM_ID)
 }
 
 /// 한 클러스터의 잔액 조회에 필요한 값 (두 크레이트의 체인 설정에서 채운다).
@@ -360,6 +382,243 @@ pub async fn token_account_exists(
     }
 }
 
+/// 온체인 민트 정보 (토큰 추가 시 실제 SPL / Token-2022 민트인지 검증하고 decimals·프로그램을 읽는다).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MintInfo {
+    pub decimals: u8,
+    pub program: String,
+}
+
+/// `getAccountInfo`(jsonParsed) 결과 → MintInfo (순수 — 테스트용).
+pub fn parse_mint_info(result: &Value) -> Result<MintInfo, RpcError> {
+    let value = result
+        .get("value")
+        .ok_or_else(|| RpcError::Shape("getAccountInfo value".into()))?;
+    if value.is_null() {
+        return Err(RpcError::Shape("mint account not found".into()));
+    }
+    let owner = value
+        .get("owner")
+        .and_then(Value::as_str)
+        .ok_or_else(|| RpcError::Shape("mint owner missing".into()))?;
+    if owner != TOKEN_PROGRAM_ID && owner != TOKEN_2022_PROGRAM_ID {
+        return Err(RpcError::Shape("account is not an SPL token mint".into()));
+    }
+    let parsed_type = value.pointer("/data/parsed/type").and_then(Value::as_str);
+    if parsed_type != Some("mint") {
+        return Err(RpcError::Shape("account is not a mint".into()));
+    }
+    let decimals = value
+        .pointer("/data/parsed/info/decimals")
+        .and_then(Value::as_u64)
+        .and_then(|d| u8::try_from(d).ok())
+        .filter(|&d| d <= 18)
+        .ok_or_else(|| RpcError::Shape("mint decimals invalid".into()))?;
+    Ok(MintInfo {
+        decimals,
+        program: owner.to_string(),
+    })
+}
+
+/// 민트 주소가 활성 클러스터의 실제 SPL / Token-2022 민트인지 확인하고 decimals·프로그램을 읽는다.
+pub async fn fetch_mint_info(
+    client: &reqwest::Client,
+    rpc_url: &str,
+    genesis_hash: &str,
+    mint: &str,
+) -> Result<MintInfo, BalanceError> {
+    if parse_pubkey(mint).is_none() {
+        return Err(BalanceError::BadAddress);
+    }
+    let (genesis, info) = tokio::join!(
+        rpc_call(client, rpc_url, "getGenesisHash", json!([])),
+        rpc_call(
+            client,
+            rpc_url,
+            "getAccountInfo",
+            json!([mint.trim(), {"commitment": COMMITMENT, "encoding": "jsonParsed"}]),
+        ),
+    );
+    let genesis = genesis.map_err(BalanceError::Genesis)?;
+    let got = genesis
+        .as_str()
+        .ok_or_else(|| BalanceError::Genesis(RpcError::Shape("genesis hash".into())))?;
+    if got != genesis_hash {
+        return Err(BalanceError::WrongCluster(got.to_string()));
+    }
+    let info = info.map_err(BalanceError::Usdc)?;
+    parse_mint_info(&info).map_err(BalanceError::Usdc)
+}
+
+/// 추가 토큰 하나의 잔액 조회 사양.
+pub struct TokenSpec<'a> {
+    pub mint: &'a str,
+    pub program: &'a str,
+    pub decimals: u8,
+}
+
+/// 추가 토큰 하나의 잔액 조회 결과(원시 합계 + 표시 문자열).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TokenBalanceAmount {
+    pub raw: u128,
+    pub display: String,
+}
+
+/// `getTokenAccountsByOwner` 응답에서 지갑 소유 토큰 계정들을 민트별로 합산한다(순수 — 테스트용).
+/// 같은 민트의 보조 계정이 여러 개여도 모두 합산하며, Token-2022 의 `ScaledUiAmount` 처럼
+/// RPC 가 별도 `uiAmountString` 을 계산해 주는 단일 계정은 그 표시값을 우선 사용한다.
+fn collect_owner_token_balances(
+    resp: &Value,
+    owner: &str,
+    program: &str,
+    by_mint: &mut std::collections::HashMap<String, (u128, Option<String>, usize)>,
+) -> Result<(), RpcError> {
+    let arr = resp
+        .get("value")
+        .and_then(Value::as_array)
+        .ok_or_else(|| RpcError::Shape("getTokenAccountsByOwner value".into()))?;
+    for entry in arr {
+        let acct = entry
+            .get("account")
+            .ok_or_else(|| RpcError::Shape("token account missing".into()))?;
+        if acct.get("owner").and_then(Value::as_str) != Some(program) {
+            continue;
+        }
+        let Some(info) = acct.pointer("/data/parsed/info") else {
+            continue;
+        };
+        if info.get("owner").and_then(Value::as_str) != Some(owner) {
+            continue;
+        }
+        let Some(mint) = info.get("mint").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(amt) = info.get("tokenAmount") else {
+            continue;
+        };
+        let Some(raw) = amt
+            .get("amount")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse::<u128>().ok())
+        else {
+            continue;
+        };
+        let ui_str = amt
+            .get("uiAmountString")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let slot = by_mint.entry(mint.to_string()).or_insert((0, None, 0));
+        slot.0 = slot.0.saturating_add(raw);
+        slot.2 += 1;
+        slot.1 = if slot.2 == 1 { ui_str } else { None };
+    }
+    Ok(())
+}
+
+/// 정수 base unit (u128) → 십진 문자열.
+pub fn format_units_u128(raw: u128, decimals: u8) -> String {
+    if decimals == 0 {
+        return raw.to_string();
+    }
+    let d = decimals as u32;
+    let base = 10u128.pow(d);
+    format!("{}.{:0width$}", raw / base, raw % base, width = d as usize)
+}
+
+/// 여러 SPL / Token-2022 토큰 잔액을 `getTokenAccountsByOwner` 로 조회해 민트별로 합산한다.
+/// ATA 외에 보조 토큰 계정에 든 잔액도 누락하지 않으며, 필요한 토큰 프로그램(SPL / Token-2022)만 호출한다.
+pub async fn fetch_token_balances(
+    client: &reqwest::Client,
+    rpc_url: &str,
+    genesis_hash: &str,
+    owner: &str,
+    tokens: &[TokenSpec<'_>],
+) -> Result<Vec<TokenBalanceAmount>, BalanceError> {
+    if parse_pubkey(owner).is_none() {
+        return Err(BalanceError::BadAddress);
+    }
+    if tokens.is_empty() {
+        return Ok(Vec::new());
+    }
+    let need_spl = tokens.iter().any(|t| t.program == TOKEN_PROGRAM_ID);
+    let need_2022 = tokens.iter().any(|t| t.program == TOKEN_2022_PROGRAM_ID);
+
+    let owner_trim = owner.trim();
+    let cfg = json!({"commitment": COMMITMENT, "encoding": "jsonParsed"});
+    let spl_fut = async {
+        if need_spl {
+            Some(
+                rpc_call(
+                    client,
+                    rpc_url,
+                    "getTokenAccountsByOwner",
+                    json!([owner_trim, {"programId": TOKEN_PROGRAM_ID}, cfg]),
+                )
+                .await,
+            )
+        } else {
+            None
+        }
+    };
+    let t22_fut = async {
+        if need_2022 {
+            Some(
+                rpc_call(
+                    client,
+                    rpc_url,
+                    "getTokenAccountsByOwner",
+                    json!([owner_trim, {"programId": TOKEN_2022_PROGRAM_ID}, cfg]),
+                )
+                .await,
+            )
+        } else {
+            None
+        }
+    };
+
+    let (genesis, spl_res, t22_res) = tokio::join!(
+        rpc_call(client, rpc_url, "getGenesisHash", json!([])),
+        spl_fut,
+        t22_fut,
+    );
+    let genesis = genesis.map_err(BalanceError::Genesis)?;
+    let got = genesis
+        .as_str()
+        .ok_or_else(|| BalanceError::Genesis(RpcError::Shape("genesis hash".into())))?;
+    if got != genesis_hash {
+        return Err(BalanceError::WrongCluster(got.to_string()));
+    }
+
+    let mut by_mint = std::collections::HashMap::new();
+    if let Some(res) = spl_res {
+        let v = res.map_err(BalanceError::Usdc)?;
+        collect_owner_token_balances(&v, owner_trim, TOKEN_PROGRAM_ID, &mut by_mint)
+            .map_err(BalanceError::Usdc)?;
+    }
+    if let Some(res) = t22_res {
+        let v = res.map_err(BalanceError::Usdc)?;
+        collect_owner_token_balances(&v, owner_trim, TOKEN_2022_PROGRAM_ID, &mut by_mint)
+            .map_err(BalanceError::Usdc)?;
+    }
+
+    Ok(tokens
+        .iter()
+        .map(|tok| match by_mint.get(tok.mint) {
+            Some((raw, ui_str, _)) => {
+                let display = ui_str
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| format_units_u128(*raw, tok.decimals));
+                TokenBalanceAmount { raw: *raw, display }
+            }
+            None => TokenBalanceAmount {
+                raw: 0,
+                display: format_units_u128(0, tok.decimals),
+            },
+        })
+        .collect())
+}
+
 /// 64바이트 ed25519 서명의 base58 꼴인가 — 판매자가 준 정산 tx id 를 탐색기 링크로 만들어도 되는지.
 pub fn is_signature(s: &str) -> bool {
     !s.is_empty() && s.len() <= 88 && bs58::decode(s).into_vec().map(|v| v.len() == 64).unwrap_or(false)
@@ -398,6 +657,66 @@ mod tests {
         assert!(!is_on_curve(&parse_pubkey(&a).unwrap()));
         assert_ne!(a, associated_token_address(owner, USDC_MINT_MAINNET).unwrap());
         assert!(associated_token_address("nope", USDC_MINT_DEVNET).is_none());
+        // Token-2022 ATA 는 기존 SPL Token ATA 와 다른 주소여야 한다.
+        let a22 = associated_token_address_for_program(owner, USDC_MINT_MAINNET, TOKEN_2022_PROGRAM_ID).unwrap();
+        assert_ne!(a22, associated_token_address(owner, USDC_MINT_MAINNET).unwrap());
+        assert!(!is_on_curve(&parse_pubkey(&a22).unwrap()));
+    }
+
+    #[test]
+    fn mint_info_parsing() {
+        let spl = json!({
+            "value": {
+                "owner": TOKEN_PROGRAM_ID,
+                "data": {"parsed": {"type": "mint", "info": {"decimals": 6}}}
+            }
+        });
+        assert_eq!(
+            parse_mint_info(&spl).unwrap(),
+            MintInfo { decimals: 6, program: TOKEN_PROGRAM_ID.into() }
+        );
+        let t22 = json!({
+            "value": {
+                "owner": TOKEN_2022_PROGRAM_ID,
+                "data": {"parsed": {"type": "mint", "info": {"decimals": 6}}}
+            }
+        });
+        assert_eq!(
+            parse_mint_info(&t22).unwrap(),
+            MintInfo { decimals: 6, program: TOKEN_2022_PROGRAM_ID.into() }
+        );
+        // 존재하지 않는 계정 · 민트가 아닌 계정 · 다른 프로그램 거부
+        assert!(parse_mint_info(&json!({"value": null})).is_err());
+        assert!(parse_mint_info(&json!({"value": {"owner": TOKEN_PROGRAM_ID, "data": {"parsed": {"type": "account", "info": {"decimals": 6}}}}})).is_err());
+        assert!(parse_mint_info(&json!({"value": {"owner": "11111111111111111111111111111111", "data": {"parsed": {"type": "mint", "info": {"decimals": 6}}}}})).is_err());
+    }
+
+    #[test]
+    fn owner_token_balances_sums_aux_accounts_and_preserves_ui_amount() {
+        let owner = "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk";
+        let resp = json!({
+            "value": [
+                {"account": {"owner": TOKEN_PROGRAM_ID, "data": {"parsed": {"info": {
+                    "owner": owner, "mint": "MINT_A",
+                    "tokenAmount": {"amount": "1500000", "uiAmountString": "1.5"}
+                }}}}},
+                {"account": {"owner": TOKEN_PROGRAM_ID, "data": {"parsed": {"info": {
+                    "owner": owner, "mint": "MINT_A",
+                    "tokenAmount": {"amount": "500000", "uiAmountString": "0.5"}
+                }}}}},
+                {"account": {"owner": TOKEN_2022_PROGRAM_ID, "data": {"parsed": {"info": {
+                    "owner": owner, "mint": "MINT_SCALED",
+                    "tokenAmount": {"amount": "10000000", "uiAmountString": "20"}
+                }}}}}
+            ]
+        });
+        let mut by_mint = std::collections::HashMap::new();
+        collect_owner_token_balances(&resp, owner, TOKEN_PROGRAM_ID, &mut by_mint).unwrap();
+        collect_owner_token_balances(&resp, owner, TOKEN_2022_PROGRAM_ID, &mut by_mint).unwrap();
+        // 보조 계정 2개 합산: 1.5 + 0.5 = 2.000000
+        assert_eq!(by_mint.get("MINT_A"), Some(&(2_000_000u128, None, 2usize)));
+        // 단일 Token-2022 ScaledUiAmount 계정은 uiAmountString("20") 보존
+        assert_eq!(by_mint.get("MINT_SCALED"), Some(&(10_000_000u128, Some("20".into()), 1usize)));
     }
 
     #[test]
