@@ -139,6 +139,8 @@ npm run check
 
 [MIT](LICENSE)
 
+이름과 로고는 라이선스에 포함되지 않으며, 허락 없이 쓸 수 없습니다.
+
 <br />
 
 <p align="center">
