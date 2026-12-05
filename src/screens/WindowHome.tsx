@@ -235,7 +235,8 @@ export function WindowHome({
             aria-haspopup="dialog"
             title={t("계정 전환·이름 변경·추가", "Switch, rename, or add accounts")}
             className={cn(
-              "inline-flex items-center gap-1 min-w-0 rounded-full px-2 py-0.5 -ml-2",
+              // 좌우 -mx-2 — 알약 여백이 글자 사이 간격에 더해지지 않게(눈썹 간격을 고르게).
+              "inline-flex items-center gap-1 min-w-0 rounded-full px-2 py-0.5 -mx-2",
               "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]",
               "hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)]",
               "dark:hover:bg-[var(--color-night-700)] dark:hover:text-[var(--color-night-ink)]",
@@ -249,6 +250,7 @@ export function WindowHome({
             type="button"
             onClick={onNetwork}
             title={t("네트워크 설정", "Network settings")}
+            aria-label={t(`${chain.name} — 네트워크 설정`, `${chain.name} — network settings`)}
             className={cn(
               "shrink-0 hover:underline underline-offset-2",
               !chain.testnet && "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] font-semibold",
