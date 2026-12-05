@@ -487,13 +487,18 @@ fn read_at(p: &PathBuf) -> Result<Vec<SolSend>, String> {
 }
 
 /// 맨 앞에 넣는다. 파일이 깨졌으면 덮지 않고 실패 — 그러면 서명도 내보내지 않는다(기록 없는 송금을 만들지 않는다).
+/// 보내기 **전** 기록이라 디스크까지 내린다 — 내고 나서 전원이 나가면 체인엔 송금이 남는데 기록만 사라진다.
+/// 디렉터리를 못 내렸으면(NotDurable) 그 기록은 제자리에 있어도 보내지 않는다 — 남은 「sending」 은 체인 확인이 만료로 닫는다.
 fn prepend(row: SolSend) -> Result<(), String> {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let p = path()?;
     let mut list = read_at(&p)?;
     list.insert(0, row);
     list.truncate(KEEP);
-    write_json(p, &list)
+    let json = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
+    crate::store::write_atomic_durable(&p, json.as_bytes()).map_err(|e| match e {
+        crate::store::DurableError::NotWritten(m) | crate::store::DurableError::NotDurable(m) => m,
+    })
 }
 
 fn update(signature: &str, status: &str, detail: &str) {

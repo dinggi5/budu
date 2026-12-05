@@ -281,6 +281,11 @@ async fn do_sign_x402_inner(
         }
     };
     pay.blockhash = latest.blockhash;
+    // 블록해시를 기다리는 사이(최대 15초) 긴급 잠금이 켜졌으면 서명하지 않는다.
+    if read_lock() {
+        refund_spend("USDC", value, reserved_day).await;
+        return Err(lock_blocked(to, amt));
+    }
 
     // 조립 → 자체 검증 → 서명. 하나라도 어긋나면 서명하지 않는다.
     let (tx, sig) = match svm_x402::sign_payment(signer, &pay) {

@@ -60,18 +60,22 @@ if ((await rpc.getGenesisHash().send()) !== DEVNET_GENESIS) throw new Error("데
 const funder = await createKeyPairSignerFromPrivateKeyBytes(testKeyBytes());
 if (funder.address !== TEST_ADDRESS) throw new Error(`테스트 키 파생이 다르다: ${funder.address}`);
 
+// 이미 있는 키 파일은 다시 쓰지 않는다 — 쓰다가 디스크가 차면 하나뿐인 판매자 키가 빈 파일로 남는다.
 let sellerSecret;
-if (fs.existsSync(SELLER_FILE)) {
-  sellerSecret = Uint8Array.from(JSON.parse(fs.readFileSync(SELLER_FILE, "utf8")).secret);
-} else {
+const fresh = !fs.existsSync(SELLER_FILE);
+if (fresh) {
   sellerSecret = crypto.getRandomValues(new Uint8Array(32));
+} else {
+  sellerSecret = Uint8Array.from(JSON.parse(fs.readFileSync(SELLER_FILE, "utf8")).secret);
 }
 const seller = await createKeyPairSignerFromPrivateKeyBytes(sellerSecret);
-fs.writeFileSync(
-  SELLER_FILE,
-  JSON.stringify({ cluster: "devnet", address: seller.address, secret: Array.from(sellerSecret) }, null, 2),
-  { mode: 0o600 },
-);
+if (fresh) {
+  fs.writeFileSync(
+    SELLER_FILE,
+    JSON.stringify({ cluster: "devnet", address: seller.address, secret: Array.from(sellerSecret) }, null, 2),
+    { mode: 0o600, flag: "wx" },
+  );
+}
 
 const [ata] = await findAssociatedTokenPda({ owner: seller.address, mint: USDC_DEVNET, tokenProgram: TOKEN_PROGRAM_ADDRESS });
 const existing = await rpc.getAccountInfo(ata, { encoding: "base64" }).send();
