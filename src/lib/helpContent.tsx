@@ -170,7 +170,7 @@ export const HELP_SECTIONS: HelpSection[] = [
   {
     id: "safety",
     title: t("결제 보호 장치가 따로 있나요?", "Is there anything that protects payments?"),
-    // 사장이 준 문장 그대로(개발 14). 사실 문제가 보이면 고치지 말고 묻는다.
+    // 사용자가 준 문장 그대로. 사실 문제가 보이면 고치지 말고 묻는다.
     body: t(
       <ul className="space-y-2">
         <li>
@@ -205,7 +205,7 @@ export const HELP_SECTIONS: HelpSection[] = [
   {
     id: "agents",
     title: t("AI 에이전트 키와 AI 예산은 뭔가요?", "What are AI agent keys and mandates?"),
-    // 사용자가 준 문장 그대로(개발 17). 사실 문제가 보이면 고치지 말고 묻는다.
+    // 사용자가 준 문장 그대로. 사실 문제가 보이면 고치지 말고 묻는다.
     body: t(
       <div className="space-y-2">
         <p>

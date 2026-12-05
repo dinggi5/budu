@@ -1,4 +1,4 @@
-// 결제 승인 시트 (AI 에이전트 → 사람 승인) — 큰 창의 모든 하위 화면 위에 뜬다(승인은 큰 창만). 모양은 개발 8 시안.
+// 결제 승인 시트 (AI 에이전트 → 사람 승인) — 큰 창의 모든 하위 화면 위에 뜬다(승인은 큰 창만).
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -198,7 +198,7 @@ export function PaymentApprovalModal({
           setOpenJob((prev) => (same(prev, next) ? prev : next));
         })
         // 한 번 못 읽은 건 «예산이 바뀌었다» 가 아니다 — 지난 값을 두고 다음 폴링을 기다린다. 비우면 손댄 예산 칸이
-        // 기본값으로 되돌아가 사람이 넣은 금액이 사라졌다(승인 기준은 백엔드가 어차피 다시 대조한다).
+        // 기본값으로 되돌아가 사람이 넣은 금액이 사라진다(승인 기준은 백엔드가 어차피 다시 대조한다).
         .catch(() => undefined);
     void load();
     const h = setInterval(load, 1000);

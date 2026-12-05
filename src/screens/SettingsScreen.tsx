@@ -258,8 +258,7 @@ export function SettingsScreen({
 
   // 체인 전환 — RPC "선택 종류"는 유지한다. 공식/PublicNode 는 체인별로 정의돼 있으니 새 체인 값으로
   // 매핑하고, 직접 입력한 커스텀 URL 만 새 체인 공식으로 되돌린다(커스텀은 보통 체인 전용 — 예: Alchemy
-  // 키에 base-sepolia/base-mainnet 이 박힘). 옛 체인 전용 RPC 가 새 체인에 남지 않게 한다는 개발 18
-  // 커스텀만 리셋하고 프리셋은 안전하게 재매핑한다. 저장해야 적용.
+  // 키에 클러스터가 박힘) — 옛 체인 전용 RPC 가 새 체인에 남지 않게. 저장해야 적용.
   function selectChain(id: number) {
     const next = chainFromId(id);
     setS((prev) => {

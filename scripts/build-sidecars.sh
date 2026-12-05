@@ -52,7 +52,7 @@ while IFS= read -r f; do
 # 크레이트 소스 mtime 은 그대로라 옛 산출물이 "최신"으로 통과한다.
 # shared/ 도 소스다: budu-mcp 는 `#[path]` 로 shared/policy.rs 를 제 모듈로 컴파일한다.
 # 여기를 빼면 policy.rs 만 고친 커밋에서 옛 사이드카가 "최신"으로 통과해 — 이 파일이 없애려던
-# 바로 그 「GUI 와 사이드카가 같은 파일을 다르게 읽는」 상태가 릴리스에 실린다(대체 리뷰 P1).
+# 바로 그 「GUI 와 사이드카가 같은 파일을 다르게 읽는」 상태가 릴리스에 실린다.
 done < <(find packages/budu-mcp/src packages/shared packages/budu-mcp/Cargo.toml packages/budu-mcp/Cargo.lock scripts/build-sidecars.sh -type f)
 [[ -n "$SRC_NEWEST" ]] || die "budu-mcp 소스를 찾지 못했다 (리포 루트에서 도는 게 맞는지 확인)"
 

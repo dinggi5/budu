@@ -172,13 +172,13 @@ impl Default for Settings {
             notify_auto: true,
             notify_hide_amount: false,
             auto_trusted_only: true,
-            // 신규 기본 = 메인넷(`policy::NEW_INSTALL_CHAIN_ID`, 개발 14). 내려받는 사람은 쓰려고 받는다.
+            // 신규 기본 = 메인넷(`policy::NEW_INSTALL_CHAIN_ID`). 내려받는 사람은 쓰려고 받는다.
             // 옛 파일(필드 없음)은 default_chain_id 가, 깨진 파일과 «설정 파일만 없는 기존 지갑» 은
             // conservative() 가 따로 맡는다 — 여기는 **진짜 신규**(지갑도 설정도 없는 첫 실행)만.
             chain_id: policy::NEW_INSTALL_CHAIN_ID, // 메인넷 (policy.rs 주석)
             autostart: None,    // 아직 모름 → 첫 실행에서 OS 상태를 채택
             lang: None,         // 아직 안 고름 → 시스템 언어
-            menubar: true,      // 개발 7 — 필드 doc 참고
+            menubar: true,      // 필드 doc 참고
             limits: BTreeMap::new(), // normalize 가 평평한 칸으로 체인마다 채운다
             auto_learn_trusted: false,
             theme: None, // 시스템을 따른다
@@ -347,9 +347,7 @@ fn salvage_limits(text: &str) -> Settings {
 /// 그대로 데이터 유실이 된다: 해석 못 한 파일 위에 기본값을 쓰면 사용자의 한도·커스텀 RPC·
 /// chain_id 가 한 번에 사라진다(메인넷 사용자가 조용히 테스트넷으로 돌아간다).
 ///
-/// 예전에는 settings.json 을 쓰는 곳이 `set_settings`(사용자가 저장 버튼을 누를 때)
-/// 하나뿐이라 이 문제가 없었다. autostart::reconcile 이 **시작할 때마다** 읽고 쓰게 되면서
-/// 생긴 위험이라, 저장 경로는 이쪽을 쓴다.
+/// autostart::reconcile 이 **시작할 때마다** settings.json 을 읽고 쓰므로, 저장 경로는 이쪽을 쓴다.
 pub(crate) fn read_settings_for_update() -> Option<Settings> {
     settings_for_update(&settings_file(), wallet_exists())
 }

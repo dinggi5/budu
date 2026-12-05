@@ -104,7 +104,7 @@ fn watch_tick_respects_dismissal_and_setup() {
     assert_eq!(watch_tick(&mut st, i).beat, None);
 }
 
-/// 개발 7 2차 리뷰 P3 두 건 — 프론트가 잠든 채 Remind 가 오면 (1) 우리가 걸어 둔 고정을 풀지 않고(`show` 가 다시
+/// 프론트가 잠든 채 Remind 가 오면 (1) 우리가 걸어 둔 고정을 풀지 않고(`show` 가 다시
 /// 건다), (2) 되살린 직후 차례(표식이 지워져 No)에 곧바로 또 깨우지 않는다 — 깨우면 사망 카운터가 한 칸 일찍 오른다.
 #[test]
 fn remind_keeps_pin_and_wake_backoff() {

@@ -306,7 +306,7 @@ async fn auto_approve_pinned(
 
 /// 작업 예산으로 처리한다 — 비번 없이 나가는 두 번째 길이라 자율 경로와 같은 문을 다 거친다:
 /// 같은 결제 10분 재요청 검사(결제 대상 URL 까지 같을 때만 — 한 작업이 같은 판매자에게 같은 값의 다른 데이터를 사는 게 정상이다.
-/// 앞의 같은 결제가 «정산됨 + 내용 받음» 이면 새로 사는 것으로 보고 통과 — 개발 8, `history::last_same_payment`),
+/// 앞의 같은 결제가 «정산됨 + 내용 받음» 이면 새로 사는 것으로 보고 통과 — `history::last_same_payment`),
 /// 승인 진행 중 표식, 요청 재확인, `do_sign_x402`(잠금·한도·내역), 결말 기록, 사후 알림.
 async fn job_approve(req: crate::ipc::PaymentRequest) -> Result<PaymentResult, String> {
     if crate::history::autopay_needs_human_for_repeat_of(&req.token, &req.to, &req.amount, Some(&req.resource)) {
@@ -371,7 +371,7 @@ async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<PaymentResult, Str
         }
         Err(e) => {
             // Err = 서명이 안 나갔다 → 떼어 둔 몫을 돌려준다. 기록이 「정산 대기」 로 남은 경우(`log_signed` 의 Err(Some))에도
-            // 그 서명은 예산의 몫으로 적히지 않았으니 체인 확인이 다시 돌려주지 않는다(1차 리뷰 P2 — 예전엔 두 번 돌려줬다).
+            // 그 서명은 예산의 몫으로 적히지 않았으니 체인 확인이 다시 돌려주지 않는다(두 번 돌려주지 않게).
             crate::job::release_claim(claim);
             Err(e)
         }
