@@ -114,19 +114,23 @@ export function AboutSection() {
 export function BusinessSection() {
   const group = t("비즈니스 모드", "Business mode");
   const [pref, setPref] = usePref<"" | "on">("businessMode", "");
-  // null = 아직 모름. 못 읽으면 «있음» 으로 본다 — 신원을 저장해 둔 사람의 칸이 말없이 사라지지 않게.
-  const [hasIdentity, setHasIdentity] = useState<boolean | null>(null);
+  // null = 아직 모름. "fail" = 못 읽음 → 이번엔 열어 둔다(신원을 저장해 둔 사람의 칸이 말없이 사라지지 않게), 전환으로 적지는 않는다.
+  const [hasIdentity, setHasIdentity] = useState<boolean | "fail" | null>(null);
   const [asking, setAsking] = useState(false);
   useEffect(() => {
     let alive = true;
     invoke<IdentityView>("get_identity")
       .then((v) => alive && setHasIdentity(!!v.domain))
-      .catch(() => alive && setHasIdentity(true));
+      .catch(() => alive && setHasIdentity("fail"));
     return () => {
       alive = false;
     };
   }, []);
-  const on = pref === "on" || hasIdentity === true;
+  // 신원이 있으면 전환한 것으로 **적어 둔다** — 나중에 신원을 비워도 «전환 전» 으로 돌아가지 않게.
+  useEffect(() => {
+    if (hasIdentity === true && pref !== "on") setPref("on");
+  }, [hasIdentity, pref, setPref]);
+  const on = pref === "on" || hasIdentity === true || hasIdentity === "fail";
   // 모르는 동안은 그리지 않는다 — «전환 전» 으로 그렸다가 바뀌며 깜빡이지 않게.
   if (!on && hasIdentity === null) return null;
   const pill = "h-9 px-4 rounded-full text-md font-semibold shrink-0";
