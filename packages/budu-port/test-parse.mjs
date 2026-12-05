@@ -6,6 +6,8 @@ const {
   FRESH_SECS,
   PRICES,
   arrivalBrief,
+  resolveNetwork,
+  isValidSolanaAddress,
   decodeServiceKey,
   safeErrorDetail,
   parseQueryDate,
@@ -43,6 +45,24 @@ assert.equal(num("-99.0"), null);
 assert.equal(num("0"), 0);
 assert.equal(num("1.3"), 1.3);
 console.log("parseSeaObs ok");
+
+// resolveNetwork · isValidSolanaAddress
+assert.equal(resolveNetwork().key, "devnet");
+assert.equal(resolveNetwork("").key, "devnet");
+assert.equal(resolveNetwork("devnet").defaultFacilitator, "https://x402.org/facilitator");
+assert.equal(resolveNetwork("solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1").key, "devnet");
+assert.equal(resolveNetwork("mainnet").key, "mainnet");
+assert.equal(resolveNetwork("mainnet-beta").id, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
+assert.equal(resolveNetwork("mainnet").defaultFacilitator, "https://facilitator.payai.network");
+assert.equal(resolveNetwork("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp").key, "mainnet");
+assert.throws(() => resolveNetwork("testnet"), /알 수 없는 NETWORK/);
+
+assert.equal(isValidSolanaAddress("HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk"), true);
+assert.equal(isValidSolanaAddress("0x036CbD53842c5426634e7929541eC2318f3dCF7e"), false);
+assert.equal(isValidSolanaAddress("short"), false);
+assert.equal(isValidSolanaAddress("2".repeat(32)), false); // 길이는 32자지만 디코드하면 32바이트가 아님
+assert.equal(isValidSolanaAddress("z".repeat(44)), false); // 32바이트 초과
+console.log("network ok");
 
 // decodeServiceKey — 평문 키는 그대로, Encoding 키(%XX)는 한 번만 푼다.
 assert.equal(decodeServiceKey("2f0a4c8c0b0f"), "2f0a4c8c0b0f");
