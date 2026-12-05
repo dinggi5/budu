@@ -30,6 +30,7 @@ import {
 
 const RPC_CUSTOM = "__custom__";
 /** 큰 창 왼쪽 목록의 자리 — 아래 `groups` 순서와 맞춘다. */
+const G_APP = 0;
 const G_NETWORK = 1;
 const G_PAY = 2;
 const G_SECURITY = 3;
@@ -342,7 +343,7 @@ export function SettingsScreen({
   // 큰 창 — 왼쪽 묶음 목록에서 고른 묶음 하나만 오른쪽에. 값은 폼 하나라 묶음을 옮겨도 그대로다.
   // 순서가 곧 왼쪽 목록 순서다. 저장 단추는 마지막 둘(비즈니스 모드·정보)에서 숨는다 — 둘 다 폼 밖이라.
   const groups = [t("앱", "App"), t("네트워크", "Network"), t("결제", "Payments"), t("보안", "Security"), t("비즈니스 모드", "Business mode"), t("정보", "About")];
-  const [navSel, setNavSel] = useState(() => (initialGroup === "network" ? G_NETWORK : 0));
+  const [navSel, setNavSel] = useState(() => (initialGroup === "network" ? G_NETWORK : G_APP));
   const body = (
     <>
         {!s ? (
@@ -591,10 +592,8 @@ export function SettingsScreen({
           </fieldset>
         )}
 
-        {/* 정보 — 읽기 전용이라 fieldset(저장 중 잠금) 밖에 두고, 설정 로드가 실패해도 보이게
-            조건 분기 바깥에 둔다. 버전·소스 링크는 "이 앱이 뭘 하는지 직접 확인할 통로"라
-            설정이 안 열리는 상황일수록 오히려 더 필요하다. */}
-        {/* 폴백 false = 신규 기본. 실제 값은 백엔드 설정이 로드되면 그걸 따른다. */}
+        {/* 비즈니스 모드·정보 — 각자 따로 저장하거나(회사 신원) 읽기 전용이라 fieldset(저장 중 잠금) 밖, 설정 로드가 실패해도
+            보이게 조건 분기 바깥에 둔다. 버전·소스 링크는 설정이 안 열리는 상황일수록 더 필요하다. */}
         <BusinessSection />
         <AboutSection />
     </>
