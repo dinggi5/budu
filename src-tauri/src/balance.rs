@@ -1,6 +1,6 @@
 // 잔액 조회 — 활성 클러스터의 SOL + USDC (솔라나 JSON-RPC).
 //
-// 조회 자체는 shared/solana.rs(`fetch_balances`, MCP 와 같은 소스)가 하고, 여기는 활성 클러스터 값을 채워
+// 조회 자체는 budu-shared/solana.rs(`fetch_balances`, MCP 와 같은 소스)가 하고, 여기는 활성 클러스터 값을 채워
 // 부르고 실패 갈래를 사람 말로 바꾼다.
 
 use crate::i18n::{tf, ts};

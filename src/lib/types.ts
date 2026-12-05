@@ -112,7 +112,7 @@ export type MandateView = {
   usage_archive?: string;
 };
 
-/** 부두가 등록을 대행하는 AI — `shared/agent.rs` 의 AGENTS 와 같아야 한다. */
+/** 부두가 등록을 대행하는 AI — `budu-shared/agent_shared.rs` 의 AGENTS 와 같아야 한다. */
 export type AgentId = "claude-code" | "codex" | "antigravity";
 
 /** AI 한 곳 — 에이전트 키·사이드카 하트비트·위임장·최근 결제. */

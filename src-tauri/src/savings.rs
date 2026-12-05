@@ -1,6 +1,6 @@
 // 절약 기록 읽기 — 사이드카(budu-mcp/src/saving.rs)가 캐시로 답할 때마다 `savings[-체인].jsonl` 에 한 줄 남긴다.
 // 화면은 «오늘 중복 n건 · x 절약» 만 보인다. 돈이 안 나간 기록이라 한도·예산·정산과 상관없다(표시용).
-// 형식·파일 이름·읽기 규칙은 shared/policy.rs(`SavingEntry` · `savings_file_name` · `read_savings_since`)가 정본이다.
+// 형식·파일 이름·읽기 규칙은 budu-shared/policy.rs(`SavingEntry` · `savings_file_name` · `read_savings_since`)가 정본이다.
 
 use crate::chain::active_chain;
 use crate::policy::{read_savings_since, savings_file_name, SavingEntry};

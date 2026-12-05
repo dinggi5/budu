@@ -1,5 +1,5 @@
 // 오늘의 사용량과 절약 — 결제 내역(돈이 나간 것)과 사이드카의 절약 기록(캐시가 대신 답해 안 낸 것)을 같이 센다.
-// 절약 기록은 src-tauri/src/savings.rs → shared/policy.rs `SavingEntry`. 돈이 안 나간 기록이라 한도·예산과 상관없다.
+// 절약 기록은 src-tauri/src/savings.rs → budu-shared/policy.rs `SavingEntry`. 돈이 안 나간 기록이라 한도·예산과 상관없다.
 
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";

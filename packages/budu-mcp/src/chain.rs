@@ -2,7 +2,7 @@
 //
 // src-tauri/src/chain.rs 와 평행한 별도 사본이다(두 크레이트는 의도적으로 분리 — 공유 크레이트를 만들지 않는다).
 // 활성 클러스터는 GUI 와 공유하는 settings.json 의 chain_id 로 **런타임 선택**한다(두 프로세스가 자동으로 같은 클러스터).
-// 그 선택 판정과 번호·데이터 파일 이름 규칙은 shared/policy.rs 를, 민트·genesis 상수는 shared/solana.rs 를
+// 그 선택 판정과 번호·데이터 파일 이름 규칙은 budu-shared/policy.rs 를, 민트·genesis 상수는 budu-shared/solana.rs 를
 // GUI 와 **같은 소스로** 컴파일한다 — 사본으로 남는 건 RPC·x402 표기·익스플로러뿐이다.
 
 use crate::policy;
@@ -142,7 +142,7 @@ pub fn chain_file(stem: &str) -> String {
 mod tests {
     use super::*;
 
-    // 상수 회귀 가드 — GUI(src-tauri/src/chain.rs)와 같은 값이어야 한다(민트·genesis 는 shared/solana.rs 한 곳).
+    // 상수 회귀 가드 — GUI(src-tauri/src/chain.rs)와 같은 값이어야 한다(민트·genesis 는 budu-shared/solana.rs 한 곳).
     #[test]
     fn cluster_constants_are_pinned() {
         assert_eq!(SOLANA_DEVNET.chain_id, 103);
