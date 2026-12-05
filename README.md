@@ -6,6 +6,8 @@
 
 <p align="center">부산항 업무를 하는 AI 에이전트를 위한 솔라나 지갑</p>
 
+<p align="center"><a href="https://github.com/dinggi5/budu/actions/workflows/check.yml"><img src="https://github.com/dinggi5/budu/actions/workflows/check.yml/badge.svg" alt="check" /></a></p>
+
 <br />
 
 ## 소개

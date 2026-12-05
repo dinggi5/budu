@@ -221,7 +221,7 @@ sequenceDiagram
 npm run check
 ```
 
-`scripts/check.sh` 한 줄: `tsc` → `budu-mcp` clippy(`-D warnings`)·test → 사이드카 빌드(없으면) → `src-tauri` clippy·test → `budu-port` 단위 테스트 → 웹 검증 페이지 테스트(`docs/test/verify.test.mjs`).
+`scripts/check.sh` 한 줄: `tsc` → `budu-mcp` clippy(`-D warnings`)·test → 사이드카 빌드(없으면) → `src-tauri` clippy·test → `budu-port` 단위 테스트 → 웹 검증 페이지 테스트(`docs/test/verify.test.mjs`). GitHub Actions(`.github/workflows/check.yml`)가 PR·main 푸시마다 같은 한 줄을 macOS 러너에서 돌린다.
 `npm run lint` / `npm run test` 는 각각 그 반쪽.
 
 - 단위 테스트는 큰 모듈만 옆 파일 `<모듈>/tests.rs` 로 뺐고(`ipc`·`history`·`wallet`·`settings`·`connect`·`limits`·`tray`, MCP 의 `payment`·`flow`·`x402`), 나머지는 파일 안 `mod tests` 다.
