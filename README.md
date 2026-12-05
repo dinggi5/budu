@@ -81,14 +81,6 @@ AI는 회원가입도, 카드 결제도 할 수 없습니다. 그렇다고 AI에
 
 <br />
 
-<p align="center">
-  <a href="https://github.com/dinggi5/budu/releases/latest"><img src=".github/readme/btn-macos.svg" height="44" alt="macOS 받기" /></a>&nbsp;
-  <img src=".github/readme/btn-windows.svg" height="44" alt="Windows 받기 (개발 중)" />&nbsp;
-  <a href="https://dinggi5.github.io/budu"><img src=".github/readme/btn-verify.svg" height="44" alt="결제 검증해 보기" /></a>
-</p>
-
-<br />
-
 ### 기술 스택
 
 | 구분 | 기술 |
@@ -146,3 +138,11 @@ npm run check
 ### 라이선스
 
 [MIT](LICENSE)
+
+<br />
+
+<p align="center">
+  <a href="https://github.com/dinggi5/budu/releases/latest"><img src=".github/readme/btn-macos.svg" height="44" alt="macOS 받기" /></a>&nbsp;
+  <img src=".github/readme/btn-windows.svg" height="44" alt="Windows 받기 (개발 중)" />&nbsp;
+  <a href="https://dinggi5.github.io/budu"><img src=".github/readme/btn-verify.svg" height="44" alt="결제 검증해 보기" /></a>
+</p>
