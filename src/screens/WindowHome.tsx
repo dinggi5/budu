@@ -8,6 +8,7 @@
 
 import {
   ChevronDown,
+  ChevronRight,
   Database,
   HelpCircle,
   History,
@@ -15,22 +16,25 @@ import {
   KeyRound,
   PanelRight,
   Plug,
+  Plus,
   QrCode,
   Send,
   RotateCw,
   Settings as SettingsIcon,
   ShieldAlert,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { accountName, fmtExact } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { balanceText, limitKind, minusDec, money, ratio } from "@/lib/ledger";
+import { isZeroBalance } from "@/lib/tokens";
 import { JobPanel } from "@/screens/ledger/JobPanel";
 import { useSmoothSpin } from "@/components/ui";
-import { Gauge, GhostButton, IconButton, Skel, useDelayed } from "@/components/win";
-import type { Account, AgentStatus, Balances, HistoryEntry, JobView, Settings, SpendView } from "@/lib/types";
+import { Gauge, GhostButton, hairline, IconButton, ink, muted, Skel, useDelayed, usePref } from "@/components/win";
+import type { Account, AgentStatus, Balances, HistoryEntry, JobView, Settings, SpendView, TokenBalance } from "@/lib/types";
 
 // ── 레일 ──────────────────────────────────────────────────────────────────────────────
 
@@ -168,6 +172,9 @@ export function WindowHome({
   onOpenJob,
   onReceive,
   onSend,
+  tokenBalances,
+  onAddToken,
+  onRemoveToken,
   panelOpen,
   onPanel,
   notices,
@@ -194,6 +201,10 @@ export function WindowHome({
   onOpenJob: (label: string) => void;
   onReceive: () => void;
   onSend: () => void;
+  /** 사용자가 추가한 토큰 목록과 잔액(기본 SOL · USDC 제외). */
+  tokenBalances: TokenBalance[];
+  onAddToken: () => void;
+  onRemoveToken: (mint: string) => void;
   /** 오른쪽 작업 패널 — 홈에만 있고, 오른쪽 위 단추로 닫고 연다. */
   panelOpen: boolean;
   onPanel: (open: boolean) => void;
@@ -344,12 +355,28 @@ export function WindowHome({
           />
         </div>
 
-        {/* 맨 아래 — 띠(잠금·자율 결제·백업·설정 고장, 있을 때만) 그리고 SOL · 받기·보내기.
+        {/* 맨 아래 — 띠(잠금·자율 결제·백업·설정 고장, 있을 때만) → 받기·보내기 → 토큰 목록(접기/펼치기).
             게이지·띠·하단 줄이 같은 오른쪽 선(HOME_W)에 맞도록 폭을 하나로 통일한다. */}
         <div className="mt-auto pt-10">
           {notices && <div className={cn("mb-6 flex flex-col gap-3 [&>*]:max-w-none", HOME_W)}>{notices}</div>}
-          <div>
-            <AddressLine sol={balances?.sol} onReceive={onReceive} onSend={onSend} />
+          <div className={cn("flex flex-col gap-6 min-w-0", HOME_W)}>
+            <div className="flex items-center gap-2">
+              <GhostButton size="lg" onClick={onReceive}>
+                <QrCode size={16} />
+                {t("받기", "Receive")}
+              </GhostButton>
+              <GhostButton size="lg" onClick={onSend}>
+                <Send size={16} />
+                {t("보내기", "Send")}
+              </GhostButton>
+            </div>
+            <TokenListSection
+              sol={balances?.sol}
+              usdc={balances?.usdc}
+              tokens={tokenBalances}
+              onAdd={onAddToken}
+              onRemove={onRemoveToken}
+            />
           </div>
         </div>
       </section>
@@ -373,34 +400,127 @@ export function WindowHome({
 /** 홈의 게이지·띠·하단 버튼이 함께 쓰는 기준 폭 — 자율 결제 잠김 문장과 버튼이 한 줄에 들어가고 오른쪽 끝이 맞는다. */
 const HOME_W = "w-full max-w-[600px]";
 
-function AddressLine({
+function TokenListSection({
   sol,
-  onReceive,
-  onSend,
+  usdc,
+  tokens,
+  onAdd,
+  onRemove,
 }: {
   sol: string | undefined;
-  onReceive: () => void;
-  onSend: () => void;
+  usdc: string | undefined;
+  tokens: TokenBalance[];
+  onAdd: () => void;
+  onRemove: (mint: string) => void;
 }) {
-  // SOL 아래에 받기·보내기를 나란히 (주소·QR 은 받기 시트에) — 게이지 단과 같은 왼쪽 선.
+  const [openPref, setOpenPref] = usePref<"0" | "1">("tokensOpen", "0");
+  const [hideZeroPref, setHideZeroPref] = usePref<"0" | "1">("hideZeroTokens", "0");
+  const open = openPref === "1";
+  const hideZero = hideZeroPref === "1";
+
+  const visibleCustom = hideZero ? tokens.filter((tok) => !isZeroBalance(tok.balance)) : tokens;
+  const hiddenCount = tokens.length - visibleCustom.length;
+
   return (
-    <div className={cn("flex flex-col gap-5 min-w-0", HOME_W)}>
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-4 min-w-0">
-        {/* SOL — 결제엔 필요 없지만 솔라나 지갑이라 받고 보낼 수는 있다. */}
-        <div className="min-w-0">
-          <span className="block text-sm text-[var(--color-ink-500)]">SOL</span>
-          <span className="block mt-0.5 num text-md text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">{sol != null ? fmtExact(sol) : "—"}</span>
-        </div>
+    <div className={cn("border-t pt-4", hairline)}>
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setOpenPref(open ? "0" : "1")}
+          aria-expanded={open}
+          className={cn(
+            "inline-flex items-center gap-1.5 text-md font-semibold transition-colors",
+            "text-[var(--color-ink-700)] hover:text-[var(--color-ink-900)]",
+            "dark:text-[var(--color-night-ink-soft)] dark:hover:text-[var(--color-night-ink)]",
+          )}
+        >
+          {open ? <ChevronDown size={15} aria-hidden /> : <ChevronRight size={15} aria-hidden />}
+          <span>{t("토큰 목록", "Tokens")}</span>
+          <span className={cn("num text-sm font-normal", muted)}>({2 + tokens.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={onAdd}
+          className={cn(
+            "inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-sm font-semibold transition-colors",
+            "text-[var(--color-ink-700)] hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)]",
+            "dark:text-[var(--color-night-ink-soft)] dark:hover:bg-[var(--color-night-700)] dark:hover:text-[var(--color-night-ink)]",
+          )}
+        >
+          <Plus size={13} aria-hidden />
+          {t("토큰 추가", "Add token")}
+        </button>
       </div>
-      <div className="flex items-center gap-2">
-        <GhostButton size="lg" onClick={onReceive}>
-          <QrCode size={16} />
-          {t("받기", "Receive")}
-        </GhostButton>
-        <GhostButton size="lg" onClick={onSend}>
-          <Send size={16} />
-          {t("보내기", "Send")}
-        </GhostButton>
+
+      {open && (
+        <div className="mt-3 flex flex-col gap-2">
+          {/* 기본 토큰(SOL · USDC)은 잔액이 0이어도 항상 표시 */}
+          <div className={cn("divide-y", hairline)}>
+            <TokenRow symbol="SOL" name="Solana" amount={sol} />
+            <TokenRow symbol="USDC" name="USD Coin" amount={usdc} />
+            {visibleCustom.map((tok) => (
+              <TokenRow
+                key={tok.mint}
+                symbol={tok.symbol}
+                name={tok.name}
+                amount={tok.balance}
+                onRemove={() => onRemove(tok.mint)}
+              />
+            ))}
+          </div>
+
+          <div className="pt-1 flex items-center justify-between gap-2">
+            <label className={cn("inline-flex items-center gap-2 text-sm cursor-pointer select-none", muted)}>
+              <input
+                type="checkbox"
+                checked={hideZero}
+                onChange={(e) => setHideZeroPref(e.target.checked ? "1" : "0")}
+                className="accent-[var(--color-ink-700)]"
+              />
+              <span>{t("잔액 0 토큰 숨기기", "Hide zero-balance tokens")}</span>
+            </label>
+            {hiddenCount > 0 && (
+              <span className={cn("text-sm", muted)}>
+                {t(`${hiddenCount}개 숨김`, `${hiddenCount} hidden`)}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TokenRow({
+  symbol,
+  name,
+  amount,
+  onRemove,
+}: {
+  symbol: string;
+  name: string;
+  amount: string | undefined;
+  onRemove?: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2.5">
+      <div className="min-w-0 flex items-baseline gap-2">
+        <span className={cn("text-md font-semibold", ink)}>{symbol}</span>
+        {name && name !== symbol && <span className={cn("text-sm truncate", muted)}>{name}</span>}
+      </div>
+      <div className="shrink-0 flex items-center gap-2">
+        <span className={cn("num text-md", ink)}>{amount != null ? fmtExact(amount) : "—"}</span>
+        {onRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            title={t("목록에서 제거", "Remove from list")}
+            aria-label={t(`${symbol} 목록에서 제거`, `Remove ${symbol}`)}
+            className="w-6 h-6 grid place-items-center rounded-full text-[var(--color-ink-300)] hover:text-[var(--color-danger)] hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)] transition-colors"
+          >
+            <X size={13} />
+          </button>
+        )}
       </div>
     </div>
   );
