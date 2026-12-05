@@ -5,13 +5,13 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { motion } from "framer-motion";
-import { ChevronDown, ExternalLink, Globe, Info, Trash2 } from "lucide-react";
+import { Briefcase, ChevronDown, ExternalLink, Globe, Info, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { shortenAddress } from "@/lib/format";
 import { GITHUB_URL } from "@/lib/helpContent";
 import { cardBase, enter, inputBase, Switch } from "@/components/ui";
 import { isWindow } from "@/lib/win";
-import { Addr, PageTitle } from "@/components/win";
+import { Addr, PageTitle, usePref } from "@/components/win";
 import { chooseLang, lang, t, type Lang } from "@/lib/i18n";
 import { useCopy } from "@/lib/useCopy";
 
@@ -29,7 +29,7 @@ export function Section({
 }: {
   icon: ReactNode;
   title: string;
-  /** 큰 창 왼쪽 목록에서 이 섹션이 속한 묶음 — 없으면 제목(«보안 및 결제» 안의 «결제»·«보안» 처럼 한 묶음에 둘을 둘 때). */
+  /** 큰 창 왼쪽 목록에서 이 섹션이 속한 묶음 — 없으면 제목. 한 묶음에 섹션 둘을 둘 때(«비즈니스 모드» 안의 «회사 신원») 쓴다. */
   group?: string;
   delay?: number;
   children: ReactNode;
@@ -87,17 +87,6 @@ export function AboutSection() {
       <p className="mt-3 text-md leading-relaxed text-[var(--color-ink-500)]">
         {t("Budu는 코드가 오픈 소스로 공개되어 있습니다.", "Budu's code is open source.")}
       </p>
-      <p className="mt-1 text-md leading-relaxed text-[var(--color-ink-500)]">
-        {t(
-          <>
-            지갑 키·설정·거래 내역은 컴퓨터의 <span className="font-semibold">~/.budu</span> 폴더에 저장됩니다.
-          </>,
-          <>
-            Your wallet key, settings, and history are stored in the <span className="font-semibold">~/.budu</span> folder on
-            your computer.
-          </>,
-        )}
-      </p>
 
       <div className="mt-4 flex flex-col items-start gap-1.5 text-sm">
         <button
@@ -108,13 +97,47 @@ export function AboutSection() {
           <ExternalLink size={12} />
           {t("소스 코드 보기", "View source code")}
         </button>
-        <span className="text-[var(--color-ink-300)]">{t("MIT 라이선스", "MIT License")}</span>
         {/* 앱에 Pretendard 를 함께 담아 배포하므로 OFL 1.1 이 고지를 요구한다. */}
         <span className="text-[var(--color-ink-300)]">
           {t("글꼴 Pretendard — SIL Open Font License 1.1", "Font Pretendard — SIL Open Font License 1.1")}
         </span>
+        <span className="text-[var(--color-ink-300)]">{t("MIT 라이선스", "MIT License")}</span>
       </div>
     </Section>
+  );
+}
+
+/** 비즈니스 모드 — 켜야 회사 신원(도메인 확인)이 보인다. 끄면 부두는 로컬 일반 지갑이다.
+ *  켬·끔은 화면 선호라 이 컴퓨터의 브라우저 저장소에 둔다(돈과 무관). 처음엔 회사 신원을 이미 저장해 둔 사람만 켜진 채로 보인다 —
+ *  1.3.2 까지 쓰던 칸이 업데이트 뒤 말없이 사라지지 않게. 끈다고 저장된 신원을 지우지는 않는다. */
+export function BusinessSection() {
+  const group = t("비즈니스 모드", "Business mode");
+  const [pref, setPref] = usePref<"" | "on" | "off">("businessMode", "");
+  const [hasIdentity, setHasIdentity] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    invoke<IdentityView>("get_identity")
+      .then((v) => alive && setHasIdentity(!!v.domain))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const on = pref === "on" || (pref === "" && hasIdentity);
+  return (
+    <>
+      <Section icon={<Briefcase size={13} className="text-[var(--color-ok)]" />} title={group} delay={0.16}>
+        <RowGroup first>
+          <ToggleRow
+            title={t("비즈니스 모드", "Business mode")}
+            desc={t("회사 도메인으로 이 지갑을 확인받습니다.", "Have your company domain vouch for this wallet.")}
+            checked={on}
+            onToggle={() => setPref(on ? "off" : "on")}
+          />
+        </RowGroup>
+      </Section>
+      {on && <IdentitySection group={group} />}
+    </>
   );
 }
 
@@ -541,7 +564,7 @@ type IdentityCheck = { state: string; name: string };
 
 /** 회사 도메인·이름을 적으면 그 도메인에 올릴 budu.json 을 보여 주고, 올렸는지 확인한다.
  *  검증 페이지는 결제한 지갑이 이 파일에 있을 때 «그 도메인이 확인한 지갑» 이라고 보인다. 저장은 이 묶음 안에서 따로 한다. */
-export function IdentitySection() {
+export function IdentitySection({ group }: { group?: string }) {
   const [view, setView] = useState<IdentityView | null>(null);
   const [domain, setDomain] = useState("");
   const [name, setName] = useState("");
@@ -612,7 +635,7 @@ export function IdentitySection() {
     })[c.state] ?? c.state;
 
   return (
-    <Section icon={<Globe size={13} className="text-[var(--color-ok)]" />} title={t("회사 신원", "Company identity")} delay={0.18}>
+    <Section icon={<Globe size={13} className="text-[var(--color-ok)]" />} title={t("회사 신원", "Company identity")} group={group} delay={0.18}>
       <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
         {t(
           "회사 도메인에 아래 파일을 올리면, 웹 검증 페이지가 이 지갑의 결제를 그 도메인이 확인한 결제로 보여 줍니다.",

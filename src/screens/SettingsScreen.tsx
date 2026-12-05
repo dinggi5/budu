@@ -17,7 +17,7 @@ import {
   NavCtx,
   Section,
   AboutSection,
-  IdentitySection,
+  BusinessSection,
   TrustedList,
   RowGroup,
   ToggleRow,
@@ -29,8 +29,10 @@ import {
 } from "@/screens/settings/parts";
 
 const RPC_CUSTOM = "__custom__";
-/** 큰 창 왼쪽 목록의 «보안 및 결제» — 그 안에 «결제»·«보안» 두 묶음. */
-const PAY_SEC_KO = "보안 및 결제";
+/** 큰 창 왼쪽 목록의 자리 — 아래 `groups` 순서와 맞춘다. */
+const G_NETWORK = 1;
+const G_PAY = 2;
+const G_SECURITY = 3;
 
 // Settings 의 boolean 필드만 — toggle() 이 실수로 문자열/숫자 필드를 뒤집지 못하게 좁힌다.
 type BoolSettingKey =
@@ -77,10 +79,9 @@ export function SettingsScreen({
   onSaved: () => void;
   /** 큰 창의 레일이 떠나도 되는지 묻는 데 쓴다 — 저장 중(busy)·저장 안 한 변경(dirty). */
   onGuard?: (g: { busy: boolean; dirty: boolean }) => void;
-  /** 처음 열 묶음 — "app" 이면 «앱»(언어). */
-  initialGroup?: "app";
+  /** 처음 열 묶음 — "app" = «앱»(언어를 바꿔 돌아올 때), "network" = «네트워크»(홈의 네트워크 이름을 누를 때). */
+  initialGroup?: "app" | "network";
 }) {
-  const PAY_SEC = t(PAY_SEC_KO, "Security & payments");
   const [s, setS] = useState<Settings | null>(current);
   // 폼을 채운 원본 — 저장할 때 「이 창에서 바꾼 칸」만 골라내는 기준.
   // 창이 둘이면 다른 창이 그 사이 저장했을 수 있다. 예전처럼 폼 전체를 보내면, 손대지도 않은 자율 결제·한도·
@@ -319,7 +320,13 @@ export function SettingsScreen({
       setError(msg);
       // 큰 창은 한 묶음만 보인다 — 오류가 가리키는 칸이 숨은 묶음에 있으면 그 묶음으로 옮긴다.
       if (isWindow) {
-        const g = /RPC|자율 결제|autopay|자동 잠금|auto-lock|한도|limit/i.test(msg) ? 0 : /네트워크|network|체인|chain/i.test(msg) ? 1 : -1;
+        const g = /RPC|자동 잠금|auto-lock/i.test(msg)
+          ? G_SECURITY
+          : /자율 결제|autopay|한도|limit/i.test(msg)
+            ? G_PAY
+            : /네트워크|network|체인|chain/i.test(msg)
+              ? G_NETWORK
+              : -1;
         if (g >= 0) setNavSel(g);
       }
       setBusy(false);
@@ -333,9 +340,9 @@ export function SettingsScreen({
   }
 
   // 큰 창 — 왼쪽 묶음 목록에서 고른 묶음 하나만 오른쪽에. 값은 폼 하나라 묶음을 옮겨도 그대로다.
-  const groups = [PAY_SEC, t("네트워크", "Network"), t("앱", "App"), t("회사 신원", "Company identity"), t("정보", "About")];
-  // «앱» = 언어를 바꿔 다시 읽은 뒤 그 묶음으로 돌아올 때(WalletScreen).
-  const [navSel, setNavSel] = useState(() => (initialGroup === "app" ? Math.max(0, groups.indexOf(t("앱", "App"))) : 0));
+  // 순서가 곧 왼쪽 목록 순서다. 저장 단추는 마지막 둘(비즈니스 모드·정보)에서 숨는다 — 둘 다 폼 밖이라.
+  const groups = [t("앱", "App"), t("네트워크", "Network"), t("결제", "Payments"), t("보안", "Security"), t("비즈니스 모드", "Business mode"), t("정보", "About")];
+  const [navSel, setNavSel] = useState(() => (initialGroup === "network" ? G_NETWORK : 0));
   const body = (
     <>
         {!s ? (
@@ -350,12 +357,70 @@ export function SettingsScreen({
         ) : (
           // 저장 중(busy)엔 폼 전체를 잠가, 그 사이 입력이 조용히 버려지지 않게 한다.
           <fieldset disabled={busy} className="flex flex-col gap-3 win:gap-0 border-0 p-0 m-0 min-w-0">
-            {/* 보안 및 결제 — 결제: 한도·자율 결제·화이트리스트 / 보안: 잠금·알림 금액·RPC 서버.
+            {/* 앱 — 상시 구동: 창을 닫아도 백그라운드에서 결제 요청을 받는다 */}
+            <Section
+              icon={<Power size={13} className="text-[var(--color-ok)]" />}
+              title={t("앱", "App")}
+              delay={0.16}
+            >
+              <RowGroup first>
+                <ToggleRow
+                  title={t("로그인 시 자동 시작", "Start at login")}
+                  checked={autostart ?? false}
+                  onToggle={toggleAutostart}
+                />
+                <ToggleRow
+                  title={t("메뉴바에 두기", "Show in menu bar")}
+                  checked={menubar ?? true}
+                  onToggle={toggleMenubar}
+                />
+                <ThemeRow />
+                <LanguageRow dirty={dirty} />
+              </RowGroup>
+            </Section>
+
+            {/* 네트워크 — 데브넷 ↔ 메인넷 런타임 전환.
+                메인넷 선택 시엔 실돈 경고를 콜아웃으로 올려 위계를 준다. */}
+            <Section
+              icon={<Network size={13} className="text-[var(--color-ok)]" />}
+              title={t("네트워크", "Network")}
+              delay={0.08}
+            >
+              <div className="grid grid-cols-2 gap-2">
+                {CHAINS.map((c) => {
+                  const active = c.id === s.chain_id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => selectChain(c.id)}
+                      className={cn(
+                        "rounded-[var(--radius-card)] border px-2 py-3 text-sm transition-colors",
+                        active
+                          ? "border-[var(--color-ok)] bg-[var(--color-ok)]/10 text-[var(--color-ok)] font-semibold"
+                          : "border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)] text-[var(--color-ink-500)] hover:border-[var(--color-ink-300)]",
+                      )}
+                    >
+                      {c.name}
+                      <span className="block mt-0.5 text-sm text-[var(--color-ink-300)]">
+                        {c.testnet ? t("연습용", "Practice") : t("실제 자금", "Real funds")}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {!chain.testnet && (
+                <p className="mt-2.5 text-sm text-[var(--color-danger)]">
+                  {t("메인넷은 실제 자금이 오갑니다.", "Mainnet moves real funds.")}
+                </p>
+              )}
+            </Section>
+
+            {/* 결제: 한도·자율 결제·화이트리스트 / 보안: 잠금·알림 금액·RPC 서버.
                 앱 밖에서 바뀐 설정을 막는 «설정 보호» 는 안 보이는 장치라 여기 칸이 없다(바뀌었을 때만 팝업 — SealDialogs). */}
             <Section
               icon={<CreditCard size={13} className="text-[var(--color-ok)]" />}
               title={t("결제", "Payments")}
-              group={PAY_SEC}
               delay={0}
             >
               <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
@@ -428,7 +493,6 @@ export function SettingsScreen({
             <Section
               icon={<ShieldCheck size={13} className="text-[var(--color-ok)]" />}
               title={t("보안", "Security")}
-              group={PAY_SEC}
               delay={0.04}
             >
               {/* 잠금은 자율 결제 세션에만 의미가 있다 — 자율이 꺼져 있으면 흐리게. */}
@@ -502,65 +566,6 @@ export function SettingsScreen({
               </div>
             </Section>
 
-            {/* 네트워크 — 데브넷 ↔ 메인넷 런타임 전환.
-                메인넷 선택 시엔 실돈 경고를 콜아웃으로 올려 위계를 준다. */}
-            <Section
-              icon={<Network size={13} className="text-[var(--color-ok)]" />}
-              title={t("네트워크", "Network")}
-              delay={0.08}
-            >
-              <div className="grid grid-cols-2 gap-2">
-                {CHAINS.map((c) => {
-                  const active = c.id === s.chain_id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => selectChain(c.id)}
-                      className={cn(
-                        "rounded-[var(--radius-card)] border px-2 py-3 text-sm transition-colors",
-                        active
-                          ? "border-[var(--color-ok)] bg-[var(--color-ok)]/10 text-[var(--color-ok)] font-semibold"
-                          : "border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)] text-[var(--color-ink-500)] hover:border-[var(--color-ink-300)]",
-                      )}
-                    >
-                      {c.name}
-                      <span className="block mt-0.5 text-sm text-[var(--color-ink-300)]">
-                        {c.testnet ? t("연습용", "Practice") : t("실제 자금", "Real funds")}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              {!chain.testnet && (
-                <p className="mt-2.5 text-sm text-[var(--color-danger)]">
-                  {t("메인넷은 실제 자금이 오갑니다.", "Mainnet moves real funds.")}
-                </p>
-              )}
-            </Section>
-
-            {/* 앱 — 상시 구동: 창을 닫아도 백그라운드에서 결제 요청을 받는다 */}
-            <Section
-              icon={<Power size={13} className="text-[var(--color-ok)]" />}
-              title={t("앱", "App")}
-              delay={0.16}
-            >
-              <RowGroup first>
-                <ToggleRow
-                  title={t("로그인 시 자동 시작", "Start at login")}
-                  checked={autostart ?? false}
-                  onToggle={toggleAutostart}
-                />
-                <ToggleRow
-                  title={t("메뉴바에 두기", "Show in menu bar")}
-                  checked={menubar ?? true}
-                  onToggle={toggleMenubar}
-                />
-                <ThemeRow />
-                <LanguageRow dirty={dirty} />
-              </RowGroup>
-            </Section>
-
             {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
 
             <div className={cn("mt-2 flex items-center gap-3", isWindow && navSel >= groups.length - 2 && "hidden")}>
@@ -590,7 +595,7 @@ export function SettingsScreen({
             조건 분기 바깥에 둔다. 버전·소스 링크는 "이 앱이 뭘 하는지 직접 확인할 통로"라
             설정이 안 열리는 상황일수록 오히려 더 필요하다. */}
         {/* 폴백 false = 신규 기본. 실제 값은 백엔드 설정이 로드되면 그걸 따른다. */}
-        <IdentitySection />
+        <BusinessSection />
         <AboutSection />
     </>
   );
