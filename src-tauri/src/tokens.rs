@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use crate::balance::describe;
 use crate::chain::{active_chain, chain_file, with_pinned_chain};
 use crate::i18n::{tf, ts};
-use crate::settings::effective_rpc;
+use crate::settings::{effective_rpc, redact_urls};
 use crate::solana::{self, TokenSpec, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID};
 use crate::store::{budu_dir, write_json};
 
@@ -157,6 +157,11 @@ pub(crate) async fn add_custom_token(
                     "Couldn't find an SPL token mint at that address on this network — double-check the address"
                 )
                 .into(),
+                solana::BalanceError::Usdc(err) => tf!(
+                    "토큰 정보를 읽지 못했습니다: {}",
+                    "Couldn't read token info: {}",
+                    redact_urls(&err.to_string())
+                ),
                 other => describe(other, chain.genesis_hash),
             })?;
 
@@ -240,9 +245,9 @@ pub(crate) async fn get_token_balances(addr_hex: String) -> Result<Vec<TokenBala
         Ok(tokens
             .into_iter()
             .zip(amounts)
-            .map(|(t, raw)| TokenBalance {
-                balance: solana::format_units(raw, t.decimals),
-                raw: raw.to_string(),
+            .map(|(t, amt)| TokenBalance {
+                balance: amt.display,
+                raw: amt.raw.to_string(),
                 mint: t.mint,
                 symbol: t.symbol,
                 name: t.name,

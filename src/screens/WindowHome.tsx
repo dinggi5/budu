@@ -34,7 +34,7 @@ import { isZeroBalance } from "@/lib/tokens";
 import { JobPanel } from "@/screens/ledger/JobPanel";
 import { useSmoothSpin } from "@/components/ui";
 import { Gauge, GhostButton, hairline, IconButton, ink, muted, Skel, useDelayed, usePref } from "@/components/win";
-import type { Account, AgentStatus, Balances, HistoryEntry, JobView, Settings, SpendView, TokenBalance } from "@/lib/types";
+import type { Account, AgentStatus, Balances, CustomToken, HistoryEntry, JobView, Settings, SpendView } from "@/lib/types";
 
 // ── 레일 ──────────────────────────────────────────────────────────────────────────────
 
@@ -172,6 +172,7 @@ export function WindowHome({
   onOpenJob,
   onReceive,
   onSend,
+  customTokens,
   tokenBalances,
   onAddToken,
   onRemoveToken,
@@ -201,8 +202,10 @@ export function WindowHome({
   onOpenJob: (label: string) => void;
   onReceive: () => void;
   onSend: () => void;
-  /** 사용자가 추가한 토큰 목록과 잔액(기본 SOL · USDC 제외). */
-  tokenBalances: TokenBalance[];
+  /** 사용자가 추가한 토큰 목록(디스크 저장분 — 잔액 조회 실패 시에도 표시). */
+  customTokens: CustomToken[];
+  /** 추가 토큰의 민트별 잔액 문자열(미조회·실패 시 undefined → "—"). */
+  tokenBalances: Record<string, string>;
   onAddToken: () => void;
   onRemoveToken: (mint: string) => void;
   /** 오른쪽 작업 패널 — 홈에만 있고, 오른쪽 위 단추로 닫고 연다. */
@@ -373,7 +376,8 @@ export function WindowHome({
             <TokenListSection
               sol={balances?.sol}
               usdc={balances?.usdc}
-              tokens={tokenBalances}
+              tokens={customTokens}
+              balancesByMint={tokenBalances}
               onAdd={onAddToken}
               onRemove={onRemoveToken}
             />
@@ -404,12 +408,14 @@ function TokenListSection({
   sol,
   usdc,
   tokens,
+  balancesByMint,
   onAdd,
   onRemove,
 }: {
   sol: string | undefined;
   usdc: string | undefined;
-  tokens: TokenBalance[];
+  tokens: CustomToken[];
+  balancesByMint: Record<string, string>;
   onAdd: () => void;
   onRemove: (mint: string) => void;
 }) {
@@ -418,7 +424,13 @@ function TokenListSection({
   const open = openPref === "1";
   const hideZero = hideZeroPref === "1";
 
-  const visibleCustom = hideZero ? tokens.filter((tok) => !isZeroBalance(tok.balance)) : tokens;
+  // 잔액을 아직 못 읽은 토큰(undefined)은 0 으로 오인해 숨기지 않는다.
+  const visibleCustom = hideZero
+    ? tokens.filter((tok) => {
+        const b = balancesByMint[tok.mint];
+        return b === undefined || !isZeroBalance(b);
+      })
+    : tokens;
   const hiddenCount = tokens.length - visibleCustom.length;
 
   return (
@@ -463,7 +475,7 @@ function TokenListSection({
                 key={tok.mint}
                 symbol={tok.symbol}
                 name={tok.name}
-                amount={tok.balance}
+                amount={balancesByMint[tok.mint]}
                 onRemove={() => onRemove(tok.mint)}
               />
             ))}
