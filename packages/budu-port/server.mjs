@@ -1,6 +1,6 @@
-// budu-port — 부산항 데이터를 AI 에이전트에게 x402(솔라나 데브넷 USDC)로 건당 파는 데모 판매자.
+// budu-port — 부산항 데이터를 AI 에이전트에게 x402(솔라나 데브넷·메인넷 USDC)로 건당 파는 판매자.
 //
-// 표준만 쓴다: 공식 미들웨어 `@x402/express` + 솔라나 `exact` 스킴 + 공개 페이실리테이터(x402.org, 데브넷 무료).
+// 표준만 쓴다: 공식 미들웨어 `@x402/express` + 솔라나 `exact` 스킴 + 공개 페이실리테이터(데브넷 x402.org · 메인넷 PayAI 기본).
 // 어떤 x402 솔라나 지갑으로도 살 수 있다 — 부두는 그중 «사람이 통제하는» 지갑일 뿐이다.
 //
 // 🔴 진짜/샘플 구분: 응답마다 `source` 가 있다 — "kma"(기상청) | "khoa"(국립해양조사원) | "mof"(해양수산부 Port-MIS) | "sample".
@@ -11,39 +11,91 @@
 // 신선도: 응답마다 `Cache-Control: max-age` 를 단다 — 데이터가 바뀌는 주기(파고 30분 · 물때 12시간 · 혼잡 15분).
 //    구매자 지갑은 그 시간 안의 같은 요청을 다시 사지 않아도 된다(부두는 그 사이 0원으로 캐시에서 답한다).
 // 묶음: /busan-arrival-brief 는 파고·조석·혼잡을 한 번 결제로 판다(따로 사면 세 번 결제).
-// 무료: / (카탈로그) · /stats (엔드포인트별 판매 건수).
+// 무료: / (카탈로그) · /stats (엔드포인트별 판매 건수) · /health (상태 확인).
 //
-// 실행: `npm run setup-seller`(한 번) → `KMA_AUTH_KEY=… DATA_GO_KR_KEY=… npm start` → http://localhost:4021
+// 실행(데브넷): `npm run setup-seller`(한 번) → `KMA_AUTH_KEY=… DATA_GO_KR_KEY=… npm start`
+// 실행(메인넷): `NETWORK=mainnet PAY_TO=<솔라나주소> KMA_AUTH_KEY=… DATA_GO_KR_KEY=… npm start`
 
 import fs from "node:fs";
 import express from "express";
+import { isAddress } from "@solana/kit";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 
-const DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+const NETWORKS = {
+  devnet: {
+    key: "devnet",
+    id: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+    label: "데브넷",
+    defaultFacilitator: "https://x402.org/facilitator",
+  },
+  mainnet: {
+    key: "mainnet",
+    id: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    label: "메인넷",
+    defaultFacilitator: "https://facilitator.payai.network",
+  },
+};
+
+/** 환경변수 `NETWORK` 값을 데브넷/메인넷 설정으로 해석. 오타가 데브넷으로 조용히 떨어지지 않게 알 수 없는 값은 던진다. */
+export function resolveNetwork(raw = "devnet") {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (!s || s === "devnet" || s === "solana-devnet" || s === NETWORKS.devnet.id.toLowerCase()) {
+    return NETWORKS.devnet;
+  }
+  if (s === "mainnet" || s === "mainnet-beta" || s === "solana" || s === NETWORKS.mainnet.id.toLowerCase()) {
+    return NETWORKS.mainnet;
+  }
+  throw new Error(`알 수 없는 NETWORK 값: "${raw}" (devnet 또는 mainnet 만 지원)`);
+}
+
+/** base58 디코드 시 정확히 32바이트인 솔라나 주소인지 확인(@solana/kit). */
+export function isValidSolanaAddress(addr) {
+  return typeof addr === "string" && isAddress(addr.trim());
+}
+
+const NET = resolveNetwork(process.env.NETWORK);
+const HOST = (process.env.HOST || "0.0.0.0").trim();
 const PORT = Number(process.env.PORT || 4021);
-const FACILITATOR = process.env.FACILITATOR_URL || "https://x402.org/facilitator";
+const FACILITATOR = (process.env.FACILITATOR_URL || NET.defaultFacilitator).trim();
 
 const sellerFile = new URL("./.seller-devnet.json", import.meta.url);
-// PAY_TO 를 주면 파일은 없어도 된다.
+// PAY_TO 를 주면 파일은 없어도 된다. 메인넷은 데브넷 테스트 키(.seller-devnet.json)를 절대 쓰지 않는다.
 // 단위 테스트(BUDU_PORT_NO_LISTEN)는 주소가 필요 없다.
 const NO_LISTEN = process.env.BUDU_PORT_NO_LISTEN === "1";
-if (!process.env.PAY_TO && !NO_LISTEN && !fs.existsSync(sellerFile)) {
-  console.error("판매자 주소가 없다 — 먼저 `npm run setup-seller` 를 실행하세요.");
-  process.exit(1);
+const ENV_PAY_TO = (process.env.PAY_TO || "").trim();
+if (!NO_LISTEN) {
+  if (NET.key === "mainnet") {
+    if (!ENV_PAY_TO) {
+      console.error("메인넷 실행에는 PAY_TO 환경변수(실제 수취 솔라나 주소)가 필수입니다.");
+      process.exit(1);
+    }
+    if (!isValidSolanaAddress(ENV_PAY_TO)) {
+      console.error("PAY_TO 가 올바른 솔라나 주소 형식이 아닙니다.");
+      process.exit(1);
+    }
+  } else if (ENV_PAY_TO && !isValidSolanaAddress(ENV_PAY_TO)) {
+    console.error("PAY_TO 가 올바른 솔라나 주소 형식이 아닙니다.");
+    process.exit(1);
+  } else if (!ENV_PAY_TO && !fs.existsSync(sellerFile)) {
+    console.error("판매자 주소가 없다 — 먼저 `npm run setup-seller` 를 실행하세요.");
+    process.exit(1);
+  }
 }
 const PAY_TO =
-  process.env.PAY_TO ||
-  (fs.existsSync(sellerFile) ? JSON.parse(fs.readFileSync(sellerFile, "utf8")).address : "11111111111111111111111111111111");
+  ENV_PAY_TO ||
+  (NET.key === "devnet" && fs.existsSync(sellerFile)
+    ? JSON.parse(fs.readFileSync(sellerFile, "utf8")).address
+    : "11111111111111111111111111111111");
 
 const resourceServer = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR })).register(
-  DEVNET,
+  NET.id,
   new ExactSvmScheme(),
 );
 
 const offer = (price, description) => ({
-  accepts: [{ scheme: "exact", price, network: DEVNET, payTo: PAY_TO, maxTimeoutSeconds: 120 }],
+  accepts: [{ scheme: "exact", price, network: NET.id, payTo: PAY_TO, maxTimeoutSeconds: 120 }],
   description,
   mimeType: "application/json",
 });
@@ -416,8 +468,9 @@ app.set("etag", false);
 app.get("/", (_req, res) => {
   res.json({
     name: "budu-port",
-    about: "부산항 업무용 데이터 — x402(솔라나 데브넷 USDC)로 건당 결제",
-    network: DEVNET,
+    about: `부산항 업무용 데이터 — x402(솔라나 ${NET.label} USDC)로 건당 결제`,
+    network: NET.id,
+    mode: NET.key,
     payTo: PAY_TO,
     endpoints: [
       { path: "/wave", price: "0.01 USDC", data: "부산 인근 파고·풍속·수온 최신 관측", source: KMA_KEY ? "kma (기상청 API허브 해양관측)" : "sample (기상청 키 미설정)" },
@@ -427,7 +480,14 @@ app.get("/", (_req, res) => {
     ],
     fresh_secs: FRESH_SECS,
     stats: "/stats (무료)",
+    health: "/health (무료)",
   });
+});
+
+// 무료 상태 확인 — 클라우드 배포 헬스체크용.
+app.get("/health", (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ ok: true, network: NET.id, mode: NET.key, uptime_secs: Math.floor(process.uptime()) });
 });
 
 // 무료 판매 통계 — 서버를 켠 뒤 엔드포인트별로 결제받고 내준 건수(메모리, 재시작하면 0).
@@ -621,9 +681,9 @@ app.get("/busan-arrival-brief", async (_req, res) => {
 });
 
 if (!NO_LISTEN) {
-  app.listen(PORT, () => {
+  app.listen(PORT, HOST, () => {
     console.log(
-      `budu-port: http://localhost:${PORT}  payTo=${PAY_TO}  facilitator=${FACILITATOR}  wave=${KMA_KEY ? "kma" : "sample"}  tide=${DATA_GO_KR_KEY ? "khoa" : "sample"}  congestion=${DATA_GO_KR_KEY ? "mof" : "sample"}`,
+      `budu-port: http://${HOST}:${PORT}  network=${NET.key} (${NET.id})  payTo=${PAY_TO}  facilitator=${FACILITATOR}  wave=${KMA_KEY ? "kma" : "sample"}  tide=${DATA_GO_KR_KEY ? "khoa" : "sample"}  congestion=${DATA_GO_KR_KEY ? "mof" : "sample"}`,
     );
   });
 }
