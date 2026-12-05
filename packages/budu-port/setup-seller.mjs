@@ -69,6 +69,9 @@ if (fresh) {
   sellerSecret = Uint8Array.from(JSON.parse(fs.readFileSync(SELLER_FILE, "utf8")).secret);
 }
 const seller = await createKeyPairSignerFromPrivateKeyBytes(sellerSecret);
+if (!fresh && JSON.parse(fs.readFileSync(SELLER_FILE, "utf8")).address !== seller.address) {
+  throw new Error(`${SELLER_FILE} 의 address 가 secret 과 맞지 않는다 — 서버는 address 로 받는다. 파일을 확인하라`);
+}
 if (fresh) {
   fs.writeFileSync(
     SELLER_FILE,

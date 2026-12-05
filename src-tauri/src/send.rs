@@ -488,17 +488,15 @@ fn read_at(p: &PathBuf) -> Result<Vec<SolSend>, String> {
 
 /// 맨 앞에 넣는다. 파일이 깨졌으면 덮지 않고 실패 — 그러면 서명도 내보내지 않는다(기록 없는 송금을 만들지 않는다).
 /// 보내기 **전** 기록이라 디스크까지 내린다 — 내고 나서 전원이 나가면 체인엔 송금이 남는데 기록만 사라진다.
-/// 디렉터리를 못 내렸으면(NotDurable) 그 기록은 제자리에 있어도 보내지 않는다 — 남은 「sending」 은 체인 확인이 만료로 닫는다.
-fn prepend(row: SolSend) -> Result<(), String> {
+/// 디렉터리를 못 내렸으면(NotDurable) 보내지 않는다 — 그 기록은 이미 제자리라 `Err(true)` 로 알리고, 호출자가 「failed」 로 닫는다.
+fn prepend(row: SolSend) -> Result<(), bool> {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let p = path()?;
-    let mut list = read_at(&p)?;
+    let p = path().map_err(|_| false)?;
+    let mut list = read_at(&p).map_err(|_| false)?;
     list.insert(0, row);
     list.truncate(KEEP);
-    let json = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-    crate::store::write_atomic_durable(&p, json.as_bytes()).map_err(|e| match e {
-        crate::store::DurableError::NotWritten(m) | crate::store::DurableError::NotDurable(m) => m,
-    })
+    let json = serde_json::to_string_pretty(&list).map_err(|_| false)?;
+    crate::store::write_atomic_durable(&p, json.as_bytes()).map_err(|e| matches!(e, crate::store::DurableError::NotDurable(_)))
 }
 
 fn update(signature: &str, status: &str, detail: &str) {
@@ -745,12 +743,21 @@ async fn send_inner(password: &str, token: Token, to: &str, amount: &str, expect
         valid_until: latest.last_valid_block_height,
         slot: Some(latest.slot),
     })
-    .map_err(|_| {
-        String::from(ts!(
+    .map_err(|in_place| {
+        let msg = String::from(ts!(
             "보낸 기록을 저장하지 못해 보내지 않았습니다 — 디스크 공간을 확인하십시오.",
             "Couldn't save the record, so nothing was sent — check disk space."
-        ))
+        ));
+        if in_place {
+            update(&signature, "failed", &msg);
+        }
+        msg
     })?;
+    // 기록을 디스크까지 내리는 사이 긴급 잠금이 켜졌으면 내지 않는다.
+    if read_lock() {
+        update(&signature, "failed", &lock_msg());
+        return Err(lock_msg());
+    }
 
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
     let sent = rpc_call(
