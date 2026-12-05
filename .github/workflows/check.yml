@@ -5,6 +5,8 @@ name: check
 on:
   push:
     branches: [main]
+    # 문서만 바뀐 푸시는 건너뛴다 — 연달아 푸시하면 앞 실행이 취소되고 배지가 «failing» 이 된다.
+    paths-ignore: ['**/*.md', '.github/readme/**']
   pull_request:
 
 concurrency:

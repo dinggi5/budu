@@ -8,17 +8,17 @@
 
 <p align="center"><a href="https://github.com/dinggi5/budu/actions/workflows/check.yml"><img src="https://github.com/dinggi5/budu/actions/workflows/check.yml/badge.svg" alt="check" /></a></p>
 
-<br />
-
-### 소개
-
-'부두'는 부산항 업무를 하는 AI 에이전트 전용 솔라나 블록체인 지갑입니다. AI 에이전트가 '부두'의 x402 결제 기능을 통해 USDC 등 스테이블 코인을 지불하여 부산항 무역에 필요한 데이터를 호출할 수 있습니다.
-
 <p align="center">
   <a href="https://github.com/dinggi5/budu/releases/latest"><img src=".github/readme/btn-macos.svg" height="44" alt="macOS 받기" /></a>&nbsp;
   <img src=".github/readme/btn-windows.svg" height="44" alt="Windows 받기 (개발 중)" />&nbsp;
   <a href="https://dinggi5.github.io/budu"><img src=".github/readme/btn-verify.svg" height="44" alt="결제 검증해 보기" /></a>
 </p>
+
+<br />
+
+### 소개
+
+'부두'는 부산항 업무를 하는 AI 에이전트 전용 솔라나 블록체인 지갑입니다. AI 에이전트가 '부두'의 x402 결제 기능을 통해 USDC 등 스테이블 코인을 지불하여 부산항 무역에 필요한 데이터를 호출할 수 있습니다.
 
 <br />
 
