@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import { renameJob, useJobNames } from "@/lib/jobNames";
 import { entryFacts, formatReason, journalLine, money, when } from "@/lib/ledger";
 import type { HistoryEntry, JobView } from "@/lib/types";
-import { GhostButton, RenameField, faint, ink, inkSoft, muted, sunken, usePref } from "@/components/win";
+import { Addr, GhostButton, RenameField, faint, ink, inkSoft, muted, sunken, usePref } from "@/components/win";
 import { useReceipt } from "./parts";
 
 // ── 오른쪽 작업 패널 ──────────────────────────────────────────────────────────────────
@@ -160,7 +160,13 @@ function JournalRow({ e }: { e: HistoryEntry }) {
         <dl className={cn("mt-2 ml-[22px] flex flex-col gap-1.5 text-sm leading-relaxed break-all", muted)}>
           {reason && <dd className={f.tone === "bad" ? "text-[var(--color-danger)]" : ""}>{reason}</dd>}
           <dd className={cn("text-sm", !e.resource && "font-mono")}>{e.resource || e.to}</dd>
-          {e.settle_tx && <dd className="font-mono text-sm">tx {e.settle_tx}</dd>}
+          {/* tx 는 88자라 패널을 덮는다 — 주소처럼 줄여 두고 누르면 전체. */}
+          {e.settle_tx && (
+            <dd className="flex items-center gap-1.5 text-sm">
+              <span className="font-mono">tx</span>
+              <Addr value={e.settle_tx} />
+            </dd>
+          )}
         </dl>
       )}
     </li>

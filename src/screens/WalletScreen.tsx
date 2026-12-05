@@ -93,7 +93,7 @@ export function WalletScreen({
   // 설정에서 언어를 바꿔 창을 다시 읽었으면 설정으로 돌아온다(큰 창에서만 — 팝오버엔 설정이 없다).
   const [showSettings, setShowSettings] = useState(() => returnToSettings());
   // 언어를 «앱» 묶음에서 바꿨으면 그 묶음으로 돌아간다.
-  const [settingsGroup, setSettingsGroup] = useState<"app" | undefined>(() => (pendingReturn === "settings:app" ? "app" : undefined));
+  const [settingsGroup, setSettingsGroup] = useState<"app" | "network" | undefined>(() => (pendingReturn === "settings:app" ? "app" : undefined));
   useEffect(() => {
     pendingReturn = null;
   }, []);
@@ -537,6 +537,7 @@ export function WalletScreen({
   }, [leaveTo]);
   const leavePage = (p: RailPage) => {
     if (showSettings && p !== "settings") {
+      setSettingsGroup(undefined); // 레일로 떠나도 다음엔 첫 묶음부터
       // 「닫기」 와 같은 뒷일 — 한도 다시 읽기·다른 창 알림.
       loadLimits();
       notifySync();
@@ -688,7 +689,7 @@ export function WalletScreen({
         }}
         onClose={() => {
           setShowSettings(false);
-          setSettingsGroup(undefined); // 언어 바꿔 돌아온 한 번만 «앱» 묶음으로 연다.
+          setSettingsGroup(undefined); // 정한 묶음(언어 바꿔 돌아옴·홈의 네트워크)으로는 한 번만 연다.
           loadLimits();
           notifySync();
         }}
@@ -762,6 +763,10 @@ export function WalletScreen({
             onRefresh={() => void refreshBalances()}
             agent={agent}
             onConnect={() => goPage("connect")}
+            onNetwork={() => {
+              setSettingsGroup("network");
+              goPage("settings");
+            }}
             settings={settings}
             spend={spend}
             job={jobHere}

@@ -157,6 +157,7 @@ export function WindowHome({
   onRefresh,
   agent,
   onConnect,
+  onNetwork,
   settings,
   spend,
   job,
@@ -180,6 +181,8 @@ export function WindowHome({
   onRefresh: () => void;
   agent: AgentStatus;
   onConnect: () => void;
+  /** 네트워크 이름을 누르면 설정의 «네트워크» 묶음으로. */
+  onNetwork: () => void;
   settings: Settings | null;
   spend: SpendView | null;
   job: JobView | null;
@@ -225,7 +228,7 @@ export function WindowHome({
       </div>
       <section className="min-w-0 flex flex-col px-8 min-[880px]:px-14 pt-[72px] pb-10 min-[880px]:overflow-y-auto">
         {/* 눈썹 — 지금 어느 계정·어느 체인인지, AI가 붙어 있는지. 잔액보다 먼저 읽혀야 하는 사실. */}
-        <div className="flex items-center gap-2 text-md text-[var(--color-ink-500)] min-w-0">
+        <div className="flex items-center gap-3 text-md text-[var(--color-ink-500)] min-w-0">
           <button
             type="button"
             onClick={onAccounts}
@@ -242,9 +245,17 @@ export function WindowHome({
             <span className="truncate">{accountName(account)}</span>
             <ChevronDown size={13} className="shrink-0 opacity-60" aria-hidden />
           </button>
-          <span aria-hidden>·</span>
-          <span className={cn("shrink-0", !chain.testnet && "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] font-semibold")}>{chain.name}</span>
-          <span aria-hidden>·</span>
+          <button
+            type="button"
+            onClick={onNetwork}
+            title={t("네트워크 설정", "Network settings")}
+            className={cn(
+              "shrink-0 hover:underline underline-offset-2",
+              !chain.testnet && "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] font-semibold",
+            )}
+          >
+            {chain.name}
+          </button>
           <button
             type="button"
             onClick={onConnect}
@@ -273,7 +284,13 @@ export function WindowHome({
             disabled={refreshing}
             title={t("잔액 새로고침", "Refresh balance")}
             aria-label={t("잔액 새로고침", "Refresh balance")}
-            className="ml-1 self-center w-8 h-8 grid place-items-center rounded-full text-[var(--color-ink-300)] hover:text-[var(--color-ink-700)] transition-colors disabled:opacity-50"
+            // 도는 동안 흐리게 하지 않고 진하게 — 옅은 회색에 반투명까지 겹치면 돌아가는 게 안 보인다.
+            className={cn(
+              "ml-1 self-center w-8 h-8 grid place-items-center rounded-full transition-colors disabled:cursor-default",
+              spin.spinning
+                ? "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)]"
+                : "text-[var(--color-ink-300)] hover:text-[var(--color-ink-700)]",
+            )}
           >
             <span className={cn("inline-flex", spin.className)} onAnimationIteration={spin.onAnimationIteration}>
               <RotateCw size={14} />

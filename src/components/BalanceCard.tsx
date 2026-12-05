@@ -48,7 +48,9 @@ export function BalanceCard({
             "hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
             "hover:bg-[var(--color-ivory-300)] dark:hover:bg-[var(--color-night-600)]",
             "transition-colors duration-[var(--duration-base)]",
-            "disabled:opacity-40 disabled:cursor-not-allowed",
+            // 도는 동안 흐리게 하지 않는다 — 흐리면 돌아가는 게 안 보여 «안 눌렸다» 로 읽힌다.
+            "disabled:cursor-default",
+            spin.spinning && "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]",
           )}
         >
           <span className={cn("inline-flex", spin.className)} onAnimationIteration={spin.onAnimationIteration}>
