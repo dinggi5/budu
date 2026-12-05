@@ -271,7 +271,7 @@ pub(crate) fn apply_x402_settlements() -> u32 {
     // 본 파일에서 못 찾은 정산은 **보관 파일**에서 찾는다 — 정산이 늦게 오는 사이 시도가 200건을
     // 넘게 쌓이면 그 「signed」 는 보관 파일로 밀려나 있다. 드문 경로라 보관 파일을 통째로 다시 써도 된다.
     if !pending.is_empty() {
-        for index in all_indices {
+        for &index in &all_indices {
             if pending.is_empty() {
                 break;
             }
@@ -286,6 +286,15 @@ pub(crate) fn apply_x402_settlements() -> u32 {
     }
     if write_failed {
         return applied;
+    }
+    // 지우기 전에 내역 폴더를 디스크까지 내린다 — 앞선 폴링이 디렉터리만 못 내린 반영(NotDurable)은
+    // 이번엔 「이미 반영됨」 으로 보여 다시 쓰지 않으므로, 여기서 내리지 못하면 묶음을 남긴다.
+    for index in all_indices {
+        let Ok(hp) = history_path_for(index) else { continue };
+        let Some(dir) = hp.parent() else { continue };
+        if fs::File::open(dir).and_then(|d| d.sync_all()).is_err() {
+            return applied;
+        }
     }
     // 읽은 묶음은 지운다 — 매칭 실패분은 버린다(예전과 같다).
     for p in consumed {
