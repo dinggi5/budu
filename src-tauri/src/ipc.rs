@@ -345,8 +345,8 @@ impl Drop for ApprovalGuard {
 /// 1. **감시 스레드가 이미 실패로 끝냈거나 상대가 거둬간 요청** — 그 경우 상대는 이미 실패를
 ///    받아 재시도했을 수 있으므로, 여기서 또 보내면 이중 결제다.
 /// 2. 🔴 **다른 승인이 아직 진행 중**.
-///    승인 처리는 한 번에 하나다. 예전엔 같은 요청에 `approve_payment` 가 겹쳐 들어오면(자율 시도와
-///    수동 승인, 혹은 버튼 연타) 둘 다 여기를 통과해 **둘 다 체인으로 나갈 수 있었다** — 프론트가
+///    승인 처리는 한 번에 하나다. 같은 요청에 `approve_payment` 가 겹쳐 들어오면(자율 시도와
+///    수동 승인, 혹은 버튼 연타) 이 검사 없이는 **둘 다 체인으로 나간다** — 프론트가
 ///    버튼을 잠그고 자율 처리 중엔 모달을 안 띄우지만, 돈의 경계는 프론트가 아니라 여기다.
 ///    그리고 이 거절이 있어야 MCP 쪽 「대기 중 AI가 죽으면 요청을 거둔다」(payment.rs
 ///    `CancelOnDrop`)가 안전하다: A 의 전송 중에 요청 파일이 사라져 새 요청 B 가 생겨도, A 가
@@ -437,8 +437,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
 
 /// 겹침 거절 문구.
 fn in_flight_message() -> String {
-    // 🔴 이 거절은 예전엔 **앱이 살아 있는 동안 안 풀릴 수도** 있었다(전송에 시간 상한이 없었다).
-    // 이제 전송은 상한이 있고 넘기면 「불명」으로 끝나므로 곧 풀린다 — 그래도 문구는 남긴다.
+    // 전송엔 시간 상한이 있어(넘기면 「불명」) 이 거절은 곧 풀린다 — 「한참 이대로면」 은 만일을 위한 안내.
     ts!(
         "결제를 아직 처리하는 중입니다. 끝난 뒤 다시 시도하십시오. 한참 이대로면 앱을 다시 시작해 주십시오.",
         "A payment is still being processed. Try again once it finishes — and if it stays this way, restart the app."
@@ -565,126 +564,8 @@ fn refuse_outside_mandate(req: &PaymentRequest, who: &crate::agents::Who, deny: 
     });
     msg
 }
-
-/// 거부·「실패」로 덮어도 되는 요청인가. 결과 파일만 못 쓴 승인 뒤엔 요청이 남는데, 그 칸에 거부나
-/// 감시 스레드의 실패가 들어가면 **나간 돈이 「안 나감」으로** 읽혔다. 시도 기록에 결말(done·unknown)이 있으면 그 결과를
-/// 돌려준다(그걸 다시 전한다). 덮어도 되면 `Ok(None)`, 나가는 중이었거나 기록을 못 읽으면 `Err` — 아무것도 쓰지 않는다.
-fn settled_attempt_result(id: &str) -> Result<Option<PaymentResult>, ()> {
-    let Some(rec) = read_attempt(id)? else {
-        return Ok(None);
-    };
-    if crate::policy::attempt_allows_retry(Some(&rec)) {
-        return Ok(None);
-    }
-    if rec.state != crate::policy::ATTEMPT_DONE && rec.state != crate::policy::ATTEMPT_UNKNOWN {
-        return Err(());
-    }
-    Ok(Some(PaymentResult {
-        id: rec.id,
-        status: rec.status,
-        tx_hash: rec.tx_hash,
-        detail: rec.detail,
-        x402: rec.x402.and_then(|v| serde_json::from_value(v).ok()),
-        mandate: rec.mandate.and_then(|v| serde_json::from_value(v).ok()),
-    }))
-}
-
-/// 화면이 죽어 승인 창을 못 띄울 때 기다리는 요청에 줄 답.
-/// 이미 끝난 결제는 실패가 아니라 그 결과를 다시 전하고(`false`), 나가는 중이었거나 기록을 못 읽으면 손대지 않는다(`None`).
-/// 아무것도 시작 안 한 요청만 「실패」(`true` — 사람에게도 알린다).
-fn dead_window_result(id: String) -> Option<(PaymentResult, bool)> {
-    match settled_attempt_result(&id) {
-        Ok(Some(r)) => Some((r, false)),
-        Err(()) => None,
-        Ok(None) => Some((
-            PaymentResult {
-                id,
-                status: "failed".into(),
-                tx_hash: String::new(),
-                detail: ts!(
-                    "지갑 앱 화면이 응답하지 않아 승인 창을 띄우지 못했습니다. 앱을 다시 시작한 뒤 다시 요청하십시오.",
-                    "The wallet app's window isn't responding, so the approval prompt couldn't be shown. Restart the app and try again."
-                )
-                .into(),
-                x402: None,
-                mandate: None,
-            },
-            true,
-        )),
-    }
-}
-
-/// 결제 시도 기록 — 없으면 Ok(None), 있는데 못 읽으면 Err. 홈을 못 정해도 Err.
-fn read_attempt(id: &str) -> Result<Option<crate::policy::AttemptRecord>, ()> {
-    crate::policy::read_attempt_at(&budu_dir().map_err(|_| ())?, id).map_err(|_| ())
-}
-
-fn write_attempt(rec: &crate::policy::AttemptRecord) -> Result<(), String> {
-    let path = crate::policy::attempt_path(&budu_dir()?, &rec.id).ok_or(ts!(
-        "결제 요청 번호가 올바르지 않습니다.",
-        "That payment request id isn't valid."
-    ))?;
-    write_json(path, rec)
-}
-
-/// 시작하지 못한 승인이 남긴 기록을 되돌린다 — 이전 기록이 있었으면 그대로, 없었으면 지운다.
-fn restore_attempt(id: &str, prev: Option<&crate::policy::AttemptRecord>) {
-    match prev {
-        Some(r) => {
-            let _ = write_attempt(r);
-        }
-        None => {
-            if let Some(p) = budu_dir()
-                .ok()
-                .and_then(|d| crate::policy::attempt_path(&d, id))
-            {
-                let _ = fs::remove_file(p);
-            }
-        }
-    }
-}
-
-/// 오래된 결제 시도 기록을 지운다(감시 스레드가 한 시간에 한 번). 청소일 뿐이라 실패는 조용히 넘긴다.
-fn prune_attempts() {
-    let Some(dir) = budu_dir()
-        .ok()
-        .map(|d| d.join(crate::policy::APPROVALS_DIR))
-    else {
-        return;
-    };
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return;
-    };
-    let now = std::time::SystemTime::now();
-    for e in entries.flatten() {
-        let age = e
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| now.duration_since(t).ok())
-            .map(|d| d.as_secs());
-        if age.is_some_and(crate::policy::attempt_prunable) {
-            let _ = fs::remove_file(e.path());
-        }
-    }
-}
-
-/// `begin_approval` 의 판정만 떼어 낸 순수 함수 (테스트용). **잠금 안에서, 카운터를 올리기 전에**
-/// 부른다 — 여기서 Ok 가 나온 뒤 카운터를 올리는 사이에 다른 승인이 끼어들 수 없는 건
-/// `APPROVAL_ARBITER` 덕분이다.
-fn admit_approval(pending_id: Option<&str>, id: &str, in_flight: bool) -> Result<(), String> {
-    if pending_id != Some(id) {
-        return Err(ts!(
-            "결제 요청이 이미 취소됐거나 시간이 지났습니다.",
-            "That payment request was already cancelled or timed out."
-        )
-        .into());
-    }
-    if in_flight {
-        return Err(in_flight_message());
-    }
-    Ok(())
-}
+mod attempts;
+use attempts::*;
 
 pub(crate) fn approval_in_flight() -> bool {
     APPROVALS_IN_FLIGHT.load(Ordering::SeqCst) > 0
@@ -781,9 +662,8 @@ pub(crate) async fn approve_payment(
     // 🔴 **여기서부터 계정을 못박는다**. 위 검사는 *그 순간*만 본다 — 아래 비번 검증·
     // RPC 왕복 사이에 사용자가 계정을 바꾸면 `unlock_signer` 가 **그때 활성인 계정의 키**로
     // 서명하고 내역도 그 계정 파일에 적힌다. 요청의 계정으로 작업 전체를 묶으면 그 창이 사라진다.
-    // 🔴 **체인도 여기서 못박는다**. 예전엔 「안쪽 do_* 가 진입 시 고정한다」에 맡겼는데,
-    // 위 검사와 그 고정 사이에 비번 복호화가 끼어 있어 그 틈에 설정에서 체인을 바꾸면 do_* 가 **바뀐**
-    // 체인을 고정했다 — 연습용으로 만든 요청이 메인넷에서 서명될 수 있었다.
+    // 🔴 **체인도 여기서 못박는다**. 안쪽 do_* 에 맡기면 위 검사와 그 고정 사이의 비번 복호화 틈에
+    // 설정에서 체인을 바꿀 때 **바뀐** 체인이 고정된다 — 연습용으로 만든 요청이 메인넷에서 서명된다.
     // 자율 경로(session.rs)와 같은 모양: 요청의 체인으로 작업 전체를 묶는다(0 = 옛 미각인 요청 → 지금 체인).
     let chain = if req.chain_id != 0 {
         req.chain_id
@@ -1013,29 +893,5 @@ pub(crate) fn get_agent_status() -> AgentStatus {
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// 🔴 승인 future 크기 상한(실측 크래시 — 디버그에서 215KB 가 tokio 작업 스레드 스택을 넘쳐 승인 직후 앱이 죽었다).
-/// 체인·계정 고정 래퍼가 안쪽을 힙에 올리지 않게 되돌리면 여기서 걸린다.
 #[cfg(test)]
-mod future_size_guard {
-    #[test]
-    fn approval_futures_stay_small() {
-        let seen: super::PaymentRequest = serde_json::from_value(serde_json::json!({
-            "id": "", "token": "USDC", "to": "", "amount": "0", "memo": "", "created": 0
-        }))
-        .unwrap();
-        let f = super::approve_payment(String::new(), String::new(), None, seen, None);
-        let n = std::mem::size_of_val(&f);
-        assert!(n < 16 * 1024, "approve_payment future = {n} bytes");
-    }
-
-    // 남은 비동기 경로 — 10초마다 도는 정산 확인, 잔액 조회.
-    // (자율 승인 `auto_approve_payment` 는 tauri::State 를 받아 테스트에서 못 만든다 — 본체 `job_approve`·`job_work` 는
-    //  session.rs 가 재고, 체인·계정 래퍼가 박싱하므로 나머지는 작다.)
-    #[test]
-    fn background_futures_stay_small() {
-        let n = std::mem::size_of_val(&crate::confirm::tick());
-        assert!(n < 16 * 1024, "confirm::tick future = {n} bytes");
-        let n = std::mem::size_of_val(&crate::balance::get_balances(String::new()));
-        assert!(n < 16 * 1024, "get_balances future = {n} bytes");
-    }
-}
+mod future_size_guard;
