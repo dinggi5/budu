@@ -23,9 +23,8 @@
 | **MCP 어댑터** | `packages/budu-mcp/` | 판매자 HTTP, 402 의 요구를 **닫힌 쪽으로** 고르기, 결제 헤더 조립·재요청, 받은 응답 저장 | 키·비번을 본 적이 없다. 한도도 GUI 가 건다 |
 | **데모 판매자** | `packages/budu-port/` (Node) | 부산항 데이터(파고·조석·혼잡)를 x402 로 건당 판다. 공식 `@x402/express` | — |
 
-두 Rust 크레이트는 **공유 크레이트 없이** `packages/shared/policy.rs`(~/.budu 파일을 읽는 규칙·내역 형식)와
-`packages/shared/solana.rs`(주소·ATA·잔액 RPC)를 `#[path]` 모듈로 같이 컴파일한다. 같은 파일을 두 곳에서 다르게 읽으면
-돈이 딴 체인·딴 계정으로 가므로 정본을 하나로 둔다.
+두 Rust 크레이트는 공유 크레이트 `packages/budu-shared`(~/.budu 파일을 읽는 규칙·내역 형식 `policy`, 에이전트 키 `agent_shared`,
+주소·ATA·잔액 RPC `solana`)를 path 의존성으로 같이 쓴다. 같은 파일을 두 곳에서 다르게 읽으면 돈이 딴 체인·딴 계정으로 가므로 정본을 하나로 둔다.
 
 **요청 파일은 아무나 쓸 수 있다**고 가정한다. 그래서 GUI 는 요청의 체인·계정·금액·받는 주소를 자기 설정과 다시 대조하고,
 작업 이름표(`job`)는 권한이 아니라 이름일 뿐이며, 예산은 사람이 승인 창에서만 연다.
@@ -64,14 +63,14 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 
 | 문서 | 누가 서명 | 무엇 |
 |---|---|---|
-| **요청 서명** | 에이전트 키 | 요청의 모든 필드(임대 빼고)를 길이 접두로 이은 바이트(`shared/agent.rs request_message`). GUI 가 등록부와 대조해 «키 없음 / 등록됨 / 등록 안 됨 / 틀림» 으로 가른다. 틀리면 거절, 자동 결제와 프로젝트 예산은 **등록된 키**에만 묶인다 |
+| **요청 서명** | 에이전트 키 | 요청의 모든 필드(임대 빼고)를 길이 접두로 이은 바이트(`budu-shared/agent_shared.rs request_message`). GUI 가 등록부와 대조해 «키 없음 / 등록됨 / 등록 안 됨 / 틀림» 으로 가른다. 틀리면 거절, 자동 결제와 프로젝트 예산은 **등록된 키**에만 묶인다 |
 | **위임장** | 지갑 키 | 이 AI 의 몫 — 예산·하루 한도·허용 판매자·기간. **상한만**이다: 밖이면 승인 창 없이 거절하고 macOS 알림 + 내역 «막힘» + AI 에게 이유를 돌려준다. 사용액은 따로 장부를 두지 않고 내역에서 센다(만료·되돌림은 저절로 빠진다). `mandates[-<체인>].jsonl` 에 덧붙이기만, 마지막 유효한 줄이 지금 판 |
 | **조달 영수증** | 에이전트 키 | 응답을 다 받은 뒤 사이드카가 서명 — 결제 서명·정산 tx·판매자·금액·URL·받은 시각·**응답 SHA-256**·바이트 수·위임장 id. 정산 기록에 실려 GUI 가 내역 줄에 붙인다(결제·AI·위임장·등록된 키가 다 맞을 때만). 영수증 CSV 에 원문 그대로 나간다 |
 
 서명 형식은 **Solana offchain message v0**(`\xffsolana offchain` ‖ 0 ‖ 형식 ‖ 길이 ‖ 본문) — 제3자가 `solana-offchain-message` 로
 그대로 검증할 수 있다(공식 테스트 벡터를 고정). 위임장·영수증은 서명한 JSON 원문을 그대로 들고 다녀 정규화가 필요 없다.
 위임장은 결제 재요청에 `X-Budu-Mandate`(base64 JSON)로 판매자에게도 보낸다. 영수증이 위임장 안인지 보는 검증 로직은
-`shared/agent.rs receipt_within`. 검증 페이지와 회사 신원은 아래 1⅞.
+`budu-shared/agent_shared.rs receipt_within`. 검증 페이지와 회사 신원은 아래 1⅞.
 
 **한 버전 유예:** 키 없는 옛 등록의 요청은 막지 않되 늘 승인 창으로 가고(자동 결제 없음), 키 없이 연 프로젝트 예산만 덮는다.
 
@@ -81,7 +80,7 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 ### 1⅞. 신원 — 메모의 AI 예산 해시 · 웹 검증 페이지 · 회사 도메인 (1.3)
 
 - **메모에 AI 예산 해시**: 판매자가 `extra.memo` 를 정하지 않은 결제가 위임장 아래면 메모를 `budu:<위임장 원문 SHA-256 앞 16바이트 hex>:<16바이트 난수 hex>` 로 쓴다
-  (`x402.rs commit_mandate`, 규칙은 `shared/agent.rs` 결제 메모 절). 메모는 지갑이 서명하는 tx 안이라 **영수증 없이 체인만으로** «그 위임장 아래서 낸 결제» 가 묶인다.
+  (`x402.rs commit_mandate`, 규칙은 `budu-shared/agent_shared.rs` 결제 메모 절). 메모는 지갑이 서명하는 tx 안이라 **영수증 없이 체인만으로** «그 위임장 아래서 낸 결제» 가 묶인다.
   판매자 메모가 있으면 그대로 쓰고(판매자가 글자를 대조한다), 그때 끈은 조달 영수증(`payment_sig` + 위임장 id)이 대신한다. 공식 퍼실리테이터는 `extra.memo` 가 없을 때 메모 내용을 보지 않는다.
 - **웹 검증 페이지**(`docs/index.html` · `app.js` · `verify.js` → GitHub Pages `https://dinggi5.github.io/budu/`): 서버 없이 브라우저가 솔라나 RPC(제네시스로 네트워크부터 확인)와 회사 도메인을 직접 읽는다.
   외부 스크립트 없음(CSP `script-src 'self'`). 입력은 정산 tx 또는 **검증 링크** — 앱이 위임장·영수증·도메인을 `#` 뒤 base64url 로 담는다(서버로 안 간다).
@@ -99,7 +98,7 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 - **응답 캐시**: 인자 없는 GET 을 결제하고 내용을 끝까지 받았고(글자 응답만) 판매자가 `Cache-Control: max-age` 를 줬으면 그 시간(최대 24시간) 동안 보관한다.
   열쇠는 체인 · 지갑 계정 · AI · 정규화한 URL이고, 리다이렉트를 거쳐 다른 주소가 판 내용은 보관하지 않는다. 같은 AI 면 다른 프로젝트가 산 것도 돌려주지만(프로젝트 영수증엔 처음 산 프로젝트의 결제만 남는다) 다른 AI 가 산 것은 돌려주지 않는다 — 내역(`get_history`)도 그 AI 의 결제만 보인다. 만료 파일은 다음 보관 때 지운다.
   같은 체인·계정·AI·URL 을 다시 부르면 **판매자에게 묻지 않고** `status: "cached"`·`saved` 로 돌려준다(`payment: "none"`). 헤더가 없거나 `no-store`·`no-cache` 면 보관하지 않는다 — 신선도는 판매자가 정한다. AI 가 `fresh: true` 로 부르면 건너뛴다.
-- **절약 기록**: 캐시가 답할 때마다 `savings[-체인].jsonl` 에 한 줄(형식은 `shared/policy.rs SavingEntry`). 결제 내역 «전체 결제 내역» 머리에 «오늘 결제 n건 · 중복 n건 · x USDC 절약».
+- **절약 기록**: 캐시가 답할 때마다 `savings[-체인].jsonl` 에 한 줄(형식은 `budu-shared/policy.rs SavingEntry`). 결제 내역 «전체 결제 내역» 머리에 «오늘 결제 n건 · 중복 n건 · x USDC 절약».
 - **판매자별 빈도 한도**: 같은 판매자에게 1분에 10건(내역 기준)을 넘게 내려 하면 승인 창 전에 멈춘다.
 - **판매자 토큰 계정 확인**: «있음» 만 사이드카 메모리에 10분 기억한다(`(체인, 받는 주소, 민트)`). «없음»·RPC 오류는 매번 다시 본다.
 - 데모 판매자 budu-port 는 응답마다 신선도를 단다(파고 30분 · 물때 12시간 · 혼잡 15분), 묶음 `/busan-arrival-brief`(세 데이터를 한 번 결제로), 무료 `/stats`(엔드포인트별 판매 건수).
@@ -170,8 +169,8 @@ sequenceDiagram
 | 6 | `packages/budu-mcp/src/flow.rs` · `x402.rs` · `payment.rs` | 402 고르기, 리다이렉트 가드, 한 번에 한 결제, 승인 대기, 결과 JSON |
 | 6½ | `src-tauri/src/send.rs` | 사람이 하는 «보내기»(SOL: System Transfer · USDC: ATA CreateIdempotent + TransferChecked). AI 길과 따로, 늘 비밀번호. rent 는 보낼 때 실측 |
 | 7 | `src-tauri/src/keys.rs` · `wallet.rs` | BIP-39 → SLIP-0010 ed25519(팬텀과 같은 경로), Argon2id + AES-256-GCM |
-| — | `packages/shared/policy.rs` | 두 크레이트가 같이 읽는 파일 규칙 |
-| — | `packages/shared/agent.rs` · `src-tauri/src/agents.rs` · `packages/budu-mcp/src/agent.rs` | 에이전트 키·요청 서명·위임장·조달 영수증 형식 / GUI 쪽 판정·위임장 서명·화면 / 사이드카 쪽 서명 |
+| — | `packages/budu-shared/src/policy.rs` | 두 크레이트가 같이 읽는 파일 규칙 |
+| — | `packages/budu-shared/src/agent_shared.rs` · `src-tauri/src/agents.rs` · `packages/budu-mcp/src/agent.rs` | 에이전트 키·요청 서명·위임장·조달 영수증 형식 / GUI 쪽 판정·위임장 서명·화면 / 사이드카 쪽 서명 |
 
 프론트(`src/`)는 표시와 입력만 한다. 금액·상태 판정은 `src/lib/ledger.ts` 한 곳, 승인 시트는
 `src/components/PaymentApprovalModal.tsx`, 큰 창의 뿌리는 `src/screens/WalletScreen.tsx`.
@@ -208,9 +207,9 @@ sequenceDiagram
 | `agents.json` · `agents/<이름>.key` · `agents/<이름>.alive.json` | GUI → MCP | 에이전트 등록부(공개키) · 에이전트 키(0600, 사이드카가 요청마다 다시 읽는다 — 회수하면 바로 키 없는 연결) · AI 마다 하트비트 |
 | `mandates[-<체인>].jsonl` | GUI | 지갑 키로 서명한 위임장(덧붙이기만) |
 | `cache/<sha256>.json` · `savings[-<체인>].jsonl` | MCP → GUI | 응답 캐시(결제하고 끝까지 받은 글자 응답, 판매자의 `Cache-Control: max-age` 동안) · 캐시가 대신 답한 중복 결제 기록(화면 «오늘 중복 n건 · x 절약») |
-| `approvals/<id>.json` | GUI → MCP | 결제 시도 기록(sending → done/failed/handed). 요청이 사라져도 MCP 가 결말을 읽는 자리. 경합은 순서로 닫는다: **GUI 는 기록을 먼저 쓰고 요청을 확인, MCP 는 시간 초과면 요청을 먼저 지우고 기록을 읽는다**(`shared/policy.rs` 결제 시도 기록 절) |
+| `approvals/<id>.json` | GUI → MCP | 결제 시도 기록(sending → done/failed/handed). 요청이 사라져도 MCP 가 결말을 읽는 자리. 경합은 순서로 닫는다: **GUI 는 기록을 먼저 쓰고 요청을 확인, MCP 는 시간 초과면 요청을 먼저 지우고 기록을 읽는다**(`budu-shared/policy.rs` 결제 시도 기록 절) |
 
-데브넷은 접미 없이, 메인넷은 `-101` 접미, 계정 1 이상은 `-a<n>` 접미(`shared/policy.rs chain_file_name·account_file_name`).
+데브넷은 접미 없이, 메인넷은 `-101` 접미, 계정 1 이상은 `-a<n>` 접미(`budu-shared/policy.rs chain_file_name·account_file_name`).
 연습 기록이 실돈 장부에 섞이지 않게 이름부터 가른다.
 
 ---

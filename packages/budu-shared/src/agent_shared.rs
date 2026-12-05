@@ -1,4 +1,4 @@
-// 에이전트 키 · 위임장 · 조달 영수증 — GUI(src-tauri)와 MCP(budu-mcp)가 **같은 소스 파일**을 컴파일한다.
+// 에이전트 키 · 위임장 · 조달 영수증 — GUI(src-tauri)와 MCP(budu-mcp)가 같이 쓴다.
 //
 // 사슬: 지갑 키 ─(위임장)→ 에이전트 키 ─(요청 서명·영수증)→ 결제.
 //   · 에이전트 키 = AI 클라이언트마다 하나(ed25519). 부두가 등록할 때 만들어 `~/.budu/agents/<id>.key` 에 둔다.
@@ -295,8 +295,8 @@ pub fn mandate_memo(message: &str, nonce: &str) -> Option<String> {
 }
 
 /// 메모가 위임장 약속이면 (해시, 난수). 모양이 조금이라도 다르면 None. 앱은 메모를 쓰기만 한다 — 읽는 쪽 정본은
-/// `docs/verify.js parseMandateMemo` 이고, 이 함수는 두 구현이 같은 규칙인지 테스트로 맞추는 짝이다.
-#[cfg(test)]
+/// `docs/verify.js parseMandateMemo` 이고, 이 함수는 두 구현이 같은 규칙인지 테스트로 맞추는 짝이다
+/// (앱 크레이트 테스트도 부르므로 테스트 전용으로 가두지 않는다).
 pub fn parse_mandate_memo(memo: &str) -> Option<(&str, &str)> {
     let (h, n) = memo.strip_prefix(MEMO_PREFIX)?.split_once(':')?;
     (hex32(h) && hex32(n)).then_some((h, n))

@@ -62,7 +62,7 @@ pub(crate) struct WalletInfo {
 
 /// 계정 하나 — 같은 시드의 HD 파생 인덱스 + 그 주소. 주소는 공개정보라 평문이고,
 /// 비번 없이 잔액·QR·MCP 상태에 쓴다. 라벨은 사람이 붙이는 이름(빈 값 = 화면이 「계정 N」으로).
-/// MCP 와 같은 타입(shared/policy.rs) — wallet.enc 의 항목을 두 프로세스가 같은 모양으로 읽는다.
+/// MCP 와 같은 타입(budu-shared/policy.rs) — wallet.enc 의 항목을 두 프로세스가 같은 모양으로 읽는다.
 pub(crate) use crate::policy::Account;
 
 /// 지갑 파일 상태. 프론트가 어떤 화면을 띄울지 결정한다.
@@ -122,7 +122,7 @@ pub(crate) struct EncryptedWallet {
 impl EncryptedWallet {
     /// 모든 계정을 인덱스 순으로 — 계정 0 은 항상 있고 그 주소는 `address` 필드다.
     /// (파일의 `accounts` 에 0 이 따로 적혀 있어도 `address` 가 이긴다 — 정본은 하나.)
-    /// 정규화는 MCP(EncMeta::accounts)와 **같은 함수**(shared/policy.rs) — 두 프로세스가 같은 계정을 본다.
+    /// 정규화는 MCP(EncMeta::accounts)와 **같은 함수**(budu-shared/policy.rs) — 두 프로세스가 같은 계정을 본다.
     pub(crate) fn accounts(&self) -> Vec<Account> {
         policy::normalize_accounts(&self.address, &self.accounts)
     }
@@ -217,7 +217,7 @@ pub(crate) fn active_account() -> Result<Account, String> {
 /// 체인 접미(chain_file)에 계정 접미를 덧붙인다: 계정 0 은 **기존 이름 그대로**(무손실),
 /// 그 외는 `-a{n}`("history-a2.json", "history-8453-a2.json"). 한도 장부·신뢰 주소는 일부러
 /// 계정 공용이다 — 계정을 하나 더 만드는 것으로 일일 한도가 두 배가 되면 가드레일이 아니다.
-/// (이름 규칙은 budu-mcp 와 같은 함수 shared/policy.rs — 어긋나면 GUI 가 적은 내역을 AI가 못 본다.)
+/// (이름 규칙은 budu-mcp 와 같은 함수 budu-shared/policy.rs — 어긋나면 GUI 가 적은 내역을 AI가 못 본다.)
 pub(crate) fn account_file(stem: &str) -> String {
     account_file_name(&chain_file(stem), active_account_index())
 }

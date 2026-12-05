@@ -1,10 +1,10 @@
-// 읽기 전용 지갑 조회 — ~/.budu 파일을 읽고 솔라나 JSON-RPC 로 잔액을 본다(shared/solana.rs).
+// 읽기 전용 지갑 조회 — ~/.budu 파일을 읽고 솔라나 JSON-RPC 로 잔액을 본다(budu-shared/solana.rs).
 //
 // 비밀(니모닉/키)은 절대 건드리지 않는다. wallet.enc 의 평문 address 필드만 읽고,
 // 잔액은 공개 RPC로 조회한다. → 비번 없이도 안전하게 노출 가능한 정보들.
 //
 // ⚠️ 클러스터 기본값(RPC·USDC 민트·decimals·genesis)은 chain.rs 의 active_chain() 에서 온다. 실제 RPC는
-//    effective_rpc() 가 settings.json(GUI와 공유)을 **GUI 와 같은 함수**(shared/policy.rs)로
+//    effective_rpc() 가 settings.json(GUI와 공유)을 **GUI 와 같은 함수**(budu-shared/policy.rs)로
 //    읽어 결정하므로 사용자가 RPC를 바꾸면 두 프로세스가 자동으로 같은 RPC를 쓴다. default_rpc 는
 //    설정이 비었을 때의 폴백.
 
@@ -52,7 +52,7 @@ fn history_account_index(
     }
 }
 
-/// 계정별 데이터 파일 이름 — GUI 와 같은 함수(shared/policy.rs). 어긋나면 GUI 가 적은
+/// 계정별 데이터 파일 이름 — GUI 와 같은 함수(budu-shared/policy.rs). 어긋나면 GUI 가 적은
 /// 내역을 AI 가 못 본다.
 pub use crate::policy::account_file_name;
 
@@ -80,7 +80,7 @@ pub fn effective_rpc() -> String {
 pub use crate::policy::redact_urls;
 
 /// 계정 하나 — 같은 시드의 HD 파생 인덱스 + 주소(공개정보) + 사람이 붙인 라벨.
-/// GUI 와 같은 타입(shared/policy.rs) — wallet.enc 의 항목이자 MCP 상태의 항목.
+/// GUI 와 같은 타입(budu-shared/policy.rs) — wallet.enc 의 항목이자 MCP 상태의 항목.
 pub use crate::policy::Account;
 
 /// 사용자에게 보이는 계정 이름 — 앱 `accountName`(src/lib/format.ts)과 같은 규칙: 라벨, 없으면 「계정 N」
@@ -176,7 +176,7 @@ struct EncMeta {
 
 impl EncMeta {
     /// 모든 계정을 인덱스 순으로 — 계정 0 은 항상 있고 그 주소는 `address` 필드(정본).
-    /// 정규화는 GUI(EncryptedWallet::accounts)와 **같은 함수**(shared/policy.rs).
+    /// 정규화는 GUI(EncryptedWallet::accounts)와 **같은 함수**(budu-shared/policy.rs).
     fn accounts(&self) -> Vec<Account> {
         crate::policy::normalize_accounts(&self.address, &self.accounts)
     }
@@ -289,7 +289,7 @@ fn describe(e: BalanceError, want_genesis: &str) -> String {
     }
 }
 
-/// 지갑 주소의 SOL + USDC 잔액을 활성 클러스터에서 조회한다 (지정 RPC 가 딴 클러스터면 거절 — shared/solana.rs).
+/// 지갑 주소의 SOL + USDC 잔액을 활성 클러스터에서 조회한다 (지정 RPC 가 딴 클러스터면 거절 — budu-shared/solana.rs).
 pub async fn get_balances(address: &str) -> Result<Balances, String> {
     let chain = active_chain();
     let rpc = effective_rpc();
@@ -401,7 +401,7 @@ mod tests {
         assert!(!list.iter().any(|e| is_agents(e, "")));
     }
 
-    /// 지정 RPC 가 딴 클러스터면 잔액을 내지 않는다 — 판정은 shared/solana.rs(genesis 대조), 여기는 문구.
+    /// 지정 RPC 가 딴 클러스터면 잔액을 내지 않는다 — 판정은 budu-shared/solana.rs(genesis 대조), 여기는 문구.
     /// 원시 오류의 URL(지정 RPC 의 API 키)은 AI 에게 가기 전에 가려진다.
     #[test]
     fn balance_errors_name_clusters_and_redact() {

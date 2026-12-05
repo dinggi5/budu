@@ -25,6 +25,9 @@ fi
 step "tsc"
 npx tsc --noEmit
 
+step "budu-shared: clippy · test"
+(cd packages/budu-shared && cargo clippy --all-targets --quiet -- -D warnings && cargo test --quiet)
+
 step "budu-mcp: clippy · test"
 (cd packages/budu-mcp && cargo clippy --all-targets --quiet -- -D warnings && cargo test --quiet)
 

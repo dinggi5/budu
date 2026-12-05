@@ -3,7 +3,7 @@
 // 무엇을 믿고 무엇을 안 믿나:
 //   · 믿는 것: 솔라나 RPC 가 돌려준 트랜잭션(제네시스 해시로 그 RPC 가 말한 네트워크인지 먼저 본다), 브라우저의 Ed25519·SHA-256.
 //   · 안 믿는 것: 검증 링크에 담긴 위임장·영수증·도메인 — 전부 서명·해시·체인 사실과 대조한 뒤에만 «맞음» 이 된다.
-// 서명 형식·메모 규칙은 Rust `packages/shared/agent.rs` 가 정본이다. 두 구현이 같은 결론을 내는지는
+// 서명 형식·메모 규칙은 Rust `packages/budu-shared/src/agent_shared.rs` 가 정본이다. 두 구현이 같은 결론을 내는지는
 // `docs/test/vector.json`(Rust 가 뜬 정답)을 양쪽 테스트가 같이 읽어 고정한다.
 
 export const CHAINS = {

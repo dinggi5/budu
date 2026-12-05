@@ -1,9 +1,5 @@
-// ~/.budu 파일을 읽는 **규칙의 정본** — GUI(src-tauri)와 MCP(budu-mcp)가 같은 소스 파일을
-// 컴파일한다.
-//
-// 크레이트가 아니다. 두 크레이트의 lib.rs 가 `#[path = "../../shared/policy.rs"] mod policy;` 로
-// 이 파일을 제 모듈로 끌어들인다 — Cargo 의존성은 그대로, 정본은 하나. 두 크레이트가 같은 파일을
-// 다르게 읽지 않도록 아래를 여기 모은다:
+// ~/.budu 파일을 읽는 **규칙의 정본** — GUI(src-tauri)와 MCP(budu-mcp)가 이 모듈 하나를 같이 쓴다.
+// 두 크레이트가 같은 파일을 다르게 읽지 않도록 아래를 여기 모은다:
 //   - settings.json → 어느 체인인가 (chain.rs 의 단독 읽기 vs settings.rs 의 Settings 파싱, + MCP 사본)
 //   - settings.json → 사용자 지정 RPC (app 은 Settings 전체 파싱, MCP 는 rpc_url 단독 읽기)
 //   - history 파일의 항목 형식 HistoryEntry (app 이 쓰고 MCP 가 읽는다 — 어긋나면 AI 가 내역을 못 본다)
@@ -23,11 +19,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[path = "policy/history.rs"]
 mod history;
 pub use history::*;
 
-#[path = "policy/attempt.rs"]
 mod attempt;
 pub use attempt::*;
 
@@ -38,7 +32,7 @@ pub use attempt::*;
 ///
 /// 솔라나엔 EVM 같은 체인 ID 가 없다. settings.json·데이터 파일 이름·IPC 의 `chain_id` 칸은 원본 구조를 그대로 쓰고,
 /// 값은 솔라나 토큰 목록(solana-labs/token-list)이 쓰던 관례 번호를 빌린다: 101 = mainnet-beta, 103 = devnet.
-/// 진짜 클러스터 판정은 이 번호가 아니라 RPC 의 `getGenesisHash` 다(shared/solana.rs).
+/// 진짜 클러스터 판정은 이 번호가 아니라 RPC 의 `getGenesisHash` 다(budu-shared/solana.rs).
 pub const SOLANA_DEVNET_ID: u64 = 103;
 /// 솔라나 메인넷(mainnet-beta, 실제 자금).
 pub const SOLANA_MAINNET_ID: u64 = 101;
@@ -661,5 +655,4 @@ pub fn format_reason_code(raw: &str, english: bool) -> Option<String> {
 }
 
 #[cfg(test)]
-#[path = "policy/tests.rs"]
 mod tests;

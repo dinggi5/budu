@@ -1,7 +1,4 @@
-// 솔라나 공용 코드 — GUI(src-tauri)와 MCP(budu-mcp)가 **같은 소스 파일**을 컴파일한다.
-//
-// policy.rs 와 같은 방식(`#[path]` 모듈, 크레이트 아님)이지만 조건이 다르다: 여기는 RPC 를 부르므로
-// 두 크레이트가 같은 버전의 `reqwest`(0.12)·`bs58`·`sha2`·`curve25519-dalek`·`serde_json` 을 가진다.
+// 솔라나 공용 코드 — GUI(src-tauri)와 MCP(budu-mcp)가 같이 쓴다. 여기는 RPC 를 부른다(reqwest 0.12).
 // 두 크레이트 어느 쪽 모듈도 참조하지 않는다 — i18n 문구는 각 크레이트가 `BalanceError` 를 받아 붙인다.
 //
 // 담는 것: 주소(base58) · ATA(PDA) 계산 · 잔액 JSON-RPC · 단위 문자열. 키·서명은 없다(키는 GUI 만 — keys.rs).

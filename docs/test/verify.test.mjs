@@ -1,5 +1,5 @@
 // 웹 검증 로직 테스트 — `node docs/test/verify.test.mjs`. 네트워크 없음.
-// vector.json 은 Rust(`packages/shared/agent.rs write_web_vector`)가 뜬 정답이라, 여기서 통과하면 두 구현이 같은 결론이다.
+// vector.json 은 Rust(`packages/budu-shared/src/agent_shared.rs write_web_vector`)가 뜬 정답이라, 여기서 통과하면 두 구현이 같은 결론이다.
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as V from "../verify.js";

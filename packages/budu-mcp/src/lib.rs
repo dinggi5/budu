@@ -15,15 +15,11 @@ pub mod payment;
 /// `initialize` 앞 비표준 요청 처리(이슈 #10).
 pub mod preinit;
 pub mod saving;
-/// ~/.budu 파일 해석 규칙의 정본 — GUI(src-tauri)와 **같은 소스 파일**을 컴파일한다.
-/// 크레이트가 아니라 `#[path]` 모듈이라 Cargo 의존성은 그대로 0 이다. 자세한 조건은 파일 머리.
-#[path = "../../shared/policy.rs"]
-pub mod policy;
-/// 에이전트 키·위임장·영수증 — GUI 와 **같은 소스 파일**(`shared/agent.rs` 머리).
-#[path = "../../shared/agent.rs"]
-pub mod agent_shared;
-/// 솔라나 주소·ATA·잔액 RPC — GUI 와 **같은 소스 파일**. 조건은 파일 머리.
-#[path = "../../shared/solana.rs"]
-pub mod solana;
+/// ~/.budu 파일 해석 규칙의 정본 — GUI(src-tauri)와 같은 `budu-shared` 크레이트.
+pub use budu_shared::policy;
+/// 에이전트 키·위임장·영수증 — GUI(src-tauri)와 같은 `budu-shared` 크레이트.
+pub use budu_shared::agent_shared;
+/// 솔라나 주소·ATA·잔액 RPC — GUI(src-tauri)와 같은 `budu-shared` 크레이트.
+pub use budu_shared::solana;
 pub mod wallet;
 pub mod x402;

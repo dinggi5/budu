@@ -11,7 +11,7 @@ import { createContext, useContext } from "react";
 import { t } from "./i18n";
 
 export interface ChainConfig {
-  /** 클러스터 번호 — settings.chain_id 와 매칭 (103 = devnet, 101 = mainnet-beta; 출처는 shared/policy.rs 주석). */
+  /** 클러스터 번호 — settings.chain_id 와 매칭 (103 = devnet, 101 = mainnet-beta; 출처는 budu-shared/policy.rs 주석). */
   id: number;
   /** 사람용 표시 이름. 언어를 타는 값이라 `t()` 로 만든다. */
   name: string;

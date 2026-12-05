@@ -216,7 +216,7 @@ fn tmp_dir(tag: &str) -> PathBuf {
     d
 }
 
-/// GUI 가 쓰는 결제 시도 기록을 흉내 낸다(같은 경로 규칙 — shared/policy/attempt.rs).
+/// GUI 가 쓰는 결제 시도 기록을 흉내 낸다(같은 경로 규칙 — budu-shared/policy/attempt.rs).
 fn write_attempt(dir: &Path, id: &str, state: &str, status: &str, tx: &str) {
     let rec = crate::policy::AttemptRecord {
         v: 1,
