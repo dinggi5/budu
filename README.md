@@ -14,7 +14,11 @@
 
 '부두'는 부산항 업무를 하는 AI 에이전트 전용 솔라나 블록체인 지갑입니다. AI 에이전트가 '부두'의 x402 결제 기능을 통해 USDC 등 스테이블 코인을 지불하여 부산항 무역에 필요한 데이터를 호출할 수 있습니다.
 
-<p align="center"><b><a href="https://github.com/dinggi5/budu/releases/latest">macOS 받기</a></b> · Windows 받기 (개발 중) · <b><a href="https://dinggi5.github.io/budu">결제 검증해 보기</a></b></p>
+<p align="center">
+  <a href="https://github.com/dinggi5/budu/releases/latest"><img src=".github/readme/btn-macos.svg" height="44" alt="macOS 받기" /></a>&nbsp;
+  <img src=".github/readme/btn-windows.svg" height="44" alt="Windows 받기 (개발 중)" />&nbsp;
+  <a href="https://dinggi5.github.io/budu"><img src=".github/readme/btn-verify.svg" height="44" alt="결제 검증해 보기" /></a>
+</p>
 
 <br />
 
@@ -77,7 +81,11 @@ AI는 회원가입도, 카드 결제도 할 수 없습니다. 그렇다고 AI에
 
 <br />
 
-<p align="center"><b><a href="https://github.com/dinggi5/budu/releases/latest">macOS 받기</a></b> · Windows 받기 (개발 중) · <b><a href="https://dinggi5.github.io/budu">결제 검증해 보기</a></b></p>
+<p align="center">
+  <a href="https://github.com/dinggi5/budu/releases/latest"><img src=".github/readme/btn-macos.svg" height="44" alt="macOS 받기" /></a>&nbsp;
+  <img src=".github/readme/btn-windows.svg" height="44" alt="Windows 받기 (개발 중)" />&nbsp;
+  <a href="https://dinggi5.github.io/budu"><img src=".github/readme/btn-verify.svg" height="44" alt="결제 검증해 보기" /></a>
+</p>
 
 <br />
 
@@ -114,7 +122,7 @@ budu/
 │   ├── budu-mcp/           에이전트용 MCP 서버 — 402 해석 · 재요청
 │   ├── budu-shared/        앱과 MCP 가 같이 쓰는 크레이트 — 규칙 · 에이전트 키 · 솔라나 RPC
 │   └── budu-port/          데모 판매자 — 부산항 데이터
-└── docs/                   구조 · 릴리스
+└── docs/                   구조 · 릴리스 · 결제 검증 페이지
 ```
 
 자세한 구조는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 에 있습니다.
