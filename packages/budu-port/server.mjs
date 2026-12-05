@@ -3,10 +3,9 @@
 // 표준만 쓴다: 공식 미들웨어 `@x402/express` + 솔라나 `exact` 스킴 + 공개 페이실리테이터(x402.org, 데브넷 무료).
 // 어떤 x402 솔라나 지갑으로도 살 수 있다 — 부두는 그중 «사람이 통제하는» 지갑일 뿐이다.
 //
-// 🔴 진짜/샘플 구분: 응답마다 `source` 가 있다 — "kma"(기상청 API허브 실관측) | "sample".
-//    /wave 는 환경변수 KMA_AUTH_KEY 가 있으면 기상청 해양관측(sea_obs.php)을 실제로 부르고, 키가 없거나 실패하면
-//    샘플을 내되 `live_error` 에 이유를 적는다(샘플을 진짜처럼 보이지 않게). /tide 는 국립해양조사원 API 의 응답 형식을
-//    키로 확인하기 전까지 샘플이다. /congestion 은 공개 API 가 없어 늘 샘플.
+// 🔴 진짜/샘플 구분: 응답마다 `source` 가 있다 — "kma"(기상청) | "khoa"(국립해양조사원) | "mof"(해양수산부 Port-MIS) | "sample".
+//    /wave 는 KMA_AUTH_KEY, /tide·/congestion 은 DATA_GO_KR_KEY(공공데이터포털 인증키)가 있으면 실데이터를 부른다.
+//    키가 없으면 샘플을 내되 `live_error` 에 이유를 적고, 키가 있는데 실호출이 실패하면 샘플로 바꿔치지 않고 502(정산 취소).
 //    부산항만공사·포트아이와 연동했다고 말하지 않는다.
 //
 // 신선도: 응답마다 `Cache-Control: max-age` 를 단다 — 데이터가 바뀌는 주기(파고 30분 · 물때 12시간 · 혼잡 15분).
@@ -14,7 +13,7 @@
 // 묶음: /busan-arrival-brief 는 파고·조석·혼잡을 한 번 결제로 판다(따로 사면 세 번 결제).
 // 무료: / (카탈로그) · /stats (엔드포인트별 판매 건수).
 //
-// 실행: `npm run setup-seller`(한 번) → `KMA_AUTH_KEY=… npm start` → http://localhost:4021
+// 실행: `npm run setup-seller`(한 번) → `KMA_AUTH_KEY=… DATA_GO_KR_KEY=… npm start` → http://localhost:4021
 
 import fs from "node:fs";
 import express from "express";
@@ -50,6 +49,17 @@ const offer = (price, description) => ({
 });
 
 const KMA_KEY = (process.env.KMA_AUTH_KEY || "").trim();
+const DATA_GO_KR_KEY = decodeServiceKey((process.env.DATA_GO_KR_KEY || "").trim());
+
+/** 공공데이터포털 Encoding 키(%XX 포함)를 URLSearchParams 가 이중 인코딩하지 않도록 한 번만 푼다. */
+export function decodeServiceKey(raw) {
+  if (!raw || !/%[0-9A-Fa-f]{2}/.test(raw)) return raw;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
 
 /** 엔드포인트별 신선도(초) — 원본 데이터의 갱신 주기. 묶음은 가장 짧은 것(혼잡)을 따른다. */
 export const FRESH_SECS = {
@@ -86,6 +96,16 @@ export function num(v) {
 function kstStamp(d = new Date()) {
   const k = new Date(d.getTime() + 9 * 3600 * 1000);
   return k.toISOString().slice(0, 16).replace(/[-T:]/g, "");
+}
+
+/** KST 날짜 yyyymmdd (offsetDays 로 어제·내일 등 이동). */
+function kstDate(d = new Date(), offsetDays = 0) {
+  const k = new Date(d.getTime() + (9 + offsetDays * 24) * 3600 * 1000);
+  return k.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+function formatYmd(ymd) {
+  return `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`;
 }
 
 /**
@@ -141,6 +161,252 @@ async function liveWave() {
   return out;
 }
 
+const TIDE_STATION = { code: "DT_0005", name: "부산" };
+
+/**
+ * 국립해양조사원 조석예보(고·저조, 15156018) JSON 응답을 표준 events 배열로 변환.
+ * `{ header, body }` 와 `{ response: { header, body } }` 두 껍질을 다 받는다.
+ */
+export function parseTideFcst(payload) {
+  const root = payload?.response ?? payload;
+  const code = String(root?.header?.resultCode ?? "");
+  if (code !== "00") {
+    const msg = String(root?.header?.resultMsg ?? "알 수 없는 오류").trim();
+    throw new Error(`국립해양조사원 API 오류(${code || "unknown"}): ${msg}`);
+  }
+  const rawItem = root?.body?.items?.item;
+  const items = Array.isArray(rawItem) ? rawItem : rawItem ? [rawItem] : [];
+  const events = [];
+  let date = null;
+  for (const it of items) {
+    const extr = String(it?.extrSe ?? "").trim();
+    const type =
+      extr === "1" || extr === "3" || extr.includes("고조")
+        ? "high"
+        : extr === "2" || extr === "4" || extr.includes("저조")
+          ? "low"
+          : null;
+    const m = String(it?.predcDt ?? "").match(/(\d{4}-\d{2}-\d{2})[T\s]+(\d{2}:\d{2})/);
+    const rawH = it?.predcTdlvVl;
+    const height = rawH != null && String(rawH).trim() !== "" ? Number(rawH) : NaN;
+    if (!type || !m || !Number.isFinite(height)) continue;
+    if (!date) date = m[1];
+    events.push({ type, time: m[2], height_cm: Math.round(height) });
+  }
+  events.sort((a, b) => a.time.localeCompare(b.time));
+  if (events.length === 0) throw new Error("국립해양조사원 응답에 조석 예보가 없음");
+  return { date, events };
+}
+
+async function liveTide(dateYmd = kstDate()) {
+  if (!DATA_GO_KR_KEY) throw new Error("DATA_GO_KR_KEY 가 설정되지 않음");
+  const url = new URL("https://apis.data.go.kr/1192136/tideFcstHghLw/GetTideFcstHghLwApiService");
+  url.search = new URLSearchParams({
+    serviceKey: DATA_GO_KR_KEY,
+    obsCode: TIDE_STATION.code,
+    reqDate: dateYmd,
+    type: "json",
+    pageNo: "1",
+    numOfRows: "10",
+  }).toString();
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`국립해양조사원 API HTTP ${res.status}`);
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    const errCode = xmlTag(text, "returnReasonCode") || xmlTag(text, "resultCode");
+    const errMsg = xmlTag(text, "errMsg") || xmlTag(text, "returnAuthMsg") || xmlTag(text, "resultMsg");
+    throw new Error(`국립해양조사원 응답 형식 오류${errCode ? `(${errCode})` : ""}${errMsg ? `: ${errMsg}` : ""}`);
+  }
+  const parsed = parseTideFcst(json);
+  return {
+    source: "khoa",
+    provider: "국립해양조사원 조석예보(고·저조)",
+    station: TIDE_STATION,
+    port: "부산항",
+    date: parsed.date ?? formatYmd(dateYmd),
+    timezone: "Asia/Seoul",
+    fetched_at: now(),
+    events: parsed.events,
+  };
+}
+
+const BUSAN_PORT_CODE = "020";
+const VSSL_PAGE_SIZE = 50;
+const MAX_VSSL_PAGES = 4;
+const ANCHORAGE_RE = /박지|묘박|정박/;
+const REQ_PRIORITY = { 최종: 3, 변경: 2, 최초: 1 };
+
+const XML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+function decodeXmlEntities(s) {
+  return s.replace(/&(amp|lt|gt|quot|apos);/g, (_, k) => XML_ENTITIES[k]);
+}
+
+function xmlTag(xml, name) {
+  const m = String(xml).match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`));
+  return m ? decodeXmlEntities(m[1].trim()) : "";
+}
+
+/** ISO-8601(`2026-12-06T00:01:00+09:00`) 또는 오프셋 없는 KST(`2026-12-06 13:00:00`·`2026-12-06T13:00:00`) → epoch ms. */
+export function parseKstMs(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return null;
+  const normalized = s.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, "$1T$2");
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+  const iso = !hasTz && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(normalized) ? `${normalized}+09:00` : normalized;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * 해양수산부 선박운항정보(VsslEtrynd5/Info5, 15006353) XML 한 페이지를 파싱한다.
+ * 선박(`<item>`)마다 입항·출항 `<detail>` 이 여러 건 붙으므로 신고 구분(최종>변경>최초) 순으로 대표 행을 고른다.
+ */
+export function parseVsslXml(xml) {
+  const text = String(xml);
+  const code = xmlTag(text, "resultCode");
+  if (code !== "00") {
+    const errCode = code || xmlTag(text, "returnReasonCode") || "unknown";
+    const errMsg = xmlTag(text, "resultMsg") || xmlTag(text, "returnAuthMsg") || xmlTag(text, "errMsg") || "알 수 없는 오류";
+    throw new Error(`해양수산부 선박운항 API 오류(${errCode}): ${errMsg}`);
+  }
+  const totalCount = Number(xmlTag(text, "totalCount")) || 0;
+  const vessels = [];
+  for (const m of text.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/g)) {
+    const body = m[1];
+    const details = [...body.matchAll(/<detail(?:\s[^>]*)?>([\s\S]*?)<\/detail>/g)].map((dm) => ({
+      reqstSeNm: xmlTag(dm[1], "reqstSeNm"),
+      etryndNm: xmlTag(dm[1], "etryndNm"),
+      etryptMs: parseKstMs(xmlTag(dm[1], "etryptDt")),
+      tkoffMs: parseKstMs(xmlTag(dm[1], "tkoffDt")),
+      facility: xmlTag(dm[1], "laidupFcltyNm"),
+    }));
+    const pick = (dir) =>
+      details
+        .filter((d) => d.etryndNm === dir)
+        .sort((a, b) => (REQ_PRIORITY[b.reqstSeNm] ?? 0) - (REQ_PRIORITY[a.reqstSeNm] ?? 0))[0] ?? null;
+    const arr = pick("입항");
+    const dep = pick("출항");
+    vessels.push({
+      clsgn: xmlTag(body, "clsgn"),
+      name: xmlTag(body, "vsslNm"),
+      kind: xmlTag(body, "vsslKndNm"),
+      facility: arr?.facility || dep?.facility || "",
+      etryptMs: arr?.etryptMs ?? null,
+      tkoffMs: dep?.tkoffMs ?? null,
+    });
+  }
+  if (totalCount > 0 && vessels.length === 0) {
+    throw new Error("해양수산부 선박운항 응답에서 선박 목록을 파싱하지 못함");
+  }
+  return { totalCount, vessels };
+}
+
+/** 세부 선석 번호(`신항 3부두 4선석`)를 터미널 단위(`신항 3부두`)로 묶는다. 박지(정박지)는 그대로 둔다. */
+export function facilityGroup(name) {
+  const s = String(name ?? "").trim();
+  if (!s) return "기타";
+  if (ANCHORAGE_RE.test(s)) return s;
+  const stripped = s.replace(/\s*\d+(?:\s*[-~]\s*\d+)?\s*선석.*$/, "").trim();
+  return stripped || s;
+}
+
+/** 선박 목록을 기준 시각(`nowMs`)의 재항·정박지·입항예정 집계로 정리한다. */
+export function summarizeCongestion(vessels, nowMs = Date.now(), meta = {}) {
+  const seen = new Set();
+  const anchorMap = new Map();
+  const termMap = new Map();
+  let inPort = 0;
+  let anchorageInPort = 0;
+  let scheduled = 0;
+  let counted = 0;
+
+  for (const v of vessels) {
+    const key = `${v.clsgn || v.name}|${v.etryptMs ?? ""}|${v.facility}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    counted += 1;
+
+    if (v.tkoffMs != null && v.tkoffMs <= nowMs) continue; // 이미 출항
+    const isScheduled = v.etryptMs != null && v.etryptMs > nowMs;
+    const isInPort = v.etryptMs != null && v.etryptMs <= nowMs;
+    if (!isScheduled && !isInPort) continue;
+
+    const group = facilityGroup(v.facility);
+    const isAnchorage = ANCHORAGE_RE.test(group);
+    const target = isAnchorage ? anchorMap : termMap;
+    const entry = target.get(group) ?? { name: group, in_port: 0, scheduled: 0 };
+    if (isInPort) {
+      entry.in_port += 1;
+      inPort += 1;
+      if (isAnchorage) anchorageInPort += 1;
+    } else {
+      entry.scheduled += 1;
+      scheduled += 1;
+    }
+    target.set(group, entry);
+  }
+
+  const byCount = (a, b) => b.in_port - a.in_port || b.scheduled - a.scheduled || a.name.localeCompare(b.name, "ko");
+  const totalReported = meta.total_reported ?? counted;
+  return {
+    source: "mof",
+    provider: "해양수산부 선박운항정보(Port-MIS)",
+    port: "부산항",
+    window_kst: meta.window_kst ?? null,
+    fetched_at: meta.fetched_at ?? now(),
+    summary: {
+      total_reported: totalReported,
+      fetched_vessels: counted,
+      truncated: totalReported > counted,
+      in_port_vessels: inPort,
+      anchorage_vessels: anchorageInPort,
+      scheduled_arrivals: scheduled,
+    },
+    anchorages: [...anchorMap.values()].sort(byCount),
+    terminals: [...termMap.values()].sort(byCount),
+    note: "해양수산부 입출항 신고 기준 재항·정박지 선박 집계입니다(터미널별 예상 대기 시간은 공개 API가 없어 포함하지 않습니다).",
+  };
+}
+
+async function fetchVsslPage(sde, ede, pageNo) {
+  const url = new URL("https://apis.data.go.kr/1192000/VsslEtrynd5/Info5");
+  url.search = new URLSearchParams({
+    serviceKey: DATA_GO_KR_KEY,
+    prtAgCd: BUSAN_PORT_CODE,
+    sde,
+    ede,
+    deGb: "I",
+    numOfRows: String(VSSL_PAGE_SIZE),
+    pageNo: String(pageNo),
+  }).toString();
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`해양수산부 선박운항 API HTTP ${res.status}`);
+  return parseVsslXml(await res.text());
+}
+
+async function liveCongestion() {
+  if (!DATA_GO_KR_KEY) throw new Error("DATA_GO_KR_KEY 가 설정되지 않음");
+  const nowDate = new Date();
+  const sde = kstDate(nowDate, -1);
+  const ede = kstDate(nowDate, 0);
+  const first = await fetchVsslPage(sde, ede, 1);
+  const pages = Math.min(MAX_VSSL_PAGES, Math.max(1, Math.ceil(first.totalCount / VSSL_PAGE_SIZE)));
+  const rest =
+    pages > 1
+      ? await Promise.all(Array.from({ length: pages - 1 }, (_, i) => fetchVsslPage(sde, ede, i + 2)))
+      : [];
+  const allVessels = [first, ...rest].flatMap((p) => p.vessels);
+  return summarizeCongestion(allVessels, nowDate.getTime(), {
+    window_kst: { from: formatYmd(sde), to: formatYmd(ede) },
+    total_reported: first.totalCount,
+    fetched_at: now(),
+  });
+}
+
 const app = express();
 // ETag 를 끈다 — 구매자가 If-None-Match 를 보내면 Express 가 304(빈 본문)를 내고, 304 는 400 미만이라 결제 미들웨어가
 // 정산한다. 빈 본문에 돈을 받지 않게.
@@ -155,8 +421,8 @@ app.get("/", (_req, res) => {
     payTo: PAY_TO,
     endpoints: [
       { path: "/wave", price: "0.01 USDC", data: "부산 인근 파고·풍속·수온 최신 관측", source: KMA_KEY ? "kma (기상청 API허브 해양관측)" : "sample (기상청 키 미설정)" },
-      { path: "/tide", price: "0.01 USDC", data: "부산항 만조·간조 예보", source: "sample (국립해양조사원 연동 준비 중)" },
-      { path: "/congestion", price: "0.05 USDC", data: "부산항 터미널별 대기 선박·예상 대기", source: "sample — 공개 API 없음" },
+      { path: "/tide", price: "0.01 USDC", data: "부산항 만조·간조 예보", source: DATA_GO_KR_KEY ? "khoa (국립해양조사원 조석예보)" : "sample (공공데이터포털 키 미설정)" },
+      { path: "/congestion", price: "0.05 USDC", data: "부산항 정박지·터미널별 재항·입항 선박 현황", source: DATA_GO_KR_KEY ? "mof (해양수산부 선박운항정보 Port-MIS)" : "sample (공공데이터포털 키 미설정)" },
       { path: "/busan-arrival-brief", price: "0.06 USDC", data: "입항 판단 묶음 — 파고·조석·혼잡을 한 번에(따로 사면 0.07 USDC, 결제 세 번)", source: "위 세 엔드포인트와 같음" },
     ],
     fresh_secs: FRESH_SECS,
@@ -193,8 +459,11 @@ app.use(
   paymentMiddleware(
     {
       "GET /wave": offer(PRICES["/wave"], KMA_KEY ? "부산 인근 파고·풍속 최신 관측 (기상청)" : "부산 인근 파고·풍속 최신 관측 (샘플)"),
-      "GET /tide": offer(PRICES["/tide"], "부산항 만조·간조 예보 (샘플)"),
-      "GET /congestion": offer(PRICES["/congestion"], "부산항 터미널별 대기 선박·예상 대기 시간 (샘플)"),
+      "GET /tide": offer(PRICES["/tide"], DATA_GO_KR_KEY ? "부산항 만조·간조 예보 (국립해양조사원)" : "부산항 만조·간조 예보 (샘플)"),
+      "GET /congestion": offer(
+        PRICES["/congestion"],
+        DATA_GO_KR_KEY ? "부산항 정박지·터미널별 재항 선박 현황 (해양수산부)" : "부산항 터미널별 대기 선박·예상 대기 시간 (샘플)",
+      ),
       "GET /busan-arrival-brief": offer(PRICES["/busan-arrival-brief"], "부산항 입항 판단 묶음 — 파고·조석·혼잡 한 번에"),
     },
     resourceServer,
@@ -209,6 +478,21 @@ function fresh(res, path) {
 }
 
 const WAVE_FAILED = "기상청 관측을 가져오지 못했어요 — 결제는 정산되지 않습니다. 잠시 뒤 다시 시도하세요.";
+const TIDE_FAILED = "국립해양조사원 조석 예보를 가져오지 못했어요 — 결제는 정산되지 않습니다. 잠시 뒤 다시 시도하세요.";
+const CONGESTION_FAILED = "해양수산부 선박운항 정보를 가져오지 못했어요 — 결제는 정산되지 않습니다. 잠시 뒤 다시 시도하세요.";
+const BRIEF_FAILED = "부산항 실데이터를 가져오지 못했어요 — 결제는 정산되지 않습니다. 잠시 뒤 다시 시도하세요.";
+
+/** 502 detail 에 인증키·쿼리 파라미터 값이 절대 섞이지 않게 마스킹한다. */
+export function safeErrorDetail(err, secrets = [KMA_KEY, DATA_GO_KR_KEY]) {
+  let msg = String(err?.message ?? err);
+  for (const s of secrets) {
+    if (!s) continue;
+    msg = msg.split(s).join("[REDACTED]");
+    const enc = encodeURIComponent(s);
+    if (enc !== s) msg = msg.split(enc).join("[REDACTED]");
+  }
+  return msg.replace(/([?&](?:serviceKey|authKey)=)[^&\s]+/gi, "$1[REDACTED]");
+}
 
 /** 파고 데이터. 키가 없으면 처음부터 «샘플» 로 팔았다(402 설명·카탈로그) → 샘플.
  *  키가 있으면 «기상청» 으로 팔았다 — 실패하면 샘플로 바꿔치지 않고 던진다(호출자가 502). */
@@ -224,7 +508,7 @@ app.get("/wave", async (_req, res) => {
     fresh(res, "/wave");
     res.json(data);
   } catch (e) {
-    res.status(502).json({ error: WAVE_FAILED, detail: String(e?.message ?? e) });
+    res.status(502).json({ error: WAVE_FAILED, detail: safeErrorDetail(e) });
   }
 });
 
@@ -240,12 +524,27 @@ function sampleWave(liveError) {
   };
 }
 
-function tideData() {
+/** 쿼리 `date` (`YYYY-MM-DD` 또는 `YYYYMMDD`)를 `YYYYMMDD` 로 정규화. 비었으면 오늘(KST), 잘못된 형식이면 null. */
+export function parseQueryDate(raw) {
+  if (raw == null) return kstDate();
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s) return kstDate();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/) ?? s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (!m) return null;
+  const [, y, mo, d] = m;
+  const dt = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)));
+  if (dt.getUTCFullYear() !== Number(y) || dt.getUTCMonth() + 1 !== Number(mo) || dt.getUTCDate() !== Number(d)) return null;
+  return `${y}${mo}${d}`;
+}
+
+function sampleTide(liveError, dateYmd = kstDate()) {
   return {
     source: "sample",
+    live_error: liveError,
     port: "부산항",
     // 부산항 물때는 한국 날짜로 읽는다 — UTC 로 자르면 한국 오전 9시 전엔 어제 날짜가 나왔다.
-    date: kstStamp().replace(/^(\d{4})(\d{2})(\d{2}).*/, "$1-$2-$3"),
+    date: formatYmd(dateYmd),
     timezone: "Asia/Seoul",
     events: [
       { type: "high", time: "04:12", height_cm: 118 },
@@ -256,15 +555,31 @@ function tideData() {
   };
 }
 
-app.get("/tide", (_req, res) => {
-  fresh(res, "/tide");
-  res.json(tideData());
+async function tideData(dateYmd = kstDate()) {
+  if (!DATA_GO_KR_KEY) return sampleTide("DATA_GO_KR_KEY 가 설정되지 않음", dateYmd);
+  return liveTide(dateYmd);
+}
+
+app.get("/tide", async (req, res) => {
+  const dateYmd = parseQueryDate(req.query.date);
+  if (!dateYmd) {
+    res.status(400).json({ error: "date 형식이 올바르지 않아요 (YYYY-MM-DD 또는 YYYYMMDD) — 결제는 정산되지 않습니다." });
+    return;
+  }
+  try {
+    const data = await tideData(dateYmd);
+    fresh(res, "/tide");
+    res.json(data);
+  } catch (e) {
+    res.status(502).json({ error: TIDE_FAILED, detail: safeErrorDetail(e) });
+  }
 });
 
-function congestionData() {
+function sampleCongestion(liveError) {
   return {
     source: "sample",
-    notice: "부산항 터미널 혼잡 데이터는 공개 API 가 없어 시연용 샘플입니다.",
+    live_error: liveError,
+    notice: "공공데이터포털 인증키(DATA_GO_KR_KEY)가 설정되지 않아 시연용 샘플을 반환합니다.",
     terminals: [
       { name: "신항 1부두", waiting_vessels: 3, est_wait_hours: 6 },
       { name: "신항 3부두", waiting_vessels: 1, est_wait_hours: 2 },
@@ -273,29 +588,42 @@ function congestionData() {
   };
 }
 
-app.get("/congestion", (_req, res) => {
-  fresh(res, "/congestion");
-  res.json(congestionData());
+async function congestionData() {
+  if (!DATA_GO_KR_KEY) return sampleCongestion("DATA_GO_KR_KEY 가 설정되지 않음");
+  return liveCongestion();
+}
+
+app.get("/congestion", async (_req, res) => {
+  try {
+    const data = await congestionData();
+    fresh(res, "/congestion");
+    res.json(data);
+  } catch (e) {
+    res.status(502).json({ error: CONGESTION_FAILED, detail: safeErrorDetail(e) });
+  }
 });
 
 /** 입항 판단 묶음 — 세 데이터를 그대로 담는다(가공 판단은 구매자 AI 몫). 각 칸의 `source` 가 진짜/샘플을 그대로 말한다. */
-export async function arrivalBrief(wave = waveData) {
-  return { port: "부산항", fetched_at: now(), wave: await wave(), tide: tideData(), congestion: congestionData() };
+export async function arrivalBrief(wave = waveData, tide = tideData, congestion = congestionData) {
+  const [w, t, c] = await Promise.all([wave(), tide(), congestion()]);
+  return { port: "부산항", fetched_at: now(), wave: w, tide: t, congestion: c };
 }
 
 app.get("/busan-arrival-brief", async (_req, res) => {
-  // 파고 하나라도 못 가져오면 묶음 전체를 팔지 않는다(502 → 정산 취소) — 빠진 묶음을 온전한 값에 팔지 않는다.
+  // 하나라도 못 가져오면 묶음 전체를 팔지 않는다(502 → 정산 취소) — 빠진 묶음을 온전한 값에 팔지 않는다.
   try {
     const brief = await arrivalBrief();
     fresh(res, "/busan-arrival-brief");
     res.json(brief);
   } catch (e) {
-    res.status(502).json({ error: WAVE_FAILED, detail: String(e?.message ?? e) });
+    res.status(502).json({ error: BRIEF_FAILED, detail: safeErrorDetail(e) });
   }
 });
 
 if (!NO_LISTEN) {
   app.listen(PORT, () => {
-    console.log(`budu-port: http://localhost:${PORT}  payTo=${PAY_TO}  facilitator=${FACILITATOR}  wave=${KMA_KEY ? "kma" : "sample"}`);
+    console.log(
+      `budu-port: http://localhost:${PORT}  payTo=${PAY_TO}  facilitator=${FACILITATOR}  wave=${KMA_KEY ? "kma" : "sample"}  tide=${DATA_GO_KR_KEY ? "khoa" : "sample"}  congestion=${DATA_GO_KR_KEY ? "mof" : "sample"}`,
+    );
   });
 }

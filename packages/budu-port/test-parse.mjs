@@ -1,6 +1,20 @@
-// parseSeaObs 단위 확인 — `node test-parse.mjs`. 실제 응답 모양은 키로 확인 전이라 명세의 두 꼴(CSV·공백)만 본다.
+// budu-port 파서·집계·신선도 단위 확인 — `node test-parse.mjs`.
 process.env.BUDU_PORT_NO_LISTEN = "1";
-const { parseSeaObs, num } = await import("./server.mjs");
+const {
+  parseSeaObs,
+  num,
+  FRESH_SECS,
+  PRICES,
+  arrivalBrief,
+  decodeServiceKey,
+  safeErrorDetail,
+  parseQueryDate,
+  parseTideFcst,
+  parseKstMs,
+  parseVsslXml,
+  facilityGroup,
+  summarizeCongestion,
+} = await import("./server.mjs");
 import assert from "node:assert/strict";
 const csv = "#START7777\n# TP, TM, STN_ID, STN_KO, LON, LAT, WH, WD, WS, WS_GST, TW, TA, PA, HM\nB,202611211300,22104,거제도,128.9,34.77,1.3,40,7.2,9.1,17.8,14.2,1021.3,63\n#7777END\n";
 const r = parseSeaObs(csv);
@@ -30,12 +44,141 @@ assert.equal(num("0"), 0);
 assert.equal(num("1.3"), 1.3);
 console.log("parseSeaObs ok");
 
-// 신선도·값 — 묶음은 따로 사는 합보다 싸고, 신선도는 가장 짧은 것을 따른다.
-const { FRESH_SECS, PRICES, arrivalBrief } = await import("./server.mjs");
+// decodeServiceKey — 평문 키는 그대로, Encoding 키(%XX)는 한 번만 푼다.
+assert.equal(decodeServiceKey("2f0a4c8c0b0f"), "2f0a4c8c0b0f");
+assert.equal(decodeServiceKey("abc%2Bdef%3D"), "abc+def=");
+assert.equal(decodeServiceKey("bad%ZZkey"), "bad%ZZkey");
+
+// safeErrorDetail — 시크릿·쿼리 파라미터 마스킹
+assert.equal(
+  safeErrorDetail(new Error("GET https://example.com?serviceKey=s3cr3t+key&x=1"), ["s3cr3t+key"]),
+  "GET https://example.com?serviceKey=[REDACTED]&x=1",
+);
+assert.equal(
+  safeErrorDetail(new Error("fail authKey=kma123"), ["kma123"]),
+  "fail authKey=[REDACTED]",
+);
+
+// parseQueryDate — YYYY-MM-DD / YYYYMMDD 만 허용, 객체·배열·혼합 하이픈 거부
+assert.match(parseQueryDate(""), /^\d{8}$/);
+assert.match(parseQueryDate(undefined), /^\d{8}$/);
+assert.equal(parseQueryDate("2026-12-06"), "20261206");
+assert.equal(parseQueryDate("20261206"), "20261206");
+assert.equal(parseQueryDate("2026-02-30"), null);
+assert.equal(parseQueryDate("2026-1206"), null);
+assert.equal(parseQueryDate("2026/12/06"), null);
+assert.equal(parseQueryDate({ toString: "boom" }), null);
+assert.equal(parseQueryDate(["2026-12-06"]), null);
+
+// parseTideFcst — 국립해양조사원 실응답 꼴({ header, body }) 및 시간순 정렬
+const tideSample = {
+  header: { resultCode: "00", resultMsg: "NORMAL_SERVICE" },
+  body: {
+    items: {
+      item: [
+        { obsvtrNm: "부산", predcDt: "2026-12-06 18:40", predcTdlvVl: 97.4, extrSe: "3" },
+        { obsvtrNm: "부산", predcDt: "2026-12-06 00:01", predcTdlvVl: 26.0, extrSe: "2" },
+        { obsvtrNm: "부산", predcDt: "2026-12-06 06:46", predcTdlvVl: 105.0, extrSe: "1" },
+        { obsvtrNm: "부산", predcDt: "2026-12-06 12:39", predcTdlvVl: 27.0, extrSe: "4" },
+        { obsvtrNm: "부산", predcDt: "2026-12-06 15:00", predcTdlvVl: "", extrSe: "4" }, // 빈 조위는 0 이 아니라 결측으로 버린다
+      ],
+    },
+  },
+};
+const parsedTide = parseTideFcst(tideSample);
+assert.equal(parsedTide.date, "2026-12-06");
+assert.deepEqual(parsedTide.events, [
+  { type: "low", time: "00:01", height_cm: 26 },
+  { type: "high", time: "06:46", height_cm: 105 },
+  { type: "low", time: "12:39", height_cm: 27 },
+  { type: "high", time: "18:40", height_cm: 97 },
+]);
+// response 껍질 + 단건 item 도 처리
+const singleTide = parseTideFcst({
+  response: {
+    header: { resultCode: "00", resultMsg: "OK" },
+    body: { items: { item: { predcDt: "2026-12-06 06:46:00", predcTdlvVl: "105", extrSe: "고조" } } },
+  },
+});
+assert.equal(singleTide.events.length, 1);
+assert.equal(singleTide.events[0].type, "high");
+assert.throws(() => parseTideFcst({ header: { resultCode: "99", resultMsg: "ERR" } }), /API 오류/);
+assert.throws(() => parseTideFcst({ header: { resultCode: "00" }, body: { items: { item: [] } } }), /조석 예보가 없음/);
+console.log("parseTideFcst ok");
+
+// parseVsslXml + facilityGroup + summarizeCongestion
+assert.equal(facilityGroup("신항 3부두 4선석"), "신항 3부두");
+assert.equal(facilityGroup("북항 1-2선석"), "북항");
+assert.equal(facilityGroup("감만부두 2선석(신선대감만터미널)"), "감만부두");
+assert.equal(facilityGroup("남외항 N-3박지"), "남외항 N-3박지");
+assert.equal(facilityGroup(""), "기타");
+assert.equal(parseKstMs("2026-12-06 03:00:00"), Date.parse("2026-12-06T03:00:00+09:00"));
+assert.equal(parseKstMs("2026-12-06T03:00:00"), Date.parse("2026-12-06T03:00:00+09:00"));
+assert.equal(parseKstMs("2026-12-06 03:00:00+09:00"), Date.parse("2026-12-06T03:00:00+09:00"));
+
+const vsslXml = `<?xml version="1.0" encoding="UTF-8"?>
+<response>
+  <header><resultCode>00</resultCode><resultMsg>NORMAL_SERVICE</resultMsg></header>
+  <body>
+    <totalCount>4</totalCount>
+    <items>
+      <item>
+        <clsgn>D8PH</clsgn><vsslNm>에스엠 뭄바이</vsslNm><vsslKndNm>풀컨테이너선</vsslKndNm>
+        <details>
+          <detail><reqstSeNm>변경</reqstSeNm><etryndNm>입항</etryndNm><etryptDt>2026-12-06T00:01:00+09:00</etryptDt><laidupFcltyNm>신항 3부두 4선석</laidupFcltyNm></detail>
+          <detail><reqstSeNm>변경</reqstSeNm><etryndNm>출항</etryndNm><tkoffDt>2026-12-06T16:00:00+09:00</tkoffDt><laidupFcltyNm>신항 3부두 4선석</laidupFcltyNm></detail>
+        </details>
+      </item>
+      <item>
+        <clsgn>V3QL7</clsgn><vsslNm>PERFECT &amp;lt;CO&amp;gt;</vsslNm><vsslKndNm>일반화물선</vsslKndNm>
+        <details>
+          <detail><reqstSeNm>최초</reqstSeNm><etryndNm>입항</etryndNm><etryptDt>2026-12-06T01:00:00+09:00</etryptDt><laidupFcltyNm>남외항 N-3박지</laidupFcltyNm></detail>
+        </details>
+      </item>
+      <item>
+        <clsgn>OLD1</clsgn><vsslNm>이미출항호</vsslNm><vsslKndNm>부선</vsslKndNm>
+        <details>
+          <detail><reqstSeNm>최종</reqstSeNm><etryndNm>입항</etryndNm><etryptDt>2026-12-05T10:00:00+09:00</etryptDt><laidupFcltyNm>감천 4부두 1선석</laidupFcltyNm></detail>
+          <detail><reqstSeNm>최종</reqstSeNm><etryndNm>출항</etryndNm><tkoffDt>2026-12-06T02:00:00+09:00</tkoffDt><laidupFcltyNm>감천 4부두 1선석</laidupFcltyNm></detail>
+        </details>
+      </item>
+      <item>
+        <clsgn>FUT1</clsgn><vsslNm>입항예정호</vsslNm><vsslKndNm>풀컨테이너선</vsslKndNm>
+        <details>
+          <detail><reqstSeNm>최초</reqstSeNm><etryndNm>입항</etryndNm><etryptDt>2026-12-06T09:00:00+09:00</etryptDt><laidupFcltyNm>신항 3부두 2선석</laidupFcltyNm></detail>
+        </details>
+      </item>
+    </items>
+  </body>
+</response>`;
+
+const parsedVssl = parseVsslXml(vsslXml);
+assert.equal(parsedVssl.totalCount, 4);
+assert.equal(parsedVssl.vessels.length, 4);
+assert.equal(parsedVssl.vessels[1].name, "PERFECT &lt;CO&gt;"); // 이중 언이스케이프 안 됨
+
+const nowMs = Date.parse("2026-12-06T03:30:00+09:00");
+const cong = summarizeCongestion(parsedVssl.vessels, nowMs, { total_reported: 10 });
+assert.equal(cong.source, "mof");
+assert.equal(cong.summary.truncated, true);
+assert.equal(cong.summary.in_port_vessels, 2); // 에스엠 뭄바이 + PERFECT
+assert.equal(cong.summary.anchorage_vessels, 1); // PERFECT (남외항 N-3박지)
+assert.equal(cong.summary.scheduled_arrivals, 1); // 입항예정호
+assert.deepEqual(cong.anchorages, [{ name: "남외항 N-3박지", in_port: 1, scheduled: 0 }]);
+assert.deepEqual(cong.terminals, [{ name: "신항 3부두", in_port: 1, scheduled: 1 }]);
+assert.throws(
+  () => parseVsslXml("<response><header><resultCode>00</resultCode></header><body><totalCount>5</totalCount><items/></body></response>"),
+  /파싱하지 못함/,
+);
+assert.throws(() => parseVsslXml("<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>30</returnReasonCode><errMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</errMsg></cmmMsgHeader></OpenAPI_ServiceResponse>"), /API 오류\(30\)/);
+console.log("parseVsslXml ok");
+
 const usd = (p) => Number(p.replace("$", ""));
 assert.ok(usd(PRICES["/busan-arrival-brief"]) < usd(PRICES["/wave"]) + usd(PRICES["/tide"]) + usd(PRICES["/congestion"]));
 assert.equal(FRESH_SECS["/busan-arrival-brief"], Math.min(FRESH_SECS["/wave"], FRESH_SECS["/tide"], FRESH_SECS["/congestion"]));
 const brief = await arrivalBrief();
 assert.ok(brief.wave.source && brief.tide.source && brief.congestion.source);
 await assert.rejects(arrivalBrief(async () => { throw new Error("down"); }));
+await assert.rejects(arrivalBrief(undefined, async () => { throw new Error("tide down"); }));
+await assert.rejects(arrivalBrief(undefined, undefined, async () => { throw new Error("congestion down"); }));
 console.log("brief ok");
