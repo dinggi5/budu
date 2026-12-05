@@ -15,6 +15,7 @@ import type {
   SessionStatus,
   Settings,
   SpendView,
+  TokenBalance,
   WalletStatus,
 } from "@/lib/types";
 import { cn } from "@/lib/cn";
@@ -26,6 +27,7 @@ import { shell, modalOverlay, modalCard, secondaryBtn, ActionButton, HeaderIconB
 import { Rail, WindowHome, type RailPage } from "@/screens/WindowHome";
 import { BalanceCard } from "@/components/BalanceCard";
 import { AccountSheet } from "@/components/AccountSheet";
+import { AddTokenSheet } from "@/components/AddTokenSheet";
 import { ReceiveCard } from "@/components/ReceiveCard";
 import { SendSheet } from "@/components/SendSheet";
 import { PaymentApprovalModal } from "@/components/PaymentApprovalModal";
@@ -81,7 +83,9 @@ export function WalletScreen({
     accounts.find((a) => a.index === active) ?? { index: active, address, label: "" };
   const [copied, copy] = useCopy();
   const [balances, setBalances] = useState<Balances | null>(null);
+  const [tokenBalances, setTokenBalances] = useState<TokenBalance[]>([]);
   const [balanceError, setBalanceError] = useState<string | null>(null);
+  const [showAddToken, setShowAddToken] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [backedUp, setBackedUp] = useState(initialBackedUp);
   // 다른 창에서 백업을 마쳤으면 App 이 다시 읽은 값이 여기로 내려온다. 내려가는 쪽(true → false)은
@@ -195,8 +199,14 @@ export function WalletScreen({
     setRefreshing(true);
     setBalanceError(null);
     try {
-      const b = await invoke<Balances>("get_balances", { addrHex: address });
-      if (balanceReq.current === req) setBalances(b);
+      const [b, tb] = await Promise.all([
+        invoke<Balances>("get_balances", { addrHex: address }),
+        invoke<TokenBalance[]>("get_token_balances", { addrHex: address }).catch(() => null),
+      ]);
+      if (balanceReq.current === req) {
+        setBalances(b);
+        if (tb !== null) setTokenBalances(tb);
+      }
     } catch (e) {
       if (balanceReq.current === req) setBalanceError(String(e));
     } finally {
@@ -215,9 +225,13 @@ export function WalletScreen({
     silentBusy.current = true;
     const req = ++balanceReq.current;
     try {
-      const b = await invoke<Balances>("get_balances", { addrHex: address });
+      const [b, tb] = await Promise.all([
+        invoke<Balances>("get_balances", { addrHex: address }),
+        invoke<TokenBalance[]>("get_token_balances", { addrHex: address }).catch(() => null),
+      ]);
       if (balanceReq.current === req) {
         setBalances(b);
+        if (tb !== null) setTokenBalances(tb);
         setBalanceError(null);
       }
     } catch {
@@ -226,6 +240,19 @@ export function WalletScreen({
       silentBusy.current = false;
     }
   }, [address]);
+
+  const removeCustomToken = useCallback(
+    async (mint: string) => {
+      try {
+        await invoke("remove_custom_token", { mint });
+        setTokenBalances((prev) => prev.filter((t) => t.mint !== mint));
+        notifySync();
+      } catch {
+        /* 제거 실패는 무시 */
+      }
+    },
+    [],
+  );
 
   // 한도 설정 + 오늘 사용액 (송금 후 갱신).
   const loadLimits = useCallback(() => {
@@ -247,6 +274,7 @@ export function WalletScreen({
   // 파일이라 옛 계정 것을 비우고 재로드를 기다린다 — 안 비우면 IPC 가 실패할 때 영영 남는다.
   useEffect(() => {
     setBalances(null);
+    setTokenBalances([]);
     setBalanceError(null);
     setHistory(null);
     setMode("balance");
@@ -264,7 +292,10 @@ export function WalletScreen({
   useEffect(() => {
     if (chainId === undefined) return;
     const source = `${chainId}|${rpcUrl ?? ""}`;
-    if (balanceSource.current !== null && balanceSource.current !== source) setBalances(null);
+    if (balanceSource.current !== null && balanceSource.current !== source) {
+      setBalances(null);
+      setTokenBalances([]);
+    }
     balanceSource.current = source;
     void refreshBalances();
     loadHistory();
@@ -778,6 +809,9 @@ export function WalletScreen({
             onOpenJob={openJob}
             onReceive={() => setMode("receive")}
             onSend={() => setMode("send")}
+            tokenBalances={tokenBalances}
+            onAddToken={() => setShowAddToken(true)}
+            onRemoveToken={(mint) => void removeCustomToken(mint)}
             panelOpen={homePanel === "open"}
             onPanel={(o) => setHomePanel(o ? "open" : "closed")}
             notices={anyNotice ? notices : null}
@@ -825,6 +859,18 @@ export function WalletScreen({
               suspended={!!pending && isApprover}
               onWalletChange={onWalletChange}
               onClose={() => setShowAccounts(false)}
+            />
+          )}
+          {showAddToken && (
+            <AddTokenSheet
+              key="add-token"
+              existingMints={new Set(tokenBalances.map((t) => t.mint))}
+              suspended={!!pending && isApprover}
+              onAdded={() => {
+                void refreshBalances();
+                notifySync();
+              }}
+              onClose={() => setShowAddToken(false)}
             />
           )}
         </AnimatePresence>

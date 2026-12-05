@@ -62,6 +62,7 @@ pub(crate) use budu_shared::agent_shared;
 use budu_shared::solana;
 mod store;
 mod svm_x402;
+mod tokens;
 mod tray;
 mod trusted;
 mod wallet;
@@ -241,6 +242,10 @@ pub fn run() {
             wallet::switch_account,
             wallet::rename_account,
             balance::get_balances,
+            tokens::get_custom_tokens,
+            tokens::add_custom_token,
+            tokens::remove_custom_token,
+            tokens::get_token_balances,
             settings::get_settings,
             settings::settings_file_broken,
             settings::save_settings_edit,
