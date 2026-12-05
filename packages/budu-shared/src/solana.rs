@@ -361,7 +361,6 @@ pub async fn token_account_exists(
 }
 
 /// 64바이트 ed25519 서명의 base58 꼴인가 — 판매자가 준 정산 tx id 를 탐색기 링크로 만들어도 되는지.
-#[allow(dead_code)] // MCP 만 부른다
 pub fn is_signature(s: &str) -> bool {
     !s.is_empty() && s.len() <= 88 && bs58::decode(s).into_vec().map(|v| v.len() == 64).unwrap_or(false)
 }

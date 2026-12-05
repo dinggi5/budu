@@ -543,8 +543,7 @@ fn redact_details(mut list: Vec<HistoryEntry>) -> Vec<HistoryEntry> {
     list
 }
 
-/// 거래 내역을 최신순으로 돌려준다 — 보낸 기록에 **입금 기록**을 시각순으로 섞는다
-/// (`policy::merge_received` — MCP·CLI 와 같은 함수).
+/// 활성 계정이 보낸 기록을 최신순으로 돌려준다(입금은 섞지 않는다).
 ///
 /// `limit` = 돌려줄 줄 수(화면의 「더 보기」가 늘린다). 보낸 기록은 본 파일 다음에 보관 파일까지 읽는다.
 #[tauri::command]

@@ -5,7 +5,7 @@ edition = "2021"
 description = "부두 공유 규칙 — 앱(src-tauri)과 MCP(budu-mcp)가 같이 쓰는 ~/.budu 해석·에이전트 키·솔라나 주소"
 publish = false
 
-# 두 크레이트가 path 의존성으로 쓴다. 버전은 두 크레이트와 같이 올린다.
+# 두 크레이트가 path 의존성으로 쓴다. 버전은 앱·MCP 와 같이 올린다(scripts/release.sh 가 확인한다).
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

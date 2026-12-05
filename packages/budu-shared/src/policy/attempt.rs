@@ -137,10 +137,9 @@ pub fn attempt_allows_retry(prev: Option<&AttemptRecord>) -> bool {
 }
 
 /// MCP 가 승인 대기 시간을 넘긴 뒤(요청 파일을 거둔 **뒤**) 기록을 보고 할 일. (MCP 만 쓴다.)
-#[allow(dead_code)]
 #[derive(Debug, PartialEq)]
 pub enum AfterTimeout {
-    /// 승인이 시작된 적 없거나 확실히 실패했다 — 아무것도 안 나갔다. 예전의 「시간 초과」 그대로.
+    /// 승인이 시작된 적 없거나 확실히 실패했다 — 아무것도 안 나갔다 — 「시간 초과」로 끝낸다.
     NothingSent,
     /// GUI 가 아직 처리 중이다 — 조금 더 기다린다.
     StillSending,
@@ -148,7 +147,6 @@ pub enum AfterTimeout {
     Finished,
 }
 
-#[allow(dead_code)]
 pub fn after_timeout(rec: Option<&AttemptRecord>) -> AfterTimeout {
     match rec.map(|r| r.state.as_str()) {
         Some(ATTEMPT_SENDING) => AfterTimeout::StillSending,
@@ -170,7 +168,6 @@ pub fn after_timeout(rec: Option<&AttemptRecord>) -> AfterTimeout {
 // 잠들었다 깨어난 직후처럼 **잠깐** 끊긴 임대는 MCP 가 다시 갱신하면 되살아나야 한다.
 
 /// 기다리는 쪽(MCP)이 요청 파일 수정 시각을 갱신하는 주기(초). (MCP 만 쓴다.)
-#[allow(dead_code)]
 pub const LEASE_TOUCH_SECS: u64 = 3;
 /// 이만큼 갱신이 없으면 기다리는 쪽이 없다고 본다(초). 갱신 주기의 열 배 — 한두 번 밀린 것과 가른다.
 pub const REQUEST_LEASE_SECS: u64 = 30;
