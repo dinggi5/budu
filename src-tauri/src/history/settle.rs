@@ -262,7 +262,8 @@ pub(crate) fn apply_x402_settlements() -> u32 {
         let hit = (before - pending.len()) as u32;
         if hit > 0 {
             applied += hit;
-            if write_json(hp, &list).is_err() {
+            // 디스크까지 내린 뒤에야 아래에서 묶음을 지운다 — 전원이 나가 삭제만 남으면 영수증을 되살릴 길이 없다.
+            if write_durable_json(&hp, &list).is_err() {
                 write_failed = true;
             }
         }
@@ -556,7 +557,17 @@ pub(super) fn settle_in_archive(path: &PathBuf, pending: &mut Vec<&Settlement>) 
             body.extend_from_slice(raw);
             body.push(b'\n');
         }
-        crate::store::write_atomic(path, &body)?;
+        crate::store::write_atomic_durable(path, &body).map_err(|e| match e {
+            crate::store::DurableError::NotWritten(m) | crate::store::DurableError::NotDurable(m) => m,
+        })?;
     }
     Ok(hit)
+}
+
+/// `write_json` 의 디스크까지 내리는 판 — 정산 묶음을 지우기 전에 쓴다. 디렉터리를 못 내린 것도 실패로 친다(묶음을 남긴다).
+fn write_durable_json(path: &std::path::PathBuf, list: &[HistoryEntry]) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    crate::store::write_atomic_durable(path, json.as_bytes()).map_err(|e| match e {
+        crate::store::DurableError::NotWritten(m) | crate::store::DurableError::NotDurable(m) => m,
+    })
 }
