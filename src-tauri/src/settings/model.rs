@@ -78,11 +78,23 @@ pub(crate) struct Settings {
     /// (자율 = 보호자가 모르는 새 돈이 나가는 유일한 경로라, 끄는 쪽이 명시적 선택이어야 함).
     #[serde(default = "default_true")]
     pub(crate) notify_auto: bool,
-    /// 자율 결제 알림에서 금액 숨기기 (프라이버시). macOS 알림은 잠금 화면에도
+    /// 승인 요청 알림: AI가 사람 승인이 필요한 결제를 요청할 때 OS 알림으로 알린다. 기본 켜짐.
+    #[serde(default = "default_true")]
+    pub(crate) notify_approval: bool,
+    /// 한도·예산 경고 알림: AI 예산·한도 밖이라 막힌 결제를 OS 알림으로 알린다. 기본 켜짐.
+    #[serde(default = "default_true")]
+    pub(crate) notify_limit: bool,
+    /// 알림에서 금액 숨기기 (프라이버시). macOS 알림은 잠금 화면에도
     /// 뜨고 화면 공유·녹화에도 잡힌다 — 켜면 제목이 금액 없이 "자율 결제"로만 나간다.
     /// 기본 꺼짐(기존 동작 보존 — 금액이 한눈에 보이는 쪽이 사후 인지엔 더 낫다).
     #[serde(default)]
     pub(crate) notify_hide_amount: bool,
+    /// 알림을 끈 계정 인덱스 목록(보안 경고는 제외 — 항상 알림).
+    #[serde(default)]
+    pub(crate) notify_muted_accounts: Vec<u32>,
+    /// 알림을 끈 AI 에이전트 ID 목록(보안 경고는 제외 — 항상 알림).
+    #[serde(default)]
+    pub(crate) notify_muted_agents: Vec<String>,
     /// 자율 결제는 화이트리스트 주소만. 기본 켜짐 — 끄면 한도 이하 금액이면 목록에 없는 주소에도 비번 없이 나간다.
     /// 목록은 사용자가 직접 넣는다(자동 학습은 `auto_learn_trusted`, 기본 꺼짐).
     #[serde(default = "default_true")]
@@ -139,6 +151,11 @@ pub(crate) struct Settings {
     /// 회사 신원(도메인 증명 — `identity.rs`). 앱 관리 필드다(set_identity 가 따로 저장 — preserve_managed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) org: Option<crate::identity::OrgId>,
+
+    /// 프라이버시 모드 — 홈 잔액·결제 금액을 `••••` 로 가린다(승인·송금 확인 창은 항상 실금액 표시).
+    /// 앱 관리 필드다(set_hide_balances 가 즉시 저장 — 홈 눈 아이콘·설정 보안 토글과 실시간 연동).
+    #[serde(default)]
+    pub(crate) hide_balances: bool,
 }
 
 fn default_true() -> bool {
@@ -163,7 +180,11 @@ impl Default for Settings {
             rpc_url: String::new(), // 빈 값 = 활성 체인 공식 RPC 따라감 (effective_rpc 가 해석)
             lock_on_blur: false,
             notify_auto: true,
+            notify_approval: true,
+            notify_limit: true,
             notify_hide_amount: false,
+            notify_muted_accounts: Vec::new(),
+            notify_muted_agents: Vec::new(),
             auto_trusted_only: true,
             // 신규 기본 = 메인넷(`policy::NEW_INSTALL_CHAIN_ID`). 내려받는 사람은 쓰려고 받는다.
             // 옛 파일(필드 없음)은 default_chain_id 가, 깨진 파일과 «설정 파일만 없는 기존 지갑» 은
@@ -176,6 +197,7 @@ impl Default for Settings {
             auto_learn_trusted: false,
             theme: None, // 시스템을 따른다
             org: None,
+            hide_balances: false,
         }
     }
 }

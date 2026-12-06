@@ -328,5 +328,30 @@ pub(crate) fn mark_backed_up() -> Result<(), String> {
     Ok(())
 }
 
+/// 기존 비밀번호를 확인한 뒤 새 비밀번호로 키스토어를 원자적으로 재암호화한다.
+/// 비밀번호 교체 직후 열려 있던 자율 결제 세션·작업 예산 키도 즉시 잠가 이전 세션을 정리한다.
+#[tauri::command]
+pub(crate) fn change_password(
+    state: tauri::State<'_, crate::session::SessionKey>,
+    current_password: String,
+    new_password: String,
+) -> Result<(), String> {
+    let current_password = Zeroizing::new(current_password);
+    let new_password = Zeroizing::new(new_password);
+    validate_new_password(&new_password)?;
+    let _g = wallet_guard();
+    ensure_no_pending_payment(None)?;
+    let w = read_encrypted()?;
+    let next = reencrypt_wallet(&w, &current_password, &new_password)?;
+    ensure_no_pending_payment(None)?;
+    write_encrypted(&next)?;
+    crate::session::bump_lock_gen();
+    if let Ok(mut g) = state.0.lock() {
+        *g = None;
+    }
+    crate::job::clear();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

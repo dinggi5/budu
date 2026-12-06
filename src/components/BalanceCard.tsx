@@ -1,10 +1,11 @@
 // 잔액 카드 — 메뉴바 팝오버(미니)의 주인공. 큰 USDC 잔액 + SOL 한 줄(수수료 토큰, 결제엔 불필요) + 주소 복사.
 
 import { motion } from "framer-motion";
-import { Check, Copy, Fuel, RefreshCw } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Fuel, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { fmtAmount, shortenAddress } from "@/lib/format";
 import { balanceText } from "@/lib/ledger";
+import { MASK, usePrivacy } from "@/lib/privacy";
 import type { Balances } from "@/lib/types";
 import { cardBase, enter, useSmoothSpin } from "@/components/ui";
 import { t } from "@/lib/i18n";
@@ -27,6 +28,7 @@ export function BalanceCard({
   onRefresh: () => void;
 }) {
   const spin = useSmoothSpin(refreshing);
+  const { hideBalances, toggleHideBalances } = usePrivacy();
   return (
     <motion.section {...enter} className={cn(cardBase, "px-8 py-10")}>
       <div className="flex items-center justify-between">
@@ -35,32 +37,51 @@ export function BalanceCard({
             여기는 비운다 — 라벨을 다시 채우는 건 예전 판이 「숫자가 잔액인 건 자명하다」고
             뺀 것을 되돌리는 일이라 하지 않는다. */}
         <span aria-hidden />
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={refreshing}
-          aria-label={t("잔액 새로고침", "Refresh balance")}
-          className={cn(
-            "inline-flex items-center justify-center w-7 h-7 rounded-full",
-            "text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]",
-            "bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]",
-            "border border-[var(--color-ivory-300)] dark:border-[var(--color-night-600)]",
-            "hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
-            "hover:bg-[var(--color-ivory-300)] dark:hover:bg-[var(--color-night-600)]",
-            "transition-colors duration-[var(--duration-base)]",
-            "disabled:opacity-40 disabled:cursor-not-allowed",
-          )}
-        >
-          <span className={cn("inline-flex", spin.className)} onAnimationIteration={spin.onAnimationIteration}>
-            <RefreshCw size={14} />
-          </span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleHideBalances}
+            aria-label={hideBalances ? t("잔액 보이기", "Show balances") : t("잔액 가리기", "Hide balances")}
+            aria-pressed={hideBalances}
+            className={cn(
+              "inline-flex items-center justify-center w-7 h-7 rounded-full",
+              "text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]",
+              "bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]",
+              "border border-[var(--color-ivory-300)] dark:border-[var(--color-night-600)]",
+              "hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
+              "hover:bg-[var(--color-ivory-300)] dark:hover:bg-[var(--color-night-600)]",
+              "transition-colors duration-[var(--duration-base)]",
+            )}
+          >
+            {hideBalances ? <EyeOff size={13} /> : <Eye size={13} />}
+          </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            aria-label={t("잔액 새로고침", "Refresh balance")}
+            className={cn(
+              "inline-flex items-center justify-center w-7 h-7 rounded-full",
+              "text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]",
+              "bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]",
+              "border border-[var(--color-ivory-300)] dark:border-[var(--color-night-600)]",
+              "hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
+              "hover:bg-[var(--color-ivory-300)] dark:hover:bg-[var(--color-night-600)]",
+              "transition-colors duration-[var(--duration-base)]",
+              "disabled:opacity-40 disabled:cursor-not-allowed",
+            )}
+          >
+            <span className={cn("inline-flex", spin.className)} onAnimationIteration={spin.onAnimationIteration}>
+              <RefreshCw size={14} />
+            </span>
+          </button>
+        </div>
       </div>
 
       <div className="mt-6 flex items-baseline gap-2">
         <span className="balance text-hero leading-none num">
           {/* 큰 창과 같은 표기 — 자르고, 1 미만 소액은 정확히(lib/ledger). 반올림하면 4.999999 가 5.00 으로 보였다. */}
-          {balanceError ? "—" : balanceText(balances)}
+          {hideBalances ? MASK : balanceError ? "—" : balanceText(balances)}
         </span>
         <span className="text-md text-[var(--color-ink-500)]">USDC</span>
       </div>
@@ -71,7 +92,7 @@ export function BalanceCard({
           <span className="text-[var(--color-danger)] text-sm">{t("잔액 조회 실패", "Couldn't load balance")}</span>
         ) : (
           // SOL 은 수수료 토큰 — x402 결제엔 필요 없다(페이실리테이터가 낸다). 0 이어도 결제는 된다.
-          <>{t("SOL ", "SOL ")}{fmtAmount(balances?.sol, 4)}</>
+          <>{t("SOL ", "SOL ")}{hideBalances ? MASK : fmtAmount(balances?.sol, 4)}</>
         )}
       </p>
 

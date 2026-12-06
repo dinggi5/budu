@@ -113,6 +113,21 @@ pub(super) fn refuse_over_limit() {
     );
     if kind == Refusal::Mandate {
         crate::agents::notify_blocked(&agent, &why, req.amount.trim());
+    } else if kind == Refusal::Over {
+        let settings = crate::settings::read_settings();
+        let agent_opt = (!agent.is_empty()).then_some(agent.as_str());
+        if crate::notify::should_notify(&settings, crate::notify::NotifyKind::Limit, Some(req.account), agent_opt) {
+            let amt = req.amount.trim();
+            let body = if settings.notify_hide_amount {
+                ts!("설정한 결제 한도를 넘어 결제를 막았습니다", "Blocked: over your spending limit").to_string()
+            } else {
+                tf!("{why} · {amt} USDC", "{why} · {amt} USDC")
+            };
+            crate::notify::show_notification(
+                ts!("한도 초과로 결제를 막았습니다", "Payment blocked by limit"),
+                &body,
+            );
+        }
     }
     let _ = resolve_request(&PaymentResult {
         id: req.id,

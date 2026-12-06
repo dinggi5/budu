@@ -52,8 +52,18 @@ export type Settings = {
   lock_on_blur: boolean;
   /** 자율 결제 알림: 비번 없이 자동 승인된 결제를 OS 알림으로 사후 통지. */
   notify_auto: boolean;
-  /** 알림에서 금액 숨기기 — 켜면 알림 제목이 금액 없이 「자율 결제」로만 뜬다. */
+  /** 승인 요청 알림: AI가 사람 승인이 필요한 결제를 요청하면 OS 알림으로 알린다. */
+  notify_approval?: boolean;
+  /** 한도·예산 경고 알림: 한도·AI 예산 밖 결제가 막히면 OS 알림으로 알린다. */
+  notify_limit?: boolean;
+  /** 알림에서 금액 숨기기 — 켜면 알림 제목이 금액 없이 뜬다. */
   notify_hide_amount: boolean;
+  /** 알림을 끈 계정 인덱스 목록(보안 경고는 제외). */
+  notify_muted_accounts?: number[];
+  /** 알림을 끈 AI 에이전트 ID 목록(보안 경고는 제외). */
+  notify_muted_agents?: string[];
+  /** 프라이버시 모드 — 홈 잔액·결제 금액을 •••• 로 가린다(승인·송금 확인 창 제외). */
+  hide_balances?: boolean;
   /** 자율 결제는 화이트리스트(비번으로 승인한 적 있는 주소)만. */
   auto_trusted_only: boolean;
   /** 활성 클러스터 번호 — 103=솔라나 데브넷 / 101=솔라나 메인넷.

@@ -16,6 +16,7 @@ import { SellersPage } from "@/screens/ledger/SellersPage";
 import { usePref } from "@/components/win";
 import { SettingsScreen } from "@/screens/SettingsScreen";
 import { isApprover, isWindow } from "@/lib/win";
+import { PrivacyCtx } from "@/lib/privacy";
 import { notifySync } from "@/lib/sync";
 import { useBalances } from "@/lib/useBalances";
 import { HISTORY_PAGE, useHistory } from "@/lib/useHistory";
@@ -88,6 +89,18 @@ export function WalletScreen({
     invoke<SpendView>("get_today_spend").then(setSpend).catch(() => setSpend(null));
   }, []);
 
+  const hideBalances = Boolean(settings?.hide_balances);
+  const toggleHideBalances = useCallback(() => {
+    const next = !hideBalances;
+    setSettings((prev) => (prev ? { ...prev, hide_balances: next } : prev));
+    void invoke("set_hide_balances", { on: next })
+      .then(() => {
+        loadLimits();
+        notifySync();
+      })
+      .catch(() => loadLimits());
+  }, [hideBalances, loadLimits]);
+
   const nav = useWalletNav({ loadLimits, setHistoryPage });
   const {
     locked,
@@ -159,7 +172,9 @@ export function WalletScreen({
         notifySync();
       }}
     >
-      {node}
+      <PrivacyCtx.Provider value={{ hideBalances, toggleHideBalances }}>
+        {node}
+      </PrivacyCtx.Provider>
     </WalletModalHost>
   );
 
@@ -216,6 +231,7 @@ export function WalletScreen({
       framed(
         <SettingsScreen
           current={settings}
+          accounts={accounts}
           initialGroup={nav.settingsGroup}
           onGuard={nav.onSettingsGuard}
           onSaved={() => {

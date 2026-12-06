@@ -132,3 +132,23 @@ pub(super) fn protect_imported(
         Err(_) => w,
     }
 }
+
+/// 기존 비밀번호를 확인한 뒤 새 비밀번호로 키스토어를 재암호화한다(순수 함수 — 디스크 미접근).
+/// v4 설정 보호 표시(AAD), 백업 여부, 계정 목록, 활성 계정 인덱스를 그대로 보존한다.
+pub(super) fn reencrypt_wallet(
+    w: &EncryptedWallet,
+    current_password: &str,
+    new_password: &str,
+) -> Result<EncryptedWallet, String> {
+    validate_new_password(new_password)?;
+    let (phrase, marked_v4) = decrypt_wallet_marked(w, current_password)?;
+    let mut next = if marked_v4 {
+        encrypt_protected(&phrase, &w.address, new_password)?
+    } else {
+        encrypt_wallet(&phrase, &w.address, new_password)?
+    };
+    next.backed_up = w.backed_up;
+    next.accounts = w.accounts.clone();
+    next.active = w.active;
+    Ok(next)
+}

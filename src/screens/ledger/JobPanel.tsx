@@ -8,6 +8,7 @@ import { useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
 import { renameJob, useJobNames } from "@/lib/jobNames";
 import { entryFacts, formatReason, journalLine, money, when } from "@/lib/ledger";
+import { MASK, usePrivacy } from "@/lib/privacy";
 import type { HistoryEntry, JobView } from "@/lib/types";
 import { Addr, GhostButton, RenameField, faint, ink, inkSoft, muted, sunken, usePref } from "@/components/win";
 import { useReceipt } from "./parts";
@@ -126,6 +127,7 @@ export function JobPanel({
  *  명령어(`/tide`)·localhost 포트·주소는 여기서만 보인다. */
 function JournalRow({ e }: { e: HistoryEntry }) {
   const [open, setOpen] = useState(false);
+  const { hideBalances } = usePrivacy();
   const f = entryFacts(e);
   const reason = e.status === "blocked" || e.status === "failed" ? formatReason(e.detail) : f.undelivered ? f.why : "";
   return (
@@ -152,7 +154,7 @@ function JournalRow({ e }: { e: HistoryEntry }) {
         <span className={cn("mt-0.5 flex justify-between gap-3 text-md font-semibold", ink)}>
           <span className="min-w-0 truncate">{journalLine(e)}</span>
           <span className={cn("num shrink-0", f.tone === "bad" && !f.struck && "text-[var(--color-danger)]", f.struck && "line-through text-[var(--color-ink-300)]")}>
-            {money(e.amount)}
+            {hideBalances ? MASK : money(e.amount)}
           </span>
         </span>
         {/* «다시 내지 마십시오» 같은 경고는 누르지 않아도 보인다. */}

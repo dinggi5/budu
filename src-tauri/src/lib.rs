@@ -94,6 +94,7 @@ fn raise_main_window(app: tauri::AppHandle) {
     if appwin::user_dismissed(&app, &req.id) {
         return;
     }
+    notify::notify_approval_once(&req);
     appwin::set_pinned(&app, true);
     appwin::show(&app);
 }
@@ -239,6 +240,7 @@ pub fn run() {
             wallet::import_wallet,
             wallet::reveal_mnemonic,
             wallet::mark_backed_up,
+            wallet::change_password,
             wallet::add_account,
             wallet::switch_account,
             wallet::rename_account,
@@ -295,6 +297,7 @@ pub fn run() {
             settings::set_menubar,
             settings::get_theme,
             settings::set_theme,
+            settings::set_hide_balances,
             connect::get_connect_status,
             connect::connect_claude_code,
             connect::connect_codex,

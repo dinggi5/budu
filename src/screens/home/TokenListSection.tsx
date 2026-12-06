@@ -3,6 +3,7 @@ import { cn } from "@/lib/cn";
 import { fmtExact } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { isZeroBalance } from "@/lib/tokens";
+import { MASK, usePrivacy } from "@/lib/privacy";
 import { hairline, ink, muted, usePref } from "@/components/win";
 import type { CustomToken } from "@/lib/types";
 
@@ -116,6 +117,7 @@ function TokenRow({
   amount: string | undefined;
   onRemove?: () => void;
 }) {
+  const { hideBalances } = usePrivacy();
   return (
     <div className="flex items-center justify-between gap-3 py-2.5">
       <div className="min-w-0 flex items-baseline gap-2">
@@ -123,7 +125,7 @@ function TokenRow({
         {name && name !== symbol && <span className={cn("text-sm truncate", muted)}>{name}</span>}
       </div>
       <div className="shrink-0 flex items-center gap-2">
-        <span className={cn("num text-md", ink)}>{amount != null ? fmtExact(amount) : "—"}</span>
+        <span className={cn("num text-md", ink)}>{hideBalances ? MASK : amount != null ? fmtExact(amount) : "—"}</span>
         {onRemove && (
           <button
             type="button"

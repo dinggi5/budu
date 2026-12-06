@@ -614,3 +614,29 @@ fn new_wallet_starts_protected() {
     assert!(decrypt_wallet_marked(&w, "pw123456").unwrap().1);
     assert!(crate::seal::read(&budu_dir().unwrap(), &w.address).is_some());
 }
+
+/// 비밀번호 변경: 기존 비번 불일치·8자 미만 거부, 성공 시 새 비번으로만 복호화되며 v4·백업·계정 보존.
+#[test]
+fn reencrypt_wallet_changes_password_and_preserves_meta() {
+    let mut v4 = encrypt_protected(HARDHAT, "ADDR0", "oldpass123").unwrap();
+    v4.backed_up = true;
+    v4.accounts = vec![
+        Account { index: 0, address: "ADDR0".into(), label: "메인".into() },
+        Account { index: 1, address: "ADDR1".into(), label: "업무".into() },
+    ];
+    v4.active = 1;
+
+    assert!(reencrypt_wallet(&v4, "wrongpass", "newpass123").is_err(), "기존 비번 오류 거부");
+    assert!(reencrypt_wallet(&v4, "oldpass123", "short").is_err(), "8자 미만 새 비번 거부");
+
+    let next = reencrypt_wallet(&v4, "oldpass123", "newpass123").unwrap();
+    assert_ne!(next.salt, v4.salt);
+    assert_ne!(next.nonce, v4.nonce);
+    assert!(decrypt_wallet_marked(&next, "oldpass123").is_err(), "옛 비번으로는 못 연다");
+    let (phrase, marked) = decrypt_wallet_marked(&next, "newpass123").unwrap();
+    assert_eq!(phrase.as_str(), HARDHAT);
+    assert!(marked, "v4 설정 보호 표시 보존");
+    assert!(next.backed_up);
+    assert_eq!(next.accounts, v4.accounts);
+    assert_eq!(next.active, 1);
+}
