@@ -42,7 +42,7 @@ pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
             write_json(a::registry_path(&dir), &reg)?;
             drop(_g);
             if let Some(c) = change {
-                c.done();
+                c.done_for_agent(id, &pk);
             }
         }
         return Ok(pk);
@@ -52,13 +52,22 @@ pub(crate) fn ensure_key(id: &str) -> Result<String, String> {
     let sk = ed25519_dalek::SigningKey::from_bytes(&seed);
     let pubkey = bs58::encode(sk.verifying_key().to_bytes()).into_string();
     let secret = Zeroizing::new(bs58::encode(seed.as_ref()).into_string());
-    write_json(path, &a::KeyFile { id: id.into(), secret: secret.to_string() })?;
+    {
+        use zeroize::Zeroize as _;
+        let mut kf = a::KeyFile { id: id.into(), secret: secret.to_string() };
+        let json = Zeroizing::new(
+            serde_json::to_string_pretty(&kf)
+                .map_err(|e| tf!("직렬화 실패: {e}", "Couldn't serialize the data: {e}"))?,
+        );
+        kf.secret.zeroize();
+        crate::store::write_atomic(&path, json.as_bytes())?;
+    }
     reg.agents.retain(|e| e.id != id);
     reg.agents.push(a::RegEntry { id: id.into(), pubkey: pubkey.clone(), registered_at: now_secs() });
     write_json(a::registry_path(&dir), &reg)?;
     drop(_g);
     if let Some(c) = change {
-        c.done();
+        c.done_for_agent(id, &pubkey);
     }
     Ok(pubkey)
 }
@@ -85,9 +94,12 @@ pub(crate) fn restore_registry(sealed: &std::collections::BTreeMap<String, Strin
     write_json(a::registry_path(&dir), &next)
 }
 
+const REGISTRY_MAX_BYTES: u64 = 256 * 1024;
+const KEY_FILE_MAX_BYTES: u64 = 4 * 1024;
+
 /// 등록부 — 없으면 빈 것, **있는데 못 읽으면 오류**. 깨진 등록부를 빈 것으로 읽고 한 AI만 적어 쓰면 다른 AI의 등록이 지워진다.
 pub(super) fn read_registry_strict(dir: &std::path::Path) -> Result<a::Registry, String> {
-    match std::fs::read_to_string(a::registry_path(dir)) {
+    match crate::store::read_to_string_limited(&a::registry_path(dir), REGISTRY_MAX_BYTES) {
         Ok(t) => serde_json::from_str(&t).map_err(|e| {
             tf!("에이전트 등록부(agents.json)가 깨져 있습니다 — 고치거나 지운 뒤 다시 등록하십시오: {e}", "The agent registry (agents.json) is damaged — fix or delete it, then register again: {e}")
         }),
@@ -96,10 +108,13 @@ pub(super) fn read_registry_strict(dir: &std::path::Path) -> Result<a::Registry,
     }
 }
 
-fn read_pubkey(path: &PathBuf, id: &str) -> Option<String> {
-    let text = Zeroizing::new(std::fs::read_to_string(path).ok()?);
-    let kf: a::KeyFile = serde_json::from_str(&text).ok()?;
-    let seed = Zeroizing::new(bs58::decode(kf.secret.trim()).into_vec().ok()?);
+fn read_pubkey(path: &std::path::Path, id: &str) -> Option<String> {
+    use zeroize::Zeroize as _;
+    let text = Zeroizing::new(crate::store::read_to_string_limited(path, KEY_FILE_MAX_BYTES).ok()?);
+    let mut kf: a::KeyFile = serde_json::from_str(&text).ok()?;
+    let decoded = bs58::decode(kf.secret.trim()).into_vec().ok();
+    kf.secret.zeroize();
+    let seed = Zeroizing::new(decoded?);
     let seed: [u8; 32] = seed.as_slice().try_into().ok()?;
     (kf.id == id).then(|| {
         bs58::encode(ed25519_dalek::SigningKey::from_bytes(&seed).verifying_key().to_bytes()).into_string()

@@ -58,8 +58,6 @@ pub(crate) fn revoke_agent_key(id: String) -> Result<(), String> {
     let mut reg = read_registry_strict(&dir)?;
     reg.agents.retain(|e| e.id != id);
     write_json(a::registry_path(&dir), &reg)?;
-    drop(_g);
-    change.done();
     if let Some(p) = a::key_path(&dir, &id) {
         match std::fs::remove_file(&p) {
             Ok(()) => {}
@@ -67,6 +65,8 @@ pub(crate) fn revoke_agent_key(id: String) -> Result<(), String> {
             Err(e) => return Err(tf!("키 파일을 지우지 못했습니다: {e}", "Couldn't delete the key file: {e}")),
         }
     }
+    drop(_g);
+    change.done();
     Ok(())
 }
 

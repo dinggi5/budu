@@ -17,7 +17,7 @@ import { setUnlockAsker, withUnlock } from "@/lib/sealUnlock";
 import { modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput, FieldHint } from "@/components/ui";
 
 type SealItem = { label: string; before: string; after: string };
-export type SealCheck = { state: "ok" | "changed" | "missing"; items: SealItem[] };
+export type SealCheck = { state: "ok" | "changed" | "missing"; items: SealItem[]; digest?: string };
 
 function Overlay({ children, label }: { children: React.ReactNode; label: string }) {
   return (
@@ -79,6 +79,7 @@ export function SealAlert() {
       load();
     } catch (e) {
       setErr(String(e));
+      load();
     } finally {
       setBusy(false);
     }
@@ -142,7 +143,7 @@ export function SealAlert() {
                   autoFocus
                   className={cn(primaryBtn, "h-10 w-full")}
                   disabled={busy}
-                  onClick={() => void act(() => withUnlock(() => invoke("seal_adopt")))}
+                  onClick={() => void act(() => withUnlock(() => invoke("seal_adopt", { expectedDigest: check.digest ?? null })))}
                 >
                   {busy && <Loader2 size={15} className="animate-spin" />}
                   {t("닫기", "Close")}
@@ -157,14 +158,14 @@ export function SealAlert() {
                 placeholder={t("지갑 비밀번호", "Wallet password")}
                 autoFocus
                 disabled={busy}
-                onEnter={() => pw && void run("seal_accept", { password: pw })}
+                onEnter={() => pw && void run("seal_accept", { password: pw, expectedDigest: check.digest ?? null })}
               />
               {err && <FieldHint>{err}</FieldHint>}
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { setAsking(false); setPw(""); setErr(null); }}>
                   {t("취소", "Cancel")}
                 </button>
-                <button type="button" className={cn(primaryBtn, "h-10")} disabled={busy || !pw} onClick={() => void run("seal_accept", { password: pw })}>
+                <button type="button" className={cn(primaryBtn, "h-10")} disabled={busy || !pw} onClick={() => void run("seal_accept", { password: pw, expectedDigest: check.digest ?? null })}>
                   {busy && <Loader2 size={15} className="animate-spin" />}
                   {t("바뀐 값 사용", "Use new values")}
                 </button>
@@ -174,7 +175,7 @@ export function SealAlert() {
             <>
               {err && <FieldHint>{err}</FieldHint>}
               <div className="mt-5 grid grid-cols-2 gap-2">
-                <button type="button" autoFocus className={cn(primaryBtn, "h-10")} disabled={busy} onClick={() => void run("seal_revert")}>
+                <button type="button" autoFocus className={cn(primaryBtn, "h-10")} disabled={busy} onClick={() => void act(() => withUnlock(() => invoke("seal_revert")))}>
                   {busy && <Loader2 size={15} className="animate-spin" />}
                   {t("되돌리기", "Restore")}
                 </button>

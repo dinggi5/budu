@@ -98,7 +98,10 @@ pub(crate) fn unlock_signer(password: &str) -> Result<SolKeypair, String> {
 pub(crate) fn unlock_signer_keep(password: &str) -> Result<(SolKeypair, Zeroizing<String>), String> {
     let w = read_encrypted()?;
     let (phrase, marked) = decrypt_wallet_marked(&w, password)?;
-    maybe_upgrade_kdf(&w, &phrase, password, marked);
+    if marked {
+        crate::seal_store::note_protected(&phrase);
+    }
+    maybe_upgrade_kdf(&w, &phrase, password, marked, marked);
     let signer = signer_matching_file(&w, &phrase)?;
     Ok((signer, phrase))
 }

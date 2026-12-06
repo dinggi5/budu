@@ -32,6 +32,32 @@ pub(crate) use file::*;
 
 /// 계정 라벨 최대 글자 수(사람이 붙이는 이름 — 화면 한 줄).
 const LABEL_MAX_CHARS: usize = 24;
+/// 새 지갑 생성·가져오기 비밀번호 최소 글자 수(SetupScreen.tsx 와 같은 하한 — 기존 지갑 잠금 해제에는 적용하지 않음).
+const MIN_PASSWORD_CHARS: usize = 8;
+
+fn validate_new_password(password: &str) -> Result<(), String> {
+    if password.chars().count() < MIN_PASSWORD_CHARS {
+        return Err(tf!(
+            "비밀번호는 {MIN_PASSWORD_CHARS}자 이상이어야 합니다",
+            "Password must be at least {MIN_PASSWORD_CHARS} characters"
+        ));
+    }
+    Ok(())
+}
+
+/// 새 지갑을 만들거나 가져올 때 이전 지갑에 남아 있던 자율 결제 한도·에이전트 등록부를 초기화한다.
+/// 무인 지출 권한이 새 지갑에 그대로 승계되어 곧바로 서명·봉인되는 것을 막는다.
+fn reset_stale_autopay_authority() -> Result<(), String> {
+    let mut s = crate::settings::read_settings();
+    if s.limits.values().any(|l| l.auto_approve_usdc.trim() != "0") {
+        for l in s.limits.values_mut() {
+            l.auto_approve_usdc = "0".into();
+        }
+        crate::settings::save_settings(&s.normalize())?;
+    }
+    crate::agents::restore_registry(&std::collections::BTreeMap::new())?;
+    Ok(())
+}
 
 /// KDF(Argon2id) 파라미터 — wallet.enc v3 (메인넷 전 보안 강화).
 /// RFC 9106의 메모리 제약 환경 권장값(64 MiB, t=3). 비번 1회 입력당 ~0.5초 수준의 비용으로
@@ -210,7 +236,20 @@ pub(crate) fn add_account(password: String) -> Result<WalletStatus, String> {
     let mut w = read_encrypted()?;
     let phrase = decrypt_wallet(&w, &password)?;
     let list = w.accounts();
-    let next = list.iter().map(|a| a.index).max().unwrap_or(0) + 1;
+    let next = list
+        .iter()
+        .map(|a| a.index)
+        .max()
+        .unwrap_or(0)
+        .checked_add(1)
+        .filter(|&n| n < 0x8000_0000)
+        .ok_or_else(|| {
+            ts!(
+                "계정 번호가 너무 큽니다",
+                "That account number is too large"
+            )
+            .to_string()
+        })?;
     let address = signer_for_account(&phrase, next)?.address();
     // 파일의 accounts 엔 0 이 없을 수 있다(옛 파일) — 정규화된 목록 위에 얹어 통째로 적는다.
     let mut accounts = list;
@@ -286,6 +325,7 @@ pub(crate) fn rename_account(index: u32, label: String) -> Result<WalletStatus, 
 #[tauri::command]
 pub(crate) fn create_wallet(password: String) -> Result<WalletInfo, String> {
     let password = Zeroizing::new(password); // 사용 후 메모리에서 0으로 덮음
+    validate_new_password(&password)?;
     let _g = wallet_guard();
     if enc_path()?.exists() {
         return Err(ts!("이미 지갑이 있습니다", "A wallet already exists").into());
@@ -293,6 +333,8 @@ pub(crate) fn create_wallet(password: String) -> Result<WalletInfo, String> {
     let phrase = keys::generate_phrase();
     let address = derive_address(&phrase)?;
 
+    // 새 지갑이 예전 지갑의 자율 결제 권한·에이전트 키를 그대로 물려받아 봉인하지 않게 초기화한다.
+    reset_stale_autopay_authority()?;
     // 새 지갑은 처음부터 설정 보호를 세운다 — 보호 기록을 먼저 쓰고, 써졌을 때만 표시(v4). 못 썼으면 v3 로 두고
     // 첫 잠금 해제가 세운다(`seal_store::on_unlock`).
     let w = if crate::seal_store::seal_now(&phrase).is_ok() {
@@ -375,11 +417,13 @@ fn protect_imported(w: EncryptedWallet, phrase: &str, password: &str) -> Encrypt
 pub(crate) fn import_wallet(password: String, phrase: String) -> Result<WalletInfo, String> {
     let password = Zeroizing::new(password); // 사용 후 메모리에서 0으로 덮음
     let phrase = Zeroizing::new(phrase);
+    validate_new_password(&password)?;
     let _g = wallet_guard();
     if enc_path()?.exists() {
         return Err(ts!("이미 지갑이 있습니다", "A wallet already exists").into());
     }
     let w = build_imported_wallet(&phrase, &password)?;
+    reset_stale_autopay_authority()?;
     let w = protect_imported(w, &phrase, &password);
     let address = w.address.clone();
     create_encrypted(&w)?;

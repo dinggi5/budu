@@ -9,6 +9,7 @@
 // 계정 0 의 주소는 **니모닉에서 파생한 것**으로 대조한다(wallet.enc 의 평문 `address` 는 아무나 바꿀 수 있다) — `seal_store`.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -16,6 +17,7 @@ use crate::agent_shared::{self as a, SignedNote};
 
 pub(crate) const SEAL_KIND: &str = "budu.settings-seal";
 const SEAL_FILE: &str = "seal.json";
+const SEAL_MAX_BYTES: u64 = 256 * 1024;
 const USDC_DEC: u8 = 6;
 
 /// 네트워크 하나의 한도 묶음(십진 문자열 — settings.json 과 같은 모양). 0 = 한도 없음 / 자율 꺼짐.
@@ -70,20 +72,36 @@ pub(crate) fn verify(note: &SignedNote, account0: &str) -> Option<SealBody> {
 
 /// `~/.budu/seal.json` 을 읽어 검증한다.
 pub(crate) fn read(dir: &Path, account0: &str) -> Option<SealBody> {
-    let text = std::fs::read_to_string(seal_path(dir)).ok()?;
+    let text = crate::store::read_to_string_limited(&seal_path(dir), SEAL_MAX_BYTES).ok()?;
     let note: SignedNote = serde_json::from_str(&text).ok()?;
     verify(&note, account0)
 }
 
+/// 팝업에 보여 준 스냅샷과 승인 시점의 디스크 상태를 대조하기 위한 고정 다이제스트(SHA-256 hex).
+pub(crate) fn digest(s: &Sealed) -> String {
+    let bytes = serde_json::to_vec(s).unwrap_or_default();
+    let hash = Sha256::digest(&bytes);
+    let mut out = String::with_capacity(hash.len() * 2);
+    for b in hash {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
 // ── 더 엄격한 쪽 ─────────────────────────────────────────────────────────────────────────────
 
-/// 한도 한 칸 — 0 = 한도 없음. 둘 중 작은 쪽(0 은 무한대로 본다). 어느 쪽이든 못 읽으면 파일 그대로
-/// (결제 단계가 «모름» 으로 막는다).
+/// 한도 한 칸 — 0 = 한도 없음. 둘 중 작은 쪽(0 은 무한대로 본다).
+/// 어느 쪽이든 파싱에 실패하면 빈 문자열(파싱 불가)로 닫아 결제·변조 검사 모두 닫힌 쪽으로 판정한다.
 pub(crate) fn cap_stricter(file: &str, sealed: &str) -> String {
-    let (Ok(f), Ok(s)) = (crate::policy::parse_amount(file, USDC_DEC), crate::policy::parse_amount(sealed, USDC_DEC)) else {
-        return file.to_string();
+    let (Ok(f), Ok(s)) = (
+        crate::policy::parse_amount(file, USDC_DEC),
+        crate::policy::parse_amount(sealed, USDC_DEC),
+    ) else {
+        return String::new();
     };
     match (f, s) {
+        (0, 0) => file.to_string(),
         (0, _) => sealed.to_string(),
         (_, 0) => file.to_string(),
         (f, s) if s < f => sealed.to_string(),
@@ -101,7 +119,7 @@ pub(crate) fn auto_stricter(file: &str, sealed: &str) -> String {
 }
 
 /// 파일 값과 서명된 값 중 칸마다 더 엄격한 쪽.
-fn stricter(file: &Sealed, sealed: &Sealed) -> Sealed {
+pub(crate) fn stricter(file: &Sealed, sealed: &Sealed) -> Sealed {
     let limits = file
         .limits
         .iter()
@@ -112,8 +130,11 @@ fn stricter(file: &Sealed, sealed: &Sealed) -> Sealed {
                     daily_usdc: cap_stricter(&f.daily_usdc, &s.daily_usdc),
                     auto_approve_usdc: auto_stricter(&f.auto_approve_usdc, &s.auto_approve_usdc),
                 },
-                // 서명에 없는 네트워크 — 한도는 그대로, 자율은 끈다.
-                None => SealLimits { auto_approve_usdc: "0".into(), ..f.clone() },
+                // 서명에 없는 네트워크 — 한도는 그대로, 자율은 끈다(0.00 같은 동등 표기는 유지).
+                None => SealLimits {
+                    auto_approve_usdc: auto_stricter(&f.auto_approve_usdc, "0"),
+                    ..f.clone()
+                },
             };
             (id.clone(), l)
         })
@@ -141,8 +162,18 @@ fn stricter(file: &Sealed, sealed: &Sealed) -> Sealed {
     }
 }
 
-/// `file` 이 서명된 값보다 어딘가 느슨한가 — 그러면 자율 결제를 멈춘다.
+/// `file` 이 서명된 값보다 어딘가 느슨한가(또는 파싱 불가 한도가 섞였는가) — 그러면 자율 결제를 멈춘다.
 pub(crate) fn loosens(file: &Sealed, sealed: &Sealed) -> bool {
+    let invalid = |m: &BTreeMap<String, SealLimits>| {
+        m.values().any(|l| {
+            crate::policy::parse_amount(&l.single_usdc, USDC_DEC).is_err()
+                || crate::policy::parse_amount(&l.daily_usdc, USDC_DEC).is_err()
+                || crate::policy::parse_amount(&l.auto_approve_usdc, USDC_DEC).is_err()
+        })
+    };
+    if invalid(&file.limits) || invalid(&sealed.limits) {
+        return true;
+    }
     stricter(file, sealed) != *file
 }
 
@@ -155,8 +186,8 @@ pub(crate) enum Diff {
     Toggle(&'static str, bool, bool),
     /// 화이트리스트 주소 — 네트워크 id · 주소 · 추가(true)/삭제(false).
     Trusted(String, String, bool),
-    /// AI 키 — 이름 · 추가/바뀜/삭제.
-    Agent(String, AgentChange),
+    /// AI 키 — 이름 · 추가/바뀜/삭제 · 전 공개키 · 후 공개키.
+    Agent(String, AgentChange, String, String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -205,9 +236,9 @@ pub(crate) fn diffs(sealed: &Sealed, file: &Sealed) -> Vec<Diff> {
     let names: std::collections::BTreeSet<&String> = sealed.agents.keys().chain(file.agents.keys()).collect();
     for n in names {
         match (sealed.agents.get(n), file.agents.get(n)) {
-            (None, Some(_)) => out.push(Diff::Agent(n.clone(), AgentChange::Added)),
-            (Some(_), None) => out.push(Diff::Agent(n.clone(), AgentChange::Removed)),
-            (Some(a), Some(b)) if a != b => out.push(Diff::Agent(n.clone(), AgentChange::Changed)),
+            (None, Some(b)) => out.push(Diff::Agent(n.clone(), AgentChange::Added, String::new(), b.clone())),
+            (Some(a), None) => out.push(Diff::Agent(n.clone(), AgentChange::Removed, a.clone(), String::new())),
+            (Some(a), Some(b)) if a != b => out.push(Diff::Agent(n.clone(), AgentChange::Changed, a.clone(), b.clone())),
             _ => {}
         }
     }
@@ -264,10 +295,20 @@ mod tests {
         let mut file = base();
         file.limits.insert("999".into(), lim("1", "1", "0"));
         assert!(!loosens(&file, &sealed));
-        // 파일 칸을 못 읽으면 자율은 꺼진 것으로 본다 → 그 칸이 «0» 이 아니면 느슨하다(닫힌 쪽).
+        // 파일 칸을 못 읽으면 한도·자율 모두 닫힌 쪽(느슨함으로 판정)이어야 한다.
         let mut file = base();
         file.limits.insert("101".into(), lim("5", "20", "x"));
         assert!(loosens(&file, &sealed));
+        let mut file = base();
+        file.limits.insert("101".into(), lim("x", "20", "1"));
+        assert!(loosens(&file, &sealed));
+        assert_eq!(cap_stricter("x", "20"), "");
+        // 0 과 0.00 은 같은 무제한 값이라 거짓 변조 경고를 내지 않는다.
+        let mut z_sealed = base();
+        z_sealed.limits.insert("101".into(), lim("0", "20", "1"));
+        let mut z_file = base();
+        z_file.limits.insert("101".into(), lim("0.00", "20", "1"));
+        assert!(!loosens(&z_file, &z_sealed));
     }
 
     #[test]
@@ -283,8 +324,8 @@ mod tests {
         assert!(d.contains(&Diff::Toggle("auto_trusted_only", true, false)));
         assert!(d.contains(&Diff::Trusted("101".into(), "EVIL".into(), true)));
         assert!(d.contains(&Diff::Trusted("101".into(), "A".into(), false)));
-        assert!(d.contains(&Diff::Agent("claude-code".into(), AgentChange::Changed)));
-        assert!(d.contains(&Diff::Agent("codex".into(), AgentChange::Added)));
+        assert!(d.contains(&Diff::Agent("claude-code".into(), AgentChange::Changed, "K1".into(), "FORGED".into())));
+        assert!(d.contains(&Diff::Agent("codex".into(), AgentChange::Added, String::new(), "K2".into())));
         assert_eq!(d.len(), 6);
         assert!(diffs(&base(), &base()).is_empty());
     }

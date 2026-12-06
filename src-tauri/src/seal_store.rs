@@ -16,16 +16,15 @@
 //   - 자율 결제 한 건은 검사 때 읽은 서명 값을 끝까지 들고 간다 — 검사 뒤에 파일을 풀어도 그 결제엔 안 먹힌다.
 
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use zeroize::Zeroizing;
 
 use crate::agent_shared::{self as a, SignedNote};
 use crate::i18n::{tf, ts};
 use crate::seal::{self, AgentChange, Diff, SealLimits, Sealed};
-use crate::store::{budu_dir, now_secs, write_json};
+use crate::store::{budu_dir, now_secs, write_atomic_durable, DurableError};
 
 /// 잠긴 채 보호 대상 칸을 바꾸려 했다(방향 무관) — 화면이 비밀번호로 세션을 풀고 같은 일을 다시 한다.
 pub(crate) const SEAL_NEEDS_UNLOCK: &str = "SEAL_NEEDS_UNLOCK";
@@ -33,18 +32,47 @@ pub(crate) const SEAL_NEEDS_UNLOCK: &str = "SEAL_NEEDS_UNLOCK";
 /// 보호 기록 쓰기는 한 번에 하나.
 static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// 잠금 해제 때 «표시는 있는데 기록이 없다(지워짐)» 를 봤다. 다시 서명하면 내린다. 잠긴 동안의 팝업 판정이 쓴다
-/// (표시는 비밀번호로만 읽을 수 있어서 잠긴 동안엔 이것밖에 없다).
-static MISSING: AtomicBool = AtomicBool::new(false);
-
-/// 이 프로세스가 본(쓴) 가장 새 기록 — (기록 파일 경로, 서명자)마다 (발행 시각, 값). 이보다 오래된 기록은 되감기다.
+/// 프로세스 내 보호 상태 — `(seal.json 경로, 계정 0)` 마다 마지막으로 본 기록·보호 이력·지워짐 플래그를 한 잠금 안에 둔다.
 /// 서명자까지 열쇠에 넣는다 — 평문 주소를 바꿔 남의 키로 지은 큰 시각의 기록이 진짜 기록을 «되감기» 로 만들지 못하게.
-/// 잠금 순서는 WRITE → LATEST 하나뿐. 읽기·비교·갱신, 쓰기·갱신은 각각 LATEST 하나 안에서 한다(사이에 끼는 쓰기 없음).
-type Latest = BTreeMap<(PathBuf, String), (u64, Sealed)>;
-static LATEST: Mutex<Latest> = Mutex::new(BTreeMap::new());
+/// 잠금 순서는 WRITE → STATE 하나뿐.
+struct SealState {
+    latest: BTreeMap<(PathBuf, String), (u64, Sealed)>,
+    protected: BTreeSet<(PathBuf, String)>,
+    missing: BTreeSet<(PathBuf, String)>,
+}
 
-fn latest() -> std::sync::MutexGuard<'static, Latest> {
-    LATEST.lock().unwrap_or_else(|e| e.into_inner())
+static STATE: Mutex<SealState> = Mutex::new(SealState {
+    latest: BTreeMap::new(),
+    protected: BTreeSet::new(),
+    missing: BTreeSet::new(),
+});
+
+fn state() -> std::sync::MutexGuard<'static, SealState> {
+    STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn state_key(account0: &str) -> Option<(PathBuf, String)> {
+    let dir = budu_dir().ok()?;
+    Some((seal::seal_path(&dir), account0.trim().to_string()))
+}
+
+fn is_missing(account0: &str) -> bool {
+    let Some(key) = state_key(account0) else {
+        return false;
+    };
+    state().missing.contains(&key)
+}
+
+fn set_missing(account0: &str, missing: bool) {
+    let Some(key) = state_key(account0) else {
+        return;
+    };
+    let mut st = state();
+    if missing {
+        st.missing.insert(key);
+    } else {
+        st.missing.remove(&key);
+    }
 }
 
 fn account0_of(phrase: &str) -> Result<String, String> {
@@ -56,19 +84,39 @@ fn file_account0() -> Option<String> {
     crate::wallet::read_encrypted().ok().map(|w| w.address.trim().to_string())
 }
 
-/// 서명이 맞는 기록의 값. 이미 본 것보다 오래된 기록(되감기)이면 None 이고 «지워짐» 으로 친다.
+/// v4 AAD 로 복호화된 지갑임을 기록한다 — 수동 결제(세션 미해제) 경로에서도 보호 이력을
+/// 인식해 누락된 `seal.json` 을 자동 학습이 조용히 다시 봉인하지 못하게 막는다.
+pub(crate) fn note_protected(phrase: &str) {
+    if let Ok(a0) = account0_of(phrase) {
+        if let Some(key) = state_key(&a0) {
+            state().protected.insert(key);
+        }
+    }
+}
+
+/// 서명이 맞는 기록의 값. 이미 본 것보다 오래된 기록(되감기)이거나, 보호 기록이 있었는데 삭제·손상·재서명 실패됐으면
+/// None 이고 «지워짐» 으로 표시한다.
 fn sealed_for(account0: &str) -> Option<Sealed> {
     let dir = budu_dir().ok()?;
     let key = (seal::seal_path(&dir), account0.trim().to_string());
-    let mut seen = latest();
-    let b = seal::read(&dir, account0)?;
-    if let Some((at, v)) = seen.get(&key) {
+    let mut st = state();
+    if st.missing.contains(&key) {
+        return None;
+    }
+    let Some(b) = seal::read(&dir, account0) else {
+        if st.latest.contains_key(&key) || st.protected.contains(&key) {
+            st.missing.insert(key);
+        }
+        return None;
+    };
+    if let Some((at, v)) = st.latest.get(&key) {
         if b.issued_at < *at || (b.issued_at == *at && b.sealed != *v) {
-            MISSING.store(true, Ordering::SeqCst);
+            st.missing.insert(key);
             return None;
         }
     }
-    seen.insert(key, (b.issued_at, b.sealed.clone()));
+    st.latest.insert(key.clone(), (b.issued_at, b.sealed.clone()));
+    st.protected.insert(key);
     Some(b.sealed)
 }
 
@@ -108,14 +156,32 @@ pub(crate) fn current() -> Result<Sealed, String> {
     })
 }
 
+fn validate_seal_limits(v: &Sealed) -> Result<(), String> {
+    for l in v.limits.values() {
+        if crate::policy::parse_amount(&l.single_usdc, 6).is_err()
+            || crate::policy::parse_amount(&l.daily_usdc, 6).is_err()
+            || crate::policy::parse_amount(&l.auto_approve_usdc, 6).is_err()
+        {
+            return Err(ts!(
+                "올바르지 않은 한도 값이 있어 새 기준으로 저장할 수 없습니다. 되돌리기를 누르거나 설정에서 한도 값을 고쳐 주십시오.",
+                "One or more limit values aren't valid numbers, so they can't be sealed. Restore the previous settings or fix the limit in Settings."
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 fn write(phrase: &str, v: &Sealed) -> Result<(), String> {
+    validate_seal_limits(v)?;
     let signer = crate::wallet::signer_for_account(phrase, 0)?;
     let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
-    let path = seal::seal_path(&budu_dir()?);
+    let dir = budu_dir()?;
+    let path = seal::seal_path(&dir);
     let key = (path.clone(), signer.address());
-    let mut seen = latest();
+    let mut st = state();
     // 발행 시각은 늘 앞으로만 — 같은 초에 두 번 써도 앞의 기록이 «더 새것» 으로 남지 않게.
-    let at = now_secs().max(seen.get(&key).map_or(0, |(t, _)| t.saturating_add(1)));
+    let at = now_secs().max(st.latest.get(&key).map_or(0, |(t, _)| t.saturating_add(1)));
     let body = seal::body_text(&signer.address(), at, v);
     let msg = a::offchain_message(body.as_bytes()).ok_or(ts!("설정이 너무 깁니다", "The settings are too long"))?;
     let note = SignedNote {
@@ -123,9 +189,20 @@ fn write(phrase: &str, v: &Sealed) -> Result<(), String> {
         signer: signer.address(),
         sig: bs58::encode(signer.sign(&msg)).into_string(),
     };
-    write_json(path, &note)?;
-    seen.insert(key, (at, v.clone()));
-    MISSING.store(false, Ordering::SeqCst);
+    let json = serde_json::to_string_pretty(&note)
+        .map_err(|e| tf!("직렬화 실패: {e}", "Couldn't serialize the data: {e}"))?;
+    match write_atomic_durable(&path, json.as_bytes()) {
+        Ok(()) => {}
+        Err(DurableError::NotDurable(e)) => {
+            if std::fs::File::open(&dir).and_then(|d| d.sync_all()).is_err() {
+                return Err(e);
+            }
+        }
+        Err(DurableError::NotWritten(e)) => return Err(e),
+    }
+    st.latest.insert(key.clone(), (at, v.clone()));
+    st.protected.insert(key.clone());
+    st.missing.remove(&key);
     Ok(())
 }
 
@@ -144,14 +221,17 @@ fn danger(cur: &Sealed, sealed: Option<&Sealed>, missing: bool) -> bool {
 
 // ── 자율 결제 문 ─────────────────────────────────────────────────────────────────────────────
 
-/// 자율 결제를 해도 되는가 — 니모닉에서 파생한 계정 0 의 서명이 맞고, 파일이 그보다 느슨하지 않을 때만 그 **서명된 값**.
+/// 자율 결제를 해도 되는가 — 니모닉에서 파생한 계정 0 의 서명이 맞고, 파일이 그보다 느슨하지 않을 때만
+/// 파일 값과 서명된 값 중 더 엄격한 쪽을 돌려준다.
 /// 부르는 쪽은 이 값으로 다시 판정하고(`sealed_auto`·`sealed_trusts`), 결제 끝까지 들고 간다(`with_autopay_seal`) —
 /// 검사 뒤에 파일을 바꿔치기해도 그 결제엔 안 먹힌다. None 이면 승인 창(사람). 팝업은 부르는 쪽(`refused`).
 pub(crate) fn autopay_sealed(phrase: &str) -> Option<Sealed> {
     let (Ok(a0), Ok(cur)) = (account0_of(phrase), current()) else {
         return None;
     };
-    sealed_for(&a0).filter(|s| !seal::loosens(&cur, s))
+    sealed_for(&a0)
+        .filter(|s| !seal::loosens(&cur, s))
+        .map(|s| seal::stricter(&cur, &s))
 }
 
 #[cfg(test)]
@@ -209,10 +289,17 @@ pub(crate) fn on_unlock(phrase: &str, marked: bool) -> bool {
     let (Ok(a0), Ok(cur)) = (account0_of(phrase), current()) else {
         return marked;
     };
+    if marked {
+        if let Some(key) = state_key(&a0) {
+            state().protected.insert(key);
+        }
+    }
     let sealed = sealed_for(&a0);
-    let missing = sealed.is_none() && (marked || MISSING.load(Ordering::SeqCst));
+    let missing = sealed.is_none() && (marked || is_missing(&a0));
     if danger(&cur, sealed.as_ref(), missing) {
-        MISSING.store(missing, Ordering::SeqCst);
+        if missing {
+            set_missing(&a0, true);
+        }
         notify();
         return true;
     }
@@ -225,48 +312,64 @@ pub(crate) fn on_unlock(phrase: &str, marked: bool) -> bool {
 
 // ── 앱 안에서 바꾸기 ─────────────────────────────────────────────────────────────────────────
 
-/// 보호 대상 칸을 바꾸는 앱 안의 일 하나. `begin` 이 미리 보고, 쓴 뒤 `done` 이 (풀려 있었으면) 다시 서명한다.
+/// 보호 대상 칸을 바꾸는 앱 안의 일 하나. `begin` 이 기대 상태를 계산해 두고, 쓴 뒤 `done` 이
+/// 디스크 상태가 기대 상태와 정확히 일치할 때만 다시 서명한다(그 사이 끼어든 외부 변조를 서명하지 않음).
 pub(crate) struct Change {
     reseal: Option<Zeroizing<String>>,
+    cand: Sealed,
 }
 
 impl Change {
-    /// `edit` = 지금 값에 이 변경을 얹는 함수(판정용 — 실제 쓰기는 부르는 쪽).
+    /// `edit` = 지금 값에 이 변경을 얹는 함수(판정·기대 상태용 — 실제 쓰기는 부르는 쪽).
     /// `phrase`(방금 넣은 비밀번호에서 푼 것 — 승인 창의 자동 학습)나 풀린 세션의 니모닉으로 다시 서명한다.
     /// 둘 다 없는데 보호 대상 칸이 바뀌면 `SEAL_NEEDS_UNLOCK`.
     pub(crate) fn begin(edit: impl FnOnce(&mut Sealed), phrase: Option<Zeroizing<String>>) -> Result<Change, String> {
-        let Ok(cur) = current() else {
-            // 지금 값을 모르면(화이트리스트 파일 깨짐) 판정하지 않는다 — 그 일의 자체 검사가 막는다. 다시 서명도 안 한다.
-            return Ok(Change { reseal: None });
-        };
+        let cur = current()?;
         let mut cand = cur.clone();
         edit(&mut cand);
         if let Some(p) = phrase.or_else(crate::session::peek_phrase) {
             // 이미 바뀐 값 팝업이 떠 있어야 하는 상태면 다시 서명하지 않는다 — 앱 밖의 변경을 앱 안의 한 번이 덮어 받아들이면 안 된다.
-            let sealed = account0_of(&p).ok().and_then(|a0| sealed_for(&a0));
-            let reseal = !danger(&cur, sealed.as_ref(), sealed.is_none() && MISSING.load(Ordering::SeqCst));
-            return Ok(Change { reseal: reseal.then_some(p) });
+            let a0 = account0_of(&p).ok();
+            let sealed = a0.as_deref().and_then(sealed_for);
+            let missing = sealed.is_none() && a0.as_deref().is_some_and(is_missing);
+            let reseal = !danger(&cur, sealed.as_ref(), missing);
+            return Ok(Change { reseal: reseal.then_some(p), cand });
         }
         // 잠겨 있다 — 보호 대상 칸이 바뀌면(방향 무관) 잠금부터. 서명 없이 쓴 값은 앱 밖의 변경과 구별되지 않는다.
         if cand == cur {
-            return Ok(Change { reseal: None });
+            return Ok(Change { reseal: None, cand });
         }
-        match file_account0().and_then(|a0| sealed_for(&a0)) {
+        match file_account0() {
+            Some(a0) if sealed_for(&a0).is_some() || is_missing(&a0) => Err(SEAL_NEEDS_UNLOCK.into()),
             // 아직 기록이 없다 — 옛 지갑의 첫 잠금 해제 전이면 그때 지금 값으로 세운다(지워졌으면 그때 «지워짐»).
-            None => Ok(Change { reseal: None }),
-            Some(_) => Err(SEAL_NEEDS_UNLOCK.into()),
+            _ => Ok(Change { reseal: None, cand }),
         }
     }
 
-    /// 다시 서명하지 못한 채 끝났으면(앱 밖의 변경이 남은 상태) 팝업을 다시 띄운다 — [닫기] 뒤 설정을 고친 사람이
-    /// 고친 값으로 [바뀐 값 사용] 에 닿게.
+    /// 쓴 뒤 현재 디스크 상태가 `begin` 때 계산한 기대 상태(`cand`)와 같을 때만 다시 서명한다.
+    /// 그 사이 다른 설정이 외부에서 끼어들었거나 서명 저장에 실패하면 팝업을 띄운다.
     pub(crate) fn done(self) {
-        match self.reseal {
-            Some(p) => {
-                let _ = seal_now(&p);
-            }
-            None => refused(),
+        let Some(p) = self.reseal else {
+            refused();
+            return;
+        };
+        if current().ok().as_ref() != Some(&self.cand) {
+            refused();
+            return;
         }
+        if write(&p, &self.cand).is_err() {
+            if let Ok(a0) = account0_of(&p) {
+                set_missing(&a0, true);
+            }
+            refused();
+        }
+    }
+
+    /// `agents::ensure_key` 전용 — `begin` 시점에는 새 키가 아직 없어 자리표시자였으므로,
+    /// 실제로 만든 공개키를 반영한 기대 상태와 현재 디스크 상태를 대조해 서명한다.
+    pub(crate) fn done_for_agent(mut self, id: &str, pubkey: &str) {
+        self.cand.agents.insert(id.to_string(), pubkey.to_string());
+        self.done();
     }
 }
 
@@ -290,10 +393,12 @@ pub(crate) struct SealItem {
 }
 
 /// 팝업 상태 — `state`: "ok" · "changed"(바뀐 칸을 안다) · "missing"(보호 기록이 지워져 무엇이 바뀌었는지 모른다).
+/// `digest`: 팝업이 보여 준 현재 설정 스냅샷의 SHA-256 hex — 승인 시점의 디스크 상태와 대조해 TOCTOU 를 막는다.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub(crate) struct SealCheck {
     pub(crate) state: &'static str,
     pub(crate) items: Vec<SealItem>,
+    pub(crate) digest: String,
 }
 
 fn net_name(id: &str) -> String {
@@ -370,34 +475,52 @@ fn item(d: &Diff) -> SealItem {
             before: String::new(),
             after: String::new(),
         },
-        Diff::Agent(id, ch) => SealItem {
+        Diff::Agent(id, ch, before, after) => SealItem {
             label: match ch {
                 AgentChange::Added => tf!("AI 연결 추가: {}", "AI connection added: {}", agent_name(id)),
                 AgentChange::Changed => tf!("AI 키 바뀜: {}", "AI key changed: {}", agent_name(id)),
                 AgentChange::Removed => tf!("AI 연결 삭제: {}", "AI connection removed: {}", agent_name(id)),
             },
-            before: String::new(),
-            after: String::new(),
+            before: if before.is_empty() { String::new() } else { short_addr(before) },
+            after: if after.is_empty() { String::new() } else { short_addr(after) },
         },
     }
 }
 
 /// 팝업 판정. `phrase` 가 있으면(세션) 니모닉의 계정 0, 없으면 지갑 파일의 평문 주소로 — 보이기용.
 fn check(phrase: Option<&str>) -> SealCheck {
-    let ok = SealCheck { state: "ok", items: Vec::new() };
-    let Ok(cur) = current() else { return ok };
+    let ok = SealCheck { state: "ok", items: Vec::new(), digest: String::new() };
     let a0 = match phrase {
         Some(p) => account0_of(p).ok(),
         None => crate::session::peek_phrase().and_then(|p| account0_of(&p).ok()).or_else(file_account0),
     };
     let Some(a0) = a0 else { return ok };
-    let sealed = sealed_for(&a0);
-    let missing = sealed.is_none() && MISSING.load(Ordering::SeqCst);
-    if !danger(&cur, sealed.as_ref(), missing) {
+    let Ok(cur) = current() else {
+        let unreadable = SealItem {
+            label: ts!(
+                "설정 또는 화이트리스트 파일을 읽지 못했습니다. 되돌리기를 누르거나 손상된 파일을 복구하십시오.",
+                "Couldn't read a settings or whitelist file. Press Restore or fix the damaged file."
+            )
+            .to_string(),
+            before: String::new(),
+            after: String::new(),
+        };
+        let state = if sealed_for(&a0).is_some() { "changed" } else { "missing" };
+        return SealCheck { state, items: vec![unreadable], digest: String::new() };
+    };
+    check_with(&a0, &cur)
+}
+
+fn check_with(a0: &str, cur: &Sealed) -> SealCheck {
+    let ok = SealCheck { state: "ok", items: Vec::new(), digest: String::new() };
+    let sealed = sealed_for(a0);
+    let missing = sealed.is_none() && is_missing(a0);
+    if !danger(cur, sealed.as_ref(), missing) {
         return ok;
     }
+    let digest = seal::digest(cur);
     match sealed {
-        Some(s) => SealCheck { state: "changed", items: seal::diffs(&s, &cur).iter().map(item).collect() },
+        Some(s) => SealCheck { state: "changed", items: seal::diffs(&s, cur).iter().map(item).collect(), digest },
         // 무엇이 바뀌었는지 모른다 — 지금 값을 보여 준다(그대로 받아들일지 사람이 보고 정하게).
         None => SealCheck {
             state: "missing",
@@ -408,13 +531,27 @@ fn check(phrase: Option<&str>) -> SealCheck {
                     auto_learn_trusted: !cur.auto_learn_trusted,
                     ..Default::default()
                 },
-                &cur,
+                cur,
             )
                 .iter()
                 .map(|d| SealItem { before: String::new(), ..item(d) })
                 .collect(),
+            digest,
         },
     }
+}
+
+fn verify_expected_digest(cur: &Sealed, expected_digest: Option<&str>) -> Result<(), String> {
+    if let Some(exp) = expected_digest {
+        if exp.is_empty() || seal::digest(cur) != exp {
+            return Err(ts!(
+                "설정이 다시 바뀌었습니다. 바뀐 값을 다시 확인해 주십시오.",
+                "Settings changed again. Please review the updated values."
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -423,13 +560,18 @@ pub(crate) fn seal_check() -> SealCheck {
 }
 
 /// [바뀐 값 사용] — 비밀번호로 지금 값을 다시 서명한다(지갑 파일 표시도 세운다).
+/// `expected_digest` 가 있으면 팝업에 보인 스냅샷과 승인 시점의 디스크 상태가 일치할 때만 서명한다.
 #[tauri::command]
-pub(crate) fn seal_accept(password: String) -> Result<(), String> {
+pub(crate) fn seal_accept(password: String, expected_digest: Option<String>) -> Result<(), String> {
     let password = Zeroizing::new(password);
+    let pre = current()?;
+    verify_expected_digest(&pre, expected_digest.as_deref())?;
     let w = crate::wallet::read_encrypted()?;
-    let (phrase, _) = crate::wallet::decrypt_wallet_marked(&w, &password)?;
-    seal_now(&phrase)?;
-    crate::wallet::maybe_upgrade_kdf(&w, &phrase, &password, true);
+    let (phrase, marked) = crate::wallet::decrypt_wallet_marked(&w, &password)?;
+    let cur = current()?;
+    verify_expected_digest(&cur, expected_digest.as_deref())?;
+    write(&phrase, &cur)?;
+    crate::wallet::maybe_upgrade_kdf(&w, &phrase, &password, marked, true);
     Ok(())
 }
 
@@ -437,15 +579,18 @@ pub(crate) fn seal_accept(password: String) -> Result<(), String> {
 /// 잠겨 있으면 `SEAL_NEEDS_UNLOCK`(화면이 비밀번호로 풀고 다시). «지워짐» 이 아닐 때는 아무것도 안 한다 —
 /// 바뀐 칸을 아는 경우는 [되돌리기] / [바뀐 값 사용](비밀번호) 으로만.
 #[tauri::command]
-pub(crate) fn seal_adopt() -> Result<(), String> {
+pub(crate) fn seal_adopt(expected_digest: Option<String>) -> Result<(), String> {
     let phrase = crate::session::peek_phrase().ok_or(SEAL_NEEDS_UNLOCK)?;
-    if check(Some(&phrase)).state != "missing" {
+    let a0 = account0_of(&phrase)?;
+    let cur = current()?;
+    if check_with(&a0, &cur).state != "missing" {
         return Ok(());
     }
-    seal_now(&phrase)
+    verify_expected_digest(&cur, expected_digest.as_deref())?;
+    write(&phrase, &cur)
 }
 
-/// [되돌리기] — 서명된 값으로 파일을 되돌린다. 권한을 줄이는 쪽이라 비밀번호를 묻지 않는다. 기록이 지워졌으면 되돌릴 값이 없다.
+/// [되돌리기] — 서명된 값으로 파일을 되돌린다. 되돌리기가 현재 파일보다 어떤 칸이라도 넓히면 잠금 해제부터 요구한다.
 #[tauri::command]
 pub(crate) fn seal_revert() -> Result<(), String> {
     let a0 = crate::session::peek_phrase()
@@ -456,6 +601,11 @@ pub(crate) fn seal_revert() -> Result<(), String> {
         "되돌릴 값이 없습니다. 설정 화면에서 값을 확인해 주십시오.",
         "There's nothing to restore. Check the values in Settings."
     ))?;
+    if let Ok(cur) = current() {
+        if seal::loosens(&s, &cur) && crate::session::peek_phrase().is_none() {
+            return Err(SEAL_NEEDS_UNLOCK.into());
+        }
+    }
     crate::settings::restore_sealed(&s)?;
     for id in crate::policy::SUPPORTED_CHAIN_IDS {
         let list = s.trusted.get(&id.to_string()).cloned().unwrap_or_default();
@@ -511,7 +661,18 @@ mod tests {
 
     fn put_trusted_outside(list: &[&str]) {
         let p = budu_dir().unwrap().join(crate::policy::chain_file_name(crate::chain::active_chain().chain_id, "trusted"));
-        write_json(p, &list).unwrap();
+        crate::store::write_json(p, &list).unwrap();
+    }
+
+    fn reset_seen_for_current_dir(phrase: &str) {
+        if let Ok(a0) = account0_of(phrase) {
+            if let Some(key) = state_key(&a0) {
+                let mut st = state();
+                st.latest.remove(&key);
+                st.protected.remove(&key);
+                st.missing.remove(&key);
+            }
+        }
     }
 
     /// 한 바퀴 — 옛 지갑의 첫 잠금 해제가 보호를 세우고, 앱 밖에서 주소를 넣으면 자율 결제가 멈추고 팝업, [되돌리기] 로 풀린다.
@@ -520,8 +681,9 @@ mod tests {
     #[test]
     fn protection_round_trip() {
         let _d = crate::store::test_dir::use_temp("seal-flow");
-        crate::wallet::import_wallet("pw".into(), PHRASE.into()).unwrap();
+        crate::wallet::import_wallet("pw123456".into(), PHRASE.into()).unwrap();
         std::fs::remove_file(seal::seal_path(&budu_dir().unwrap())).unwrap(); // 옛 지갑처럼 — 기록 없음
+        reset_seen_for_current_dir(PHRASE);
         set_auto("1");
 
         assert!(on_unlock(PHRASE, false), "처음 → 지금 값으로 세운다");
@@ -558,17 +720,21 @@ mod tests {
         seal_now(PHRASE).unwrap();
         assert!(autopay_ok(PHRASE));
 
-        // 기록을 지우면 — 표시가 있으니 «지워짐».
+        // 기록을 지우면 — 재잠금 해제 없이도 곧장 «지워짐» 으로 감지한다.
         std::fs::remove_file(seal::seal_path(&budu_dir().unwrap())).unwrap();
-        assert!(on_unlock(PHRASE, true));
         assert!(!autopay_ok(PHRASE));
+        let c = check(Some(PHRASE));
+        assert_eq!(c.state, "missing");
+        assert!(!c.digest.is_empty());
+        assert!(on_unlock(PHRASE, true));
         let c = check(Some(PHRASE));
         assert_eq!(c.state, "missing");
         assert!(!c.items.is_empty() && c.items.iter().all(|i| i.before.is_empty()), "지금 값을 보여 준다: {c:?}");
         let wl = ts!("화이트리스트 자율 결제", "Whitelist autopay");
         assert!(c.items.iter().any(|i| i.label == wl), "토글은 꺼져 있어도 보인다: {c:?}");
-        assert_eq!(seal_adopt().unwrap_err(), SEAL_NEEDS_UNLOCK, "잠겨 있으면 비밀번호부터");
-        seal_accept("pw".into()).unwrap();
+        assert_eq!(seal_adopt(Some(c.digest.clone())).unwrap_err(), SEAL_NEEDS_UNLOCK, "잠겨 있으면 비밀번호부터");
+        assert!(seal_accept("pw123456".into(), Some("wrong-digest".into())).is_err(), "스냅샷 불일치 거부");
+        seal_accept("pw123456".into(), Some(c.digest)).unwrap();
         assert!(autopay_ok(PHRASE));
         assert_eq!(check(Some(PHRASE)).state, "ok");
 
@@ -600,7 +766,7 @@ mod tests {
                 a::RegEntry { id: "claude-code".into(), pubkey: "SECOND".into(), registered_at: 2 },
             ],
         };
-        write_json(a::registry_path(&budu_dir().unwrap()), &reg).unwrap();
+        crate::store::write_json(a::registry_path(&budu_dir().unwrap()), &reg).unwrap();
         assert_eq!(current().unwrap().agents.get("claude-code").map(String::as_str), reg.key_of("claude-code"));
     }
 

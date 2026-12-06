@@ -29,6 +29,19 @@ use crate::x402::do_sign_x402;
 /// 자율 승인 불가(세션 잠김·한도 초과·자율 꺼짐) 신호. 프론트가 이걸 보면 사람 승인 모달을 띄운다.
 pub(crate) const NEEDS_PASSWORD: &str = "NEEDS_PASSWORD";
 
+/// 세션·작업 예산 잠금이 발생할 때마다 올라가는 세대 번호.
+/// RPC 왕복 도중 자리비움 잠금이나 수동 잠금이 걸리면, 뒤늦게 완료된 승인이 새 작업 예산이나 자율 서명을
+/// 되살리지 못하게 대조한다.
+static LOCK_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn lock_gen() -> u64 {
+    LOCK_GEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+pub(crate) fn bump_lock_gen() {
+    LOCK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// 잠금 해제된 세션 키(니모닉)를 메모리에만 보관한다. 디스크에 절대 쓰지 않는다.
 #[derive(Default)]
 pub(crate) struct SessionKey(pub(crate) Mutex<Option<SessionInner>>);
@@ -38,6 +51,33 @@ pub(crate) struct SessionInner {
     mnemonic: Zeroizing<String>,
     /// 마지막 자율 결제 시각(유닉스 초). 유휴 타임아웃 계산용.
     last_active: u64,
+    /// 잠금 해제 시점의 자동 잠금 시간(초) — 외부에서 `settings.json` 을 편집해 이미 풀린 세션을 연장하지 못하게 고정한다.
+    idle_secs: u64,
+    /// 잠금 해제 시점의 자리비움 잠금 여부 — 외부에서 꺼도 이미 풀린 세션은 계속 잠긴다.
+    lock_on_blur: bool,
+}
+
+/// 잠금 해제 시점에 고정한 자동 잠금 시간과 현재 설정 중 더 엄격한(짧은) 쪽.
+/// 0 은 무제한이므로 어느 한쪽이라도 0 보다 크면 짧은 쪽을 적용한다.
+fn effective_idle_secs(pinned: u64, live: u64) -> u64 {
+    match (pinned, live) {
+        (0, b) => b,
+        (a, 0) => a,
+        (a, b) => a.min(b),
+    }
+}
+
+/// 창이 포커스를 잃었을 때 세션을 잠가야 하는가 — 현재 설정 또는 잠금 해제 시점에 켜져 있었으면 잠근다.
+pub(crate) fn should_lock_on_blur(state: &SessionKey) -> bool {
+    if read_settings().lock_on_blur {
+        return true;
+    }
+    state
+        .0
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|i| i.lock_on_blur))
+        .unwrap_or(false)
 }
 
 /// 설정의 자동 잠금(분)을 초로 환산한다. 0이면 유휴 잠금 안 함.
@@ -59,12 +99,15 @@ fn within_auto_limit(token: &str, amount: u128, auto_limit: u128) -> bool {
 /// 세션에 보관된 키로 **활성 계정**(작업이 고정했으면 그 계정)의 서명자를 만든다.
 /// 세션은 지갑 하나에 하나다 — 비번 한 번이면 어느 계정이든 자율 결제가 된다. 유휴 타임아웃이
 /// 지났으면 자동 잠그고 None. 성공 시 마지막 활동 시각을 갱신한다(MutexGuard 는 .await 전에 반드시 해제).
-fn session_signer(state: &SessionKey, idle_secs: u64) -> Option<SolKeypair> {
+fn session_signer(state: &SessionKey, live_idle_secs: u64) -> Option<SolKeypair> {
     let phrase = {
         let mut g = state.0.lock().ok()?;
         let expired = g
             .as_ref()
-            .map(|inner| idle_secs > 0 && now_secs().saturating_sub(inner.last_active) > idle_secs)
+            .map(|inner| {
+                let idle = effective_idle_secs(inner.idle_secs, live_idle_secs);
+                idle > 0 && now_secs().saturating_sub(inner.last_active) > idle
+            })
             .unwrap_or(true);
         if expired {
             *g = None;
@@ -83,11 +126,14 @@ pub(crate) fn peek_phrase() -> Option<Zeroizing<String>> {
     use tauri::Manager as _;
     let app = crate::APP.get()?;
     let state = app.state::<SessionKey>();
-    let idle = auto_lock_secs(&read_settings());
+    let live_idle = auto_lock_secs(&read_settings());
     let mut g = state.0.lock().ok()?;
     let expired = g
         .as_ref()
-        .map(|inner| idle > 0 && now_secs().saturating_sub(inner.last_active) > idle)
+        .map(|inner| {
+            let idle = effective_idle_secs(inner.idle_secs, live_idle);
+            idle > 0 && now_secs().saturating_sub(inner.last_active) > idle
+        })
         .unwrap_or(true);
     if expired {
         *g = None;
@@ -108,7 +154,8 @@ pub(crate) fn unlock_session(
     let (phrase, marked) = crate::wallet::decrypt_wallet_marked(&w, &password)?; // 비번 검증(틀리면 GCM 실패)
     // 설정 보호 — 처음이면 지금 값으로 세우고, 앱 밖에서 느슨해졌으면 팝업. 지갑 파일 표시(v4)는 그 결과를 따른다.
     let protect = crate::seal_store::on_unlock(&phrase, marked);
-    crate::wallet::maybe_upgrade_kdf(&w, &phrase, &password, protect); // 옛 KDF(v2)면 v3로, 보호를 세웠으면 v4로
+    crate::wallet::maybe_upgrade_kdf(&w, &phrase, &password, marked, protect); // 옛 KDF(v2)면 v3로, 보호를 세웠으면 v4로
+    let settings = read_settings();
     let mut g = session
         .0
         .lock()
@@ -116,6 +163,8 @@ pub(crate) fn unlock_session(
     *g = Some(SessionInner {
         mnemonic: phrase,
         last_active: now_secs(),
+        idle_secs: auto_lock_secs(&settings),
+        lock_on_blur: settings.lock_on_blur,
     });
     Ok(())
 }
@@ -123,6 +172,7 @@ pub(crate) fn unlock_session(
 /// 세션을 수동으로 잠근다 — 메모리의 키를 즉시 소멸시킨다.
 #[tauri::command]
 pub(crate) fn lock_session(session: tauri::State<'_, SessionKey>) {
+    bump_lock_gen();
     if let Ok(mut g) = session.0.lock() {
         *g = None;
     }
@@ -145,10 +195,11 @@ pub(crate) struct SessionStatus {
 #[tauri::command]
 pub(crate) fn session_status(session: tauri::State<'_, SessionKey>) -> SessionStatus {
     let settings = read_settings();
-    let idle = auto_lock_secs(&settings);
+    let live_idle = auto_lock_secs(&settings);
     let (unlocked, remaining) = match session.0.lock() {
         Ok(mut g) => match g.as_ref() {
             Some(inner) => {
+                let idle = effective_idle_secs(inner.idle_secs, live_idle);
                 let elapsed = now_secs().saturating_sub(inner.last_active);
                 if idle > 0 && elapsed > idle {
                     *g = None; // 유휴 → 자동 잠금
@@ -256,10 +307,12 @@ async fn auto_approve_pinned(
     // 🔴 자율 결제는 **등록된 에이전트 키로 서명한 요청만**. 키 없는 연결(옛 사이드카·다시 등록 안 한 AI)과
     // 등록 안 된 키는 늘 사람에게 묻는다 — 요청 파일은 같은 사용자의 아무 프로세스나 쓸 수 있다.
     // 그 키가 서명된 등록부의 그 이름 키여야 한다(등록부 파일만 바꿔치기한 키는 사람에게).
-    match crate::agents::verdict(&req) {
-        crate::agents::Verdict::Registered { id, pubkey } if sealed.agents.get(&id) == Some(&pubkey) => {}
+    let (agent_id, agent_pubkey) = match crate::agents::verdict(&req) {
+        crate::agents::Verdict::Registered { id, pubkey } if sealed.agents.get(&id) == Some(&pubkey) => {
+            (id, pubkey)
+        }
         _ => return Err(NEEDS_PASSWORD.into()),
-    }
+    };
 
     // 화이트리스트 가드 — 목록에 없는 주소는 자율 대상이 아니다(금액 한도만으로는 처음 보는 주소로도 비번 없이
     // 나가는 구멍). 목록은 사용자가 직접 넣는다(승인 때 자동 학습은 옵션, 기본 꺼짐).
@@ -284,7 +337,11 @@ async fn auto_approve_pinned(
     let _in_flight = crate::ipc::begin_approval(&req)?;
     // 여기서부터의 결말은 전부 결제 시도 기록에 남는다(ipc::finish_approval) — 사람 승인과
     // **같은 함수**로 끝낸다. NEEDS_PASSWORD 도 기록상 「실패(안 나감)」라 곧이어 사람이 승인할 수 있다.
-    let outcome = crate::seal_store::with_autopay_seal(sealed, auto_work(&req, &session, &settings)).await;
+    let outcome = crate::seal_store::with_autopay_seal(
+        sealed,
+        auto_work(&req, &session, &settings, &agent_id, &agent_pubkey),
+    )
+    .await;
     let result = crate::ipc::finish_approval(&req, outcome)?;
 
     // 자율 결제 사후 통지 — 비번 없이 돈이 나간 유일한 경로이므로,
@@ -383,8 +440,11 @@ async fn auto_work(
     req: &crate::ipc::PaymentRequest,
     session: &tauri::State<'_, SessionKey>,
     settings: &Settings,
+    agent_id: &str,
+    agent_pubkey: &str,
 ) -> Result<PaymentResult, String> {
     // 세션이 잠금 해제돼 있어야 키가 메모리에 있다(유휴 타임아웃도 여기서 검사).
+    let gen = lock_gen();
     let idle = auto_lock_secs(settings);
     let signer = session_signer(session, idle).ok_or_else(|| NEEDS_PASSWORD.to_string())?;
 
@@ -407,7 +467,10 @@ async fn auto_work(
         KIND_X402 => {
             // 조건이 없으면 자율로 처리하지 않고 사람에게 넘긴다(승인 경로가 정직하게 거절한다).
             let terms = req.svm.clone().ok_or(NEEDS_PASSWORD)?;
-            let who = crate::agents::who(req)?;
+            let who = crate::agents::who_registered(req, agent_id, agent_pubkey)?;
+            if lock_gen() != gen {
+                return Err(NEEDS_PASSWORD.into());
+            }
             let payment = do_sign_x402(
                 &signer,
                 req.to.clone(),

@@ -49,10 +49,21 @@ fn create_encrypted_strict(w: &EncryptedWallet) -> Result<(), crate::store::Dura
     write_wallet_file(w, false)
 }
 
-/// 새 지갑을 내건다 — 디렉터리 동기화만 실패한 경우는 `write_encrypted` 처럼 성공으로 친다(파일은 제자리).
+/// 새 지갑을 내건다 — 디렉터리 동기화만 실패한 경우는 `write_encrypted` 처럼 한 번 더 시도한 뒤 성공으로 친다(파일은 제자리).
 pub(super) fn create_encrypted(w: &EncryptedWallet) -> Result<(), String> {
     match create_encrypted_strict(w) {
-        Ok(()) | Err(crate::store::DurableError::NotDurable(_)) => Ok(()),
+        Ok(()) => Ok(()),
+        Err(crate::store::DurableError::NotDurable(e)) => {
+            let again = enc_path()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                .map(|d| fs::File::open(d).and_then(|f| f.sync_all()).is_ok())
+                .unwrap_or(false);
+            if !again {
+                eprintln!("[wallet] 새 wallet.enc 디렉터리 동기화 실패(파일은 제자리): {e}");
+            }
+            Ok(())
+        }
         Err(crate::store::DurableError::NotWritten(e)) => Err(e),
     }
 }
@@ -64,6 +75,11 @@ fn write_wallet_file(w: &EncryptedWallet, replace: bool) -> Result<(), crate::st
             "Couldn't serialize the wallet: {e}"
         ))
     })?;
+    if json.len() as u64 > WALLET_MAX_BYTES {
+        return Err(crate::store::DurableError::NotWritten(
+            ts!("지갑 파일이 최대 크기를 넘습니다", "The wallet file exceeds the maximum size").into(),
+        ));
+    }
     let path = enc_path().map_err(crate::store::DurableError::NotWritten)?;
     if replace {
         crate::store::write_atomic_durable(&path, json.as_bytes())
@@ -72,8 +88,10 @@ fn write_wallet_file(w: &EncryptedWallet, replace: bool) -> Result<(), crate::st
     }
 }
 
+const WALLET_MAX_BYTES: u64 = 256 * 1024;
+
 pub(crate) fn read_encrypted() -> Result<EncryptedWallet, String> {
-    let data = fs::read_to_string(enc_path()?).map_err(|e| {
+    let data = crate::store::read_to_string_limited(&enc_path()?, WALLET_MAX_BYTES).map_err(|e| {
         tf!(
             "지갑 파일 읽기 실패: {e}",
             "Couldn't read the wallet file: {e}"
@@ -87,18 +105,25 @@ pub(crate) fn read_encrypted() -> Result<EncryptedWallet, String> {
     })
 }
 
-/// v2(옛 KDF) 지갑을 강화 파라미터(v3)로 재암호화한 사본을 만든다. 이미 v3면 None.
-/// `protect` = 설정 보호 표시를 지녀야 한다(이미 표시가 있었다·방금 보호를 세웠다) → v4 가 아니면 v4 로.
-/// 🔴 표시가 있는 지갑을 v3 로 다시 쓰면 표시가 사라진다 — 누가 평문 `version` 을 2 로 고쳐도 여기서 v4 로 되돌린다.
+/// v2(옛 KDF) 지갑을 강화 파라미터(v3)로, 또는 보호 표시가 필요한 지갑을 v4 로 재암호화한 사본을 만든다.
+/// `marked` = 복호화 시 실제 v4 AAD 로 인증되었는지(평문 `version` 칸을 4 로 위조한 v3 파일은 `marked == false` 라 여기서 진짜 v4 로 올린다).
+/// `protect` = 설정 보호 표시를 지녀야 한다(이미 표시가 있었다·방금 보호를 세웠다).
 /// 순수 함수 — 디스크에 안 쓴다(쓰기는 maybe_upgrade_kdf). backed_up·계정 목록은 보존.
-pub(super) fn upgraded_wallet(w: &EncryptedWallet, phrase: &str, password: &str, protect: bool) -> Option<EncryptedWallet> {
+pub(super) fn upgraded_wallet(
+    w: &EncryptedWallet,
+    phrase: &str,
+    password: &str,
+    marked: bool,
+    protect: bool,
+) -> Option<EncryptedWallet> {
+    let weak_kdf = w.kdf_m < KDF_M_V3 || w.kdf_t < KDF_T_V3 || w.kdf_p < KDF_P_V3;
     let mut nw = if protect {
-        if w.version >= 4 {
+        if marked && w.version >= 4 && !weak_kdf {
             return None;
         }
         encrypt_protected(phrase, &w.address, password).ok()?
     } else {
-        if w.version >= 3 {
+        if w.version >= 3 && !weak_kdf {
             return None;
         }
         encrypt_wallet(phrase, &w.address, password).ok()?
@@ -109,14 +134,20 @@ pub(super) fn upgraded_wallet(w: &EncryptedWallet, phrase: &str, password: &str,
     Some(nw)
 }
 
-/// 비번 잠금 해제 성공 시 옛 KDF(v2) 파일을 v3로 재암호화한다 (lazy 업그레이드).
+/// 비번 잠금 해제 성공 시 옛 KDF(v2) 파일을 v3로, 보호 표시가 필요한 파일을 v4로 재암호화한다 (lazy 업그레이드).
 /// 실패해도 조용히 넘어간다 — 업그레이드는 부가 기능, 잠금 해제를 막으면 안 된다.
 /// (write_encrypted = 원자 교체라 도중 크래시에도 기존 파일이 깨지지 않는다.)
 ///
 /// 재암호화(KDF)는 잠금 밖에서 하고, 쓰기 직전에 잠금 안에서 **최신 파일을 다시 읽는다**:
 /// 그새 바뀐 계정 목록·활성·백업 표시를 싣고, 암호문이 달라졌으면(다른 시드를 가져왔다·이미 업그레이드됐다) 쓰지 않는다.
-pub(crate) fn maybe_upgrade_kdf(w: &EncryptedWallet, phrase: &str, password: &str, protect: bool) {
-    let Some(nw) = upgraded_wallet(w, phrase, password, protect) else {
+pub(crate) fn maybe_upgrade_kdf(
+    w: &EncryptedWallet,
+    phrase: &str,
+    password: &str,
+    marked: bool,
+    protect: bool,
+) {
+    let Some(nw) = upgraded_wallet(w, phrase, password, marked, protect) else {
         return;
     };
     let _g = wallet_guard();

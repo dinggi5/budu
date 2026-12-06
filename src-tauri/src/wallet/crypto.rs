@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// Argon2id 작업 버퍼 — 드랍 시(정상·오류 경로 모두) 모든 블록을 0으로 덮는다.
+struct ZeroBlocks(Vec<argon2::Block>);
+
+impl Drop for ZeroBlocks {
+    fn drop(&mut self) {
+        use zeroize::Zeroize as _;
+        for b in &mut self.0 {
+            b.zeroize();
+        }
+    }
+}
+
 /// 비번 + 솔트 + 명시적 Argon2id 파라미터로 32바이트 대칭키를 유도한다.
 /// Zeroizing 반환 — 어느 경로로 드랍돼도(틀린 비번 early-return 포함) 메모리에서 0으로 지워진다.
 pub(super) fn derive_key(
@@ -11,7 +23,7 @@ pub(super) fn derive_key(
     t: u32,
     p: u32,
 ) -> Result<Zeroizing<[u8; 32]>, String> {
-    use argon2::{Algorithm, Params, Version};
+    use argon2::{Algorithm, Block, Params, Version};
     // 파일에 적힌 비용을 그대로 믿지 않는다 — `kdf_m` 이 터무니없이 크면 Argon2 가 그만큼을
     // 한 번에 할당하다 오류를 돌려주기 전에 프로세스가 죽는다. 우리가 쓰는 v2·v3 값보다 넉넉히 위에서 끊는다.
     if m > KDF_M_MAX || t > KDF_T_MAX || p > KDF_P_MAX {
@@ -27,9 +39,10 @@ pub(super) fn derive_key(
             "Key-derivation parameters are invalid: {e}"
         )
     })?;
+    let mut blocks = ZeroBlocks(vec![Block::new(); params.block_count()]);
     let mut key = Zeroizing::new([0u8; 32]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(password.as_bytes(), salt, &mut *key)
+        .hash_password_into_with_memory(password.as_bytes(), salt, &mut *key, &mut blocks.0)
         .map_err(|e| tf!("키 유도 실패: {e}", "Couldn't derive the key: {e}"))?;
     Ok(key)
 }
@@ -119,6 +132,13 @@ pub(crate) fn decrypt_wallet_marked(
     w: &EncryptedWallet,
     password: &str,
 ) -> Result<(Zeroizing<String>, bool), String> {
+    if w.salt.len() > 64 || w.nonce.len() > 32 || w.ciphertext.len() > 16_384 {
+        return Err(ts!(
+            "지갑 파일이 손상됐습니다(암호 필드 길이).",
+            "The wallet file is damaged (encrypted field length)."
+        )
+        .into());
+    }
     let salt = B64
         .decode(&w.salt)
         .map_err(|e| tf!("솔트 디코드 실패: {e}", "Couldn't decode the salt: {e}"))?;
