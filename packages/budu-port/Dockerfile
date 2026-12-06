@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY server.mjs ./
+COPY lib ./lib
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

@@ -1,0 +1,115 @@
+// 기상청 해양관측(sea_obs) 파서 및 실데이터·샘플 조회.
+
+import { MAX_UPSTREAM_BYTES, UPSTREAM_TIMEOUT_MS } from "./config.mjs";
+import { combineSignals, kstStamp, now, parseKmaTmMs, readTextWithLimit } from "./time.mjs";
+
+// 부산 인근 두 지점: 거제도 부이(파고 있음) · 부산 조위관측소(파고 없음, 바람·수온·기압).
+const WAVE_STATIONS = [
+  { id: "22104", name: "거제도 부이", expectsWave: true },
+  { id: "158650", name: "부산", expectsWave: false },
+];
+
+// 기상청 해양관측 명세(02-marine-obs/01-marine-integrated-obs.yml)의 출력 칸 순서.
+const SEA_OBS_COLS = ["TP", "TM", "STN_ID", "STN_KO", "LON", "LAT", "WH", "WD", "WS", "WS_GST", "TW", "TA", "PA", "HM"];
+
+/** 결측(-99 류)·빈 칸·숫자 아님 → null. 명세에 결측 표기가 없어 «-90 이하» 를 결측으로 본다.
+ *  `Number("")` 는 0 이라 빈 칸을 먼저 거른다 — 안 그러면 비어 있는 파고가 «0 m» 로 팔린다. */
+export function num(v, min = -90, max = Infinity) {
+  if (v == null || String(v).trim() === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= -90) return null;
+  return n >= min && n <= max ? n : null;
+}
+
+/**
+ * sea_obs.php 텍스트 한 덩이를 지점별 행으로. 명세는 «고정길이/CSV» 라고만 해서 둘 다 받는다:
+ * `#` 로 시작하는 줄은 머리말(칸 이름 줄이 있으면 그 순서를 쓴다), 나머지는 쉼표 또는 공백으로 가른다.
+ * STN_KO 에 공백이 들어간 고정길이 줄은 칸 수가 어긋나므로 버린다(틀린 값을 내느니 결측).
+ */
+export function parseSeaObs(text) {
+  let cols = SEA_OBS_COLS;
+  const rows = [];
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith("#")) {
+      const names = line.replace(/^#+/, "").trim().split(/[\s,]+/).filter((n) => n && n !== "=");
+      if (names.includes("STN_ID") && names.includes("TM")) cols = names;
+      continue;
+    }
+    const cells = line.includes(",") ? line.split(",").map((c) => c.trim()) : line.split(/\s+/);
+    // 기상청 typ01 응답은 줄 끝에 빈 칸·`=` 꼬리가 붙기도 한다 — 칸이 **넘칠 때만** 떼어 낸다.
+    while (cells.length > cols.length && (cells.at(-1) === "" || cells.at(-1) === "=")) cells.pop();
+    if (cells.length !== cols.length) continue;
+    const row = Object.fromEntries(cols.map((c, i) => [c, cells[i]]));
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** 지점 행 목록에서 유효하고 가장 최신인 관측 1건을 고르고 물리 범위·결측 여부를 검사한다. */
+export function selectWaveStationObservation(rows, station, nowMs = Date.now()) {
+  const maxAgeMs = 24 * 3600 * 1000;
+  const maxFutureMs = 3600 * 1000;
+  const candidates = [];
+  for (const r of rows) {
+    if (r.STN_ID !== station.id) continue;
+    const obsMs = parseKmaTmMs(r.TM);
+    if (obsMs == null) continue;
+    if (obsMs < nowMs - maxAgeMs || obsMs > nowMs + maxFutureMs) continue;
+    const obs = {
+      id: station.id,
+      name: station.name,
+      observed_at_kst: r.TM,
+      wave_height_m: num(r.WH, 0, 35),
+      wind_dir_deg: num(r.WD, 0, 360),
+      wind_speed_ms: num(r.WS, 0, 120),
+      water_temp_c: num(r.TW, -5, 45),
+      pressure_hpa: num(r.PA, 850, 1100),
+    };
+    const hasAnyValue =
+      obs.wave_height_m != null ||
+      obs.wind_dir_deg != null ||
+      obs.wind_speed_ms != null ||
+      obs.water_temp_c != null ||
+      obs.pressure_hpa != null;
+    if (!hasAnyValue) continue;
+    candidates.push({ obsMs, obs });
+  }
+  if (candidates.length === 0) {
+    throw new Error(`기상청 응답에 유효한 지점 ${station.id} 관측값이 없음`);
+  }
+  candidates.sort((a, b) => b.obsMs - a.obsMs);
+  return candidates[0].obs;
+}
+
+export function sampleWave(liveError) {
+  return {
+    source: "sample",
+    live_error: liveError,
+    observed_at: now(),
+    stations: [
+      { id: "22104", name: "거제도 부이", wave_height_m: 1.2, wind_speed_ms: 6.4 },
+      { id: "158650", name: "부산", wave_height_m: null, wind_speed_ms: 5.1, note: "파고 관측 없는 지점" },
+    ],
+  };
+}
+
+export async function fetchLiveWave(kmaKey, signal = null) {
+  if (!kmaKey) throw new Error("KMA_AUTH_KEY 가 설정되지 않음");
+  const reqDate = new Date();
+  const stamp = kstStamp(reqDate);
+  const out = [];
+  for (const st of WAVE_STATIONS) {
+    const url = new URL("https://apihub.kma.go.kr/api/typ01/url/sea_obs.php");
+    url.search = new URLSearchParams({ tm: stamp, stn: st.id, help: "0", authKey: kmaKey }).toString();
+    const res = await fetch(url, { signal: combineSignals(signal, UPSTREAM_TIMEOUT_MS) });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`기상청 API HTTP ${res.status}`);
+    }
+    const text = await readTextWithLimit(res, MAX_UPSTREAM_BYTES, "기상청");
+    out.push(selectWaveStationObservation(parseSeaObs(text), st, reqDate.getTime()));
+  }
+  return out;
+}
