@@ -97,6 +97,8 @@ fn rejects_everything_outside_the_fence() {
         ("memo newline", Box::new(|e| e["extra"]["memo"] = json!("a\nb"))),
         ("memo alm", Box::new(|e| e["extra"]["memo"] = json!("a\u{061C}b"))),
         ("memo tag", Box::new(|e| e["extra"]["memo"] = json!("a\u{E0041}b"))),
+        ("memo reserved prefix", Box::new(|e| e["extra"]["memo"] = json!("budu:abc:123"))),
+        ("payTo huge", Box::new(|e| e["payTo"] = json!("1".repeat(2048)))),
         ("versions 1 only", Box::new(|e| e["extra"]["transactionVersions"] = json!([1]))),
         ("versions string", Box::new(|e| e["extra"]["transactionVersions"] = json!(["0"]))),
         ("versions not array", Box::new(|e| e["extra"]["transactionVersions"] = json!(0))),
@@ -221,4 +223,34 @@ fn base_units_format() {
     assert_eq!(base_units_to_usdc("1000000").unwrap(), "1");
     assert_eq!(base_units_to_usdc("1500000").unwrap(), "1.5");
     assert_eq!(base_units_to_usdc("1").unwrap(), "0.000001");
+}
+
+#[test]
+fn skips_budu_memo_offer_for_valid_later_offer() {
+    let mut bad = good();
+    bad["extra"]["memo"] = json!("budu:fake:1234");
+    let r = pick_requirement_for(&pr_of(vec![bad, good()]), &SOLANA_DEVNET).unwrap();
+    assert!(r.terms.memo.is_none());
+}
+
+#[test]
+fn settlement_response_handles_empty_tx_failure_and_checks_network() {
+    let sig = bs58::encode([9u8; 64]).into_string();
+    let fail_no_tx = B64.encode(r#"{"success":false,"transaction":""}"#);
+    let sr = parse_settlement_response(&fail_no_tx).unwrap();
+    assert_eq!(sr.success, Some(false));
+    assert!(sr.transaction.is_empty());
+    assert!(settlement_says_failed(&fail_no_tx));
+
+    let ok = B64.encode(format!(
+        r#"{{"success":true,"transaction":"{sig}","network":"solana:dev","payer":"P1"}}"#
+    ));
+    let sr = parse_settlement_response(&ok).unwrap();
+    assert!(settlement_matches_success(&sr, Some("solana:dev"), Some("P1")));
+    assert!(!settlement_matches_success(&sr, Some("solana:main"), Some("P1")));
+    assert!(!settlement_matches_success(&sr, Some("solana:dev"), Some("P2")));
+
+    let missing_success = B64.encode(format!(r#"{{"transaction":"{sig}"}}"#));
+    let sr = parse_settlement_response(&missing_success).unwrap();
+    assert!(!settlement_matches_success(&sr, None, None));
 }

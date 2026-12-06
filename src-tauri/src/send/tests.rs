@@ -85,24 +85,52 @@ fn signed_tx_verifies_with_our_key() {
 
 #[test]
 fn status_reading() {
-    assert_eq!(status_of(&json!({"value": [null]})), None);
-    assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "processed", "err": null}]})), None);
-    assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "confirmed", "err": null}]})), Some(true));
-    assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "finalized", "err": {"InstructionError": [0, "x"]}}]})), Some(false));
+    assert_eq!(status_of(&json!({"value": [null]})), SigStatus::Absent);
+    assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "processed", "err": null}]})), SigStatus::Pending);
+    assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "confirmed", "err": null}]})), SigStatus::ConfirmedOk);
+    assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "finalized", "err": null}]})), SigStatus::FinalizedOk);
+    assert_eq!(
+        status_of(&json!({"value": [{"confirmationStatus": "finalized", "err": {"InstructionError": [0, "x"]}}]})),
+        SigStatus::FinalizedFailed
+    );
     assert_eq!(
         status_of(&json!({"value": [{"confirmationStatus": "confirmed", "err": {"InstructionError": [0, "x"]}}]})),
-        None,
+        SigStatus::Pending,
         "confirmed 의 실패는 finalized 까지 기다린다"
     );
+    // err 칸이 빠진 응답은 성공으로도 없음으로도 치지 않는다.
+    assert_eq!(status_of(&json!({"value": [{"confirmationStatus": "confirmed"}]})), SigStatus::Malformed);
+    assert_eq!(status_of(&json!({})), SigStatus::Malformed);
 }
 
 #[test]
 fn records_round_trip_and_refuse_broken_file() {
     let _d = crate::store::test_dir::use_temp("sol-sends");
     assert!(get_sends().is_empty());
-    let row = SolSend { ts: 1, to: "a".into(), token: "SOL".into(), units: 2, signature: "s".into(), status: "sending".into(), detail: String::new(), valid_until: 9, slot: None };
+    let row = SolSend {
+        ts: 1,
+        to: "a".into(),
+        token: "SOL".into(),
+        units: 2,
+        signature: "s".into(),
+        status: "sending".into(),
+        detail: String::new(),
+        valid_until: 9,
+        slot: None,
+        intent_id: String::new(),
+        finalized: false,
+        from: String::new(),
+        chain_id: 0,
+        units_str: String::new(),
+    };
     prepend(row.clone()).unwrap();
-    update("s", "confirmed", "");
+    assert!(update("s", "confirmed", "", false).unwrap());
+    assert_eq!(get_sends()[0].status, "confirmed");
+    assert!(!get_sends()[0].finalized);
+    assert!(update("s", "confirmed", "", true).unwrap());
+    assert!(get_sends()[0].finalized);
+    // finalized 이후에는 늦은 폴링이 상태를 되돌릴 수 없다.
+    assert!(!update("s", "expired", "", true).unwrap());
     assert_eq!(get_sends()[0].status, "confirmed");
     fs::write(path().unwrap(), "{broken").unwrap();
     assert!(prepend(row.clone()).is_err(), "깨진 파일은 덮지 않는다 → 보내지도 않는다");
@@ -189,8 +217,27 @@ fn usdc_refuses_self_zero_and_pda() {
 }
 
 #[test]
+fn usdc_transfer_only_layout_and_byte_flips() {
+    let k = kp();
+    let to = parse_pubkey("2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4").unwrap();
+    let mint = usdc_mint();
+    let bh = [9u8; 32];
+    let m = build_usdc_transfer_only_message(&k.public_key(), &to, &mint, 6, 1_234_567, &bh).unwrap();
+    assert_eq!(m.len(), USDC_TRANSFER_ONLY_MSG_LEN);
+    verify_usdc_transfer_only_message(&m, &k.public_key(), &to, &mint, 6, 1_234_567, &bh).unwrap();
+    for i in 0..m.len() {
+        let mut t = m.clone();
+        t[i] ^= 1;
+        assert!(
+            verify_usdc_transfer_only_message(&t, &k.public_key(), &to, &mint, 6, 1_234_567, &bh).is_err(),
+            "바이트 {i}"
+        );
+    }
+}
+
+#[test]
 fn expiry_needs_rpc_history() {
-    assert!(ledger_covers(None, None), "옛 기록은 예전 판정");
+    assert!(!ledger_covers(None, None), "슬롯 없는 옛 기록도 잘라 낸 노드에서 만료로 단정하지 않는다");
     assert!(!ledger_covers(None, Some(100)), "RPC 기록 범위를 모르면 만료 안 함");
     assert!(ledger_covers(Some(100), Some(100)));
     assert!(!ledger_covers(Some(101), Some(100)), "지운 노드의 «없음» 은 안 믿음");
@@ -210,7 +257,7 @@ fn ata_matches_a_real_devnet_account() {
 #[test]
 fn wallet_account_rule() {
     assert!(!wallet_account_exists(&json!({"value": null})).unwrap());
-    assert!(wallet_account_exists(&json!({"value": {"owner": SYSTEM_PROGRAM, "executable": false}})).unwrap());
+    assert!(wallet_account_exists(&json!({"value": {"owner": SYSTEM_PROGRAM, "executable": false}})).is_err(), "data 누락 거부");
     assert!(wallet_account_exists(&json!({"value": {"owner": SYSTEM_PROGRAM, "executable": false, "data": ["", "base64"]}})).unwrap());
     assert!(wallet_account_exists(&json!({"value": {"owner": SYSTEM_PROGRAM, "executable": false, "data": ["AQAAAA==", "base64"]}})).is_err(), "nonce 계정");
     assert!(wallet_account_exists(&json!({"value": {"owner": solana::TOKEN_PROGRAM_ID, "executable": false}})).is_err());

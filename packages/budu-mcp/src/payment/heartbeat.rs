@@ -3,17 +3,32 @@
 use super::*;
 
 /// MCP(=AI 클라이언트) 생존 표시를 쓴다. GUI가 이걸 보고 "AI 연결됨" 배지를 띄운다.
-/// client = 연결한 클라이언트 이름(예: "claude-code"). 빈 문자열이면 GUI가 일반 표기.
+/// pid 를 함께 적어 다른 사이드카가 살아 있을 때 종료 정리로 남의 하트비트를 지우지 않게 한다.
 pub fn write_mcp_heartbeat(client: &str) -> Result<(), String> {
-    let body = serde_json::json!({ "ts": now_secs(), "client": client });
+    let body = serde_json::json!({ "ts": now_secs(), "client": client, "pid": std::process::id() });
     write_atomic(&mcp_alive_path()?, body.to_string().as_bytes())
 }
 
-/// MCP 종료 시 하트비트를 지운다 → GUI가 즉시 "연결 안 됨"으로 본다.
+/// MCP 종료 시 **내 프로세스가 마지막으로 쓴 하트비트일 때만** 지운다 — 다른 살아 있는 사이드카의 표시를 지우지 않는다.
 pub fn clear_mcp_heartbeat() {
-    if let Ok(p) = mcp_alive_path() {
-        let _ = fs::remove_file(p);
+    let Ok(p) = mcp_alive_path() else { return };
+    clear_mcp_heartbeat_at(&p, std::process::id());
+}
+
+fn clear_mcp_heartbeat_at(path: &Path, my_pid: u32) {
+    let taken = unique_tmp(path);
+    if fs::rename(path, &taken).is_err() {
+        return;
     }
+    let mine = fs::read_to_string(&taken)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("pid").and_then(|p| p.as_u64()))
+        .is_none_or(|pid| pid == u64::from(my_pid));
+    if !mine {
+        let _ = fs::hard_link(&taken, path);
+    }
+    let _ = fs::remove_file(&taken);
 }
 
 pub fn now_secs() -> u64 {
@@ -23,9 +38,9 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// 하트비트가 신선한지(순수 함수 — 테스트용).
+/// 하트비트가 신선한지(순수 함수 — 테스트용). 미래로 크게 치우친 시각(30초 초과)도 거부한다.
 pub(super) fn is_fresh(now: u64, beat: u64) -> bool {
-    now.saturating_sub(beat) <= ALIVE_SECS
+    beat <= now.saturating_add(30) && now.saturating_sub(beat) <= ALIVE_SECS
 }
 
 /// GUI 앱이 최근에 살아있었는지. 결제 요청을 띄울 사람이 있는지 확인용.

@@ -9,7 +9,6 @@ use serde::Deserialize;
 use std::fs;
 use std::path::PathBuf;
 
-use crate::chain::chain_file;
 use crate::settings::redact_urls;
 use crate::store::{budu_dir, now_secs, write_json};
 use crate::wallet::{account_file, account_file_name};
@@ -36,9 +35,15 @@ fn history_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join(account_file("history")))
 }
 
-/// 특정 계정의 내역 파일 — x402 정산 반영이 모든 계정을 훑을 때 쓴다.
+/// 특정 체인·계정의 내역 파일 — x402 정산 반영이 체인을 고정해 모든 계정을 훑을 때 쓴다.
+fn history_path_for_chain(chain_id: u64, index: u32) -> Result<PathBuf, String> {
+    let base = crate::policy::chain_file_name(chain_id, "history");
+    Ok(budu_dir()?.join(account_file_name(&base, index)))
+}
+
+/// 특정 계정의 내역 파일 — 활성(또는 고정) 체인의 계정을 읽을 때 쓴다.
 fn history_path_for(index: u32) -> Result<PathBuf, String> {
-    Ok(budu_dir()?.join(account_file_name(&chain_file("history"), index)))
+    history_path_for_chain(crate::chain::active_chain().chain_id, index)
 }
 
 fn read_history_at(path: &PathBuf) -> Vec<HistoryEntry> {
@@ -270,7 +275,7 @@ pub(crate) fn mandate_usage(ids: &[String], since: u64, today: u64) -> Result<(u
     if damaged.iter().any(|l| !damaged_detail(l).is_some_and(&recorded)) {
         return Err(UsageError::ArchiveDamaged(arch));
     }
-    Ok(sum_mandate(&list, ids, today))
+    sum_mandate(&list, ids, today).map_err(|()| UsageError::Unreadable)
 }
 
 /// 깨진 줄에서 서명(detail) 값 — 닫는 따옴표까지 온전할 때만.
@@ -293,7 +298,8 @@ fn damage_touches(line: &str, ids: &[String]) -> bool {
 }
 
 /// 사용액 합 (순수 함수 — 테스트용). 본 파일·보관 파일 겹침은 서명(detail)으로 한 번만.
-fn sum_mandate(list: &[HistoryEntry], ids: &[String], today: u64) -> (u64, u64) {
+/// 위임장에 속한 기록의 금액이 파싱되지 않으면 0 으로 삼키지 않고 Err(())(닫힌 쪽).
+fn sum_mandate(list: &[HistoryEntry], ids: &[String], today: u64) -> Result<(u64, u64), ()> {
     let mut seen = std::collections::HashSet::new();
     let (mut all, mut day) = (0u64, 0u64);
     for e in list.iter().filter(|e| !e.mandate.is_empty() && ids.contains(&e.mandate)) {
@@ -303,14 +309,14 @@ fn sum_mandate(list: &[HistoryEntry], ids: &[String], today: u64) -> (u64, u64) 
         if !seen.insert(e.detail.clone()) {
             continue;
         }
-        let u = crate::job::usdc_units(&e.amount).unwrap_or(0);
+        let u = crate::job::usdc_units(&e.amount).ok_or(())?;
         all = all.saturating_add(u);
         let d = if e.reserved_day > 0 { e.reserved_day } else { e.ts / 86_400 };
         if d == today {
             day = day.saturating_add(u);
         }
     }
-    (all, day)
+    Ok((all, day))
 }
 
 /// 이 에이전트의 최근 기록 n 건(새것 먼저) — AI 연결 화면.
@@ -344,9 +350,29 @@ pub(crate) struct RowExtra<'a> {
     pub(crate) agent: &'a str,
     /// 덮은 위임장 id.
     pub(crate) mandate: &'a str,
+    /// 실제 서명자 주소(비어 있으면 활성 계정에서 조회).
+    pub(crate) from: &'a str,
 }
 
 /// x402 서명 기록(「정산 대기」) — 예약한 날을 같이 싣는다. 만료로 확정되면 그 날에만 환불한다.
+/// 같은 체인·계정에 이 서명(detail)이 이미 기록돼 있나 — 동일한 조건·판매자 메모·블록해시로
+/// 두 승인이 같은 솔라나 트랜잭션 서명을 만들어 한도를 두 번 예약하는 것을 막는다.
+pub(crate) fn signature_exists(sig: &str) -> bool {
+    if sig.is_empty() {
+        return false;
+    }
+    if recent_in_memory().iter().any(|e| e.detail == sig && is_signature_row(&e.status)) {
+        return true;
+    }
+    let _g = history_guard();
+    let Ok(path) = history_path() else {
+        return false;
+    };
+    read_history_at(&path)
+        .iter()
+        .any(|e| e.detail == sig && is_signature_row(&e.status))
+}
+
 /// **디스크까지 적는다** — 서명은 내보내면 판매자가 정산할 수 있는 돈이라, 기록 없이 나가면 다시
 /// 켠 뒤 같은 결제가 「처음」처럼 보인다. 반환은 `log_pending` 과 같다: `Err(Some)` = 줄은 제자리(디스크까지는 모름),
 /// `Err(None)` = 못 적음. 호출자는 어느 쪽이든 서명을 내보내지 않는다.
@@ -387,9 +413,13 @@ fn log_entry_with(
         status: status.into(),
         detail: detail.into(),
         id: new_record_id(),
-        from: crate::wallet::active_account()
-            .map(|a| a.address)
-            .unwrap_or_default(),
+        from: if !extra.from.trim().is_empty() {
+            extra.from.trim().to_string()
+        } else {
+            crate::wallet::active_account()
+                .map(|a| a.address)
+                .unwrap_or_default()
+        },
         reserved_day: extra.reserved_day,
         resource: crate::policy::clip_resource(extra.resource),
         job: crate::policy::clip_job(extra.job),
@@ -572,6 +602,20 @@ fn counts_as_paid(status: &str) -> bool {
     matches!(status, "sent" | "signed" | "settled" | "unknown" | "settle_failed")
 }
 
+fn norm_resource_key(raw: &str) -> String {
+    let clipped = crate::policy::clip_resource(raw);
+    match reqwest::Url::parse(&clipped) {
+        Ok(mut u) => {
+            let _ = u.set_username("");
+            let _ = u.set_password(None);
+            u.set_query(None);
+            u.set_fragment(None);
+            crate::policy::clip_resource(u.as_str())
+        }
+        Err(_) => clipped,
+    }
+}
+
 /// 같은 토큰·받는 곳·금액의 결제가 `window` 안에 있었으면 몇 초 전인지 (순수 함수 — 테스트용).
 /// 금액은 숫자로 비교한다("0.01" 과 "0.010" 은 같다). 기록 쪽 금액을 `parse` 가 못 읽으면 **같은 것으로 본다**
 /// — 「다르다」로 치면 깨진 금액 한 칸이 중복 검사를 연다. 모르면 사람에게.
@@ -587,18 +631,15 @@ fn last_same_payment(
     parse: impl Fn(&str) -> Option<u128>,
 ) -> Option<u64> {
     let want = parse(amount)?;
-    // 결제 대상 URL 까지 같아야 「같은 결제」 로 보는 경우(작업 예산). 기록 쪽은 `clip_resource` 로 잘려 있다.
+    // 결제 대상 URL 까지 같아야 「같은 결제」 로 보는 경우(작업 예산). 옛 사이드카의 쿼리 포함 기록과도 일치하게 정규화한다.
     let job_path = resource.is_some();
-    let resource = resource.map(crate::policy::clip_resource);
+    let resource = resource.map(norm_resource_key);
     list.iter()
         .filter(|e| counts_as_paid(&e.status))
-        // 작업 예산: 앞의 같은 결제가 **정산됐고 내용도 받았으면** 재시도가 아니라 새로 사는 것이다.
-        // «받았다» 는 MCP 의 긍정 신호(`delivered`)로만 안다 — 표시가 없는 걸 받음으로 읽지 않는다.
-        // (입항 직전 /wave 를 5분마다 새로 사는 정상 반복). 그건 창 없이 통과 — 무한 반복은 작업 예산 상한이 막는다(시간 제한은 마지막 사용부터라 꾸준한 반복엔 안 걸린다).
-        // 내용 못 받음·정산 대기(서명만)·정산 실패·결과 모름은 «아까 실패했다» 고 믿은 AI의 재시도일 수 있어 지금처럼 사람에게.
-        // 자율 결제(resource 없음)는 이 예외가 없다 — 그쪽은 사람이 금액 상한만 정했지 «이 일» 을 승인한 게 아니다.
-        .filter(|e| !(job_path && e.status == "settled" && e.delivered && !e.undelivered))
-        .filter(|e| resource.as_deref().is_none_or(|r| e.resource == r))
+        // 작업 예산: 앞의 같은 결제가 **체인에서 확정됐고(`checked`) 내용도 받았으면** 재시도가 아니라 새로 사는 것이다.
+        // 판매자가 임의의 tx id 를 돌려준 것만으로는 중복 확인을 풀지 않는다 — `confirm.rs` 가 체인에서 우리 서명을 확인한 뒤에만.
+        .filter(|e| !(job_path && e.status == "settled" && e.checked && e.delivered && !e.undelivered))
+        .filter(|e| resource.as_deref().is_none_or(|r| norm_resource_key(&e.resource) == r))
         // 받는 주소는 정확히 같아야 같은 결제다 — base58 은 대소문자가 다르면 다른 주소.
         .filter(|e| e.token == token && e.to.trim() == to.trim())
         .filter(|e| e.ts <= now && now - e.ts <= window)

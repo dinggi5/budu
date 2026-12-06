@@ -110,6 +110,8 @@ pub enum X402Outcome {
 /// 한 덩이였다 — 그래서 서명 갈래에서 서버가 402/500 을 돌려준 경우(페이실리테이터가 정산했는지 이 응답만으론
 /// 모른다)를 `paid:true` 로 말할 수밖에 없었다. `false` 로 바꾸면 예전의 「정직한 실패 = 이중 결제」가 된다.
 pub const PAYMENT_CONFIRMED: &str = "confirmed";
+/// 판매자가 정산 성공 증빙을 회신했으나 아직 지갑이 체인에서 최종 확인하기 전 상태 — 재시도 금지(`paid: true`).
+pub const PAYMENT_PROVISIONAL: &str = "provisional";
 /// 나갔을 수 있다 — **재시도하면 두 번 나갈 수 있다.** 사람에게 알리고 확인한다.
 pub const PAYMENT_UNKNOWN: &str = "unknown";
 /// 확실히 아무것도 안 나갔다 — 재시도해도 된다.
@@ -131,11 +133,19 @@ impl X402Outcome {
                 // pending·unknown·모르는 값 → 모른다. 모르는 값을 「안 나감」으로 접으면 재시도를 부른다.
                 _ => PAYMENT_UNKNOWN,
             },
-            // 정산 성공(2xx) 또는 직접 제출(영수증이 채굴 성공일 때만 여기까지 온다) → 나갔다.
-            // 서명 갈래에서 서버가 거절했으면 페이실리테이터가 정산했는지 모른다.
-            X402Outcome::Paid { ok, tx, .. } => {
-                if *ok || !tx.is_empty() {
+            // 직접 제출(`tx` 있음)만 체인 확정(confirmed).
+            // 서명 갈래에서 판매자가 2xx + 유효 정산 증빙(`settlement_tx`)을 회신한 경우는
+            // 판매자 주장이므로 provisional(`paid: true` — 재시도 금지, 체인 최종 확인은 GUI 가 이어받는다).
+            X402Outcome::Paid {
+                ok,
+                tx,
+                settlement_tx,
+                ..
+            } => {
+                if !tx.is_empty() {
                     PAYMENT_CONFIRMED
+                } else if *ok && !settlement_tx.is_empty() {
+                    PAYMENT_PROVISIONAL
                 } else {
                     PAYMENT_UNKNOWN
                 }
@@ -253,6 +263,166 @@ impl X402Outcome {
 /// `request` = 보낼 method·headers·body. **첫 요청과 결제 재요청이 이 값 하나를 쓴다.**
 /// `fresh` = 캐시를 건너뛰고 새로 산다(AI 가 최신 값을 꼭 원할 때).
 /// `Err` = 진행 불가(요청/파싱 실패·앱 꺼짐·대기 중·시간 초과·서명 누락·재요청 실패).
+/// 공유 영수증·검증 링크·내역에 안전하게 담을 URL — userinfo·query·fragment(서명 URL 토큰·API 키)를 뗀다.
+fn display_safe_url(raw: &str) -> String {
+    let Ok(mut u) = reqwest::Url::parse(raw) else {
+        return raw.to_string();
+    };
+    let _ = u.set_username("");
+    let _ = u.set_password(None);
+    u.set_query(None);
+    u.set_fragment(None);
+    u.to_string()
+}
+
+/// GUI 가 돌려준 부분 서명 v0 트랜잭션이 이번 요청의 계정·조건·서명과 일치하는지 전송 전에 검증한다.
+/// 다른 요청의 서명이나 변조된 페이로드가 엉뚱한 판매자에게 전달되는 것을 막는다.
+fn verify_signed_x402_tx(
+    signed: &crate::policy::SvmSigned,
+    expected_payer: &str,
+    terms: &crate::policy::SvmTerms,
+    decimals: u8,
+) -> Result<(), String> {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine};
+    use ed25519_dalek::{Signature, VerifyingKey};
+
+    let bad = |why: &str| {
+        tf!(
+            "지갑에서 받은 서명 트랜잭션이 이번 결제 조건과 맞지 않아 전송하지 않았습니다({why}). 아무것도 전송하지 않았습니다.",
+            "The signed transaction from the wallet doesn't match this payment's terms ({why}), so nothing was sent."
+        )
+    };
+    let tx = B64.decode(signed.transaction.trim()).map_err(|_| bad("base64"))?;
+    // 솔라나 패킷 크기 상한(1232바이트) 및 v0 부분 서명 최소 길이 검사.
+    if tx.len() > 1232 || tx.len() < 1 + 128 + 1 + 3 + 1 + 8 * 32 + 32 + 1 {
+        return Err(bad("len"));
+    }
+    if tx[0] != 2 {
+        return Err(bad("sig_count"));
+    }
+    // 수수료 지불자(페이실리테이터) 서명 슬롯은 반드시 비어(0×64) 있어야 한다.
+    if tx[1..65] != [0u8; 64] {
+        return Err(bad("fee_payer_sig"));
+    }
+    let owner_sig_bytes: [u8; 64] = tx[65..129].try_into().map_err(|_| bad("sig"))?;
+    if bs58::encode(owner_sig_bytes).into_string() != signed.signature.trim() {
+        return Err(bad("sig_mismatch"));
+    }
+    let msg = &tx[129..];
+    if msg[0] != 0x80 || msg[1..4] != [2, 1, 4] || msg[4] != 8 {
+        return Err(bad("header"));
+    }
+    let mut accounts = [[0u8; 32]; 8];
+    for (i, slot) in accounts.iter_mut().enumerate() {
+        let start = 5 + i * 32;
+        slot.copy_from_slice(&msg[start..start + 32]);
+    }
+    let fee_payer = crate::solana::parse_pubkey(&terms.fee_payer).ok_or_else(|| bad("feePayer"))?;
+    let owner = crate::solana::parse_pubkey(expected_payer).ok_or_else(|| bad("payer"))?;
+    let mint = crate::solana::parse_pubkey(&terms.asset).ok_or_else(|| bad("asset"))?;
+    let src_ata = crate::solana::associated_token_address(expected_payer, &terms.asset)
+        .and_then(|a| crate::solana::parse_pubkey(&a))
+        .ok_or_else(|| bad("src_ata"))?;
+    let dst_ata = crate::solana::associated_token_address(&terms.pay_to, &terms.asset)
+        .and_then(|a| crate::solana::parse_pubkey(&a))
+        .ok_or_else(|| bad("dst_ata"))?;
+    let tok_prog = crate::solana::parse_pubkey(crate::solana::TOKEN_PROGRAM_ID).ok_or_else(|| bad("token_prog"))?;
+    let cb_prog = crate::solana::parse_pubkey("ComputeBudget111111111111111111111111111111").ok_or_else(|| bad("cb_prog"))?;
+    let memo_prog = crate::solana::parse_pubkey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr").ok_or_else(|| bad("memo_prog"))?;
+    if accounts[0] != fee_payer || accounts[1] != owner {
+        return Err(bad("signers"));
+    }
+    let vk = VerifyingKey::from_bytes(&owner).map_err(|_| bad("verifying_key"))?;
+    let sig = Signature::from_bytes(&owner_sig_bytes);
+    vk.verify_strict(msg, &sig).map_err(|_| bad("sig_verify"))?;
+    let bh_start = 5 + 8 * 32;
+    let bh: [u8; 32] = msg[bh_start..bh_start + 32].try_into().map_err(|_| bad("blockhash"))?;
+    if !signed.blockhash.trim().is_empty()
+        && crate::solana::parse_pubkey(signed.blockhash.trim()) != Some(bh)
+    {
+        return Err(bad("blockhash_mismatch"));
+    }
+    let want_amount: u64 = terms.amount.trim().parse().map_err(|_| bad("amount"))?;
+    let mut pos = bh_start + 32;
+    let (ix_count, used) = read_shortvec(&msg[pos..]).ok_or_else(|| bad("ix_count"))?;
+    pos += used;
+    let mut transfer_count = 0usize;
+    let mut memo_count = 0usize;
+    let mut memo_ok = terms.memo.is_none();
+    for _ in 0..ix_count {
+        let prog_idx = *msg.get(pos).ok_or_else(|| bad("ix_prog"))? as usize;
+        pos += 1;
+        let (acc_len, u1) = read_shortvec(&msg[pos..]).ok_or_else(|| bad("ix_accs"))?;
+        pos += u1;
+        let accs = msg.get(pos..pos + acc_len).ok_or_else(|| bad("ix_accs_slice"))?;
+        pos += acc_len;
+        let (data_len, u2) = read_shortvec(&msg[pos..]).ok_or_else(|| bad("ix_data"))?;
+        pos += u2;
+        let data = msg.get(pos..pos + data_len).ok_or_else(|| bad("ix_data_slice"))?;
+        pos += data_len;
+        let Some(prog) = accounts.get(prog_idx) else {
+            return Err(bad("prog_oob"));
+        };
+        if *prog == tok_prog {
+            if accs.len() == 4
+                && accounts.get(accs[0] as usize) == Some(&src_ata)
+                && accounts.get(accs[1] as usize) == Some(&mint)
+                && accounts.get(accs[2] as usize) == Some(&dst_ata)
+                && accounts.get(accs[3] as usize) == Some(&owner)
+                && data.len() == 10
+                && data[0] == 12
+                && data[1..9] == want_amount.to_le_bytes()
+                && data[9] == decimals
+            {
+                transfer_count += 1;
+            } else {
+                return Err(bad("transfer_terms"));
+            }
+        } else if *prog == cb_prog {
+            if !accs.is_empty() || data.is_empty() || data.len() > 9 {
+                return Err(bad("compute_budget"));
+            }
+        } else if *prog == memo_prog {
+            memo_count += 1;
+            if let Some(want_memo) = terms.memo.as_deref() {
+                if data == want_memo.as_bytes() {
+                    memo_ok = true;
+                } else {
+                    return Err(bad("memo_mismatch"));
+                }
+            }
+        } else {
+            return Err(bad("unexpected_program"));
+        }
+    }
+    if transfer_count != 1 {
+        return Err(bad("transfer_count"));
+    }
+    if !memo_ok || memo_count > 1 {
+        return Err(bad("memo_mismatch"));
+    }
+    // v0 주소 조회표(ALT)는 반드시 0개이고 뒤에 남은 바이트가 없어야 한다.
+    if msg.get(pos) != Some(&0) || pos + 1 != msg.len() {
+        return Err(bad("alt_or_trailing"));
+    }
+    Ok(())
+}
+
+fn read_shortvec(b: &[u8]) -> Option<(usize, usize)> {
+    let mut val: usize = 0;
+    for i in 0..3 {
+        let byte = *b.get(i)?;
+        val |= ((byte & 0x7f) as usize) << (7 * i);
+        if byte & 0x80 == 0 {
+            if (i > 0 && byte == 0) || val > u16::MAX as usize {
+                return None;
+            }
+            return Some((val, i + 1));
+        }
+    }
+    None
+}
+
 pub async fn run_x402(
     url: &str,
     request: &FetchRequest,
@@ -261,16 +431,41 @@ pub async fn run_x402(
     fresh: bool,
 ) -> Result<X402Outcome, String> {
     let url = url.trim().to_string();
+    let parsed_url = reqwest::Url::parse(&url).map_err(|e| {
+        tf!(
+            "요청 주소가 올바르지 않아요: {e}",
+            "Invalid request URL: {e}"
+        )
+    })?;
+    // URL 에 자격 증명(userinfo)이 박혀 있으면 최초 probe 전부터 차단한다.
+    if !parsed_url.username().is_empty() || parsed_url.password().is_some() {
+        return Err(ts!(
+            "요청 URL 에 사용자 이름·비밀번호가 포함돼 있어 보내지 않았어요.",
+            "Refusing to send a request URL containing embedded credentials."
+        )
+        .into());
+    }
+    // 자격 증명 헤더·본문·쿼리가 실린 요청은 최초 probe 전부터 평문 비루프백 HTTP 전송을 차단한다.
+    if (!request.is_plain_get() || parsed_url.query().is_some()) && !payment_url_ok(&parsed_url) {
+        return Err(tf!(
+            "이 주소는 암호화되지 않은 http 라 헤더·본문·쿼리를 보내지 않았어요: {}",
+            "Not sending headers, body, or query parameters over unencrypted http: {}",
+            display_safe_url(parsed_url.as_str())
+        ));
+    }
     // 0) 같은 URL 을 이미 샀고 판매자가 허락한 신선도 안이면 묻지 않고 0원으로 돌려준다(saving.rs 머리).
-    // 인자 없는 GET 만 — method·헤더·본문이 있으면 같은 요청인지 URL 만으론 모른다. 열쇠는 정규화한 URL + 활성 계정 + 이 AI
-    // (다른 지갑 계정·다른 AI 가 산 것은 돌려주지 않는다). 계정을 못 읽으면 캐시를 쓰지 않는다.
+    // 인증된 에이전트 키의 공개키로 캐시를 격리한다(키 교체 뒤 새 키가 이전 키의 유료 캐시를 읽지 않게).
+    let authenticated_agent_key = crate::agent::current()
+        .map(|(_, sk)| bs58::encode(sk.verifying_key().to_bytes()).into_string());
     let cache_key = request
         .is_plain_get()
         .then(|| {
-            let u = reqwest::Url::parse(&url).ok()?.to_string();
+            let agent = authenticated_agent_key.clone()?;
+            if agent.is_empty() {
+                return None;
+            }
+            let u = parsed_url.to_string();
             let account = crate::wallet::active_account().ok()?.address;
-            // 키가 있을 때만 그 이름 — 내역의 `agent` 칸도 서명이 맞을 때만 적힌다(키를 회수한 연결은 키 없는 연결과 같은 칸).
-            let agent = crate::agent::current().map(|(id, _)| id).unwrap_or_default();
             Some(crate::saving::CacheKey { url: u, account, agent })
         })
         .flatten();
@@ -462,16 +657,27 @@ pub async fn run_x402(
         )
         .into());
     }
-    let id = payment::write_x402_request(
+    let written = payment::write_x402_request(
         req.pay_to.trim(),
         &amount_usdc,
         &memo,
-        &resource,
+        &display_safe_url(&resource),
         picked_chain,
         req.terms.clone(),
         job.unwrap_or_default(),
     )?;
-    let (result, app_gone) = payment::await_result(&id, payment::APPROVAL_TIMEOUT).await;
+    // 캐시 저장 열쇠는 실제로 요청에 각인된 계정과 인증된 에이전트에 정확히 묶는다.
+    let cache_key = cache_key.map(|mut k| {
+        k.account = written.account.address.clone();
+        k
+    });
+    let (result, app_gone) = payment::await_result_expected(
+        &written.id,
+        Some(crate::policy::KIND_X402),
+        picked_chain,
+        payment::APPROVAL_TIMEOUT,
+    )
+    .await;
     let result = match result {
         Some(r) => r,
         // 아무것도 안 나갔다(요청은 await_result 가 거뒀다).
@@ -509,23 +715,26 @@ pub async fn run_x402(
             detail: result.detail,
         });
     }
-    // 5) 서명으로 제출물을 만든다.
+    // 5) 서명으로 제출물을 만든다 — 전송 전에 트랜잭션이 이번 요청의 계정·조건·서명과 일치하는지 검증한다.
     let mandate = result.mandate.clone();
     let payment = result.x402.ok_or(ts!(
         "승인됐지만 서명 페이로드가 비어 있어요",
         "Approved, but the signature payload is empty"
     ))?;
-    // 5-1) 🔴 승인이 판매자가 잡은 유효 시간을 넘겼으면 **제출 전에 402 를 다시 받아** 같은 조건인지 본다.
-    // 사람이 본 금액·받는 곳이 그 사이 바뀌었으면 서명을 보내지 않는다 — 보낼 사람이 우리뿐이라 그러면 아무것도 안 나간다.
+    verify_signed_x402_tx(&payment, &written.account.address, &req.terms, picked.usdc_decimals)?;
+    // 5-1) 🔴 승인이 판매자가 잡은 유효 시간을 넘겼으면(실제 경과 시간 비교) **제출 전에 402 를 다시 받아**
+    // 같은 조건인지 보고, 새 챌린지 전체(`resource` 포함)로 제출물을 만든다.
+    let mut required = required;
     let mut req = req;
-    let waited = challenged_at.elapsed().as_secs();
-    if waited > req.max_timeout_secs {
+    let elapsed = challenged_at.elapsed();
+    if elapsed >= std::time::Duration::from_secs(req.max_timeout_secs) {
+        let waited = elapsed.as_secs();
         match reconfirm_offer(request, &final_url, &req.raw).await {
-            Ok(fresh) => req.raw = fresh,
+            Ok((fresh_pr, fresh_offer)) => {
+                required = fresh_pr;
+                req.raw = fresh_offer;
+            }
             Err(why) => {
-                // 내역은 「정산 대기」 로 둔다 — 「정산 실패」 는 «나갔을 수 있음» 으로 읽히는 상태라 AI 에게 한 말(안 나감)과
-                // 반대가 된다. 이 서명은 블록해시가 만료되면 체인 확인(confirm.rs)이 「만료 · 안 나감」 으로 닫고
-                // 한도를 돌려준다. 그 전까지는 한도 예약이 붙잡혀 있다.
                 return Ok(X402Outcome::Declined {
                     status: "failed".into(),
                     detail: tf!(
@@ -537,6 +746,30 @@ pub async fn run_x402(
             }
         }
     }
+    // 5-2) 모든 대기·재확인이 끝난 직후 제출 전에 블록해시가 아직 유효한지 확인한다(리다이렉트 금지 — API 키 Referer 유출 차단).
+    if payment.last_valid_block_height > 0 {
+        if let Ok(c) = http_client_no_redirect() {
+            if let Ok(h) = crate::solana::rpc_call(
+                &c,
+                &crate::wallet::effective_rpc(),
+                "getBlockHeight",
+                serde_json::json!([{"commitment": "confirmed"}]),
+            )
+            .await
+            {
+                if h.as_u64().is_some_and(|cur| cur > payment.last_valid_block_height) {
+                    return Ok(X402Outcome::Declined {
+                        status: "failed".into(),
+                        detail: ts!(
+                            "승인 결과를 받는 사이 서명 블록해시가 이미 만료되어 전송하지 않았습니다. 아무것도 결제되지 않았습니다 — 다시 시도하세요.",
+                            "The signed blockhash had already expired before submission, so nothing was sent or paid — try again."
+                        )
+                        .into(),
+                    });
+                }
+            }
+        }
+    }
     let sub = required.build_submission(&req, &payment)?;
     deliver(Delivery {
         sub,
@@ -545,9 +778,12 @@ pub async fn run_x402(
         signed: payment,
         explorer: picked_explorer,
         chain_id: picked_chain,
+        network_caip2: picked.x402_network_caip2,
+        payer: written.account.address,
+        account_index: Some(written.account.index),
         amount: amount_usdc,
         pay_to: req.pay_to,
-        resource,
+        resource: display_safe_url(&resource),
         mandate,
         job: crate::policy::clip_job(job.unwrap_or_default()),
         units: req.terms.amount.clone(),
@@ -569,6 +805,12 @@ struct Delivery<'a> {
     explorer: (&'static str, &'static str),
     /// 결제한 체인 — 정산 기록 파일을 고른다. 응답을 기다리는 사이 활성 체인이 바뀔 수 있다.
     chain_id: u64,
+    /// 기대한 CAIP-2 네트워크 — 정산 응답의 `network` 칸 대조용.
+    network_caip2: &'static str,
+    /// 결제 요청에 각인된 보내는 계정 주소 — 정산 응답의 `payer` 대조 및 캐시 귀속 확인용.
+    payer: String,
+    /// 결제 요청에 각인된 계정 인덱스 — 정산 큐 힌트용.
+    account_index: Option<u32>,
     amount: String,
     pay_to: String,
     resource: String,
@@ -577,7 +819,7 @@ struct Delivery<'a> {
     job: String,
     /// 결제 금액 base unit(영수증용).
     units: String,
-    /// 응답을 보관할 열쇠(처음 부른 URL + 계정) — 인자 없는 GET 일 때만.
+    /// 응답을 보관할 열쇠(처음 부른 URL + 계정 + 인증된 에이전트) — 인자 없는 GET 일 때만.
     cache_key: Option<crate::saving::CacheKey>,
 }
 

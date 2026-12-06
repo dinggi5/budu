@@ -94,13 +94,14 @@ fn heartbeat_without_kinds_supports_nothing() {
     assert_eq!(new.kinds, vec!["x402".to_string()]);
 }
 
-/// 하트비트 신선도: 10초 이내면 살아있음, 넘으면 죽음.
+/// 하트비트 신선도: 10초 이내면 살아있음, 넘으면 죽음. 미래로 크게 치우친 시각(30초 초과)도 거부.
 #[test]
 fn heartbeat_freshness() {
     assert!(is_fresh(1000, 1000)); // 같은 순간
     assert!(is_fresh(1010, 1000)); // 10초 경과(경계)
     assert!(!is_fresh(1011, 1000)); // 11초 → 만료
-    assert!(is_fresh(1000, 2000)); // 시계 역전도 살아있음으로(saturating)
+    assert!(is_fresh(1000, 1030)); // 소폭 미래 시계 오차(30초) 허용
+    assert!(!is_fresh(1000, 2000)); // 과도한 미래 시각 거부
 }
 
 /// 요청 id는 비어있지 않다.
@@ -127,7 +128,12 @@ fn claim_request_is_single_flight() {
     assert!(claim_request_file(&path, b"third").is_ok());
     // 🔴 임시 파일이 남지 않는다(성공·거절 모두) — 자리엔 완성된 파일 하나뿐.
     assert!(claim_request_file(&path, b"fourth").is_err());
-    let left: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+    let left: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .filter(|n| n != ".payment_ipc.lock")
+        .collect();
     assert_eq!(left.len(), 1, "{left:?}");
     let _ = fs::remove_dir_all(&dir);
 }

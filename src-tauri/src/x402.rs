@@ -16,7 +16,9 @@ use crate::balance::parse_to_addr;
 use crate::chain::{active_chain, with_pinned_chain};
 use crate::history::log_attempt;
 use crate::keys::SolKeypair;
-use crate::limits::{parse_limit_usdc, parse_usdc_nonneg, refund_spend, reserve_spend};
+use crate::limits::{
+    bind_reservation, parse_limit_usdc, parse_usdc_nonneg, release_reservation, reserve_spend,
+};
 use crate::lock::read_lock;
 use crate::policy::{SvmSigned, SvmTerms};
 use crate::settings::{effective_rpc, redact_urls};
@@ -210,7 +212,8 @@ async fn do_sign_x402_inner(
 
     commit_mandate(&mut pay, &terms, who.mandate.as_ref().map(|c| &c.note));
 
-    // 긴급 잠금: 켜져 있으면 결제를 가장 먼저 차단한다 (비상 스위치).
+    // 긴급 잠금: 켜져 있으면 결제를 가장 먼저 차단하고, 이 시점의 잠금 세대를 붙잡는다(도중 잠금→해제 시 진행 중 서명 무효화).
+    let lock_gen = crate::lock::lock_generation();
     if read_lock() {
         return Err(lock_blocked(to, amt));
     }
@@ -241,8 +244,8 @@ async fn do_sign_x402_inner(
     let (single_s, daily_s) = crate::seal_store::autopay_caps(&settings.single_usdc, &settings.daily_usdc);
     let single: u128 = parse_limit_usdc(&single_s, dec)?;
     let daily: u128 = parse_limit_usdc(&daily_s, dec)?;
-    let reserved_day = match reserve_spend("USDC", value, single, daily, dec).await {
-        Ok(d) => d,
+    let (reserved_day, res_id) = match reserve_spend("USDC", value, single, daily, dec).await {
+        Ok(r) => r,
         Err(e) => {
             log_attempt("USDC", to, amt, "blocked", e.history_detail());
             return Err(e.message);
@@ -250,7 +253,7 @@ async fn do_sign_x402_inner(
     };
     // 예약까지 오는 사이(한도 잠금 대기) 긴급 잠금이 켜졌으면 서명하지 않는다.
     if read_lock() {
-        refund_spend("USDC", value, reserved_day).await;
+        release_reservation(reserved_day, &res_id).await;
         return Err(lock_blocked(to, amt));
     }
 
@@ -265,9 +268,19 @@ async fn do_sign_x402_inner(
     }
     .await;
     let latest = match latest {
-        Ok(l) => l,
+        Ok(l) if l.slot > 0 && l.last_valid_block_height > 0 => l,
+        Ok(_) => {
+            release_reservation(reserved_day, &res_id).await;
+            let msg = ts!(
+                "블록해시 응답에 슬롯 또는 만료 높이가 없어 서명하지 않았습니다. 아무것도 결제하지 않았습니다 — 다른 RPC 서버로 다시 시도하십시오.",
+                "The blockhash response was missing slot or expiry height, so nothing was signed or paid — try another RPC server."
+            )
+            .to_string();
+            log_attempt("USDC", to, amt, "failed", &msg);
+            return Err(msg);
+        }
         Err(e) => {
-            refund_spend("USDC", value, reserved_day).await;
+            release_reservation(reserved_day, &res_id).await;
             let msg = format!(
                 "{} ({})",
                 ts!(
@@ -281,17 +294,40 @@ async fn do_sign_x402_inner(
         }
     };
     pay.blockhash = latest.blockhash;
-    // 블록해시를 기다리는 사이(최대 15초) 긴급 잠금이 켜졌으면 서명하지 않는다.
-    if read_lock() {
-        refund_spend("USDC", value, reserved_day).await;
+    // 블록해시를 기다리는 사이(최대 15초) 긴급 잠금이 한 번이라도 켜졌으면 서명하지 않는다.
+    if read_lock() || crate::lock::lock_generation() != lock_gen {
+        release_reservation(reserved_day, &res_id).await;
         return Err(lock_blocked(to, amt));
     }
+
+    let signer_addr = encode_pubkey(&signer.public_key());
+    // 블록해시를 기다리는 사이 위임장이 만료·축소·회수·신규 발급됐을 수 있다 — 서명 직전에 다시 확인하고
+    // 최신 위임장 id 를 그대로 내역에 기록한다(승인 시점과 커밋 시점의 위임장·키 불일치 차단).
+    let verified_mandate_id = match revalidate_mandate_before_sign(who, chain.chain_id, &signer_addr, to, pay.amount) {
+        Ok(m_id) => m_id,
+        Err((code, why)) => {
+            release_reservation(reserved_day, &res_id).await;
+            crate::history::log_attempt_for_agent(
+                "USDC",
+                to,
+                amt,
+                "blocked",
+                &code,
+                &resource,
+                &job,
+                &who.agent,
+                who.mandate_id(),
+            );
+            crate::agents::notify_blocked(&who.agent, &why, amt);
+            return Err(crate::agents::outside_message(&why));
+        }
+    };
 
     // 조립 → 자체 검증 → 서명. 하나라도 어긋나면 서명하지 않는다.
     let (tx, sig) = match svm_x402::sign_payment(signer, &pay) {
         Ok(v) => v,
         Err(e) => {
-            refund_spend("USDC", value, reserved_day).await;
+            release_reservation(reserved_day, &res_id).await;
             let msg = format!(
                 "{} ({e})",
                 ts!(
@@ -305,10 +341,29 @@ async fn do_sign_x402_inner(
     };
     let signature = bs58::encode(sig).into_string();
 
-    // 🔴 **못 적으면 서명을 내보내지 않는다**. 내보낸 서명은 판매자가 정산할 수 있는 돈인데, 기록이 없으면
-    // 다시 켠 뒤 중복 검사가 그 결제를 못 본다. detail = 우리 서명.
-    //   `Err(None)`  = 줄이 없다 → 아무 데도 안 나간 서명이니 지금 환불.
-    //   `Err(Some)` = 줄은 제자리 「정산 대기」 → 여기서 환불하지 않는다(블록해시 만료 뒤 `confirm.rs` 가 돌려준다).
+    // 같은 조건·같은 판매자 메모·같은 블록해시로 이미 같은 서명이 기록돼 있으면 이중 예약을 막는다.
+    if crate::history::signature_exists(&signature) {
+        release_reservation(reserved_day, &res_id).await;
+        let msg = ts!(
+            "같은 트랜잭션 서명이 이미 기록돼 있어 중복 예약을 막았습니다. 잠시 뒤 다시 시도하십시오.",
+            "That exact transaction signature is already recorded, so the duplicate reservation was cancelled. Try again in a moment."
+        )
+        .to_string();
+        log_attempt("USDC", to, amt, "failed", &msg);
+        return Err(msg);
+    }
+
+    // 체인 환불 시 신뢰 금액 검증을 위해 예약과 서명을 묶는다.
+    if !bind_reservation(reserved_day, &res_id, &signature).await {
+        release_reservation(reserved_day, &res_id).await;
+        return Err(ts!(
+            "결제 예약 기록을 갱신하지 못해 서명을 보내지 않았습니다. 아무것도 결제하지 않았습니다 — 디스크 공간을 확인하고 다시 시도하십시오.",
+            "Couldn't update the spending reservation, so the signature wasn't sent. Nothing was paid — check disk space and try again."
+        )
+        .into());
+    }
+
+    // 🔴 긴급 잠금 활성화와 최종 서명 기록·방출을 한 줄로 세운다 — 잠금이 먼저 잡히거나 세대가 올라갔으면 서명은 절대 나가지 않는다.
     let extra = crate::history::RowExtra {
         reserved_day,
         resource: &resource,
@@ -316,17 +371,41 @@ async fn do_sign_x402_inner(
         valid_until: latest.last_valid_block_height,
         sign_slot: latest.slot,
         agent: &who.agent,
-        mandate: who.mandate_id(),
+        mandate: &verified_mandate_id,
+        from: &signer_addr,
     };
-    if let Err(row) = crate::history::log_signed("USDC", to, amt, &signature, extra) {
-        if row.is_none() {
-            refund_spend("USDC", value, reserved_day).await;
+    enum CommitOutcome {
+        Ok,
+        Locked,
+        LogFailed(Option<String>),
+    }
+    let committed = {
+        let _gate = crate::lock::lock_gate();
+        if read_lock() || crate::lock::lock_generation() != lock_gen {
+            CommitOutcome::Locked
+        } else {
+            match crate::history::log_signed("USDC", to, amt, &signature, extra) {
+                Ok(_) => CommitOutcome::Ok,
+                Err(row) => CommitOutcome::LogFailed(row),
+            }
         }
-        return Err(ts!(
-            "결제 기록을 저장하지 못해 서명을 보내지 않았습니다. 아무것도 결제하지 않았습니다 — 디스크 공간을 확인하고 다시 시도하십시오.",
-            "Couldn't save the payment record, so the signature wasn't sent. Nothing was paid — check disk space and try again."
-        )
-        .into());
+    };
+    match committed {
+        CommitOutcome::Ok => {}
+        CommitOutcome::Locked => {
+            release_reservation(reserved_day, &res_id).await;
+            return Err(lock_blocked(to, amt));
+        }
+        CommitOutcome::LogFailed(row) => {
+            if row.is_none() {
+                release_reservation(reserved_day, &res_id).await;
+            }
+            return Err(ts!(
+                "결제 기록을 저장하지 못해 서명을 보내지 않았습니다. 아무것도 결제하지 않았습니다 — 디스크 공간을 확인하고 다시 시도하십시오.",
+                "Couldn't save the payment record, so the signature wasn't sent. Nothing was paid — check disk space and try again."
+            )
+            .into());
+        }
     }
 
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -336,6 +415,53 @@ async fn do_sign_x402_inner(
         blockhash: encode_pubkey(&latest.blockhash),
         last_valid_block_height: latest.last_valid_block_height,
     })
+}
+
+/// 서명 직전 위임장 재검증 — 블록해시 대기 중 만료·축소·키 교체/회수·위임장 변경이 일어났으면 서명을 막고,
+/// 통과 시 실제 커밋할 위임장 id 를 돌려준다.
+fn revalidate_mandate_before_sign(
+    who: &crate::agents::Who,
+    chain_id: u64,
+    from: &str,
+    to: &str,
+    amount_units: u64,
+) -> Result<String, (String, String)> {
+    if let Err(deny) = who.check_reason(to, amount_units) {
+        return Err((deny.code(), deny.message()));
+    }
+    if who.agent.is_empty() {
+        return Ok(String::new());
+    }
+    let reg = crate::agents::registry();
+    let Some(pk) = reg.key_of(&who.agent) else {
+        let why = ts!(
+            "이 AI의 등록 키가 회수되어 결제를 막았습니다",
+            "this AI's registered key was revoked, so the payment was blocked"
+        )
+        .to_string();
+        return Err(("reason:mandate.stale".into(), why));
+    };
+    // 원래 승인에 쓰인 위임장의 에이전트 키와 지금 등록된 키가 다르면 키 교체가 일어난 것 → 중단.
+    if let Some(orig) = &who.mandate {
+        if orig.body.agent_key != pk {
+            let why = ts!(
+                "결제 도중 이 AI의 등록 키가 바뀌어 결제를 막았습니다",
+                "this AI's registered key changed during approval, so the payment was blocked"
+            )
+            .to_string();
+            return Err(("reason:mandate.stale".into(), why));
+        }
+    }
+    let fresh = crate::agents::current_mandate(&who.agent, pk, chain_id, from)
+        .map_err(|e| ("reason:mandate.unreadable".to_string(), e))?;
+    if let Some(c) = &fresh {
+        if let Err(deny) = crate::agents::check_reason(c, to, amount_units) {
+            return Err((deny.code(), deny.message()));
+        }
+        // 승인 시점에 없던 위임장이 도중에 새로 생겼거나 판이 바뀌었으면 최신 위임장 id 를 커밋에 반영한다.
+        return Ok(c.body.id.clone());
+    }
+    Ok(who.mandate_id().to_string())
 }
 
 #[cfg(test)]

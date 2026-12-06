@@ -57,19 +57,33 @@ pub async fn rpc_call(
         .json()
         .await
         .map_err(|e| RpcError::Http(format!("HTTP {status}: {e}")))?;
+    if !status.is_success() {
+        return Err(RpcError::Http(format!("HTTP {status}")));
+    }
     parse_rpc_response(v)
 }
 
 /// 응답 본문 → `result` 또는 오류 (순수 — 테스트가 직접 부른다).
+/// JSON-RPC `error` 객체에 정수 `code` 와 비어 있지 않은 문자열 `message` 가 모두 있어야 `RpcError::Rpc` 로 인정한다 —
+/// 깨진 게이트웨이 응답이 `surely_rejected` 로 둔갑해 "아무것도 안 나감"으로 오판되는 것을 막는다.
 pub(super) fn parse_rpc_response(mut v: Value) -> Result<Value, RpcError> {
     if let Some(err) = v.get("error") {
+        let Some(obj) = err.as_object() else {
+            return Err(RpcError::Shape("malformed error object".into()));
+        };
+        let Some(code) = obj.get("code").and_then(Value::as_i64) else {
+            return Err(RpcError::Shape("missing error code".into()));
+        };
+        let Some(message) = obj
+            .get("message")
+            .and_then(Value::as_str)
+            .filter(|m| !m.trim().is_empty())
+        else {
+            return Err(RpcError::Shape("missing error message".into()));
+        };
         return Err(RpcError::Rpc {
-            code: err.get("code").and_then(Value::as_i64).unwrap_or(0),
-            message: err
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
+            code,
+            message: message.to_string(),
         });
     }
     match v.get_mut("result") {

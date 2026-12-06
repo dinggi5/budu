@@ -51,6 +51,9 @@ pub(super) struct Settlement {
     /// 조달 영수증(에이전트 키 서명) — 내용을 끝까지 받은 결제만 온다.
     #[serde(default)]
     pub(super) receipt: Option<crate::agent_shared::SignedNote>,
+    /// 결제 시점 계정 인덱스 힌트(있으면 해당 계정 내역부터 우선 탐색).
+    #[serde(default)]
+    pub(super) account: Option<u32>,
 }
 
 /// 영수증을 기록에 붙인다 — 서명이 맞고, 그 영수증이 **이 결제(우리 서명)** 의 것이고, 요청한 에이전트와 이름이 같을 때만.
@@ -82,9 +85,18 @@ pub(super) fn take_receipt_with(e: &mut HistoryEntry, s: &Settlement, registered
 }
 
 impl Settlement {
-    /// 이 정산이 «내용 받음» 을 말하는가 — 받음과 못 받음이 같이 오면 못 받음이 이긴다.
-    fn says_delivered(&self) -> bool {
-        self.success && self.delivered && !self.undelivered
+    /// 이 정산이 «내용 받음» 을 신뢰할 수 있는가:
+    /// - 받음과 못 받음이 같이 오면 못 받음이 이긴다.
+    /// - 등록된 에이전트 결제(`!e.agent.is_empty()`)는 검증 통과한 에이전트 서명 영수증(`e.receipt.is_some()`)이 있어야만 인정한다.
+    /// - 영수증이 첨부됐는데 검증에 실패했다면(`s.receipt.is_some()` && `e.receipt.is_none()`) 인정하지 않는다.
+    fn verified_delivered(&self, e: &HistoryEntry) -> bool {
+        if !(self.success && self.delivered && !self.undelivered) {
+            return false;
+        }
+        if !e.agent.is_empty() || self.receipt.is_some() {
+            return e.receipt.is_some();
+        }
+        true
     }
 
     /// 상태는 건드리지 않고 「내용 못 받음」 만 붙이는 기록인가.
@@ -93,8 +105,8 @@ impl Settlement {
     }
 }
 
-pub(super) fn settlements_path() -> Result<PathBuf, String> {
-    Ok(budu_dir()?.join(chain_file("x402_settlements")))
+pub(super) fn settlements_path_for(chain_id: u64) -> Result<PathBuf, String> {
+    Ok(budu_dir()?.join(crate::policy::chain_file_name(chain_id, "x402_settlements")))
 }
 
 /// 정산 1건을 내역 목록에 적용한다 (순수 함수 — 테스트용).
@@ -107,8 +119,10 @@ pub(super) fn apply_settlement(list: &mut [HistoryEntry], s: &Settlement) -> boo
         // 우리 서명(detail)이 같은 서명 기록 아무거나 — 결말이 이미 적혔어도(만료 등) 표시는 남긴다(화면이 상태 보고 고른다).
         return match list.iter_mut().find(|e| e.detail == s.nonce && is_signature_row(&e.status)) {
             Some(e) => {
+                let before = (e.undelivered, e.delivered);
                 e.undelivered = true;
-                true
+                e.delivered = false;
+                (e.undelivered, e.delivered) != before
             }
             None => false,
         };
@@ -118,7 +132,7 @@ pub(super) fn apply_settlement(list: &mut [HistoryEntry], s: &Settlement) -> boo
             take_receipt(e, s);
             e.settle_tx = s.tx.clone();
             e.undelivered |= s.undelivered;
-            e.delivered = (e.delivered || s.says_delivered()) && !e.undelivered;
+            e.delivered = (e.delivered || s.verified_delivered(e)) && !e.undelivered;
             return true;
         }
         // 체인 확인이 정산 tx 까지 먼저 채워 둔 기록 — 상태·tx 는 체인이 정했으니 그대로 두고 MCP 가 아는 것
@@ -128,7 +142,7 @@ pub(super) fn apply_settlement(list: &mut [HistoryEntry], s: &Settlement) -> boo
             let before = (e.undelivered, e.delivered);
             let got = s.success && take_receipt(e, s);
             e.undelivered |= s.undelivered;
-            e.delivered = (e.delivered || s.says_delivered()) && !e.undelivered;
+            e.delivered = (e.delivered || s.verified_delivered(e)) && !e.undelivered;
             return got || (e.undelivered, e.delivered) != before;
         }
         if e.status == "signed" && e.detail == s.nonce {
@@ -136,7 +150,7 @@ pub(super) fn apply_settlement(list: &mut [HistoryEntry], s: &Settlement) -> boo
                 take_receipt(e, s);
             }
             e.undelivered |= s.undelivered;
-            e.delivered = s.says_delivered() && !e.undelivered;
+            e.delivered = s.verified_delivered(e) && !e.undelivered;
             e.status = if s.success {
                 "settled"
             } else {
@@ -161,9 +175,9 @@ pub(super) fn claim_settlements(path: &std::path::Path) -> (Vec<Settlement>, Vec
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or_default();
     let claim_prefix = format!(".{stem}.claimed.");
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if fs::metadata(path).is_ok() {
         // 이름은 가져올 때마다 다르다(초 단위로 지으면 같은 초의 두 번째가 첫 번째를 덮었다).
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // 프로세스 id 도 싣는다 — 순번은 프로세스마다 0 부터라, 같은 초에 앱이 재시작하면 남겨 둔 묶음을 덮는다.
         let name = format!("{claim_prefix}{}.{}.{n}", now_secs(), std::process::id());
@@ -176,82 +190,117 @@ pub(super) fn claim_settlements(path: &std::path::Path) -> (Vec<Settlement>, Vec
         if !e.file_name().to_string_lossy().starts_with(&claim_prefix) {
             continue;
         }
-        let Ok(raw) = fs::read_to_string(e.path()) else {
+        let Ok(raw_bytes) = fs::read(e.path()) else {
             continue; // 다음 폴링에 다시
         };
-        // 못 읽는 JSON 도 바로 지우지 않는다 — MCP 가 가져가기 직전에 열어 둔 파일에 아직
-        // 쓰는 중이면 반쪽이 읽힌다. 남겨 두면 다 쓰인 뒤 다음 폴링에 읽힌다. 단 마지막 수정이 60초를 넘었는데도
-        // 못 읽으면 쓰기가 끝내 멈춘 것이라 지운다.
-        let Ok(batch) = serde_json::from_str::<Vec<Settlement>>(&raw) else {
-            let stale = e
-                .metadata()
+        let is_stale = || {
+            e.metadata()
                 .and_then(|m| m.modified())
                 .ok()
                 .and_then(|t| t.elapsed().ok())
-                .is_some_and(|age| age > std::time::Duration::from_secs(60));
-            if stale {
-                let _ = fs::remove_file(e.path());
+                .is_some_and(|age| age > std::time::Duration::from_secs(60))
+        };
+        // 배열의 원소 하나가 깨졌더라도 같은 묶음의 멀쩡한 정산은 살린다.
+        // 깨진 묶음은 claim 접두사 **밖**(`quarantine_...`)으로 격리해 다음 폴링에 반복 집히지 않게 한다.
+        let Ok(items) = serde_json::from_slice::<Vec<serde_json::Value>>(&raw_bytes) else {
+            if is_stale() {
+                let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let broken = dir.join(format!(
+                    "quarantine_{stem}.broken.{}.{}.{n}",
+                    now_secs(),
+                    std::process::id()
+                ));
+                let _ = fs::rename(e.path(), broken);
             }
             continue;
         };
-        settlements.extend(batch);
+        let mut bad_items = Vec::new();
+        for item in items {
+            match serde_json::from_value::<Settlement>(item.clone()) {
+                Ok(s) => settlements.push(s),
+                Err(_) => bad_items.push(item),
+            }
+        }
+        if !bad_items.is_empty() {
+            let Ok(json) = serde_json::to_vec(&bad_items) else {
+                continue;
+            };
+            let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let broken = dir.join(format!(
+                "quarantine_{stem}.broken.{}.{}.{n}",
+                now_secs(),
+                std::process::id()
+            ));
+            // 격리 사본이 디스크에 저장되지 않았으면 원본 묶음을 지우지 않는다.
+            if matches!(
+                crate::store::write_atomic_durable(&broken, &json),
+                Err(crate::store::DurableError::NotWritten(_))
+            ) {
+                continue;
+            }
+        }
         consumed.push(e.path());
     }
     (settlements, consumed)
 }
 
 /// MCP가 남긴 x402 정산 결과를 읽어 내역에 반영한다 (GUI 1초 폴링). 반영 건수를 돌려준다.
-/// 처리 후 정산 파일을 비운다(중복 적용 방지). 매칭 안 되는 건 그냥 버린다.
-///
-/// 정산 파일은 체인별 하나(계정 공용)인데 내역은 계정별이다. 서명한 계정과 정산이
-/// 도착했을 때의 활성 계정이 다를 수 있으므로(서명 → 사용자가 계정 전환 → 페이실리테이터 정산),
-/// 활성 계정부터 보고 안 맞으면 **나머지 계정의 내역까지 훑는다** — 안 그러면 그 「signed」 항목이
-/// 영영 정산 대기로 남는다.
 #[tauri::command]
 pub(crate) fn apply_x402_settlements() -> u32 {
-    let path = match settlements_path() {
+    if !crate::store::app_lock_held() {
+        return 0;
+    }
+    // 체인을 한 번만 고정한다 — 정산 파일 선택과 계정별 내역 경로가 같은 체인을 보게.
+    let chain_id = crate::chain::active_chain().chain_id;
+    let path = match settlements_path_for(chain_id) {
         Ok(p) => p,
         Err(_) => return 0,
     };
-    // 🔴 **읽기 전에 파일을 통째로 가져온다(rename)**. 읽고 → 반영하고 → 지우면, 그 사이 MCP 가 덧붙인
-    // 정산까지 지워져 그 내역이 영영 「정산 대기」로 남는다.
-    // rename 은 원자적이다 — 가져간 뒤 MCP 가 쓰는 건 새 파일로 가서 다음 폴링에 반영된다.
-    // (MCP 가 가져가기 전 목록을 읽고 가져간 뒤에 쓰면 옛 건이 새 파일에 한 번 더 실리는데, 이미 「signed」가
-    // 아니라서 다시 매칭되지 않는다 — 두 번 반영되지 않는다.)
-    // 잠금은 **가져오기 전에** 잡는다 — 두 폴링이 겹쳐도 가져오기·읽기·반영이 한 줄로 선다.
     let _g = history_guard();
     let (settlements, consumed) = claim_settlements(&path);
     if consumed.is_empty() {
         return 0; // 처리할 정산 없음 (대부분의 폴링)
     }
-    // 활성 계정 먼저, 그다음 나머지 — 대부분은 첫 파일에서 끝난다.
+    // 힌트 계정 → 활성 계정 → 나머지 계정 순. 지갑 파일을 못 읽어 계정 목록이 불완전하면 묶음을 지우지 않는다.
+    let mut write_failed = false;
+    let mut indices: Vec<u32> = Vec::new();
+    for s in &settlements {
+        if let Some(a) = s.account {
+            if !indices.contains(&a) {
+                indices.push(a);
+            }
+        }
+    }
     let active = crate::wallet::active_account_index();
-    let mut indices: Vec<u32> = vec![active];
-    if let Ok(w) = crate::wallet::read_encrypted() {
-        indices.extend(
-            w.accounts()
-                .iter()
-                .map(|a| a.index)
-                .filter(|i| *i != active),
-        );
+    if !indices.contains(&active) {
+        indices.push(active);
+    }
+    match crate::wallet::read_encrypted() {
+        Ok(w) => {
+            for a in w.accounts() {
+                if !indices.contains(&a.index) {
+                    indices.push(a.index);
+                }
+            }
+        }
+        Err(_) => {
+            // 계정 목록을 다 못 읽었으면 매칭되지 않은 정산이 다른 계정의 것일 수 있다 → 묶음을 남긴다.
+            write_failed = true;
+        }
     }
     let all_indices = indices.clone();
     let mut pending: Vec<&Settlement> = settlements.iter().collect();
     let mut applied = 0u32;
-    // 내역 저장이 하나라도 실패하면 묶음을 지우지 않는다 — 지우면 그 「signed」 는 영영
-    // 정산 대기로 남는다. 남긴 묶음은 다음 폴링에 다시 반영된다(저장된 건은 이미 signed 가 아니라 다시 안 맞는다).
-    let mut write_failed = false;
     for index in indices {
         if pending.is_empty() {
             break;
         }
-        let Ok(hp) = history_path_for(index) else {
+        let Ok(hp) = history_path_for_chain(chain_id, index) else {
+            write_failed = true;
             continue;
         };
         let mut list = read_history_at(&hp);
         if list.is_empty() {
-            // 파일이 있는데 못 읽은 것이면 묶음을 남긴다 — 빈 목록으로 보고 넘어가면 아래에서
-            // 묶음을 지워, 그 계정의 「signed」 가 파일이 되살아나도 영영 정산 대기로 남는다.
             if history_unreadable(&hp) {
                 write_failed = true;
             }
@@ -275,7 +324,8 @@ pub(crate) fn apply_x402_settlements() -> u32 {
             if pending.is_empty() {
                 break;
             }
-            let Ok(hp) = history_path_for(index) else {
+            let Ok(hp) = history_path_for_chain(chain_id, index) else {
+                write_failed = true;
                 continue;
             };
             match settle_in_archive(&crate::policy::history_archive_path(&hp), &mut pending) {
@@ -290,7 +340,7 @@ pub(crate) fn apply_x402_settlements() -> u32 {
     // 지우기 전에 내역 폴더를 디스크까지 내린다 — 앞선 폴링이 디렉터리만 못 내린 반영(NotDurable)은
     // 이번엔 「이미 반영됨」 으로 보여 다시 쓰지 않으므로, 여기서 내리지 못하면 묶음을 남긴다.
     for index in all_indices {
-        let Ok(hp) = history_path_for(index) else { continue };
+        let Ok(hp) = history_path_for_chain(chain_id, index) else { continue };
         let Some(dir) = hp.parent() else { continue };
         if fs::File::open(dir).and_then(|d| d.sync_all()).is_err() {
             return applied;
@@ -376,10 +426,20 @@ pub(super) fn archive_work(hot: &std::path::Path) -> Vec<HistoryEntry> {
     found
 }
 
+/// 7일이 지난 보관 기록의 저빈도 재확인 간격(1시간) — 영영 포기하지 않고 아카이브 RPC 가 생겼을 때 복구한다.
+const OLD_ARCHIVE_RECHECK_SECS: u64 = 3600;
+
 /// 확인할 기록들 — (계정 번호, 기록). 활성 체인의 모든 계정 본 파일을 먼저(오래된 보관 기록이 새 결제의 확인을 늦추지 않게),
 /// 그다음 보관 파일. 본 파일에 같은 서명이 있으면 보관 사본은 빼고 본 파일 것을 믿는다(사본이 따로 판정돼 엇갈리지 않게).
 pub(crate) fn chain_candidates() -> Vec<(u32, HistoryEntry)> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST_OLD_CHECK: AtomicU64 = AtomicU64::new(0);
     let now = now_secs();
+    let prev_old = LAST_OLD_CHECK.load(Ordering::Relaxed);
+    let check_old = prev_old == 0 || now.saturating_sub(prev_old) >= OLD_ARCHIVE_RECHECK_SECS;
+    if check_old {
+        LAST_OLD_CHECK.store(now, Ordering::Relaxed);
+    }
     let mut out = Vec::new();
     let mut archived = Vec::new();
     for i in history_indices() {
@@ -391,7 +451,7 @@ pub(crate) fn chain_candidates() -> Vec<(u32, HistoryEntry)> {
             archive_work(&p)
                 .into_iter()
                 .filter(|e| needs_chain_check(e) && !hot_sigs.contains(&e.detail))
-                .filter(|e| e.ts.saturating_add(ARCHIVE_CHECK_SECS) >= now)
+                .filter(|e| check_old || e.ts.saturating_add(ARCHIVE_CHECK_SECS) >= now)
                 .map(|e| (i, e)),
         );
     }
@@ -437,6 +497,15 @@ pub(super) fn apply_verdict(list: &mut [HistoryEntry], sig: &str, v: &crate::con
     use crate::confirm::Verdict;
     let e = list.iter_mut().find(|e| e.detail == sig && needs_chain_check(e))?;
     match v {
+        Verdict::SettledConfirmed { tx } => {
+            // confirmed 단계는 잠정 성공만 표시하고 finalized 까지 계속 추적한다.
+            if e.status == "settled" && e.settle_tx == *tx {
+                return None;
+            }
+            e.status = "settled".into();
+            e.settle_tx = tx.clone();
+            return Some(e.clone());
+        }
         Verdict::Settled { tx } => {
             e.status = "settled".into();
             e.settle_tx = tx.clone();
@@ -445,7 +514,11 @@ pub(super) fn apply_verdict(list: &mut [HistoryEntry], sig: &str, v: &crate::con
             e.status = "reverted".into();
             e.settle_tx = tx.clone();
         }
-        Verdict::Expired => e.status = "expired".into(),
+        Verdict::Expired => {
+            e.status = "expired".into();
+            // 만료 확정 시 판매자가 임의로 적어 둔 tx 힌트를 비운다.
+            e.settle_tx.clear();
+        }
     }
     e.checked = true;
     e.refund_due = matches!(e.status.as_str(), "expired" | "reverted");
@@ -491,17 +564,21 @@ pub(crate) fn apply_chain_verdicts(
 
 /// 돌려줄 게 남은 「안 나감」 기록들 — (계정 번호, 기록). 본 파일 + 보관 파일. 본 파일에 같은 서명이 있으면 보관 사본은 뺀다
 /// (본 파일 것이 결말의 정본 — 나간 결제의 옛 사본이 «안 나감» 으로 돌려받지 않게).
+/// 체인 확인(`checked`)을 거쳐 `expired`·`reverted` 로 닫힌 기록만 고른다.
 pub(crate) fn refunds_due() -> Vec<(u32, HistoryEntry)> {
+    let eligible = |e: &HistoryEntry| {
+        e.refund_due && e.checked && matches!(e.status.as_str(), "expired" | "reverted")
+    };
     let mut out = Vec::new();
     for i in history_indices() {
         let Ok(p) = history_path_for(i) else { continue };
         let hot = read_history_at(&p);
         let hot_sigs: std::collections::HashSet<String> = hot.iter().map(|e| e.detail.clone()).collect();
-        out.extend(hot.into_iter().filter(|e| e.refund_due).map(|e| (i, e)));
+        out.extend(hot.into_iter().filter(&eligible).map(|e| (i, e)));
         out.extend(
             archive_work(&p)
                 .into_iter()
-                .filter(|e| e.refund_due && !hot_sigs.contains(&e.detail))
+                .filter(|e| eligible(e) && !hot_sigs.contains(&e.detail))
                 .map(|e| (i, e)),
         );
     }

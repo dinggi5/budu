@@ -3,13 +3,12 @@
 use super::*;
 
 /// 유효 시간이 지난 요구를 다시 확인한다 — 같은 요청을 결제 헤더 없이 다시 보내 402 를 받고, 우리가 서명한 것과
-/// 같은 요구(힌트 제외)가 아직 있으면 그 새 원본을 돌려준다. 아니면 이유(사람·AI 용 짧은 문장).
-/// 리다이렉트는 따라가지 않는다 — 결제 재요청이 갈 곳(`final_url`)과 같은 곳이어야 의미가 있다.
+/// 같은 요구(힌트 제외)가 아직 있으면 새 402 전체와 그 요구 원본을 돌려준다.
 pub(super) async fn reconfirm_offer(
     request: &FetchRequest,
     final_url: &reqwest::Url,
     picked: &serde_json::Value,
-) -> Result<serde_json::Value, String> {
+) -> Result<(x402::PaymentRequired, serde_json::Value), String> {
     let client = http_client_no_redirect()?;
     let resp = request
         .apply(&client, final_url.as_str())
@@ -33,27 +32,29 @@ pub(super) async fn reconfirm_offer(
         return Err(ts!("402 응답이 너무 커요", "the 402 response was too large").into());
     }
     let pr = x402::parse_required(header.as_deref(), &String::from_utf8_lossy(&body))?;
-    x402::find_same_offer(&pr, picked).ok_or_else(|| {
+    let offer = x402::find_same_offer(&pr, picked).ok_or_else(|| {
         ts!(
             "결제 조건(금액·받는 곳·메모 등)이 바뀌었어요",
             "the payment terms (amount, recipient, memo…) had changed"
         )
         .to_string()
-    })
+    })?;
+    Ok((pr, offer))
 }
 
-/// 서명 갈래에서 판매자가 정산 증빙에 적은 tx 와 탐색기 링크(78 실결제에서 확인한 빈칸 — AI 가 결제 링크를
-/// 바로 못 보여 줬다). 지갑이 체인에서 확인한 값이 아니라 **판매자 주장**이다. 2xx·`success` 가 거짓이 아님·tx 해시 꼴일
-/// 때만 — 아무 문자열이나 링크로 만들면 판매자가 고른 주소로 사람을 보내게 된다. 직접 제출은 `tx` 가 이미 우리 것이라 빈 값.
+/// 서명 갈래에서 판매자가 정산 증빙에 적은 tx 와 탐색기 링크 — 명시적 `success:true` · 네트워크/결제자 일치 ·
+/// 솔라나 서명 꼴일 때만 링크를 만든다.
 pub(super) fn seller_settlement_link(
     http_ok: bool,
     settlement: &str,
     explorer: (&str, &str),
+    expected_network: Option<&str>,
+    expected_payer: Option<&str>,
 ) -> (String, String) {
-    match x402::parse_settlement(settlement) {
-        Some((tx, true)) if http_ok && x402::is_tx_hash(&tx) => {
-            let link = format!("{}{tx}{}", explorer.0, explorer.1);
-            (tx, link)
+    match x402::parse_settlement_response(settlement) {
+        Some(r) if http_ok && x402::settlement_matches_success(&r, expected_network, expected_payer) => {
+            let link = format!("{}{}{}", explorer.0, r.transaction, explorer.1);
+            (r.transaction, link)
         }
         _ => (String::new(), String::new()),
     }
@@ -126,6 +127,9 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         signed,
         explorer,
         chain_id,
+        network_caip2,
+        payer,
+        account_index,
         amount,
         pay_to,
         resource,
@@ -153,13 +157,17 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         Ok(r) => r,
         Err(e) => {
             let msg = tf!("결제 재요청 실패: {e}", "The paid re-request failed: {e}");
-            // 🔴 **서명 갈래도 연결이 한 번 붙었으면 「안 냈다」가 아니다**.
-            // 서명된 인가는 헤더에 실려 **이미 서버에 닿았을 수 있고**, 서버·페이실리테이터는 응답을 보내기 전에
-            // 정산할 수 있다. 여기서 평범한 `Err` 를 돌리면 AI 는 다시 부르고 **새 트랜잭션(새 memo)으로 두 번째 결제**를
-            // 받는다 — 둘 다 정산될 수 있다. 연결 자체가 안 됐을 때(`is_connect`)만 확실히 아무것도 안 갔다.
             if !e.is_connect() {
-                // 내역에 「내용 못 받음」 표시 — 결말(정산·만료)은 GUI 체인 확인이 우리 서명으로 정한다.
-                let _ = payment::record_settlement(chain_id, &signed.signature, "", false, true, false, None);
+                let _ = payment::record_settlement(
+                    chain_id,
+                    &signed.signature,
+                    "",
+                    false,
+                    true,
+                    false,
+                    None,
+                    account_index,
+                );
                 return Ok(X402Outcome::PaidNoContent {
                     notice: x402::signed_unknown_notice(&msg),
                     tx: String::new(),
@@ -171,7 +179,6 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         }
     };
     let paid_status = paid_resp.status().as_u16();
-    // 정산 증빙 헤더도 이름이 갈린다 — V2 는 PAYMENT-RESPONSE, 옛 어댑터는 X-PAYMENT-RESPONSE. 둘 다 본다(우선순위는 버전이 정한 이름).
     let mut response_names = vec![sub.response_header];
     if sub.alt_header.is_some() {
         response_names.push("X-PAYMENT-RESPONSE");
@@ -182,89 +189,110 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         .find_map(|v| v.to_str().ok())
         .map(String::from)
         .unwrap_or_default();
-    // 판매자가 허락한 보관 시간 — 본문을 읽기 전에 헤더에서.
     let cache_ttl = crate::saving::ttl_from_headers(paid_resp.headers());
     let body = fetch::read_response(paid_resp).await;
 
-    // 정산 tx 해시를 뽑아 GUI 내역에 반영되도록 기록(우리 서명으로 "signed" 항목과 매칭).
-    // **2xx(실제 정산 성공) 응답일 때만** 기록한다 — 비-2xx 응답에 위조 PAYMENT-RESPONSE 헤더를
-    // 실어 보내 GUI 내역을 가짜 "정산됨"으로 오염시키는 걸 막는다.
-    // 여긴 **서명만 한 결제**를 정산 tx 로 잇는 자리다.
     let http_ok = (200..300).contains(&paid_status);
+    let parsed_settlement = x402::parse_settlement_response(&settlement);
+    let expected_net = (!network_caip2.is_empty()).then_some(network_caip2);
+    let expected_payer = (!payer.is_empty()).then_some(payer.as_str());
+    let safe_url = display_safe_url(url);
+
     let mut recorded = false;
-    if http_ok && !settlement.is_empty() {
-        // 정산 tx 는 판매자 말이다 — 솔라나 서명 꼴(64바이트 base58)이 아니면 내역에 잇지 않는다.
-        // 체인에서 signatures[1] 을 대조하는 건 GUI 의 체인 확인(confirm.rs).
-        // 실패 보고는 tx 없이도 잇는다 — 엉터리 tx 칸 때문에 내역이 「signed」 로 남지 않게.
-        if let Some((tx, success)) = x402::parse_settlement(&settlement)
-            .map(|(tx, ok)| (if x402::is_tx_hash(&tx) { tx } else { String::new() }, ok))
-            .filter(|(tx, ok)| !ok || !tx.is_empty())
-        {
-            let full = success && !body.incomplete && !body.save_failed;
-            // 내용을 끝까지 받은 결제만 영수증을 만든다 — 끊긴 응답의 해시를 «받은 내용» 이라 서명하지 않는다.
-            let receipt = if full {
-                crate::agent::agent_id().and_then(|agent| {
-                    crate::agent::sign_note(&receipt_body(
-                        chain_id,
-                        &signed,
-                        &tx,
-                        &pay_to,
-                        &units,
-                        request.method.as_str(),
-                        url,
-                        &body,
-                        &job,
-                        mandate.as_ref(),
-                        &agent,
-                    ))
-                })
-            } else {
-                None
-            };
-            let _ = payment::record_settlement(
-                chain_id,
-                &signed.signature,
-                &tx,
-                success,
-                body.incomplete || body.save_failed,
-                // 내용을 끝까지 받아 남겼다는 긍정 신호 — 정산 성공 + 본문 완전 + 저장 성공일 때만.
-                // 저장이 늦어 아직 모르면(save_pending) 붙이지 않는다 — 작업 예산의 «같은 결제 10분» 예외가 열리지 않게.
-                success && !body.incomplete && !body.save_failed && !body.save_pending,
-                receipt,
-            );
-            recorded = true;
+    let mut record_failed = false;
+    if http_ok {
+        if let Some(sr) = &parsed_settlement {
+            if sr.success == Some(false) {
+                // 명시적 실패는 tx 가 비어 있어도 GUI 내역에 전달해 `signed` 상태로 남지 않게 한다.
+                let res = record_settlement_retry(
+                    chain_id,
+                    &signed.signature,
+                    &sr.transaction,
+                    false,
+                    body.incomplete || body.save_failed,
+                    false,
+                    None,
+                    account_index,
+                );
+                if res.is_ok() {
+                    recorded = true;
+                } else {
+                    record_failed = true;
+                }
+            } else if x402::settlement_matches_success(sr, expected_net, expected_payer) {
+                let full = !body.incomplete && !body.save_failed;
+                let receipt = if full {
+                    crate::agent::agent_id().and_then(|agent| {
+                        crate::agent::sign_note(&receipt_body(
+                            chain_id,
+                            &signed,
+                            &sr.transaction,
+                            &pay_to,
+                            &units,
+                            request.method.as_str(),
+                            &safe_url,
+                            &body,
+                            &job,
+                            mandate.as_ref(),
+                            &agent,
+                        ))
+                    })
+                } else {
+                    None
+                };
+                let res = record_settlement_retry(
+                    chain_id,
+                    &signed.signature,
+                    &sr.transaction,
+                    true,
+                    body.incomplete || body.save_failed,
+                    !body.incomplete && !body.save_failed && !body.save_pending,
+                    receipt,
+                    account_index,
+                );
+                if res.is_ok() {
+                    recorded = true;
+                } else {
+                    record_failed = true;
+                }
+            }
         }
     }
-    // 서명은 서버 손에 갔는데 내용을 끝까지 못 받았다(거절·끊김·저장 실패) — 내역에 「내용 못 받음」 표시만 남긴다.
-    // 상태는 바꾸지 않는다: 돈이 나갔는지는 GUI 의 체인 확인이 우리 서명으로 정한다.
-    if !recorded && (!http_ok || body.incomplete || body.save_failed) {
-        let _ = payment::record_settlement(chain_id, &signed.signature, "", false, true, false, None);
+    if !recorded
+        && (!http_ok || body.incomplete || body.save_failed)
+        && record_settlement_retry(
+            chain_id,
+            &signed.signature,
+            "",
+            false,
+            true,
+            false,
+            None,
+            account_index,
+        )
+        .is_err()
+    {
+        record_failed = true;
     }
     let (settlement_tx, settlement_explorer) =
-        seller_settlement_link(http_ok, &settlement, explorer);
+        seller_settlement_link(http_ok, &settlement, explorer, expected_net, expected_payer);
 
-    // 🔴 서명 갈래에서 2xx 인데 정산 증빙이 `success:false` 라고 말하면 「정산 성공」이 아니다 —
-    // HTTP 2xx 만 보고 «확인됨» 이라 하면 GUI 내역(「정산 실패」)과 어긋난다. 서명은 서버 손에
-    // 있으니 나중에 정산될 수도 있다 → `ok=false` 로 두면 `payment_state` 가 「모름」으로 말한다.
     let ok = http_ok && !x402::settlement_says_failed(&settlement);
-    // 리다이렉트를 따라 다른 주소가 판 내용이면 보관하지 않는다 — 처음 부른 주소의 이름으로 남의 데이터를 내지 않게.
+    // 캐시는 승인된 계정과 같은 계정·정산 증빙이 확인된 성공 응답만 보관한다.
     if let (Some(key), Some(ttl)) = (&cache_key, cache_ttl) {
-        // 승인 창이 떠 있는 사이 계정이 바뀌었으면 보관하지 않는다 — 열쇠의 계정이 실제로 산 계정이 아닐 수 있다.
-        let same_account = crate::wallet::active_account().is_ok_and(|a| a.address == key.account);
-        if key.url == url && same_account && crate::saving::storable(ok, &body) {
+        let same_account = payer.is_empty() || key.account == payer;
+        if key.url == url && same_account && !settlement_tx.is_empty() && crate::saving::storable(ok, &body) {
             crate::saving::store(chain_id, key, ttl, &body, &amount, &pay_to);
         }
     }
 
-    let notice = if body.save_failed {
-        // 결제 뒤 받은 파일을 못 남겼다 — 바이트는 사라졌고, 다시 받으려면 또 결제된다.
+    let mut notice = if body.save_failed {
         ts!(
             "결제한 응답을 파일로 저장하지 못했어요(저장 폴더 권한이나 디스크 공간). 다시 요청하면 또 결제돼요 — 사용자에게 알리고, 저장 문제를 고친 뒤에 다시 할지 물어보세요.",
             "The paid response couldn't be saved to a file (folder permission or disk space). Asking again pays again — tell the user and ask before retrying once saving is fixed."
         )
         .to_string()
     } else if body.incomplete {
-        // 결제는 됐거나 됐을 수 있는데 응답이 중간에 끊겼다 — 다시 부르면 또 결제된다.
         ts!(
             "결제 뒤 응답을 끝까지 받지 못했어요(끊겼거나 크기 상한을 넘음). 다시 요청하면 또 결제될 수 있어요 — 남긴 부분이 있으면 body·saved_file 에 있어요. 사용자에게 알리세요.",
             "The response after payment didn't arrive in full (cut off, or over the size limit). Asking again may pay again — whatever was kept is in body / saved_file. Tell the user."
@@ -273,6 +301,18 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
     } else {
         String::new()
     };
+    if record_failed {
+        let warn = ts!(
+            "정산·영수증 기록을 로컬 장부에 남기지 못했습니다(디스크 공간이나 권한을 확인하십시오).",
+            "Couldn't save the settlement/receipt handoff locally (check disk space or permissions)."
+        );
+        if notice.is_empty() {
+            notice = warn.to_string();
+        } else {
+            notice.push(' ');
+            notice.push_str(warn);
+        }
+    }
 
     Ok(X402Outcome::Paid {
         notice,
@@ -288,4 +328,21 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         settlement_explorer,
         body,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_settlement_retry(
+    chain_id: u64,
+    nonce: &str,
+    tx: &str,
+    success: bool,
+    undelivered: bool,
+    delivered: bool,
+    receipt: Option<crate::agent_shared::SignedNote>,
+    account: Option<u32>,
+) -> Result<(), String> {
+    match payment::record_settlement(chain_id, nonce, tx, success, undelivered, delivered, receipt.clone(), account) {
+        Ok(()) => Ok(()),
+        Err(_) => payment::record_settlement(chain_id, nonce, tx, success, undelivered, delivered, receipt, account),
+    }
 }
