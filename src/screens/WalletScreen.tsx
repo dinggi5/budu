@@ -8,15 +8,11 @@ import { Maximize2, ShieldAlert, ShieldCheck } from "lucide-react";
 import type {
   Account,
   AgentStatus,
-  Balances,
-  CustomToken,
-  HistoryEntry,
   JobView,
   PaymentRequest,
   SessionStatus,
   Settings,
   SpendView,
-  TokenBalance,
   WalletStatus,
 } from "@/lib/types";
 import { cn } from "@/lib/cn";
@@ -47,6 +43,8 @@ import { t, takeReturnPage } from "@/lib/i18n";
 import { isApprover, isWindow } from "@/lib/win";
 import { notifySync, useSync } from "@/lib/sync";
 import { ApprovalElsewhereBanner } from "@/components/banners";
+import { useBalances } from "@/lib/useBalances";
+import { HISTORY_PAGE, useHistory } from "@/lib/useHistory";
 
 // 같은 id 라도 내용이 바뀌었으면 새 요청으로 본다 — 요청 파일은 아무나 쓸 수 있어 창이 옛 내용을 보이면 안 된다
 // (승인 때 백엔드가 창이 보낸 요청과 파일을 다시 대조한다).
@@ -62,8 +60,6 @@ function returnToSettings(): boolean {
   return pendingReturn?.startsWith("settings") ?? false;
 }
 
-/** 내역 화면이 한 번에 읽는 줄 수. */
-const HISTORY_PAGE = 200;
 export function WalletScreen({
   address,
   initialBackedUp,
@@ -83,12 +79,22 @@ export function WalletScreen({
   const account: Account =
     accounts.find((a) => a.index === active) ?? { index: active, address, label: "" };
   const [copied, copy] = useCopy();
-  const [balances, setBalances] = useState<Balances | null>(null);
-  const [customTokens, setCustomTokens] = useState<CustomToken[]>([]);
-  const [tokenBalances, setTokenBalances] = useState<Record<string, string>>({});
-  const [balanceError, setBalanceError] = useState<string | null>(null);
+  const {
+    balances,
+    setBalances,
+    customTokens,
+    setCustomTokens,
+    tokenBalances,
+    setTokenBalances,
+    balanceError,
+    setBalanceError,
+    refreshing,
+    refreshTokens,
+    refreshBalances,
+    refreshBalancesSilent,
+    removeCustomToken,
+  } = useBalances(address);
   const [showAddToken, setShowAddToken] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [backedUp, setBackedUp] = useState(initialBackedUp);
   // 다른 창에서 백업을 마쳤으면 App 이 다시 읽은 값이 여기로 내려온다. 내려가는 쪽(true → false)은
   // 없다 — 백업 표식은 지우는 길이 없다.
@@ -109,7 +115,7 @@ export function WalletScreen({
   const [spend, setSpend] = useState<SpendView | null>(null);
   const [locked, setLocked] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const { history, setHistory, historyLimit, historyMore, loadHistory, setHistoryPage } = useHistory();
   const [showHelp, setShowHelp] = useState(false);
   const [showConnect, setShowConnect] = useState(false);
   // 큰 창의 판매자 페이지. 작업은 내역(장부)의 왼쪽 단에서 고른다.
@@ -141,38 +147,6 @@ export function WalletScreen({
   const endedHere =
     !jobHere && endedJob != null && endedJob.chain_id === chain.id && endedJob.from.trim() === address.trim() ? endedJob : null;
 
-  // 내역은 한 번에 HISTORY_PAGE 줄씩 — 「더 보기」가 늘린다(200건을 넘친 기록도 보관 파일에 남는다).
-  // 여러 곳이 부르는 loadHistory 가 늘 지금 줄 수로 읽게 ref 로 들고, 버튼 표시는 state 로 다시 그린다.
-  const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE);
-  const historyLimitRef = useRef(HISTORY_PAGE);
-  const [historyMore, setHistoryMore] = useState(false);
-  // 요청마다 세대 번호 — 늦게 온 옛 응답(200줄)이 새 응답(400줄)을 덮어 「더 보기」가 사라지지 않게.
-  // 「마지막으로 **반영한** 세대보다 새것」이면 받는다 — 「가장 최근 요청의 응답만」이면
-  // 그 최근 요청이 실패할 때 앞선 정상 응답까지 버려졌다.
-  const historySeq = useRef(0);
-  const historyShown = useRef(0);
-  const loadHistory = useCallback(() => {
-    const seq = ++historySeq.current;
-    const limit = historyLimitRef.current;
-    // 한 줄 더 달라고 해서 «더 있다» 를 판정한다 — 기록이 딱 limit 개일 때 «최근 N건 기준» 이 거짓으로 뜨지 않게.
-    invoke<HistoryEntry[]>("get_history", { limit: limit + 1 })
-      .then((list) => {
-        if (seq > historyShown.current) {
-          historyShown.current = seq;
-          setHistoryMore(list.length > limit);
-          setHistory(list.slice(0, limit));
-        }
-      })
-      .catch(() => {});
-  }, []);
-  const setHistoryPage = useCallback(
-    (limit: number) => {
-      historyLimitRef.current = limit;
-      setHistoryLimit(limit);
-      loadHistory();
-    },
-    [loadHistory],
-  );
 
   // 긴급 잠금 토글.
   const toggleLock = useCallback(async () => {
@@ -186,98 +160,6 @@ export function WalletScreen({
     }
   }, [locked]);
 
-  // 잔액 요청 세대 번호 — 늦게 도착한 옛 응답이 더 새 값을 덮지 않게.
-  // 체인 전환 직후가 전형: 배경 30초 요청이 옛 체인에 나가 있는 사이 전환이 새 요청을
-  // 쏘면, 옛 응답이 나중에 도착해 새 체인 화면에 옛 체인 잔액을 그린다. 수동·배경이
-  // 같은 카운터를 쓰므로 마지막으로 시작한 요청만 화면에 닿는다.
-  const balanceReq = useRef(0);
-  // 수동 새로고침 진행 카운터(ref) — 배경 갱신이 수동 진행 중에 세대를 올리면 수동 쪽
-  // finally 가 스피너를 못 끄고 영영 돈다. 배경은 수동이 하나라도 진행 중이면 쉰다.
-  // (겹친 수동끼리는 세대 번호가 정리한다: 마지막 수동만 화면·스피너를 만진다.)
-  const manualBusy = useRef(0);
-  // 추가 토큰 목록·잔액은 큰 창에서만 별도 세대로 갱신한다 — SOL·USDC 잔액 표시를 지연시키지 않고,
-  // 잔액 RPC 가 실패해도 저장해 둔 토큰 목록과 «추가됨» 표시는 그대로 유지한다.
-  const tokenReq = useRef(0);
-  const refreshTokens = useCallback(async () => {
-    if (!isWindow) return;
-    const req = ++tokenReq.current;
-    try {
-      const list = await invoke<CustomToken[]>("get_custom_tokens");
-      if (tokenReq.current !== req) return;
-      setCustomTokens(list);
-      if (list.length === 0) {
-        setTokenBalances({});
-        return;
-      }
-      const tb = await invoke<TokenBalance[]>("get_token_balances", { addrHex: address });
-      if (tokenReq.current !== req) return;
-      const map: Record<string, string> = {};
-      for (const item of tb) map[item.mint] = item.balance;
-      setTokenBalances(map);
-    } catch {
-      /* 추가 토큰 잔액 조회 실패 — 저장된 customTokens 는 유지, 미조회 행은 "—" 표시 */
-    }
-  }, [address]);
-
-  const refreshBalances = useCallback(async () => {
-    const req = ++balanceReq.current;
-    manualBusy.current += 1;
-    setRefreshing(true);
-    setBalanceError(null);
-    void refreshTokens();
-    try {
-      const b = await invoke<Balances>("get_balances", { addrHex: address });
-      if (balanceReq.current === req) setBalances(b);
-    } catch (e) {
-      if (balanceReq.current === req) setBalanceError(String(e));
-    } finally {
-      manualBusy.current -= 1;
-      if (balanceReq.current === req) setRefreshing(false);
-    }
-  }, [address, refreshTokens]);
-
-  // 입금 자동 반영의 배경 갱신 — 스피너·에러 없이 조용히. 실패하면 기존 값을
-  // 유지한다(외부 입금 감지가 목적이라, 일시적 RPC 오류로 멀쩡한 화면을 더럽힐 이유가 없다).
-  // in-flight 가드: 느린 RPC 에서 30초 주기가 요청을 겹겹이 쌓지 않게 —
-  // 진행 중이면 이번 차례는 그냥 쉰다. 응답 순서 꼬임은 위의 세대 번호가 막는다.
-  const silentBusy = useRef(false);
-  const refreshBalancesSilent = useCallback(async () => {
-    if (silentBusy.current || manualBusy.current > 0) return;
-    silentBusy.current = true;
-    const req = ++balanceReq.current;
-    void refreshTokens();
-    try {
-      const b = await invoke<Balances>("get_balances", { addrHex: address });
-      if (balanceReq.current === req) {
-        setBalances(b);
-        setBalanceError(null);
-      }
-    } catch {
-      /* 다음 주기에 다시 */
-    } finally {
-      silentBusy.current = false;
-    }
-  }, [address, refreshTokens]);
-
-  const removeCustomToken = useCallback(
-    async (mint: string) => {
-      try {
-        // 진행 중이던 이전 토큰 조회를 무효화해 제거한 토큰이 늦은 응답으로 되살아나지 않게.
-        const next = await invoke<CustomToken[]>("remove_custom_token", { mint });
-        tokenReq.current += 1;
-        setCustomTokens(next);
-        setTokenBalances((prev) => {
-          const copy = { ...prev };
-          delete copy[mint];
-          return copy;
-        });
-        notifySync();
-      } catch {
-        /* 제거 실패는 무시 */
-      }
-    },
-    [],
-  );
 
   // 한도 설정 + 오늘 사용액 (송금 후 갱신).
   const loadLimits = useCallback(() => {

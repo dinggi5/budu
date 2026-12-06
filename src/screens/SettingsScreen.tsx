@@ -13,6 +13,8 @@ import { isWindow } from "@/lib/win";
 import { RailPage, Selectable, ink, inkSoft } from "@/components/win";
 import { holdLangReload, t } from "@/lib/i18n";
 import { withUnlock } from "@/lib/sealUnlock";
+import { useAppToggles } from "@/lib/useAppToggles";
+import { useTrustedList } from "@/lib/useTrustedList";
 import {
   NavCtx,
   Section,
@@ -99,44 +101,14 @@ export function SettingsScreen({
     const c = chainFromId(current?.chain_id);
     return !rpcPresets(c).some((p) => p.url === presetUrl(current?.rpc_url, c));
   });
-  // 화이트리스트 주소 목록 — null=로딩 중. 추가·철회는 즉시 반영(저장 버튼과 무관).
-  const [trusted, setTrusted] = useState<string[] | null>(null);
-  // 그 목록을 읽은 체인 — 추가·빼기는 이 체인을 실어 보낸다(백엔드가 지금 체인과 다르면 거절).
-  const [trustedChain, setTrustedChain] = useState<number | null>(null);
-  // 로그인 시 자동 시작 — OS 로그인 아이템 상태가 진실 원천이라 즉시 적용(저장 버튼과 무관).
-  const [autostart, setAutostart] = useState<boolean | null>(null);
-  // 메뉴바 아이콘 — 앱 관리 필드라 저장 버튼과 무관하게 즉시 적용.
-  const [menubar, setMenubar] = useState<boolean | null>(null);
+  // 화이트리스트는 체인별 — 저장된 네트워크가 바뀌면(이 창의 저장이든 다른 창이든) 훅이 다시 읽는다.
+  const savedChain = current?.chain_id;
+  const { trusted, revokeTrusted, addTrusted } = useTrustedList(savedChain);
+  const { autostart, toggleAutostart, menubar, toggleMenubar } = useAppToggles();
   // «저장됨» 을 거두는 타이머 — 언마운트 때 정리.
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 이미 닫혔는지 — 저장 invoke 가 늦게 resolve 돼도(닫기를 그 사이 눌렀을 때) 늦은 상태 변경을 막는다.
   const closed = useRef(false);
-
-  // 화이트리스트는 체인별 — 저장된 네트워크가 바뀌면(이 창의 저장이든 다른 창이든) 다시 읽는다.
-  const savedChain = current?.chain_id;
-  useEffect(() => {
-    let live = true; // 네트워크가 연달아 바뀌면 늦게 온 옛 목록을 버린다
-    setTrusted(null);
-    invoke<{ chain_id: number; addrs: string[] }>("get_trusted_addrs")
-      .then((r) => {
-        if (!live) return;
-        setTrustedChain(r.chain_id);
-        setTrusted(r.addrs);
-      })
-      .catch(() => live && setTrusted([]));
-    return () => {
-      live = false;
-    };
-  }, [savedChain]);
-
-  useEffect(() => {
-    invoke<boolean>("get_autostart")
-      .then(setAutostart)
-      .catch(() => setAutostart(false));
-    invoke<boolean>("get_menubar")
-      .then(setMenubar)
-      .catch(() => setMenubar(true));
-  }, []);
 
   // 언마운트 시 닫힘 표시 + 타이머 정리.
   // 마운트 때 false 로 되돌린다 — 개발 모드(StrictMode)는 effect 를 한 번 걷었다 다시 붙여서, 되돌리지 않으면
@@ -148,49 +120,6 @@ export function SettingsScreen({
       if (savedTimer.current) clearTimeout(savedTimer.current);
     };
   }, []);
-
-  async function toggleAutostart() {
-    if (autostart === null) return;
-    const next = !autostart;
-    setAutostart(next); // 낙관적 반영, 실패하면 원복
-    try {
-      await invoke("set_autostart", { enabled: next });
-    } catch {
-      setAutostart(!next);
-    }
-  }
-
-  async function toggleMenubar() {
-    if (menubar === null) return;
-    const next = !menubar;
-    setMenubar(next); // 낙관적 반영, 실패하면 원복
-    try {
-      await invoke("set_menubar", { on: next });
-    } catch {
-      setMenubar(!next);
-    }
-  }
-
-  async function revokeTrusted(addr: string) {
-    try {
-      await withUnlock(() => invoke("remove_trusted_addr", { to: addr, chainId: trustedChain ?? savedChain }));
-      setTrusted((prev) => (prev ? prev.filter((a) => a !== addr) : prev));
-    } catch {
-      /* 철회 실패는 목록 유지 — 다음 시도에서 다시 */
-    }
-  }
-
-  // 직접 추가 — 검증(32바이트 base58)은 백엔드가 한다. 실패하면 이유를 그대로 돌려준다.
-  async function addTrusted(addr: string): Promise<string | null> {
-    const a = addr.trim();
-    try {
-      await withUnlock(() => invoke("add_trusted_addr", { to: a, chainId: trustedChain ?? savedChain }));
-      setTrusted((prev) => (prev && !prev.includes(a) ? [...prev, a] : prev));
-      return null;
-    } catch (e) {
-      return String(e);
-    }
-  }
 
   // 설정이 늦게 로드되면 동기화. rpcCustom 은 마운트 시 한 번만 초기화되므로(useState),
   // current 가 null 로 시작해 늦게 로드되는 경우 여기서 RPC 모드도 함께 재계산해야
