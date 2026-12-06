@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// 요청 파일 작성기 — single-flight 로 요청 하나를 내건다. 반환 = 요청 id.
+/// 요청 파일 작성기 — single-flight 로 요청 하나를 내건다. 반환 = 요청 id + 각인한 계정.
 /// `pin` = 요구를 고른 체인. 지금 활성 체인과 다르면 쓰지 않는다.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_request(
@@ -15,7 +15,7 @@ pub(super) fn write_request(
     pin: Option<u64>,
     svm: Option<crate::policy::SvmTerms>,
     job: &str,
-) -> Result<String, String> {
+) -> Result<WrittenRequest, String> {
     let id = new_id();
     let chain = crate::chain::active_chain();
     let chain_id = chain.chain_id;
@@ -32,6 +32,16 @@ pub(super) fn write_request(
     // 활성 계정 각인. 여기서 못 읽으면(지갑 파일 없음·깨짐) 요청을 만들지 않는다 —
     // 어느 계정에서 나갈지 모르는 결제를 사람 앞에 띄우지 않는다.
     let account = crate::wallet::active_account()?;
+    // 요청 파일을 내걸기 **전에** 각인할 계정·체인 기준으로 판매자 1분 빈도 한도를 검사해 초과 요청이 GUI 에 노출되지 않게 한다.
+    if kind == crate::policy::KIND_X402
+        && crate::saving::seller_rate_exceeded_for(chain_id, account.index, &account.address, to)
+    {
+        return Err(tf!(
+            "이 판매자에게 1분 안에 {}건을 이미 결제했어요. 같은 데이터를 되풀이 사고 있지 않은지 확인하고 잠시 뒤 다시 시도하세요. 아무것도 결제하지 않았습니다.",
+            "Already {} payments to this seller within a minute. Check you aren't buying the same data in a loop, then try again shortly. Nothing was paid.",
+            crate::saving::SELLER_PER_MIN
+        ));
+    }
     let req = PaymentRequest {
         id: id.clone(),
         token: token.to_string(),
@@ -43,7 +53,7 @@ pub(super) fn write_request(
         resource: resource.to_string(),
         chain_id,               // 요청 시점 활성 체인 각인(승인 시 GUI가 대조)
         account: account.index, // 요청 시점 활성 계정 각인(승인 시 GUI가 대조)
-        from: account.address,
+        from: account.address.clone(),
         lease: true,
         svm,
         job: crate::policy::clip_job(job),
@@ -69,24 +79,18 @@ pub(super) fn write_request(
 
     // 옛 결과 파일은 치우지 않는다 — 받는 쪽(`take_result`)이 id 로 거르니 남아 있어도 잡히지 않는다.
     // 여기서 지우면 앞 MCP 가 읽기 전에 **앞 요청의 결과를 지워** 그 결제가 «나갔을 수 있음» 이 된다.
-    Ok(id)
+    Ok(WrittenRequest { id, account })
 }
 
 /// 요청 파일을 create_new(O_EXCL)로 원자적으로 만들어 single-flight 슬롯을 획득한다.
 /// 이미 존재하면(다른 요청이 대기 중) AlreadyExists → 사용자에게 안내.
 pub(super) fn claim_request_file(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
+    let _ipc_lock = path.parent().and_then(crate::policy::lock_payment_ipc);
     // 🔴 **다 쓴 뒤에 등록한다**. 자리를 먼저 잡고 쓰다 강제 종료되면 반쪽 파일이 자리에 남아
     // 새 요청이 계속 거절된다. 옆의 임시 파일에 다 쓰고 `hard_link` 로 자리에 건다 — 링크는 자리가 차 있으면 실패하니(O_EXCL 과 같다)
     // single-flight 는 그대로이고, 자리에 놓이는 건 언제나 완성된 파일이다.
-    let tmp = path.with_file_name(format!(
-        ".{}.{}.{}.tmp",
-        path.file_name()
-            .map(|f| f.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        std::process::id(),
-        new_id()
-    ));
+    let tmp = unique_tmp(path);
     let mut opts = fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -134,9 +138,40 @@ pub const APP_GONE_GRACE: Duration = Duration::from_secs(20);
 
 /// `await_result` 의 속알맹이 — 데이터 디렉터리와 늦은 전송 대기를 받는다. **경로를 안에서 구하면 테스트가
 /// 실지갑(`~/.budu`)을 건드리게 되므로** 갈라 둔다(`cancel_request_at` 과 같은 이음매).
+#[cfg(test)]
 pub(super) async fn await_result_in(
     dir: &Path,
     id: &str,
+    timeout: Duration,
+    late_wait: Duration,
+    app_gone: &(dyn Fn() -> bool + Sync),
+    gone_grace: Duration,
+    withdrew_for_gone: &std::sync::atomic::AtomicBool,
+) -> Option<PaymentResult> {
+    await_result_in_checked(dir, id, None, 0, timeout, late_wait, app_gone, gone_grace, withdrew_for_gone).await
+}
+
+fn attempt_matches(rec: &crate::policy::AttemptRecord, id: &str, expected_kind: Option<&str>, expected_chain: u64) -> bool {
+    if rec.id != id {
+        return false;
+    }
+    if let Some(k) = expected_kind {
+        if rec.kind != k {
+            return false;
+        }
+    }
+    if expected_chain != 0 && rec.chain_id != expected_chain {
+        return false;
+    }
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn await_result_in_checked(
+    dir: &Path,
+    id: &str,
+    expected_kind: Option<&str>,
+    expected_chain: u64,
     timeout: Duration,
     late_wait: Duration,
     app_gone: &(dyn Fn() -> bool + Sync),
@@ -150,23 +185,35 @@ pub(super) async fn await_result_in(
         path: &req_path,
         armed: true,
     };
-    let start = SystemTime::now();
+    let start = std::time::Instant::now();
     let mut last_touch = start;
-    let mut gone_since: Option<SystemTime> = None;
+    let mut gone_since: Option<std::time::Instant> = None;
     loop {
         if let Some(r) = take_result(&res_path, id) {
             guard.armed = false;
             return Some(r);
         }
-        let elapsed = SystemTime::now().duration_since(start).unwrap_or(timeout);
-        if elapsed >= timeout {
+        // 다른 요청의 결과가 `payment_result.json` 을 덮었더라도 요청별 영속 기록(`<id>.json`)에서 즉시 결말을 회수한다.
+        if let Ok(Some(rec)) = crate::policy::read_attempt_at(dir, id) {
+            if attempt_matches(&rec, id, expected_kind, expected_chain)
+                && matches!(
+                    rec.state.as_str(),
+                    crate::policy::ATTEMPT_DONE | crate::policy::ATTEMPT_UNKNOWN
+                )
+            {
+                let _ = take_result(&res_path, id);
+                guard.armed = false;
+                return Some(PaymentResult::from_record(rec));
+            }
+        }
+        if start.elapsed() >= timeout {
             break;
         }
         // 앱이 죽었으면 일찍 거둔다 — 거두는 길은 시간 초과와 **똑같다**(요청을 먼저 지우고 결제 시도 기록을 본다).
         // 그래서 앱이 전송 중에 죽었으면(`sending`) 「안 나감」 이 아니라 늦은 대기 끝에 「불명」 으로 답한다.
         if app_gone() {
-            let since = *gone_since.get_or_insert_with(SystemTime::now);
-            if SystemTime::now().duration_since(since).unwrap_or_default() >= gone_grace {
+            let since = *gone_since.get_or_insert_with(std::time::Instant::now);
+            if since.elapsed() >= gone_grace {
                 eprintln!("[budu] 요청 {id}: 지갑 앱 하트비트가 끊겼다 — 일찍 거둔다");
                 withdrew_for_gone.store(true, std::sync::atomic::Ordering::Relaxed);
                 break;
@@ -176,11 +223,8 @@ pub(super) async fn await_result_in(
         }
         // 임대 갱신 — 「아직 기다리고 있다」를 GUI 에 알린다. 이 프로세스가 SIGKILL 로 죽으면 갱신이
         // 멎고, GUI 는 곧 그 요청을 승인하지 못하게 된다(`policy::lease_lapsed`).
-        let since_touch = SystemTime::now()
-            .duration_since(last_touch)
-            .unwrap_or_default();
-        if since_touch >= Duration::from_secs(crate::policy::LEASE_TOUCH_SECS) {
-            last_touch = SystemTime::now();
+        if last_touch.elapsed() >= Duration::from_secs(crate::policy::LEASE_TOUCH_SECS) {
+            last_touch = std::time::Instant::now();
             touch_if_mine(&req_path, id);
         }
         tokio::time::sleep(Duration::from_millis(700)).await;
@@ -191,7 +235,7 @@ pub(super) async fn await_result_in(
     // 어느 갈래로 끝났는지 남긴다. stdout 은 MCP 프로토콜이라 stderr.
     eprintln!("[budu] 요청 {id}: 승인 대기 시간이 다 됐다 — 거두고 결제 시도 기록을 본다");
     // ② 기록 읽기. 거두기 직전에 결과가 들어왔을 수도 있으니 결과 파일도 같이 본다.
-    let late_start = SystemTime::now();
+    let late_start = std::time::Instant::now();
     loop {
         if let Some(r) = take_result(&res_path, id) {
             eprintln!("[budu] 요청 {id}: 거두기 직전에 온 결과 파일로 끝남");
@@ -200,6 +244,9 @@ pub(super) async fn await_result_in(
         // 기록이 있는데 못 읽으면 「아무것도 안 나감」이 아니라 「아직 처리 중」으로 본다 —
         // 깨진 게 `sending`·`done` 이었을 수 있다. 끝내 못 읽으면 늦은 대기 끝에 불명으로 답한다.
         let (rec, verdict) = match crate::policy::read_attempt_at(dir, id) {
+            Ok(Some(rec)) if !attempt_matches(&rec, id, expected_kind, expected_chain) => {
+                (None, crate::policy::AfterTimeout::StillSending)
+            }
             Ok(rec) => {
                 let v = crate::policy::after_timeout(rec.as_ref());
                 (rec, v)
@@ -216,10 +263,7 @@ pub(super) async fn await_result_in(
                 return rec.map(PaymentResult::from_record);
             }
             crate::policy::AfterTimeout::StillSending => {
-                let waited = SystemTime::now()
-                    .duration_since(late_start)
-                    .unwrap_or(late_wait);
-                if waited >= late_wait {
+                if late_start.elapsed() >= late_wait {
                     eprintln!("[budu] 요청 {id}: 늦은 전송을 기다리다 끝남 — 불명");
                     return Some(PaymentResult::still_sending(id, rec));
                 }
@@ -229,27 +273,41 @@ pub(super) async fn await_result_in(
     }
 }
 
-/// 요청 파일이 **내 것일 때만** 수정 시각을 지금으로 바꾼다. 없는 파일은 만들지 않는다 — 결과가 나와 GUI 가
-/// 지운 요청을 되살리면 single-flight 가 막힌다. (읽기와 갱신 사이에 남의 요청으로 바뀌면 그 요청의 임대를
-/// 한 번 늘려 줄 뿐이다 — 그쪽도 살아 있는 요청이라 해가 없다.)
+/// 요청 파일이 **내 것일 때만** 같은 열린 파일 디스크립터에서 id 를 검증하고 수정 시각을 갱신한다.
 pub(super) fn touch_if_mine(path: &Path, id: &str) {
-    let mine = fs::read_to_string(path)
+    use std::io::Read as _;
+    let Ok(mut f) = fs::OpenOptions::new().read(true).write(true).open(path) else {
+        return;
+    };
+    let mut s = String::new();
+    if f.read_to_string(&mut s).is_err() {
+        return;
+    }
+    let mine = serde_json::from_str::<PaymentRequest>(&s)
         .ok()
-        .and_then(|s| serde_json::from_str::<PaymentRequest>(&s).ok())
         .is_some_and(|r| r.id == id);
     if mine {
-        if let Ok(f) = fs::OpenOptions::new().write(true).open(path) {
-            let _ = f.set_modified(SystemTime::now());
-        }
+        let _ = f.set_modified(SystemTime::now());
     }
 }
 
-/// 내 결과가 와 있으면 가져가고 결과 파일을 치운다.
+/// 내 결과가 와 있으면 IPC 잠금 아래 원자적으로 떼어 와 돌려준다 — 다른 요청의 새 결과를 지우지 않게 rename 후 id 를 확인한다.
 fn take_result(path: &Path, id: &str) -> Option<PaymentResult> {
-    let r = fs::read_to_string(path)
+    let _ipc_lock = path.parent().and_then(crate::policy::lock_payment_ipc);
+    let taken = unique_tmp(path);
+    if fs::rename(path, &taken).is_err() {
+        return None;
+    }
+    let parsed = fs::read_to_string(&taken)
         .ok()
-        .and_then(|s| serde_json::from_str::<PaymentResult>(&s).ok())
-        .filter(|r| r.id == id)?;
-    let _ = fs::remove_file(path);
-    Some(r)
+        .and_then(|s| serde_json::from_str::<PaymentResult>(&s).ok());
+    if let Some(r) = parsed.filter(|r| r.id == id) {
+        let _ = fs::remove_file(&taken);
+        return Some(r);
+    }
+    // 남의 결과면 제자리로 되돌린다 — 복원이 실패하면 파일이 증발하지 않도록 남긴다.
+    if fs::hard_link(&taken, path).is_ok() {
+        let _ = fs::remove_file(&taken);
+    }
+    None
 }

@@ -100,8 +100,8 @@ fn caps_in(file: &SettingsFile, chain_id: u64) -> (Cap, Cap, u128, bool) {
     (cap("single_usdc"), cap("daily_usdc"), auto, trusted_only)
 }
 
-/// 오늘 쓴 금액 — 앱 장부(spend*.json `{day, usdc}`, day = UTC 날 수). 없으면 0, 날이 지났으면 0,
-/// 오늘 장부인데 못 읽으면 Unknown(앱도 그때는 결제를 막는다).
+/// 오늘 쓴 금액 — 앱 장부(spend*.json `{day, usdc}`, day = UTC 날 수). 없으면 0, 어제 이전이면 0,
+/// `day` 가 없거나 미래이거나 오늘 장부를 못 읽으면 Unknown(앱 `limits::judge_spend` 와 같은 규칙).
 fn spent_in(raw: Option<Result<String, ()>>, today: u64) -> Cap {
     let text = match raw {
         None => return Cap::Known(0),
@@ -111,7 +111,13 @@ fn spent_in(raw: Option<Result<String, ()>>, today: u64) -> Cap {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
         return Cap::Unknown;
     };
-    if v.get("day").and_then(|d| d.as_u64()).is_some_and(|d| d != today) {
+    let Some(day) = v.get("day").and_then(|d| d.as_u64()) else {
+        return Cap::Unknown;
+    };
+    if day > today {
+        return Cap::Unknown;
+    }
+    if day < today {
         return Cap::Known(0);
     }
     v.get("usdc")
@@ -174,7 +180,10 @@ pub fn read_limits() -> LimitsView {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() / 86_400)
         .unwrap_or(0);
-    let spent = spent_in(read_raw(&dir.join(crate::chain::chain_file("spend"))), today);
+    let spent = spent_in(
+        read_raw(&dir.join(crate::policy::chain_file_name(chain_id, "spend"))),
+        today,
+    );
     let locked = locked_in(read_raw(&dir.join("lock.json")));
     view(single, daily, auto, trusted_only, spent, locked)
 }
@@ -230,6 +239,9 @@ mod tests {
         assert_eq!(spent_in(None, 9), Cap::Known(0));
         assert_eq!(spent_in(Some(Ok(r#"{"day":9,"usdc":"1500000"}"#.into())), 9), Cap::Known(1_500_000));
         assert_eq!(spent_in(Some(Ok(r#"{"day":8,"usdc":"1500000"}"#.into())), 9), Cap::Known(0));
+        assert_eq!(spent_in(Some(Ok(r#"{"day":10,"usdc":"1500000"}"#.into())), 9), Cap::Unknown);
+        assert_eq!(spent_in(Some(Ok(r#"{"usdc":"1500000"}"#.into())), 9), Cap::Unknown);
+        assert_eq!(spent_in(Some(Ok(r#"{"day":"bad","usdc":"1500000"}"#.into())), 9), Cap::Unknown);
         assert_eq!(spent_in(Some(Ok(r#"{"day":9,"usdc":""}"#.into())), 9), Cap::Unknown);
         assert_eq!(spent_in(Some(Ok("{".into())), 9), Cap::Unknown);
         assert_eq!(spent_in(Some(Err(())), 9), Cap::Unknown);

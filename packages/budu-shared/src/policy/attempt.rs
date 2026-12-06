@@ -10,7 +10,23 @@ use super::*;
 /// 지운다(B 의 승인 창이 사라지고 결제가 조용히 막힌다). 그래서 **먼저 떼어 온다**(rename — 원자적). 떼어 온 사본은 누구도 못 바꾸니 거기서 id 를 본다. 남의 것이면
 /// 제자리로 돌려놓는다 — `hard_link` 는 그 자리에 새 파일이 이미 생겼으면 실패하므로 남의 새 요청을 덮지 않는다.
 /// (그렇게 돌려놓지 못한 요청은 기다리던 쪽이 시간 초과로 「아무것도 안 나감」을 받는다 — 세 요청이 겹쳐야 생긴다.)
+/// 요청·결과 슬롯 조작을 프로세스 사이에서 한 줄로 세우는 잠금(flock)을 잡는다.
+pub fn lock_payment_ipc(dir: &Path) -> Option<std::fs::File> {
+    let lock_path = dir.join(".payment_ipc.lock");
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let f = opts.open(lock_path).ok()?;
+    f.lock().ok()?;
+    Some(f)
+}
+
 pub fn remove_request_if_mine(path: &Path, id: &str) -> bool {
+    let _ipc_lock = path.parent().and_then(lock_payment_ipc);
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = path
@@ -27,10 +43,14 @@ pub fn remove_request_if_mine(path: &Path, id: &str) -> bool {
         .and_then(|v| v.get("id").and_then(|i| i.as_str()).map(|i| i == id))
         .unwrap_or(false);
     if !mine {
-        let _ = std::fs::hard_link(&taken, path);
+        // 남의 요청이면 원래 자리로 복원한다 — 복원이 실패하면 파일이 증발하지 않도록 남긴다.
+        if std::fs::hard_link(&taken, path).is_ok() {
+            let _ = std::fs::remove_file(&taken);
+        }
+        return false;
     }
     let _ = std::fs::remove_file(&taken);
-    mine
+    true
 }
 
 // ── 결제 시도 기록 `~/.budu/approvals/` ─────────────────────────────────────────────
@@ -118,7 +138,13 @@ pub fn read_attempt_at(dir: &Path, id: &str) -> Result<Option<AttemptRecord>, St
         return Ok(None);
     };
     match std::fs::read_to_string(&path) {
-        Ok(t) => serde_json::from_str(&t).map(Some).map_err(|e| e.to_string()),
+        Ok(t) => {
+            let rec: AttemptRecord = serde_json::from_str(&t).map_err(|e| e.to_string())?;
+            if rec.id != id {
+                return Err("attempt id mismatch".into());
+            }
+            Ok(Some(rec))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
     }
@@ -149,13 +175,10 @@ pub enum AfterTimeout {
 
 pub fn after_timeout(rec: Option<&AttemptRecord>) -> AfterTimeout {
     match rec.map(|r| r.state.as_str()) {
-        Some(ATTEMPT_SENDING) => AfterTimeout::StillSending,
+        None | Some(ATTEMPT_FAILED) | Some(ATTEMPT_HANDED) => AfterTimeout::NothingSent,
         Some(ATTEMPT_DONE) | Some(ATTEMPT_UNKNOWN) => AfterTimeout::Finished,
-        Some(ATTEMPT_HANDED) => AfterTimeout::NothingSent,
-        // failed(비번 오류 뒤 사람이 떠난 경우 등)·모르는 상태·기록 없음 → 나간 것이 없다.
-        // 모르는 상태를 여기로 접는 게 위험하지 않은가: 모르는 값은 새 앱이 새 상태를 만든 경우인데,
-        // 그 앱은 하트비트 kinds 로 이미 걸러진다. 그래도 한 줄 남긴다 — 새 상태를 만들면 여기부터 고칠 것.
-        _ => AfterTimeout::NothingSent,
+        // `sending` 뿐 아니라 알 수 없는 상태도 «아무것도 안 나감»으로 단정하지 않는다(지연 대기 후 unknown 처리).
+        Some(ATTEMPT_SENDING) | Some(_) => AfterTimeout::StillSending,
     }
 }
 

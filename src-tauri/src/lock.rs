@@ -4,8 +4,24 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::session::SessionKey;
-use crate::store::{budu_dir, write_json};
+use crate::store::budu_dir;
+
+/// 긴급 잠금 전환과 결제 서명·송금 최종 단계를 한 줄로 세운다 —
+/// 잠금이 켜지는 순간 이미 진행 중이던 서명이 잠금 확인을 지나쳐 밖으로 새지 않게.
+static LOCK_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// 긴급 잠금이 켜질 때마다 올라가는 세대 번호 — 진행 중이던 송금·서명이 잠금 전환을 넘어 방출되는 것을 막는다.
+static LOCK_GEN: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn lock_gate() -> std::sync::MutexGuard<'static, ()> {
+    LOCK_GATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn lock_generation() -> u64 {
+    LOCK_GEN.load(Ordering::SeqCst)
+}
 
 #[derive(Serialize, Deserialize, Default)]
 struct LockState {
@@ -17,18 +33,27 @@ fn lock_path() -> Result<PathBuf, String> {
 }
 
 /// 긴급 잠금 상태를 읽는다. 파일이 없으면 "해제"(한 번도 안 켰다).
-/// 🔴 **있는데 못 읽거나 깨졌으면 "잠금"** — "해제"로 보면 잠금을 켠 뒤 파일이 상했을 때
-/// 비상 스위치가 조용히 풀린다. 갇히지는 않는다: 해제 버튼(`set_locked(false)`)이 새 파일을 쓴다.
+/// 🔴 **있는데 못 읽거나 깨졌거나 심링크·디렉터리면 "잠금"** —
+/// 비상 스위치가 파일 손상으로 조용히 풀리지 않게 닫힌 쪽으로 판정한다.
 pub(crate) fn read_lock() -> bool {
     lock_path().map(|p| lock_at(&p)).unwrap_or(true)
 }
 
 fn lock_at(path: &std::path::Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(m) => {
+            if !m.file_type().is_file() {
+                return true; // 심링크(깨진 링크 포함)·디렉터리 등은 잠금으로 본다.
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+    }
     match fs::read_to_string(path) {
         Ok(s) => serde_json::from_str::<LockState>(&s)
             .map(|l| l.locked)
             .unwrap_or(true),
-        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        Err(_) => true,
     }
 }
 
@@ -47,26 +72,32 @@ pub(crate) fn set_locked(
     locked: bool,
     session: tauri::State<'_, SessionKey>,
 ) -> Result<(), String> {
+    let _gate = lock_gate();
     if locked {
+        LOCK_GEN.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut g) = session.0.lock() {
             *g = None;
         }
         crate::job::clear(); // 작업 예산의 키도
     }
     write_lock_at(&lock_path()?, locked)?;
+    drop(_gate);
     crate::tray::refresh_icon(&app);
     Ok(())
 }
 
-/// 잠금 상태를 쓴다. 그 자리에 **파일이 아닌 것**(디렉터리 등)이 있으면 옆으로 치우고 쓴다
-/// — 읽기는 그걸 「잠금」으로 보는데(닫힌 쪽 실패) 쓰기는 디렉터리 위로 rename 을 못 해, 해제 버튼이 영영
-/// 안 들었다. 치우지도 못하면 그대로 오류 — 잠금은 닫힌 채로 남는다.
+/// 잠금 상태를 디스크까지 내린다. 그 자리에 **디렉터리**가 있으면 옆으로 치우고 쓴다.
 fn write_lock_at(path: &std::path::Path, locked: bool) -> Result<(), String> {
-    if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
+    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir()) {
         let aside = path.with_extension(format!("broken.{}", crate::store::now_secs()));
         fs::rename(path, aside).map_err(|e| e.to_string())?;
     }
-    write_json(path.to_path_buf(), &LockState { locked })
+    let json = serde_json::to_string_pretty(&LockState { locked }).map_err(|e| e.to_string())?;
+    let path_buf = path.to_path_buf();
+    match crate::store::write_atomic_durable(&path_buf, json.as_bytes()) {
+        Ok(()) | Err(crate::store::DurableError::NotDurable(_)) => Ok(()),
+        Err(crate::store::DurableError::NotWritten(e)) => Err(e),
+    }
 }
 
 #[cfg(test)]

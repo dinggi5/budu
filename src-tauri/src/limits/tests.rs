@@ -255,3 +255,36 @@ fn parse_usdc_rejects_negative() {
     );
     assert_eq!(parse_usdc_nonneg("0", 6).unwrap(), 0);
 }
+
+#[test]
+fn tracked_refund_requires_matching_reservation_and_uses_recorded_amount() {
+    let mut s = Spend {
+        day: 7,
+        usdc: "5000000".into(),
+        tracked: true,
+        reservations: vec![Reservation {
+            id: "res-1".into(),
+            amount: "1000000".into(),
+            signature: "SIG1".into(),
+            ts: 100,
+        }],
+        ..Default::default()
+    };
+    // 없는 서명으로는 한도를 늘리지 못한다.
+    assert!(!apply_refund_once_sig(&mut s, "USDC", 9_000_000, 7, "row-fake", "SIG-FAKE"));
+    assert_eq!(s.usdc, "5000000");
+    // 일치하는 서명이면 내역이 부풀린 금액(9 USDC)이 아니라 예약 당시 금액(1 USDC)만 돌려준다.
+    assert!(apply_refund_once_sig(&mut s, "USDC", 9_000_000, 7, "row-1", "SIG1"));
+    assert_eq!(s.usdc, "4000000");
+    assert!(s.reservations.is_empty());
+    // 같은 서명·다른 행 키로 두 번 돌려주지 않는다.
+    assert!(!apply_refund_once_sig(&mut s, "USDC", 1_000_000, 7, "row-2", "SIG1"));
+    assert_eq!(s.usdc, "4000000");
+}
+
+#[test]
+fn future_day_spend_ledger_is_rejected_not_reset() {
+    let today = 20_000;
+    let future = Some(Ok(format!(r#"{{"day":{},"usdc":"5000000"}}"#, today + 1)));
+    assert!(judge_spend(future, Some(today), today).is_none());
+}

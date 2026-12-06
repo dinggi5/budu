@@ -18,26 +18,64 @@ pub(super) fn read_at(p: &PathBuf) -> Result<Vec<SolSend>, String> {
     }
 }
 
+pub(super) fn needs_reconcile(r: &SolSend) -> bool {
+    r.status == "sending" || r.status == "unknown" || (r.status == "confirmed" && !r.finalized)
+}
+
 /// 맨 앞에 넣는다. 파일이 깨졌으면 덮지 않고 실패 — 그러면 서명도 내보내지 않는다(기록 없는 송금을 만들지 않는다).
 /// 보내기 **전** 기록이라 디스크까지 내린다 — 내고 나서 전원이 나가면 체인엔 송금이 남는데 기록만 사라진다.
 /// 디렉터리를 못 내렸으면(NotDurable) 보내지 않는다 — 그 기록은 이미 제자리라 `Err(true)` 로 알리고, 호출자가 「failed」 로 닫는다.
+/// 미확정(`sending`·`unknown`·미finalized `confirmed`) 기록은 `KEEP` 을 넘겨도 버리지 않는다.
 pub(super) fn prepend(row: SolSend) -> Result<(), bool> {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let p = path().map_err(|_| false)?;
     let mut list = read_at(&p).map_err(|_| false)?;
+    if list.iter().any(|r| r.signature == row.signature) {
+        return Err(false); // 동일 서명 중복 기록 차단
+    }
     list.insert(0, row);
-    list.truncate(KEEP);
+    if list.len() > KEEP {
+        let mut kept = Vec::with_capacity(list.len());
+        let mut resolved = 0usize;
+        for item in list {
+            if needs_reconcile(&item) {
+                kept.push(item);
+            } else if resolved < KEEP {
+                resolved += 1;
+                kept.push(item);
+            }
+        }
+        list = kept;
+    }
     let json = serde_json::to_string_pretty(&list).map_err(|_| false)?;
     crate::store::write_atomic_durable(&p, json.as_bytes()).map_err(|e| matches!(e, crate::store::DurableError::NotDurable(_)))
 }
 
-pub(super) fn update(signature: &str, status: &str, detail: &str) {
+fn is_terminal(r: &SolSend) -> bool {
+    r.finalized || matches!(r.status.as_str(), "failed" | "expired")
+}
+
+/// 송금 상태를 단조 전이 규칙으로 갱신한다 — 이미 종결된 기록을 늦은 폴링이 덮지 않고, 저장 성공 여부를 돌려준다.
+pub(super) fn update(signature: &str, status: &str, detail: &str, finalized: bool) -> Result<bool, String> {
     let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(p) = path() else { return };
-    let Ok(mut list) = read_at(&p) else { return };
-    if let Some(r) = list.iter_mut().find(|r| r.signature == signature) {
-        r.status = status.into();
-        r.detail = detail.into();
-        let _ = write_json(p, &list);
+    let p = path()?;
+    let mut list = read_at(&p)?;
+    let Some(r) = list.iter_mut().find(|r| r.signature == signature) else {
+        return Ok(false);
+    };
+    if is_terminal(r) {
+        return Ok(false);
+    }
+    if r.status == status && r.detail == detail && r.finalized == finalized {
+        return Ok(false);
+    }
+    r.status = status.into();
+    r.detail = detail.into();
+    r.finalized = finalized;
+    let json = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
+    match crate::store::write_atomic_durable(&p, json.as_bytes()) {
+        Ok(()) => Ok(true),
+        Err(crate::store::DurableError::NotDurable(_)) => Ok(true),
+        Err(crate::store::DurableError::NotWritten(e)) => Err(e),
     }
 }

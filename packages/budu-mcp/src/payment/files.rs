@@ -35,30 +35,35 @@ struct Settlement {
     /// 조달 영수증(에이전트 키 서명) — 내용을 끝까지 받았을 때만. GUI 가 내역 줄에 옮긴다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     receipt: Option<crate::agent_shared::SignedNote>,
+    /// 결제 시점 계정 인덱스 힌트 — GUI 가 해당 계정 내역부터 우선 탐색한다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    account: Option<u32>,
 }
 
-/// 원자 쓰기의 임시 파일 경로 — **작성자마다 다르다**.
-///
-/// 임시 파일 이름이 대상마다 하나면, 같은 파일을 두 작성자가 동시에 쓸 때 그 한 임시 파일을 번갈아
-/// truncate·쓰기 하다 **섞인 내용을 rename** 한다.
-/// 프로세스 id + 프로세스 안 순번이면 두 프로세스(GUI·MCP) 사이에서도 겹치지 않는다. 결과는 「마지막
-/// 작성자가 이긴다」 — 내용이 섞이는 일은 없다.
-fn unique_tmp(path: &Path) -> PathBuf {
+/// 원자 쓰기의 임시 파일 경로 — 프로세스 id + 순번 + OS 무작위 시드 해시로 예측·충돌을 막는다.
+pub(super) fn unique_tmp(path: &Path) -> PathBuf {
+    use std::hash::BuildHasher as _;
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let r = std::collections::hash_map::RandomState::new().hash_one((std::process::id(), n, now_secs()));
     let name = path
         .file_name()
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or_default();
-    path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()))
+    path.with_file_name(format!(".{name}.{}.{n}.{r:016x}.tmp", std::process::id()))
 }
 
-/// 임시 파일에 쓴 뒤 rename 으로 원자 교체 — GUI(별도 프로세스)가 폴링으로 읽는 파일들이라,
-/// 쓰는 도중의 절반 써진 내용을 GUI가 읽는 일이 없게 한다.
-/// 권한은 src-tauri 의 store::write_atomic 과 동일하게 디렉터리 0700 / 파일 0600 으로 맞춘다
-/// (모든 ~/.budu 파일 권한 일관 적용 불변식 — MCP 가 먼저 파일을 만들어도 넓게 노출되지 않게).
 pub(super) fn write_atomic(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
+    write_atomic_inner(path, bytes, false)
+}
+
+fn write_atomic_durable(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
+    write_atomic_inner(path, bytes, true)
+}
+
+fn write_atomic_inner(path: &PathBuf, bytes: &[u8], durable: bool) -> Result<(), String> {
+    let dir = path.parent();
+    if let Some(dir) = dir {
         fs::create_dir_all(dir)
             .map_err(|e| tf!("디렉터리 생성 실패: {e}", "Couldn't create the folder: {e}"))?;
         #[cfg(unix)]
@@ -68,39 +73,62 @@ pub(super) fn write_atomic(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
         }
     }
     let tmp = unique_tmp(path);
-    // 실패하면 임시 파일을 치운다 — 이름이 매번 달라(unique_tmp) 남기면 ~/.budu 에 쌓인다.
-    let done = write_file_private(&tmp, bytes)
+    let done = write_file_private(&tmp, bytes, durable)
         .and_then(|()| fs::rename(&tmp, path).map_err(|e| tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}")));
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
+        return done;
     }
-    done
+    if durable {
+        if let Some(dir) = dir {
+            fs::File::open(dir)
+                .and_then(|d| d.sync_all())
+                .map_err(|e| tf!("디렉터리 동기화 실패: {e}", "Couldn't sync the folder: {e}"))?;
+        }
+    }
+    Ok(())
 }
 
-/// 파일을 0600 으로 생성해 내용을 쓴다 (생성 후 chmod 사이의 노출 창 제거).
+/// 새 임시 파일을 `create_new(O_EXCL)` + 0600 으로 생성해 내용을 쓰고(필요 시 fsync) 닫는다.
 #[cfg(unix)]
-fn write_file_private(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
+fn write_file_private(path: &PathBuf, bytes: &[u8], durable: bool) -> Result<(), String> {
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
     let mut f = fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(path)
         .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))?;
-    let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
     f.write_all(bytes)
-        .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))
+        .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))?;
+    if durable {
+        f.sync_all()
+            .map_err(|e| tf!("파일 동기화 실패: {e}", "Couldn't sync the file: {e}"))?;
+    }
+    Ok(())
 }
 
 #[cfg(not(unix))]
-fn write_file_private(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
-    fs::write(path, bytes).map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))
+fn write_file_private(path: &PathBuf, bytes: &[u8], durable: bool) -> Result<(), String> {
+    use std::io::Write;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))?;
+    f.write_all(bytes)
+        .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))?;
+    if durable {
+        f.sync_all()
+            .map_err(|e| tf!("파일 동기화 실패: {e}", "Couldn't sync the file: {e}"))?;
+    }
+    Ok(())
 }
 
-/// 정산 결과를 ~/.budu/x402_settlements.json 에 추가한다(append). 실패해도 결제 흐름은 안 막는다.
+/// 정산 결과를 ~/.budu/x402_settlements.json 에 디스크 동기화까지 끝내 추가한다.
 /// nonce = 서명 인가의 nonce(GUI 내역 detail 과 매칭). 비밀 아님(공개 결제 증빙).
+#[allow(clippy::too_many_arguments)]
 pub fn record_settlement(
     chain_id: u64,
     nonce: &str,
@@ -109,11 +137,9 @@ pub fn record_settlement(
     undelivered: bool,
     delivered: bool,
     receipt: Option<crate::agent_shared::SignedNote>,
+    account: Option<u32>,
 ) -> Result<(), String> {
     let path = settlements_path(chain_id)?;
-    // 🔴 **읽기-덧붙이기-쓰기를 프로세스 사이에서 한 줄로**. AI 클라이언트마다 MCP
-    // 프로세스가 따로 떠서 두 결제가 거의 같이 정산되면, 둘 다 같은 목록을 읽고 나중에 쓴 쪽이 먼저 쓴 정산을
-    // 지운다 — 그 내역은 영영 「정산 대기」다. 잠금 파일에 OS 배타 잠금(flock)을 건다; 프로세스가 죽으면 풀린다.
     let lock_path = path.with_extension("lock");
     let lock = fs::OpenOptions::new()
         .create(true)
@@ -132,11 +158,23 @@ pub fn record_settlement(
             "Couldn't lock the settlement record: {e}"
         )
     })?;
-    // 있는데 못 읽는 파일은 빈 목록으로 덮지 않는다 — GUI 가 아직 안 가져간 정산(nonce·tx)이 사라진다.
-    // 옆으로 치워 바이트를 남기고 새로 시작한다(서명의 결말은 GUI 체인 확인이 따로 찾는다). 치우지도 못하면 기록을 포기한다.
+    // 배열 안 일부 원소가 깨졌더라도 나머지 정상 정산은 살리고, 깨진 묶음은 옆으로 보존한다.
     let mut list: Vec<Settlement> = match fs::read_to_string(&path) {
-        Ok(text) => match serde_json::from_str(&text) {
-            Ok(v) => v,
+        Ok(text) => match serde_json::from_str::<Vec<serde_json::Value>>(&text) {
+            Ok(raw_items) => {
+                let mut good = Vec::with_capacity(raw_items.len());
+                let mut had_bad = false;
+                for item in raw_items {
+                    match serde_json::from_value::<Settlement>(item) {
+                        Ok(s) => good.push(s),
+                        Err(_) => had_bad = true,
+                    }
+                }
+                if had_bad {
+                    let _ = set_aside(&path);
+                }
+                good
+            }
             Err(_) => {
                 set_aside(&path)?;
                 Vec::new()
@@ -155,6 +193,7 @@ pub fn record_settlement(
         undelivered,
         delivered,
         receipt,
+        account,
     });
     let json = serde_json::to_string(&list).map_err(|e| {
         tf!(
@@ -162,7 +201,7 @@ pub fn record_settlement(
             "Couldn't serialize the settlement record: {e}"
         )
     })?;
-    write_atomic(&path, json.as_bytes())
+    write_atomic_durable(&path, json.as_bytes())
 }
 
 /// 못 읽는 정산 파일을 `<이름>.broken.<초>.<pid>` 로 치운다 — GUI 는 이 이름을 안 가져간다.

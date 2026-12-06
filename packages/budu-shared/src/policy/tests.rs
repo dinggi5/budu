@@ -61,8 +61,13 @@ fn remove_request_if_mine_leaves_others_alone() {
     assert!(remove_request_if_mine(&p, "B"));
     assert!(!p.exists());
     assert!(!remove_request_if_mine(&p, "B")); // 없으면 아무 일 없음
-                                               // 떼어 온 사본이 남지 않는다.
-    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    // 떼어 온 사본이 남지 않는다(IPC 잠금 파일 `.payment_ipc.lock` 만 남을 수 있다).
+    let leftovers = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name() != ".payment_ipc.lock")
+        .count();
+    assert_eq!(leftovers, 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

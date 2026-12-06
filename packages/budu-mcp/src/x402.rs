@@ -112,6 +112,14 @@ pub fn parse_required(header: Option<&str>, body: &str) -> Result<PaymentRequire
 }
 
 
+/// 32바이트 base58 공개키인지 빠르게 먼저 거른다(길이 32~44 ASCII 외 거대 문자열 할당 방지).
+fn valid_pubkey_str(p: &str) -> bool {
+    (32..=44).contains(&p.len())
+        && p.is_ascii()
+        && !p.contains(char::is_whitespace)
+        && solana::parse_pubkey(p).is_some()
+}
+
 /// 서버가 준 짧은 칸을 사람·AI 에게 보일 만큼만 — 제어문자·방향/서식 문자를 빼고 64자에서 자른다.
 fn clip(s: &str) -> String {
     let kept: Vec<char> = s.chars().filter(|&c| !is_hidden_char(c)).collect();
@@ -153,7 +161,7 @@ fn check_requirement(e: &Value, chain: &crate::chain::ChainConfig) -> Result<Req
         .and_then(Value::as_u64)
         .filter(|&t| t > 0)
         .ok_or("maxTimeoutSeconds")?;
-    let pay_to = str_field(e, "payTo").filter(|p| solana::parse_pubkey(p).is_some() && !p.contains(char::is_whitespace)).ok_or("payTo")?;
+    let pay_to = str_field(e, "payTo").filter(|p| valid_pubkey_str(p)).ok_or("payTo")?;
     let extra = e.get("extra").and_then(Value::as_object).ok_or("extra.feePayer")?;
     if extra.keys().any(|k| !KNOWN_EXTRA.contains(&k.as_str())) {
         return Err("extra.unknown");
@@ -161,13 +169,17 @@ fn check_requirement(e: &Value, chain: &crate::chain::ChainConfig) -> Result<Req
     let fee_payer = extra
         .get("feePayer")
         .and_then(Value::as_str)
-        .filter(|p| solana::parse_pubkey(p).is_some() && !p.contains(char::is_whitespace))
+        .filter(|p| valid_pubkey_str(p))
         .ok_or("extra.feePayer")?;
     let memo = match extra.get("memo") {
         None | Some(Value::Null) => None,
-        // 제어·방향 문자가 든 메모는 거절한다 — tx 에 그대로 새겨지고 승인 창에 그려지는 값이라 고쳐 쓰지 않는다.
+        // 제어·방향 문자와 지갑 예약 접두(`budu:`)가 든 메모는 거절 — 서명기(`src-tauri/src/x402.rs`)와 같은 규칙으로
+        // 거절해야 뒤따르는 정상 요구를 고를 수 있다.
         Some(Value::String(m))
-            if !m.is_empty() && m.len() <= 256 && !m.chars().any(is_hidden_char) =>
+            if !m.is_empty()
+                && m.len() <= 256
+                && !m.chars().any(is_hidden_char)
+                && !m.starts_with(crate::agent_shared::MEMO_PREFIX) =>
         {
             Some(m.clone())
         }
@@ -321,36 +333,102 @@ pub fn base_units_to_usdc(base: &str) -> Result<String, String> {
     }
 }
 
-/// 정산 응답(PAYMENT-RESPONSE, base64 JSON)에서 정산 tx id 와 성공여부를 뽑는다.
-/// V2 표준은 "transaction"(솔라나 = feePayer 서명 base58). 옛 구현의 "txHash" 도 본다.
-/// tx 해시를 못 찾으면 None(표시할 게 없음).
-pub fn parse_settlement(b64: &str) -> Option<(String, bool)> {
-    let bytes = B64.decode(b64.trim()).ok()?;
+/// 정산 응답(PAYMENT-RESPONSE, base64 JSON)의 구조화 파싱 결과.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettlementResponse {
+    /// 명시적 `success` 불리언(없으면 None — 생략을 성공으로 간주하지 않는다).
+    pub success: Option<bool>,
+    /// 정산 tx 해시(솔라나 서명 꼴일 때만 유효, 아니면 빈 문자열).
+    pub transaction: String,
+    /// 서버가 보고한 네트워크 CAIP-2(있으면 우리 체인과 대조).
+    pub network: Option<String>,
+    /// 서버가 보고한 결제자 주소(있으면 우리 계정과 대조).
+    pub payer: Option<String>,
+}
+
+/// 정산 응답(PAYMENT-RESPONSE, base64 JSON)을 단일 타입으로 파싱한다.
+pub fn parse_settlement_response(b64: &str) -> Option<SettlementResponse> {
+    let b64 = b64.trim();
+    if b64.is_empty() {
+        return None;
+    }
+    let bytes = B64.decode(b64).ok()?;
     let v: Value = serde_json::from_slice(&bytes).ok()?;
-    let tx = v
+    if !v.is_object() {
+        return None;
+    }
+    let success = v.get("success").and_then(Value::as_bool);
+    let raw_tx = v
         .get("transaction")
         .or_else(|| v.get("txHash"))
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())?
-        .to_string();
-    let success = v.get("success").and_then(Value::as_bool).unwrap_or(true);
-    Some((tx, success))
+        .unwrap_or("");
+    let transaction = if is_tx_hash(raw_tx) {
+        raw_tx.to_string()
+    } else {
+        String::new()
+    };
+    let network = v
+        .get("network")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let payer = v
+        .get("payer")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    Some(SettlementResponse {
+        success,
+        transaction,
+        network,
+        payer,
+    })
+}
+
+/// 이 정산 응답이 기대한 네트워크·결제자와 일치하는 명시적 성공 증빙인가.
+/// 기대한 `network`·`payer` 가 주어졌으면 생략도 허용하지 않고 정확히 일치해야 한다.
+pub fn settlement_matches_success(
+    r: &SettlementResponse,
+    expected_network: Option<&str>,
+    expected_payer: Option<&str>,
+) -> bool {
+    if r.success != Some(true) || r.transaction.is_empty() {
+        return false;
+    }
+    if let Some(want) = expected_network.filter(|w| !w.is_empty()) {
+        if r.network.as_deref() != Some(want) {
+            return false;
+        }
+    }
+    if let Some(want) = expected_payer.filter(|w| !w.is_empty()) {
+        if r.payer.as_deref() != Some(want) {
+            return false;
+        }
+    }
+    true
+}
+
+/// 정산 응답(PAYMENT-RESPONSE, base64 JSON)에서 정산 tx id 와 성공여부를 뽑는다.
+/// 명시적 `success` 와 유효한 tx 가 있을 때만 반환한다(`success` 생략은 성공으로 치지 않는다).
+pub fn parse_settlement(b64: &str) -> Option<(String, bool)> {
+    let r = parse_settlement_response(b64)?;
+    let ok = r.success?;
+    if r.transaction.is_empty() {
+        return None;
+    }
+    Some((r.transaction, ok))
 }
 
 /// 솔라나 tx id(= 64바이트 서명의 base58) 꼴인가 — 판매자가 준 정산 tx 를 탐색기 링크로 만들어도 되는 꼴인지.
 pub fn is_tx_hash(s: &str) -> bool {
-    solana::is_signature(s)
+    (64..=96).contains(&s.len()) && s.is_ascii() && solana::is_signature(s)
 }
 
 /// 정산 증빙 헤더가 **명시적으로 실패**(`success:false`)를 말하나 — tx 칸이 비어 있어도 본다.
-/// `parse_settlement` 은 tx 가 없으면 None 이라 이 말을 놓친다. 못 읽는 헤더는 false(말한 게 없다).
 pub fn settlement_says_failed(b64: &str) -> bool {
-    B64.decode(b64.trim())
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|v| v.get("success").and_then(Value::as_bool))
-        == Some(false)
+    parse_settlement_response(b64).is_some_and(|r| r.success == Some(false))
 }
 
 /// 서명한 트랜잭션을 실은 재요청이 **응답 없이** 끝났을 때의 안내. 서버에 닿았는지 모른다 —
