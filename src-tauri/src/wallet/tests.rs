@@ -101,7 +101,7 @@ fn upgrade_v2_to_v3_preserves_contents() {
     let mut v2 = encrypt_with(phrase, "0xAddr", "pw", 2, KDF_M_V2, KDF_T_V2, KDF_P_V2).unwrap();
     v2.backed_up = true;
 
-    let v3 = upgraded_wallet(&v2, phrase, "pw", false).expect("v2는 업그레이드 대상");
+    let v3 = upgraded_wallet(&v2, phrase, "pw", false, false).expect("v2는 업그레이드 대상");
     assert_eq!(v3.version, 3);
     assert_eq!(
         (v3.kdf_m, v3.kdf_t, v3.kdf_p),
@@ -112,7 +112,7 @@ fn upgrade_v2_to_v3_preserves_contents() {
     assert_eq!(decrypt_wallet(&v3, "pw").unwrap().as_str(), phrase);
 
     // 이미 v3면 재암호화하지 않는다.
-    assert!(upgraded_wallet(&v3, phrase, "pw", false).is_none());
+    assert!(upgraded_wallet(&v3, phrase, "pw", false, false).is_none());
 }
 
 /// 🔴 업그레이드가 KDF 를 도는 사이 계정이 추가·전환됐으면 그 최신 목록을 싣고,
@@ -121,7 +121,7 @@ fn upgrade_v2_to_v3_preserves_contents() {
 fn upgrade_carries_latest_metadata_or_skips() {
     let phrase = "test test test test test test test test test test test junk";
     let v2 = encrypt_with(phrase, "0xAddr", "pw", 2, KDF_M_V2, KDF_T_V2, KDF_P_V2).unwrap();
-    let nw = upgraded_wallet(&v2, phrase, "pw", false).unwrap();
+    let nw = upgraded_wallet(&v2, phrase, "pw", false, false).unwrap();
 
     let mut latest = v2.clone();
     latest.accounts = vec![
@@ -309,7 +309,7 @@ fn upgrade_preserves_accounts() {
         label: "둘째".into(),
     }];
     v2.active = 1;
-    let v3 = upgraded_wallet(&v2, phrase, "pw", false).unwrap();
+    let v3 = upgraded_wallet(&v2, phrase, "pw", false, false).unwrap();
     assert_eq!(v3.accounts, v2.accounts);
     assert_eq!(v3.active_account().address, "0xOne");
 }
@@ -336,7 +336,7 @@ async fn account_flow_in_temp_home() {
 
     // ① 하드햇 니모닉 가져오기 → 계정 0 하나, 활성 0.
     let phrase = "test test test test test test test test test test test junk";
-    import_wallet("pw".into(), phrase.into()).unwrap();
+    import_wallet("pw123456".into(), phrase.into()).unwrap();
     let st = get_wallet_status().unwrap();
     assert_eq!(st.accounts.len(), 1);
     assert_eq!(st.active, 0);
@@ -349,13 +349,13 @@ async fn account_flow_in_temp_home() {
     assert!(add_account("wrong".into()).is_err());
 
     // ③ 계정 추가 → 인덱스 1(하드햇 1번 주소), 곧 활성. 한 번 더 → 2.
-    let st = add_account("pw".into()).unwrap();
+    let st = add_account("pw123456".into()).unwrap();
     assert_eq!(st.active, 1);
     assert_eq!(
         st.address.as_deref(),
         Some("AqynRZwvVqUPRwRJXvm6odUb3t93fDjnWe3p6BeuUFxD")
     );
-    let st = add_account("pw".into()).unwrap();
+    let st = add_account("pw123456".into()).unwrap();
     assert_eq!(st.active, 2);
     assert_eq!(st.accounts.len(), 3);
     assert_eq!(active_account_index(), 2);
@@ -373,11 +373,11 @@ async fn account_flow_in_temp_home() {
 
     // ⑥ 비번 잠금 해제는 활성 계정(0)의 키, 고정하면 그 계정의 키.
     assert_eq!(
-        unlock_signer("pw").unwrap().address(),
+        unlock_signer("pw123456").unwrap().address(),
         "oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96"
     );
     let pinned = with_pinned_account(1, async {
-        unlock_signer("pw").unwrap().address()
+        unlock_signer("pw123456").unwrap().address()
     })
     .await;
     assert_eq!(pinned, "AqynRZwvVqUPRwRJXvm6odUb3t93fDjnWe3p6BeuUFxD");
@@ -388,7 +388,7 @@ async fn account_flow_in_temp_home() {
     let mut bad = read_encrypted().unwrap();
     bad.address = "AqynRZwvVqUPRwRJXvm6odUb3t93fDjnWe3p6BeuUFxD".into(); // 계정 1 의 주소를 계정 0 자리에
     write_encrypted(&bad).unwrap();
-    assert!(unlock_signer("pw").is_err());
+    assert!(unlock_signer("pw123456").is_err());
     assert!(session_signer_for(phrase).is_err());
     assert_eq!(read_encrypted().unwrap().address, "AqynRZwvVqUPRwRJXvm6odUb3t93fDjnWe3p6BeuUFxD");
     write_encrypted(&good).unwrap();
@@ -400,7 +400,7 @@ async fn account_flow_in_temp_home() {
     evm.address = "0x036CbD53842c5426634e7929541eC2318f3dCF7e".into();
     write_encrypted(&evm).unwrap();
     assert!(session_signer_for(phrase).is_err());
-    assert!(unlock_signer("pw").is_err());
+    assert!(unlock_signer("pw123456").is_err());
     assert_eq!(read_encrypted().unwrap().address, evm.address);
     write_encrypted(&good).unwrap();
 
@@ -476,7 +476,7 @@ async fn account_flow_in_temp_home() {
     )
     .unwrap();
     assert!(switch_account(2).is_err()); // 딴 계정으로는 못 간다
-    assert!(add_account("pw".into()).is_err());
+    assert!(add_account("pw123456".into()).is_err());
     assert!(switch_account(0).is_ok()); // 각인 계정으로는 간다 → 이제 승인이 된다
     assert!(crate::ipc::ensure_request_account(&req).is_ok());
     assert!(switch_account(1).is_err()); // 되돌아가는 건 다시 막힌다
@@ -508,7 +508,7 @@ fn enc_bytes() -> Vec<u8> {
 #[test]
 fn wallet_enc_rewrite_failures() {
     let _d = crate::store::test_dir::use_temp("wallet-rewrite");
-    import_wallet("pw".into(), HARDHAT.into()).unwrap();
+    import_wallet("pw123456".into(), HARDHAT.into()).unwrap();
     let before = enc_bytes();
 
     crate::store::fault::next(crate::store::fault::Fail::NotWritten);
@@ -520,7 +520,7 @@ fn wallet_enc_rewrite_failures() {
     assert_eq!(st.accounts[0].label, "새 이름");
     assert_eq!(read_encrypted().unwrap().accounts()[0].label, "새 이름", "제자리에 갔다");
     // 시드는 그대로 풀린다.
-    assert_eq!(decrypt_wallet(&read_encrypted().unwrap(), "pw").unwrap().as_str(), HARDHAT);
+    assert_eq!(decrypt_wallet(&read_encrypted().unwrap(), "pw123456").unwrap().as_str(), HARDHAT);
 }
 
 /// 🔴 새 지갑은 있는 wallet.enc 를 덮지 않는다. 「없나 보고 쓰기」 사이에 다른 앱이 먼저 만든 경우도
@@ -529,16 +529,16 @@ fn wallet_enc_rewrite_failures() {
 fn new_wallet_never_overwrites_wallet_enc() {
     let _d = crate::store::test_dir::use_temp("wallet-create");
     crate::store::fault::next(crate::store::fault::Fail::NotDurable);
-    import_wallet("pw".into(), HARDHAT.into()).expect("동기화만 실패 → 성공");
+    import_wallet("pw123456".into(), HARDHAT.into()).expect("동기화만 실패 → 성공");
     let first = enc_bytes();
 
-    assert!(create_wallet("other".into()).is_err(), "이미 지갑이 있다");
-    assert!(import_wallet("other".into(), HARDHAT.into()).is_err());
-    let other = build_imported_wallet(HARDHAT, "other").unwrap();
+    assert!(create_wallet("other123".into()).is_err(), "이미 지갑이 있다");
+    assert!(import_wallet("other123".into(), HARDHAT.into()).is_err());
+    let other = build_imported_wallet(HARDHAT, "other123").unwrap();
     let e = create_encrypted(&other).expect_err("확인 뒤 끼어든 경우 — 파일 단계에서 막힌다");
     assert!(e.contains("이미 파일") || e.contains("already exists"), "{e}");
     assert_eq!(enc_bytes(), first, "첫 지갑 그대로");
-    assert!(decrypt_wallet(&read_encrypted().unwrap(), "pw").is_ok());
+    assert!(decrypt_wallet(&read_encrypted().unwrap(), "pw123456").is_ok());
 }
 
 /// 옛 평문 wallet.json 은 더 읽지 않는다 — 그것만 있으면 지갑이 없는 것과 같다(평문 니모닉을 읽는 경로를 없앴다).
@@ -581,12 +581,12 @@ fn protected_mark_survives_version_edits() {
     assert_eq!(p.as_str(), HARDHAT);
     assert!(marked);
     assert!(decrypt_wallet_marked(&v4, "wrong").is_err());
-    assert!(upgraded_wallet(&v4, HARDHAT, "pw", true).is_none(), "이미 v4");
+    assert!(upgraded_wallet(&v4, HARDHAT, "pw", true, true).is_none(), "이미 v4");
 
     let mut down = v4.clone();
     down.version = 2;
     assert!(decrypt_wallet_marked(&down, "pw").unwrap().1, "평문 칸을 내려도 표시는 남는다");
-    let up = upgraded_wallet(&down, HARDHAT, "pw", true).expect("표시가 있으면 v4 로 되돌린다");
+    let up = upgraded_wallet(&down, HARDHAT, "pw", true, true).expect("표시가 있으면 v4 로 되돌린다");
     assert_eq!(up.version, 4);
     assert!(decrypt_wallet_marked(&up, "pw").unwrap().1);
 
@@ -594,18 +594,23 @@ fn protected_mark_survives_version_edits() {
     let mut fake = v3.clone();
     fake.version = 4;
     assert!(!decrypt_wallet_marked(&fake, "pw").unwrap().1, "평문 칸을 올려도 표시는 안 생긴다");
-    assert_eq!(upgraded_wallet(&v3, HARDHAT, "pw", true).unwrap().version, 4, "보호를 세우면 v3 → v4");
-    assert!(upgraded_wallet(&v3, HARDHAT, "pw", false).is_none());
+    let fixed = upgraded_wallet(&fake, HARDHAT, "pw", false, true)
+        .expect("평문 version=4 로 위조한 v3 도 진짜 v4 AAD 로 재암호화한다");
+    assert!(decrypt_wallet_marked(&fixed, "pw").unwrap().1);
+    assert_eq!(upgraded_wallet(&v3, HARDHAT, "pw", false, true).unwrap().version, 4, "보호를 세우면 v3 → v4");
+    assert!(upgraded_wallet(&v3, HARDHAT, "pw", false, false).is_none());
 }
 
 /// 새로 가져온 지갑은 처음부터 보호돼 있다 — 보호 기록이 있고 지갑 파일은 v4, 백업 표시는 그대로.
 #[test]
 fn new_wallet_starts_protected() {
     let _d = crate::store::test_dir::use_temp("wallet-protected");
-    import_wallet("pw".into(), HARDHAT.into()).unwrap();
+    assert!(create_wallet("short".into()).is_err(), "8자 미만 비밀번호 거부");
+    assert!(import_wallet("short".into(), HARDHAT.into()).is_err(), "8자 미만 비밀번호 거부");
+    import_wallet("pw123456".into(), HARDHAT.into()).unwrap();
     let w = read_encrypted().unwrap();
     assert_eq!(w.version, 4);
     assert!(w.backed_up);
-    assert!(decrypt_wallet_marked(&w, "pw").unwrap().1);
+    assert!(decrypt_wallet_marked(&w, "pw123456").unwrap().1);
     assert!(crate::seal::read(&budu_dir().unwrap(), &w.address).is_some());
 }

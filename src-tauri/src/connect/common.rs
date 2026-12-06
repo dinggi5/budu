@@ -162,34 +162,109 @@ pub(super) fn output_within(mut cmd: Command, secs: u64) -> std::io::Result<std:
 }
 
 
-/// 같은 폴더의 임시 파일에 쓰고 rename — 쓰다 죽어도 원래 설정이 반쯤 깨지지 않게. 폴더·파일 권한은 건드리지 않는다
-/// (`store::write_atomic` 은 ~/.budu 용이라 폴더를 0700 으로 좁힌다 — 남의 설정 폴더엔 쓰면 안 된다).
-pub(super) fn write_replace(path: &std::path::Path, text: &str) -> Result<(), String> {
-    use std::io::Write;
-    // 심볼릭 링크(dotfiles 관리 등)면 링크가 아니라 그 끝의 실제 파일을 바꾼다.
-    // 끊어진 링크(대상 파일이 아직 없음)는 canonicalize 가 실패한다 — 그때도 링크가 가리키는 자리에 쓴다.
-    let real = std::fs::canonicalize(path).unwrap_or_else(|_| match std::fs::read_link(path) {
+/// 외부 CLI 실행 전 안전성 검사 — 절대 경로·일반 파일·실행 비트·비-전역쓰기(파일 및 부모 디렉터리)
+/// 조건을 모두 만족할 때만 신뢰한다. (다중 관리자 맥의 Homebrew·앱 설치 오탐을 피하기 위해 uid 는 강제하지 않음)
+pub(super) fn is_trusted_executable(p: &std::path::Path) -> bool {
+    if !p.is_absolute() {
+        return false;
+    }
+    let Ok(meta) = std::fs::metadata(p) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let mode = meta.mode();
+        if mode & 0o111 == 0 || mode & 0o002 != 0 {
+            return false;
+        }
+        let parent_ok = |path: &std::path::Path| -> bool {
+            let Some(parent) = path.parent() else {
+                return false;
+            };
+            let Ok(pm) = std::fs::metadata(parent) else {
+                return false;
+            };
+            (pm.mode() & 0o002) == 0
+        };
+        if !parent_ok(p) {
+            return false;
+        }
+        if let Ok(real) = std::fs::canonicalize(p) {
+            if real != p && !parent_ok(&real) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// 심볼릭 링크(dotfiles 관리 등)면 링크가 아니라 그 끝의 실제 파일 경로를 한 번에 해석한다.
+/// 끊어진 링크(대상 파일이 아직 없음)는 canonicalize 가 실패한다 — 그때도 링크가 가리키는 자리를 돌려준다.
+pub(super) fn resolve_target_path(path: &std::path::Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| match std::fs::read_link(path) {
         Ok(t) if t.is_absolute() => t,
         Ok(t) => path.parent().map(|d| d.join(&t)).unwrap_or(t),
         Err(_) => path.to_path_buf(),
-    });
-    let path = real.as_path();
-    let dir = path.parent().ok_or_else(|| "no parent".to_string())?;
+    })
+}
+
+/// 같은 폴더의 무작위 임시 파일(`create_new`)에 먼저 쓰고 동기화한 뒤, 교체 직전에 대상 파일 변경 여부를
+/// 다시 검사해 교체한다. `expected_old` 가 `None`(신규 생성)이면 `hard_link` 로 기존 파일을 절대 덮지 않는다.
+pub(super) fn write_replace_checked(
+    real: &std::path::Path,
+    expected_old: Option<&[u8]>,
+    text: &str,
+) -> Result<(), String> {
+    use std::io::Write;
+    let dir = real.parent().ok_or_else(|| "no parent".to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let tmp = dir.join(format!(".mcp_config.json.budu.{}.tmp", std::process::id()));
-    let res = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
-        if let Ok(meta) = std::fs::metadata(path) {
+    let r: u64 = rand::random();
+    let tmp = dir.join(format!(".mcp_config.json.budu.{}.{r:016x}.tmp", std::process::id()));
+    let write_tmp = (|| -> std::io::Result<()> {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
+        if let Ok(meta) = std::fs::metadata(real) {
             let _ = f.set_permissions(meta.permissions());
         }
         f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
+        f.sync_all()
     })();
-    if res.is_err() {
+    if let Err(e) = write_tmp {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    let conflict = || {
+        ts!(
+            "설정 파일이 그 사이 바뀌었습니다. 다시 시도해 주십시오.",
+            "The config file changed in the meantime. Please try again."
+        )
+        .to_string()
+    };
+    let res: Result<(), String> = match expected_old {
+        Some(exp) => match std::fs::read(real) {
+            Ok(cur) if cur == exp => std::fs::rename(&tmp, real).map_err(|e| e.to_string()),
+            Ok(_) | Err(_) => Err(conflict()),
+        },
+        None => match std::fs::hard_link(&tmp, real) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(conflict()),
+            Err(e) => Err(e.to_string()),
+        },
+    };
+    if res.is_err() || expected_old.is_none() {
         let _ = std::fs::remove_file(&tmp);
     }
-    res.map_err(|e| e.to_string())
+    res
 }
 
 

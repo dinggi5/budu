@@ -161,3 +161,21 @@ pub(crate) fn who(req: &PaymentRequest) -> Result<Who, String> {
         _ => Ok(Who::default()),
     }
 }
+
+/// 자율 결제 전용 «누가» — 이미 등록 확인된 `(expected_id, expected_pubkey)` 가 서명 직전에도 그대로일 때만 통과한다.
+/// 중간에 등록부가 사라지거나 키가 바뀌었으면 `Who::default()`(위임장 없음)로 낮추지 않고 사람 승인으로 돌린다.
+pub(crate) fn who_registered(
+    req: &PaymentRequest,
+    expected_id: &str,
+    expected_pubkey: &str,
+) -> Result<Who, String> {
+    match verdict(req) {
+        Verdict::BadSig => Err(bad_sig_message()),
+        Verdict::Registered { id, pubkey } if id == expected_id && pubkey == expected_pubkey => {
+            let chain = if req.chain_id != 0 { req.chain_id } else { crate::chain::active_chain().chain_id };
+            let mandate = current_mandate(&id, &pubkey, chain, req.from.trim()).map_err(|e| outside_message(&e))?;
+            Ok(Who { agent: id, mandate })
+        }
+        _ => Err(crate::session::NEEDS_PASSWORD.into()),
+    }
+}

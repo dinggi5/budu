@@ -45,7 +45,7 @@ function BackupGuide() {
   );
 }
 
-type BackupStep = "password" | "loading" | "intro" | "words" | "verify";
+type BackupStep = "password" | "intro" | "words" | "verify";
 type Challenge = { index: number; answer: string; options: string[] };
 
 function shuffle<T>(arr: T[]): T[] {
@@ -79,7 +79,7 @@ export function BackupFlow({
   onComplete: () => void;
   onExit: () => void;
 }) {
-  const [step, setStep] = useState<BackupStep>(initialPassword ? "loading" : "password");
+  const [step, setStep] = useState<BackupStep>(initialPassword ? "intro" : "password");
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,13 +89,13 @@ export function BackupFlow({
   // 가져온 지갑은 15~24단어일 수 있다 — 복호화 전엔 모르니 그때만 「단어」로 부른다.
   const n = words?.length ?? 12;
 
-  const reveal = useCallback(async (password: string) => {
+  const reveal = useCallback(async (password: string, nextStep: BackupStep = "intro") => {
     setBusy(true);
     setError(null);
     try {
       const w = await invoke<string[]>("reveal_mnemonic", { password });
       setWords(w);
-      setStep("intro");
+      setStep(nextStep);
     } catch (e) {
       setError(String(e));
       setStep("password");
@@ -104,10 +104,21 @@ export function BackupFlow({
     }
   }, []);
 
-  // onboard: 비번을 들고 있으니 바로 열람한다.
+  // review 모드에서 창이 숨겨지면 메모리·DOM 의 복구 단어를 즉시 지우고 재인증으로 돌린다.
   useEffect(() => {
-    if (initialPassword) void reveal(initialPassword);
-  }, [initialPassword, reveal]);
+    if (mode !== "review") return;
+    const onVis = () => {
+      if (document.hidden) {
+        setWords(null);
+        setRevealed(false);
+        setChallenges(null);
+        setPw("");
+        setStep("password");
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [mode]);
 
   async function finish() {
     try {
@@ -148,24 +159,29 @@ export function BackupFlow({
           </>
         )}
 
-        {/* 로딩 (onboard 초기 복호화) */}
-        {step === "loading" && (
-          <div className="flex flex-col items-center py-10">
-            <Loader2 size={26} className="animate-spin text-[var(--color-ok)]" />
-            <p className="mt-4 text-md text-[var(--color-ink-500)]">{t("시드 준비 중…", "Getting your words…")}</p>
-            {error && <p className="mt-4 text-sm text-[var(--color-danger)] break-all">{error}</p>}
-          </div>
-        )}
-
-        {/* 1) 안내 */}
+        {/* 1) 안내 — onboard 에선 사용자가 직접 보기를 누를 때만 IPC 로 시드를 복호화한다 */}
         {step === "intro" && (
           <>
             <FlowIcon><KeyRound size={22} /></FlowIcon>
             <h1 className="mt-5 text-center text-lg">
               {t("복구 시드 백업", "Back up your recovery words")}
             </h1>
-            <button type="button" onClick={() => setStep("words")} className={cn(primaryBtn, "mt-7")}>
-              <Eye size={15} />
+            {error && <p className="mt-4 text-sm text-[var(--color-danger)] break-all">{error}</p>}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (words) {
+                  setStep("words");
+                } else if (initialPassword) {
+                  void reveal(initialPassword, "words");
+                } else {
+                  setStep("password");
+                }
+              }}
+              className={cn(primaryBtn, "mt-7")}
+            >
+              {busy ? <Loader2 size={15} className="animate-spin" /> : <Eye size={15} />}
               {t(`${n}단어 보기`, `Show the ${n} words`)}
             </button>
           </>
@@ -204,7 +220,9 @@ export function BackupFlow({
                     )}
                   >
                     <span className="w-4 text-right num text-sm text-[var(--color-ink-300)]">{i + 1}</span>
-                    <span className="text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{w}</span>
+                    <span className="text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
+                      {revealed ? w : "••••••"}
+                    </span>
                   </div>
                 ))}
               </div>

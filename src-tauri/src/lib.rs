@@ -212,11 +212,12 @@ pub fn run() {
                 // 창이 둘이 된 뒤로는 **Budu 밖으로 나갔을 때만** — 팝오버에서 큰 창으로
                 // 옮기는 순간에도 팝오버는 blur 를 받는다. 새 창의 Focused(true) 는 blur 직후에 오므로
                 // 잠깐 기다렸다 Budu 창 중 아무도 포커스가 없을 때 잠근다. 메인 스레드를 막지 않게 따로.
-                if settings::read_settings().lock_on_blur {
+                if session::should_lock_on_blur(&window.app_handle().state::<SessionKey>()) {
                     let app = window.app_handle().clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(BLUR_LOCK_DELAY_MS));
                         if !appwin::any_focused(&app) {
+                            session::bump_lock_gen();
                             if let Ok(mut g) = app.state::<SessionKey>().0.lock() {
                                 *g = None;
                             }

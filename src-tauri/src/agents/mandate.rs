@@ -4,6 +4,18 @@ use super::*;
 
 // ── 위임장 ────────────────────────────────────────────────────────────────────────────────
 
+const MANDATES_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+/// 이 프로세스가 확인한 활성·이력 위임장 사슬의 존재 — `(파일 경로, 체인, 에이전트, 계정)` 별 최신 판 id.
+/// 실행 중 `mandates.jsonl` 이 외부에서 삭제·잘려 나가 사슬이 통째로 사라지면 «위임장 없음» 으로 풀리지 않고 닫힌 쪽(Err)으로 막는다.
+type MandateHeadKey = (PathBuf, u64, String, String);
+static MANDATE_HEADS: std::sync::Mutex<std::collections::BTreeMap<MandateHeadKey, String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn mandate_heads() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<MandateHeadKey, String>> {
+    MANDATE_HEADS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn mandates_path(chain_id: u64) -> Result<PathBuf, String> {
     let name = crate::policy::chain_file_name(chain_id, "mandates");
     Ok(budu_dir()?.join(format!("{}l", name))) // mandates.jsonl · mandates-101.jsonl
@@ -13,7 +25,7 @@ fn mandates_path(chain_id: u64) -> Result<PathBuf, String> {
 /// 치면 울타리가 사라진다). 단 줄바꿈으로 안 끝난 마지막 조각은 덧붙이다 끊긴 것이라 봐준다(`append_note` 가 줄을 새로 연다).
 fn read_notes(chain_id: u64) -> Result<Vec<SignedNote>, String> {
     let p = mandates_path(chain_id)?;
-    let text = match std::fs::read_to_string(&p) {
+    let text = match crate::store::read_to_string_limited(&p, MANDATES_MAX_BYTES) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(tf!("AI 예산 파일을 읽지 못했습니다: {e}", "Couldn't read the mandate file: {e}")),
@@ -44,11 +56,30 @@ pub(super) fn parse_notes(text: &str) -> Result<Vec<SignedNote>, ()> {
     Ok(out)
 }
 
+struct MandateChain {
+    last: Option<(SignedNote, MandateBody)>,
+    ids: Vec<String>,
+    since: u64,
+    all_ids: Vec<String>,
+}
+
 /// 이 에이전트·체인·계정의 사슬 — 서명이 맞고 `prev` 가 바로 앞 판이며 시각이 줄지 않는 줄만 잇는다(옛 줄을 끝에 다시
 /// 덧붙여 느슨한 판으로 되돌리는 재사용을 막는다). 돌려주는 값 = (마지막 판, 지금 줄기의 id 들, 줄기 첫 판 시각).
+#[cfg(test)]
 pub(super) fn chain_of(notes: Vec<SignedNote>, agent: &str, chain_id: u64, from: &str) -> (Option<(SignedNote, MandateBody)>, Vec<String>, u64) {
+    let c = chain_of_full(notes, agent, chain_id, from);
+    (c.last, c.ids, c.since)
+}
+
+fn chain_of_full(
+    notes: Vec<SignedNote>,
+    agent: &str,
+    chain_id: u64,
+    from: &str,
+) -> MandateChain {
     let mut last: Option<(SignedNote, MandateBody)> = None;
     let mut ids: Vec<String> = Vec::new();
+    let mut all_ids: Vec<String> = Vec::new();
     let mut since = 0;
     for n in notes {
         let Some(m) = a::parse_mandate(&n) else { continue };
@@ -62,6 +93,7 @@ pub(super) fn chain_of(notes: Vec<SignedNote>, agent: &str, chain_id: u64, from:
         if !linked {
             continue;
         }
+        all_ids.push(m.id.clone());
         if m.revoked || last.as_ref().is_some_and(|(_, p)| p.revoked) {
             ids.clear();
         }
@@ -73,19 +105,46 @@ pub(super) fn chain_of(notes: Vec<SignedNote>, agent: &str, chain_id: u64, from:
         }
         last = Some((n, m));
     }
-    (last, ids, since)
+    MandateChain { last, ids, since, all_ids }
+}
+
+fn verify_and_record_head(
+    path: PathBuf,
+    chain_id: u64,
+    agent: &str,
+    from: &str,
+    last: Option<&MandateBody>,
+    all_ids: &[String],
+) -> Result<(), String> {
+    let key = (path, chain_id, agent.to_string(), from.to_string());
+    let mut heads = mandate_heads();
+    if let Some(prev_head) = heads.get(&key) {
+        if !all_ids.iter().any(|id| id == prev_head) {
+            return Err(ts!(
+                "AI 예산 파일이 삭제되거나 예전 기록으로 되감겨 이 AI의 결제를 막고 있습니다. AI 연결 화면에서 AI 예산을 다시 확인해 주십시오.",
+                "The mandate file was removed or rolled back, so this AI's payments are blocked. Review the mandate in Connect an AI."
+            )
+            .into());
+        }
+    }
+    if let Some(m) = last {
+        heads.insert(key, m.id.clone());
+    }
+    Ok(())
 }
 
 /// 이 에이전트·체인·계정의 지금 위임장. 끝낸 판이면 None. 등록된 키(`pubkey`)와 다른 키의 판이면 `stale`.
-/// 위임장 파일을 못 읽으면 Err(이유).
+/// 위임장 파일을 못 읽거나 이 프로세스가 이미 확인한 위임장 사슬이 사라지거나 되감겼으면 Err(이유).
 pub(crate) fn current_mandate(agent: &str, pubkey: &str, chain_id: u64, from: &str) -> Result<Option<Current>, String> {
-    let (last, ids, since) = chain_of(read_notes(chain_id)?, agent, chain_id, from);
-    Ok(last.filter(|(_, m)| !m.revoked).map(|(note, body)| Current {
+    let path = mandates_path(chain_id)?;
+    let c = chain_of_full(read_notes(chain_id)?, agent, chain_id, from);
+    verify_and_record_head(path, chain_id, agent, from, c.last.as_ref().map(|(_, m)| m), &c.all_ids)?;
+    Ok(c.last.filter(|(_, m)| !m.revoked).map(|(note, body)| Current {
         stale: body.agent_key != pubkey,
         note,
         body,
-        ids,
-        since,
+        ids: c.ids,
+        since: c.since,
     }))
 }
 
@@ -94,9 +153,12 @@ pub(crate) fn mandate_note(chain_id: u64, id: &str) -> Option<SignedNote> {
     read_notes(chain_id).ok()?.into_iter().find(|n| a::parse_mandate(n).is_some_and(|m| m.id == id))
 }
 
-/// 마지막 판(끝낸 판 포함) — 다음 판의 `prev` 를 잇는 데 쓴다.
+/// 마지막 판(끝낸 판 포함) — 다음 판의 `prev` 를 잇는 데 쓴다(되감긴 사슬 위엔 덧붙이지 않는다).
 fn latest(agent: &str, chain_id: u64, from: &str) -> Result<Option<(SignedNote, MandateBody)>, String> {
-    Ok(chain_of(read_notes(chain_id)?, agent, chain_id, from).0)
+    let path = mandates_path(chain_id)?;
+    let c = chain_of_full(read_notes(chain_id)?, agent, chain_id, from);
+    verify_and_record_head(path, chain_id, agent, from, c.last.as_ref().map(|(_, m)| m), &c.all_ids)?;
+    Ok(c.last)
 }
 
 pub(super) fn units(s: &str) -> u64 {
@@ -166,36 +228,71 @@ pub(crate) fn outside_message(why: &str) -> String {
 }
 
 fn append_note(chain_id: u64, note: &SignedNote) -> Result<(), String> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
     let path = mandates_path(chain_id)?;
-    let mut line = serde_json::to_string(note).map_err(|e| e.to_string())? + "\n";
-    // 앞 줄이 줄바꿈 없이 끝났으면 — 온전한 JSON 이면 줄바꿈만 넣고, 덧붙이다 끊긴 조각이면 잘라 낸다
-    // (조각 뒤에 새 줄을 붙이면 조각이 «가운데 깨진 줄» 이 되어 이 파일 전체가 영영 못 읽힌다).
-    if let Ok(bytes) = std::fs::read(&path) {
-        if !bytes.is_empty() && !bytes.ends_with(b"\n") {
-            let cut = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-            let fragment_ok = std::str::from_utf8(&bytes[cut..]).is_ok_and(|t| serde_json::from_str::<SignedNote>(t).is_ok());
-            if fragment_ok {
-                line.insert(0, '\n');
-            } else {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(&path)
-                    .and_then(|f| f.set_len(cut as u64).and_then(|_| f.sync_all()))
-                    .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
-            }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
         }
     }
+    let mut line = serde_json::to_string(note).map_err(|e| e.to_string())? + "\n";
     let mut opts = std::fs::OpenOptions::new();
-    opts.create(true).append(true);
+    opts.read(true).write(true).create(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     let mut f = opts
         .open(&path)
         .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
-    f.write_all(line.as_bytes())
+    let meta = f
+        .metadata()
+        .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
+    if !meta.file_type().is_file() {
+        return Err(ts!("AI 예산 파일 경로가 올바르지 않습니다.", "The mandate file path isn't a regular file.").into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 {
+            return Err(ts!("AI 예산 파일에 허용되지 않은 링크가 있습니다.", "The mandate file has unexpected hard links.").into());
+        }
+    }
+    if meta.len() > MANDATES_MAX_BYTES {
+        return Err(ts!("AI 예산 파일이 너무 큽니다.", "The mandate file is too large.").into());
+    }
+    // 같은 파일 디스크립터에서 끝 조각 검사·정리·덧붙이기·동기화를 끝낸다(경로 재열기·심링크 교체 차단).
+    let mut bytes = Vec::new();
+    (&f).take(MANDATES_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
+    if bytes.len() as u64 > MANDATES_MAX_BYTES {
+        return Err(ts!("AI 예산 파일이 너무 큽니다.", "The mandate file is too large.").into());
+    }
+    let mut final_base = bytes.len() as u64;
+    if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+        let cut = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let fragment_ok = std::str::from_utf8(&bytes[cut..])
+            .is_ok_and(|t| serde_json::from_str::<SignedNote>(t).is_ok());
+        if fragment_ok {
+            line.insert(0, '\n');
+        } else {
+            f.set_len(cut as u64)
+                .and_then(|_| f.sync_all())
+                .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))?;
+            final_base = cut as u64;
+        }
+    }
+    if final_base.saturating_add(line.len() as u64) > MANDATES_MAX_BYTES {
+        return Err(ts!("AI 예산 파일이 최대 크기에 도달했습니다.", "The mandate file has reached its maximum size.").into());
+    }
+    f.seek(SeekFrom::End(0))
+        .and_then(|_| f.write_all(line.as_bytes()))
         .and_then(|_| f.sync_all())
         .map_err(|e| tf!("AI 예산을 저장하지 못했습니다: {e}", "Couldn't save the mandate: {e}"))
 }
@@ -275,12 +372,18 @@ pub(super) fn write_mandate(
         prev,
         revoked,
     };
+    let head_id = body.id.clone();
+    let head_from = body.from.clone();
     let json = serde_json::to_string(&body).map_err(|e| e.to_string())?;
     let note = sign_note(&signer, &json)?;
     if a::parse_mandate(&note).is_none() {
         return Err(ts!("AI 예산 서명을 확인하지 못했습니다.", "Couldn't verify the mandate signature.").into());
     }
-    append_note(chain_id, &note)
+    append_note(chain_id, &note)?;
+    if let Ok(path) = mandates_path(chain_id) {
+        mandate_heads().insert((path, chain_id, agent.to_string(), head_from), head_id);
+    }
+    Ok(())
 }
 
 /// `outside_message` 로 만든 거절인가 — 자율·예산 경로에서 이 거절은 승인 창으로 넘기지 않고 요청을 끝낸다.

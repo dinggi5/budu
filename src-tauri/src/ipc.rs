@@ -644,12 +644,12 @@ pub(crate) async fn approve_payment(
     if let Err(deny) = who.check_reason(&req.to, units) {
         return Err(refuse_outside_mandate(&req, &who, &deny));
     }
-    // 프로젝트 예산은 그 예산을 연 에이전트 키에 묶인다 — 등록 안 된 키로는 예산을 열지 않는다(해당 결제만은 된다).
+    // 프로젝트 예산은 그 예산을 연 등록 에이전트 키에 묶인다 — 키가 없거나 등록 안 된 키로는 예산을 열지 않는다(해당 결제만은 된다).
     let agent_key = crate::agents::grant_key(&req).ok().flatten();
-    if job_budget.is_some() && crate::agents::grant_key(&req).is_err() {
+    if job_budget.is_some() && agent_key.is_none() {
         return Err(ts!(
-            "등록되지 않은 AI 에이전트 키라 프로젝트 예산을 열 수 없습니다. «해당 결제만» 으로 승인하거나, AI 연결 화면에서 이 AI를 다시 등록하십시오.",
-            "This agent key isn't registered, so a project budget can't be opened. Approve «Just this one», or re-register the AI in Connect an AI."
+            "등록된 AI 에이전트 키가 없어 프로젝트 예산을 열 수 없습니다. «해당 결제만» 으로 승인하거나, AI 연결 화면에서 이 AI를 다시 등록하십시오.",
+            "No registered agent key is present, so a project budget can't be opened. Approve «Just this one», or re-register the AI in Connect an AI."
         )
         .into());
     }
@@ -685,10 +685,14 @@ pub(crate) async fn approve_payment(
             }
         },
     };
+    let lock_gen = crate::session::lock_gen();
     let pinned = request_account_index(&req);
     crate::chain::with_pinned_chain(
         chain,
-        crate::wallet::with_pinned_account(pinned, Box::pin(approve_pinned(req, password, budget, seen, who, agent_key))),
+        crate::wallet::with_pinned_account(
+            pinned,
+            Box::pin(approve_pinned(req, password, budget, seen, who, agent_key, lock_gen)),
+        ),
     )
     .await
 }
@@ -701,14 +705,17 @@ async fn approve_pinned(
     seen: Option<Option<u64>>,
     who: crate::agents::Who,
     agent_key: Option<String>,
+    lock_gen: u64,
 ) -> Result<PaymentResult, String> {
     // 여기서부터는 돈이 나갈 수 있는 구간 — 감시 스레드가 이 요청을 실패로 끝내면 안 된다.
     // (감시 스레드가 이미 끝낸 뒤면 여기서 거절된다 — 그 경우 상대는 재시도했을 수 있다.)
     let _in_flight = begin_approval(&req)?;
     let outcome = approve_kind(&req, password, budget.is_some(), who).await;
-    // 작업 예산 — 서명이 됐을 때만 연다/더한다. 키는 메모리에만(`job.rs`).
+    // 작업 예산 — 서명이 됐을 때만 연다/더한다. 단 서명 도중 자리비움 잠금·수동 잠금이 걸렸으면
+    // 새 프로젝트 예산과 메모리 키를 설치하지 않는다.
     let outcome = outcome.map(|(r, phrase)| {
         if r.status == "approved" {
+            let still_unlocked = crate::session::lock_gen() == lock_gen;
             crate::job::after_human_approval(
                 &req.job,
                 crate::chain::active_chain().chain_id,
@@ -716,8 +723,8 @@ async fn approve_pinned(
                 &req.to,
                 &req.amount,
                 r.x402.as_ref().map(|p| p.signature.as_str()).unwrap_or_default(),
-                budget,
-                phrase,
+                if still_unlocked { budget } else { None },
+                if still_unlocked { phrase } else { None },
                 seen,
                 agent_key.clone(),
             );
