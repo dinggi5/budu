@@ -4,70 +4,32 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, ChevronDown, CreditCard, Loader2, Network, Power, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { Check, Loader2, Settings as SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { CHAINS, chainFromId, type ChainConfig } from "@/lib/chain";
+import { chainFromId } from "@/lib/chain";
 import type { NetLimits, Settings } from "@/lib/types";
-import { cardBase, inputBase, pageColumn, pageShell, primaryBtn, ScreenHeader , enter } from "@/components/ui";
+import { cardBase, pageColumn, pageShell, primaryBtn, ScreenHeader, enter } from "@/components/ui";
 import { isWindow } from "@/lib/win";
 import { RailPage, Selectable, ink, inkSoft } from "@/components/win";
 import { holdLangReload, t } from "@/lib/i18n";
 import { withUnlock } from "@/lib/sealUnlock";
 import { useAppToggles } from "@/lib/useAppToggles";
 import { useTrustedList } from "@/lib/useTrustedList";
+import { NavCtx, AboutSection, BusinessSection } from "@/screens/settings/parts";
 import {
-  NavCtx,
-  Section,
-  AboutSection,
-  BusinessSection,
-  TrustedList,
-  RowGroup,
-  ToggleRow,
-  LockRow,
-  LanguageRow,
-  ThemeRow,
-  UnitInput,
-  LimitGroup,
-} from "@/screens/settings/parts";
+  LIMIT_KEYS,
+  presetUrl,
+  rpcPresets,
+  SettingsFormSections,
+  type BoolSettingKey,
+  type LimitKey,
+} from "@/screens/settings/FormSections";
 
-const RPC_CUSTOM = "__custom__";
 /** 큰 창 왼쪽 목록의 자리 — 아래 `groups` 순서와 맞춘다. */
 const G_APP = 0;
 const G_NETWORK = 1;
 const G_PAY = 2;
 const G_SECURITY = 3;
-
-// Settings 의 boolean 필드만 — toggle() 이 실수로 문자열/숫자 필드를 뒤집지 못하게 좁힌다.
-type BoolSettingKey =
-  | "lock_on_blur"
-  | "notify_auto"
-  | "notify_hide_amount"
-  | "auto_trusted_only"
-  | "auto_learn_trusted";
-
-// 한도 셋 — 체인별(`limits`)이 정본이고 평평한 세 칸은 백엔드가 활성 체인 값으로 채우는 보기 칸이라 보내지 않는다.
-const LIMIT_KEYS = ["single_usdc", "daily_usdc", "auto_approve_usdc"] as const;
-type LimitKey = (typeof LIMIT_KEYS)[number];
-
-// RPC 프리셋은 활성 체인에 따라 달라진다(공식·PublicNode URL이 체인별로 다름).
-// ①공식 ②로그 안 남긴다 표방하는 대체 공개 RPC ③직접 입력(본인 키/노드 = 진짜 프라이버시).
-// "공식"의 url 은 빈 값 = "활성 체인의 공식 RPC를 따라간다"(백엔드 effective_rpc 가 해석). 구체 URL 을
-// 저장하면 체인을 바꿔도 옛 RPC 에 고정되는 함정이 생긴다.
-function rpcPresets(chain: ChainConfig): { label: string; url: string }[] {
-  const presets = [{ label: t(`${chain.name} 공식`, `${chain.name} official`), url: "" }];
-  // PublicNode 가 없는 클러스터(지금은 데브넷)는 이 줄 자체를 안 만든다 — 없는 대체 RPC 를 있는 척 채우면
-  // "로그 안 남김"이라는 프라이버시 약속이 거짓이 된다. 그 체인은 공식 / 직접 입력 둘뿐.
-  if (chain.publicNode) {
-    presets.push({ label: t("PublicNode (로그 없음 표방)", "PublicNode (claims no logs)"), url: chain.publicNode });
-  }
-  return presets;
-}
-
-// 저장된 rpc_url 을 프리셋 표현으로 정규화. 옛 설정이 구체 공식 URL 을 박아 뒀어도 "공식"(빈 값)으로
-// 인식되게 해, 드롭다운이 "직접 입력"으로 잘못 보이지 않게 한다.
-function presetUrl(rpc: string | undefined, chain: ChainConfig): string {
-  return !rpc || rpc === chain.defaultRpc ? "" : rpc;
-}
 
 export function SettingsScreen({
   current,
@@ -275,260 +237,74 @@ export function SettingsScreen({
   const [navSel, setNavSel] = useState(() => (initialGroup === "network" ? G_NETWORK : G_APP));
   const body = (
     <>
-        {!s ? (
-          <motion.section {...enter} className={cn(cardBase, "px-6 py-10")}>
-            <div className="flex flex-col items-center">
-              <Loader2 size={24} className="animate-spin text-[var(--color-ok)]" />
-              <p className="mt-3 text-md text-[var(--color-ink-500)]">
-                {t("설정 불러오는 중…", "Loading settings…")}
-              </p>
-            </div>
-          </motion.section>
-        ) : (
-          // 저장 중(busy)엔 폼 전체를 잠가, 그 사이 입력이 조용히 버려지지 않게 한다.
-          <fieldset disabled={busy} className="flex flex-col gap-3 win:gap-0 border-0 p-0 m-0 min-w-0">
-            {/* 앱 — 상시 구동: 창을 닫아도 백그라운드에서 결제 요청을 받는다 */}
-            <Section
-              icon={<Power size={13} className="text-[var(--color-ok)]" />}
-              title={t("앱", "App")}
-              delay={0.16}
-            >
-              <RowGroup first>
-                <ToggleRow
-                  title={t("로그인 시 자동 시작", "Start at login")}
-                  desc={autostartError ? t("현재 상태를 확인하거나 저장하지 못했습니다.", "Couldn't read or save this setting.") : undefined}
-                  checked={autostart ?? false}
-                  onToggle={toggleAutostart}
-                />
-                <ToggleRow
-                  title={t("메뉴바에 두기", "Show in menu bar")}
-                  desc={menubarError ? t("현재 상태를 확인하거나 저장하지 못했습니다.", "Couldn't read or save this setting.") : undefined}
-                  checked={menubar ?? true}
-                  onToggle={toggleMenubar}
-                />
-                <ThemeRow />
-                <LanguageRow dirty={dirty} />
-              </RowGroup>
-            </Section>
+      {!s ? (
+        <motion.section {...enter} className={cn(cardBase, "px-6 py-10")}>
+          <div className="flex flex-col items-center">
+            <Loader2 size={24} className="animate-spin text-[var(--color-ok)]" />
+            <p className="mt-3 text-md text-[var(--color-ink-500)]">
+              {t("설정 불러오는 중…", "Loading settings…")}
+            </p>
+          </div>
+        </motion.section>
+      ) : (
+        // 저장 중(busy)엔 폼 전체를 잠가, 그 사이 입력이 조용히 버려지지 않게 한다.
+        <fieldset disabled={busy} className="flex flex-col gap-3 win:gap-0 border-0 p-0 m-0 min-w-0">
+          <SettingsFormSections
+            s={s}
+            lim={lim!}
+            chain={chain}
+            presets={presets}
+            autopayOff={autopayOff}
+            rpcCustom={rpcCustom}
+            setRpcCustom={setRpcCustom}
+            dirty={dirty}
+            savedChain={savedChain}
+            trusted={trusted}
+            trustedError={trustedError}
+            reloadTrusted={reloadTrusted}
+            addTrusted={addTrusted}
+            revokeTrusted={revokeTrusted}
+            autostart={autostart}
+            autostartError={autostartError}
+            toggleAutostart={toggleAutostart}
+            menubar={menubar}
+            menubarError={menubarError}
+            toggleMenubar={toggleMenubar}
+            field={field}
+            limitField={limitField}
+            toggle={toggle}
+            selectChain={selectChain}
+          />
 
-            {/* 네트워크 — 데브넷 ↔ 메인넷 런타임 전환.
-                메인넷 선택 시엔 실돈 경고를 콜아웃으로 올려 위계를 준다. */}
-            <Section
-              icon={<Network size={13} className="text-[var(--color-ok)]" />}
-              title={t("네트워크", "Network")}
-              delay={0.08}
-            >
-              <div className="grid grid-cols-2 gap-2">
-                {CHAINS.map((c) => {
-                  const active = c.id === s.chain_id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => selectChain(c.id)}
-                      className={cn(
-                        "rounded-[var(--radius-card)] border px-2 py-3 text-sm transition-colors",
-                        active
-                          ? "border-[var(--color-ok)] bg-[var(--color-ok)]/10 text-[var(--color-ok)] font-semibold"
-                          : "border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)] text-[var(--color-ink-500)] hover:border-[var(--color-ink-300)]",
-                      )}
-                    >
-                      {c.name}
-                      <span className="block mt-0.5 text-sm text-[var(--color-ink-300)]">
-                        {c.testnet ? t("연습용", "Practice") : t("실제 자금", "Real funds")}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              {!chain.testnet && (
-                <p className="mt-2.5 text-sm text-[var(--color-danger)]">
-                  {t("메인넷은 실제 자금이 오갑니다.", "Mainnet moves real funds.")}
-                </p>
+          {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
+
+          <div className={cn("mt-2 flex items-center gap-3", isWindow && navSel >= groups.length - 2 && "hidden")}>
+            <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "h-9 px-5 rounded-xl font-semibold win:w-auto")}>
+              {busy && <Loader2 size={15} className="animate-spin" />}
+              {t("저장하기", "Save")}
+            </button>
+            <AnimatePresence>
+              {saved && (
+                <motion.span
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.18 }}
+                  className="shrink-0 inline-flex items-center gap-1 text-sm text-[var(--color-ink-500)]"
+                >
+                  <Check size={13} />
+                  {t("저장됨", "Saved")}
+                </motion.span>
               )}
-            </Section>
+            </AnimatePresence>
+          </div>
+        </fieldset>
+      )}
 
-            {/* 결제: 한도·자율 결제·화이트리스트 / 보안: 잠금·알림 금액·RPC 서버.
-                앱 밖에서 바뀐 설정을 막는 «설정 보호» 는 안 보이는 장치라 여기 칸이 없다(바뀌었을 때만 팝업 — SealDialogs). */}
-            <Section
-              icon={<CreditCard size={13} className="text-[var(--color-ok)]" />}
-              title={t("결제", "Payments")}
-              delay={0}
-            >
-              <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
-                {t(
-                  "한도를 넘으면 결제를 막아줍니다. (0으로 두면 한도 무제한)",
-                  "Payments over a limit are blocked. (0 means no limit.)",
-                )}
-              </p>
-
-              <div className="mt-5">
-                <LimitGroup
-                  token="USDC"
-                  single={lim!.single_usdc}
-                  daily={lim!.daily_usdc}
-                  onSingle={(v) => limitField("single_usdc", v)}
-                  onDaily={(v) => limitField("daily_usdc", v)}
-                />
-              </div>
-
-              <p className="mt-6 text-md leading-relaxed text-[var(--color-ink-500)]">
-                {t(
-                  "설정 금액 이하의 결제를 자동으로 승인합니다. (0으로 두면 상시 비밀번호)",
-                  "Payments up to the amount you set are approved automatically. (0 means always ask for the password.)",
-                )}
-              </p>
-
-              <div className="mt-5 max-w-[calc(50%-6px)]">
-                <UnitInput
-                  label={t("자율 결제 금액", "Autopay amount")}
-                  unit="USDC"
-                  value={lim!.auto_approve_usdc}
-                  onChange={(v) => limitField("auto_approve_usdc", v)}
-                />
-              </div>
-
-              {/* 알림·화이트리스트는 자율 결제에만 의미가 있다 — 금액이 0(꺼짐)이면 흐리게. 미리 맞춰 둘 수는 있다. */}
-              <div className={cn("transition-opacity duration-[var(--duration-base)]", autopayOff && "opacity-40")}>
-                <RowGroup>
-                  <ToggleRow
-                    title={t("자율 결제 알림", "Autopay notifications")}
-                    desc={t(
-                      "자동 승인된 결제를 macOS 알림으로 알려줍니다.",
-                      "A macOS notification tells you about payments approved automatically.",
-                    )}
-                    checked={s.notify_auto}
-                    onToggle={() => toggle("notify_auto")}
-                  />
-                  <ToggleRow
-                    title={t("화이트리스트 자율 결제", "Whitelist autopay")}
-                    desc={t(
-                      "화이트리스트로 등록한 주소에만 자율 결제를 허용합니다.",
-                      "Autopay only goes to addresses on your whitelist.",
-                    )}
-                    checked={s.auto_trusted_only}
-                    onToggle={() => toggle("auto_trusted_only")}
-                  />
-                </RowGroup>
-              </div>
-
-              <TrustedList
-                addrs={trusted}
-                loadError={trustedError}
-                onRetry={reloadTrusted}
-                onAdd={addTrusted}
-                onRevoke={revokeTrusted}
-                autoLearn={s.auto_learn_trusted ?? false}
-                onToggleAutoLearn={() => toggle("auto_learn_trusted")}
-                locked={s.chain_id !== savedChain}
-              />
-            </Section>
-
-            <Section
-              icon={<ShieldCheck size={13} className="text-[var(--color-ok)]" />}
-              title={t("보안", "Security")}
-              delay={0.04}
-            >
-              {/* 잠금은 자율 결제 세션에만 의미가 있다 — 자율이 꺼져 있으면 흐리게. */}
-              <div className={cn("transition-opacity duration-[var(--duration-base)]", autopayOff && "opacity-40")}>
-                <RowGroup first>
-                  <LockRow value={s.auto_lock_mins} onChange={(v) => field("auto_lock_mins", v)} />
-                  <ToggleRow
-                    title={t("자리 비우면 자동 잠금", "Lock when you step away")}
-                    desc={t(
-                      "다른 앱으로 전환하거나 화면이 전환되면 세션을 즉시 잠가 보호합니다.",
-                      "Switching to another app or another screen locks the session at once.",
-                    )}
-                    checked={s.lock_on_blur}
-                    onToggle={() => toggle("lock_on_blur")}
-                  />
-                  {/* 알림이 꺼져 있으면 의미 없는 토글이라 행 자체를 접는다. */}
-                  {s.notify_auto && (
-                    <ToggleRow
-                      title={t("알림에 금액 숨기기", "Hide amounts in notifications")}
-                      desc={t("알림에 금액이 보이지 않게 합니다.", "Notifications don't show the amount.")}
-                      checked={s.notify_hide_amount}
-                      onToggle={() => toggle("notify_hide_amount")}
-                    />
-                  )}
-                </RowGroup>
-              </div>
-
-              {/* RPC 서버 — 프라이버시: 공개 RPC는 내 IP↔지갑을 볼 수 있음 */}
-              <p className="mt-6 text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{t("RPC 서버", "RPC server")}</p>
-              <div className="mt-1.5">
-                <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
-                  {t(
-                    "메인넷이나 프라이버시가 중요하면 본인 엔드포인트(Helius·QuickNode 등)를 넣으십시오.",
-                    "On mainnet, or if privacy matters, use your own endpoint (Helius, QuickNode and so on).",
-                  )}
-                </p>
-                <div className="relative mt-4">
-                  <select
-                    value={rpcCustom ? RPC_CUSTOM : presetUrl(s.rpc_url, chain)}
-                    aria-label={t("RPC 엔드포인트", "RPC endpoint")}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      if (v === RPC_CUSTOM) {
-                        setRpcCustom(true);
-                      } else {
-                        setRpcCustom(false);
-                        field("rpc_url", v);
-                      }
-                    }}
-                    className={cn(inputBase, "appearance-none pr-10 text-md cursor-pointer")}
-                  >
-                    {presets.map((p) => (
-                      <option key={p.label} value={p.url}>
-                        {p.label}
-                      </option>
-                    ))}
-                    <option value={RPC_CUSTOM}>{t("직접 입력…", "Enter your own…")}</option>
-                  </select>
-                  <ChevronDown size={15} aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]" />
-                </div>
-                {rpcCustom && (
-                  <input
-                    value={s.rpc_url}
-                    onChange={(e) => field("rpc_url", e.target.value)}
-                    placeholder="https://…"
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    className={cn(inputBase, "mt-2 text-sm")}
-                  />
-                )}
-              </div>
-            </Section>
-
-            {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
-
-            <div className={cn("mt-2 flex items-center gap-3", isWindow && navSel >= groups.length - 2 && "hidden")}>
-              <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "h-9 px-5 rounded-xl font-semibold win:w-auto")}>
-                {busy && <Loader2 size={15} className="animate-spin" />}
-                {t("저장하기", "Save")}
-              </button>
-              <AnimatePresence>
-                {saved && (
-                  <motion.span
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.18 }}
-                    className="shrink-0 inline-flex items-center gap-1 text-sm text-[var(--color-ink-500)]"
-                  >
-                    <Check size={13} />
-                    {t("저장됨", "Saved")}
-                  </motion.span>
-                )}
-              </AnimatePresence>
-            </div>
-          </fieldset>
-        )}
-
-        {/* 비즈니스 모드·정보 — 각자 따로 저장하거나(회사 신원) 읽기 전용이라 fieldset(저장 중 잠금) 밖, 설정 로드가 실패해도
-            보이게 조건 분기 바깥에 둔다. 버전·소스 링크는 설정이 안 열리는 상황일수록 더 필요하다. */}
-        <BusinessSection />
-        <AboutSection />
+      {/* 비즈니스 모드·정보 — 각자 따로 저장하거나(회사 신원) 읽기 전용이라 fieldset(저장 중 잠금) 밖, 설정 로드가 실패해도
+          보이게 조건 분기 바깥에 둔다. 버전·소스 링크는 설정이 안 열리는 상황일수록 더 필요하다. */}
+      <BusinessSection />
+      <AboutSection />
     </>
   );
   // 큰 창 — 도움말과 같은 틀: 왼쪽 끝까지 깔린 회색 단(묶음 목록, 늘 열림) / 오른쪽 고른 묶음 하나.
