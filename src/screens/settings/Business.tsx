@@ -19,6 +19,12 @@ export function BusinessSection() {
   // null = 아직 모름. "fail" = 못 읽음 → 이번엔 열어 둔다(신원을 저장해 둔 사람의 칸이 말없이 사라지지 않게), 전환으로 적지는 않는다.
   const [hasIdentity, setHasIdentity] = useState<boolean | "fail" | null>(null);
   const [asking, setAsking] = useState(false);
+  const loadIdentity = () => {
+    setHasIdentity(null);
+    invoke<IdentityView>("get_identity")
+      .then((v) => setHasIdentity(!!v.domain))
+      .catch(() => setHasIdentity("fail"));
+  };
   useEffect(() => {
     let alive = true;
     invoke<IdentityView>("get_identity")
@@ -32,7 +38,8 @@ export function BusinessSection() {
   useEffect(() => {
     if (hasIdentity === true && pref !== "on") setPref("on");
   }, [hasIdentity, pref, setPref]);
-  const on = pref === "on" || hasIdentity === true || hasIdentity === "fail";
+  const failed = hasIdentity === "fail" && pref !== "on";
+  const on = pref === "on" || hasIdentity === true;
   // 모르는 동안은 그리지 않는다 — «전환 전» 으로 그렸다가 바뀌며 깜빡이지 않게.
   if (!on && hasIdentity === null) return null;
   const pill = "h-9 px-4 rounded-full text-md font-semibold shrink-0";
@@ -43,15 +50,25 @@ export function BusinessSection() {
           <div className="flex items-center justify-between gap-3 px-4 py-3.5">
             <div className="min-w-0">
               <p className="text-md">{t("비즈니스 모드", "Business mode")}</p>
-              <p className="mt-0.5 text-sm leading-snug text-[var(--color-ink-500)]">
-                {on
-                  ? t("사용 중입니다.", "On.")
-                  : asking
-                    ? t("전환하면 되돌릴 수 없습니다.", "Once you switch, you can't switch back.")
-                    : t("회사 도메인으로 이 지갑을 확인받습니다.", "Have your company domain vouch for this wallet.")}
+              <p className={cn("mt-0.5 text-sm leading-snug", failed ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]")}>
+                {failed
+                  ? t("회사 신원 상태를 확인하지 못했습니다.", "Couldn't read company identity status.")
+                  : on
+                    ? t("사용 중입니다.", "On.")
+                    : asking
+                      ? t("전환하면 되돌릴 수 없습니다.", "Once you switch, you can't switch back.")
+                      : t("회사 도메인으로 이 지갑을 확인받습니다.", "Have your company domain vouch for this wallet.")}
               </p>
             </div>
-            {!on &&
+            {failed ? (
+              <button
+                type="button"
+                onClick={loadIdentity}
+                className={cn(pill, "shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)]")}
+              >
+                {t("다시 확인", "Retry")}
+              </button>
+            ) : !on &&
               (asking ? (
                 <div className="flex items-center gap-2">
                   <button

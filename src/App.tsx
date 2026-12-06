@@ -1,20 +1,10 @@
 // 앱 루트 — 지갑 상태(없음/정상)에 따라 첫 화면을 고른다.
-//
-// 파일 지도 — 전체 구조는 docs/ARCHITECTURE.md.
-//   lib/types.ts        백엔드와 주고받는 공유 타입
-//   lib/ledger.ts       금액·상태·묶음 판정 한 곳(장부·홈·팝오버가 같이 쓴다)
-//   lib/i18n.ts         화면 언어(한국어·영어) — t(ko, en)
-//   lib/win.ts·sync.ts  창 종류(팝오버/큰 창) · 두 창 사이 다시 읽기 신호
-//   components/ui.tsx   셸·카드·버튼 스타일, components/win.tsx 큰 창 공용 조각
-//   components/…        BalanceCard·ReceiveCard·PaymentApprovalModal(승인 시트)·JobBar·SessionBar·banners
-//   screens/WalletScreen  큰 창(레일 + 페이지) / 팝오버(미니)의 뿌리. 페이지 = WindowHome · ledger/* · Settings · Connect · Help · BackupFlow
-//   screens/SetupScreen  지갑 만들기·복원
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { WalletStatus } from "@/lib/types";
 import { initLang, t } from "@/lib/i18n";
-import { shell } from "@/components/ui";
+import { secondaryBtn, shell } from "@/components/ui";
 import { SetupScreen } from "@/screens/SetupScreen";
 import { WalletScreen } from "@/screens/WalletScreen";
 import { isWindow, markWindowKind } from "@/lib/win";
@@ -45,22 +35,28 @@ function App() {
 function AppView() {
   const [status, setStatus] = useState<WalletStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const loadStatus = useCallback(() => {
+  // 지갑 생성 직후 시드 백업 퀴즈 진행 중 — 포커스 복귀 동기화가 SetupScreen 을 홈으로 갈아치우지 않게 고정한다.
+  const [onboarding, setOnboarding] = useState(false);
+  const onboardingRef = useRef(false);
+  onboardingRef.current = onboarding;
+
+  const loadStatus = useCallback((silent = false) => {
     invoke<WalletStatus>("get_wallet_status")
-      .then(setStatus)
-      .catch((e) => setStatusError(String(e)));
+      .then((next) => {
+        // 지갑 생성 직후 백업 절차 중에는 포커스 복귀 동기화로 SetupScreen 을 강제 종료하지 않는다.
+        if (onboardingRef.current && next.state === "encrypted") return;
+        setStatus(next);
+        setStatusError(null);
+      })
+      .catch((e) => {
+        if (!silent) setStatusError(String(e));
+      });
   }, []);
 
-  // 언어는 모듈 로드 때 이미 정해져 있다(캐시·시스템). 이건 백엔드 설정과의 사후 대조 —
-  // 어긋날 때만 창을 한 번 다시 읽는다.
   useEffect(() => {
     void initLang();
   }, []);
 
-  // ⌘W = 창 닫기(= 숨기기). 실물에서 이 키가 아무 일도 안 하는 걸 발견했다.
-  // macOS 는 ⌘W 를 앱 메뉴의 「닫기」로 보내는데 팝오버는 테두리가 없어(decorations: false)
-  // AppKit 이 그 항목을 비활성화한다 → 러스트의 CloseRequested 핸들러까지 오지 않는다.
-  // 그래서 웹뷰에서 직접 받아 `hide_main_window` 로 보낸다(큰 창 = appwin::hide_by_user, 팝오버 = tray::hide).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.ctrlKey || e.altKey) return;
@@ -72,18 +68,15 @@ function AppView() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(loadStatus, [loadStatus]);
+  useEffect(() => {
+    loadStatus(false);
+  }, [loadStatus]);
 
-  // 다른 창에서 계정을 바꾸거나 백업을 마치거나 언어를 바꿨으면 이 창도 따라간다.
-  // 처음 읽기와 달리 실패는 조용히 — 멀쩡히 떠 있는 지갑 화면을 오류 화면으로 바꿀 이유가 없다.
   useSync(() => {
     void initLang();
-    invoke<WalletStatus>("get_wallet_status")
-      .then(setStatus)
-      .catch(() => {});
+    loadStatus(true);
   });
 
-  // 로딩
   if (!status && !statusError) {
     return (
       <main className={shell}>
@@ -96,33 +89,40 @@ function AppView() {
     );
   }
 
-  if (statusError) {
+  if (statusError && !status) {
     return (
       <main className={shell}>
         <div />
-        <p className="text-sm text-[var(--color-danger)] max-w-md text-center">
-          {t("지갑 상태 확인 실패: ", "Couldn't read wallet status: ")}
-          {statusError}
-        </p>
+        <div className="flex flex-col items-center gap-3 max-w-md text-center">
+          <p className="text-sm text-[var(--color-danger)]">
+            {t("지갑 상태 확인 실패: ", "Couldn't read wallet status: ")}
+            {statusError}
+          </p>
+          <button type="button" onClick={() => loadStatus(false)} className={secondaryBtn}>
+            {t("다시 시도", "Try again")}
+          </button>
+        </div>
         <div />
       </main>
     );
   }
 
-  // 지갑 없음 → 만들기·가져오기
-  if (status!.state !== "encrypted") {
+  if (onboarding || status!.state !== "encrypted") {
     return (
       <SetupScreen
-        onDone={(address, backedUp) =>
-          // 방금 만든(가져온) 지갑은 계정 0 하나다.
+        onCreated={() => setOnboarding(true)}
+        onDone={(address, backedUp) => {
+          setOnboarding(false);
+          setStatusError(null);
           setStatus({
             state: "encrypted",
             address,
             backed_up: backedUp,
             accounts: [{ index: 0, address, label: "" }],
             active: 0,
-          })
-        }
+          });
+          notifySync();
+        }}
       />
     );
   }
@@ -135,6 +135,7 @@ function AppView() {
       active={status!.active}
       onWalletChange={(next) => {
         setStatus(next);
+        setStatusError(null);
         notifySync();
       }}
     />

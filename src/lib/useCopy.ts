@@ -1,23 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-/** 클립보드 복사 + 잠깐 "복사됨" 표시. 잔액·받기·백업 카드가 공유한다. */
-export function useCopy(): [boolean, (text: string) => void] {
-  const [copied, setCopied] = useState(false);
+/** 클립보드 복사 + 잠깐 "복사됨" 표시. 복사한 문자열과 요청 세대를 묶어 대상이 바뀌거나 언마운트된 뒤 잘못 표시되지 않게 한다. */
+export function useCopy(): [boolean, (text: string) => Promise<boolean>, string | null] {
+  const [copiedText, setCopiedText] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const copy = useCallback((text: string) => {
-    // 새 복사를 시작하면 앞의 「복사됨」을 지운다 — A 를 복사한 1.4초 안에 B 복사가 실패하면
-    // A 의 표시가 B 옆에 남았다.
-    clearTimeout(timer.current);
-    setCopied(false);
-    // 「복사됨」은 실제로 들어갔을 때만 — 실패했는데 성공으로 보이면 클립보드의 옛 주소를 붙여 넣는다.
-    navigator.clipboard
-      ?.writeText(text)
-      .then(() => {
-        setCopied(true);
-        timer.current = setTimeout(() => setCopied(false), 1400);
-      })
-      .catch(() => {});
+  const seq = useRef(0);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(timer.current);
+    };
   }, []);
-  return [copied, copy];
+
+  const copy = useCallback(async (text: string): Promise<boolean> => {
+    const mySeq = ++seq.current;
+    clearTimeout(timer.current);
+    setCopiedText(null);
+    if (!navigator.clipboard?.writeText) return false;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (!mounted.current || seq.current !== mySeq) return true;
+      setCopiedText(text);
+      timer.current = setTimeout(() => {
+        if (mounted.current && seq.current === mySeq) setCopiedText(null);
+      }, 1400);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  return [copiedText !== null, copy, copiedText];
 }

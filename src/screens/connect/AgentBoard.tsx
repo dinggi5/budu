@@ -5,7 +5,7 @@
 // 키 회수 · MCP 도구 목록이다. 위임장은 상한만이다 — 밖이면 창 없이 거절하고 알림과 기록을 남긴다.
 // 다른 MCP 서버는 설치하지도 지우지도 않는다.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { PanelLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -68,17 +68,30 @@ export function AgentBoard({
   const showLib = wide && lib === "open";
   const [pick, setPick] = useState<Pick>("claude-code");
   const [agents, setAgents] = useState<AgentView[] | null>(null);
+  const [agentsError, setAgentsError] = useState<string | null>(null);
+  const agentsSeq = useRef(0);
 
   const refresh = useCallback(() => {
-    // 못 읽으면 빈 목록으로 — null 로 두면 자리표시가 끝나지 않는다(다음 폴링이 다시 채운다).
+    const seq = ++agentsSeq.current;
     invoke<AgentView[]>("get_agents")
-      .then(setAgents)
-      .catch(() => setAgents((a) => a ?? []));
+      .then((list) => {
+        if (agentsSeq.current !== seq) return;
+        setAgents(list);
+        setAgentsError(null);
+      })
+      .catch((e) => {
+        if (agentsSeq.current !== seq) return;
+        // 읽기 실패를 빈 목록으로 숨겨 등록된 AI 를 «키 없는 연결» 로 오표시하지 않는다.
+        setAgentsError(String(e));
+      });
   }, []);
   useEffect(() => {
     refresh();
     const h = setInterval(refresh, 3000);
-    return () => clearInterval(h);
+    return () => {
+      agentsSeq.current += 1;
+      clearInterval(h);
+    };
   }, [refresh]);
   // 등록 상태(status)가 바뀌면 키 목록도 바로 — 안 그러면 막 등록한 AI가 다음 3초 폴링까지 «키 없는 연결» 로 보였다.
   const regSig = [status?.cli_registered, status?.cli_keyed, status?.codex_registered, status?.codex_keyed, status?.ag_registered, status?.ag_keyed].join();
@@ -165,6 +178,12 @@ export function AgentBoard({
       <>
         {switcher}
         {notice}
+        {agentsError && (
+          <p role="alert" className="mb-4 text-sm text-[var(--color-danger)] break-words">
+            {t("에이전트 키 상태를 읽지 못했습니다: ", "Couldn't read agent key status: ")}
+            {agentsError}
+          </p>
+        )}
         <AgentDetail
           key={pick}
           id={pick}

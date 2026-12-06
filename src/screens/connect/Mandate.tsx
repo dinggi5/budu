@@ -1,9 +1,10 @@
 // 이 AI 의 몫 — 위임장 보기·쓰기·끝내기.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
 import type { AgentId, AgentView } from "@/lib/types";
 import { PwInput, inputBase } from "@/components/ui";
@@ -13,6 +14,7 @@ import { day, none } from "./bits";
 
 /** 이 AI의 몫 — 위임장. 지갑 키로 서명하니 암호가 든다. */
 export function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView | null; onChanged: () => void }) {
+  const chain = useChain();
   const m = view?.mandate ?? null;
   const [editing, setEditing] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -23,8 +25,16 @@ export function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView 
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  // 편집을 열 때 검토한 체인·키·위임장 판본을 고정 — 검토 중 대상이 바뀌면 서명 전에 멈춘다.
+  const reviewedRef = useRef<{ chainId: number; keyTail: string; mandateId: string | null } | null>(null);
 
   const open = () => {
+    reviewedRef.current = {
+      chainId: chain.id,
+      keyTail: view?.key_tail ?? "",
+      mandateId: m?.id ?? null,
+    };
     setBudget(m && !none(m.budget) ? m.budget : "");
     setDaily(m && !none(m.daily) ? m.daily : "");
     setSellers(m ? m.sellers.join("\n") : "");
@@ -36,6 +46,8 @@ export function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView 
     setEditing(true);
   };
   const close = () => {
+    if (busyRef.current) return;
+    reviewedRef.current = null;
     setEditing(false);
     setEnding(false);
     setPw("");
@@ -43,9 +55,23 @@ export function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView 
   };
 
   const sign = async () => {
-    if (busy) return;
+    if (busyRef.current) return;
     if (!pw) {
       setErr(t("지갑 암호를 넣으십시오.", "Enter your wallet password."));
+      return;
+    }
+    const rev = reviewedRef.current;
+    if (
+      rev &&
+      (rev.chainId !== chain.id || rev.keyTail !== (view?.key_tail ?? "") || rev.mandateId !== (m?.id ?? null))
+    ) {
+      setPw("");
+      setErr(
+        t(
+          "편집하는 사이 네트워크·에이전트 키 또는 기존 AI 예산이 바뀌었습니다. 취소 후 최신 상태를 확인하고 다시 진행해 주십시오.",
+          "The network, agent key, or mandate changed while editing. Cancel, review the latest state, and try again.",
+        ),
+      );
       return;
     }
     const d = Number(days.trim() || "0");
@@ -53,25 +79,29 @@ export function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView 
       setErr(t("기간은 0 이상의 정수(일)입니다. 0 = 끝 없음.", "Days must be a whole number, 0 = no end."));
       return;
     }
+    const pass = pw;
+    busyRef.current = true;
     setBusy(true);
     setErr(null);
+    setPw("");
     try {
       if (ending) {
-        await invoke("end_mandate", { agent: id, password: pw });
+        await invoke("end_mandate", { agent: id, password: pass });
       } else {
         const list = sellers
           .split(/[\s,]+/)
           .map((s) => s.trim())
           .filter(Boolean);
-        await invoke("set_mandate", { agent: id, password: pw, budget, daily, sellers: list, expiresDays: d });
+        await invoke("set_mandate", { agent: id, password: pass, budget, daily, sellers: list, expiresDays: d });
       }
+      busyRef.current = false;
+      setBusy(false);
       close();
       onChanged();
     } catch (e) {
       setErr(String(e));
-    } finally {
+      busyRef.current = false;
       setBusy(false);
-      setPw("");
     }
   };
 
@@ -113,7 +143,7 @@ export function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView 
               {busy ? <Loader2 size={13} className="animate-spin" /> : null}
               {ending ? t("종료 서명", "Sign the end") : t("AI 예산 서명", "Sign mandate")}
             </GhostButton>
-            <button type="button" onClick={close} className={cn("h-9 px-3 text-md", muted)}>
+            <button type="button" onClick={close} disabled={busy} className={cn("h-9 px-3 text-md disabled:opacity-40", muted)}>
               {t("취소", "Cancel")}
             </button>
           </div>
@@ -135,10 +165,10 @@ export function Mandate({ id, view, onChanged }: { id: AgentId; view: AgentView 
             <p className="mt-3 text-sm text-[var(--color-danger)]">
               {m.usage_archive
                 ? t(
-                    `보관 파일(${m.usage_archive})에 깨진 줄이 있습니다. 그 줄을 고치거나 지우면 다시 셉니다 — 그때까지 이 AI의 결제를 막습니다.`,
-                    `The history archive (${m.usage_archive}) has a damaged line. Fix or delete that line to count again — until then this AI's payments are blocked.`,
+                    `보관 파일(${m.usage_archive})에 손상된 줄이 있어 사용액을 확정할 수 없습니다. 원본을 보존한 채 영수증·서명 기록으로 확인해 복구하기 전까지 이 AI의 결제를 막습니다.`,
+                    `The history archive (${m.usage_archive}) has a damaged line so spending can't be verified. Keep the original file and restore from verified receipts — until then this AI's payments are blocked.`,
                   )
-                : t("내역을 못 읽어 사용액을 셀 수 없어 이 AI의 결제를 막고 있습니다. AI 예산을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. End the mandate and give a new one to start over.")}
+                : t("내역을 못 읽어 사용액을 셀 수 없어 이 AI의 결제를 막고 있습니다. 영수증·서명 기록을 확인한 뒤 AI 예산을 끝내고 새로 주면 다시 셉니다.", "The history can't be read, so spending can't be counted and this AI's payments are blocked. Check your receipts, then end the mandate and give a new one to start over.")}
             </p>
           )}
           {m.expired && <p className="mt-3 text-sm text-[var(--color-danger)]">{t("기간이 끝났습니다 — 이 AI의 결제는 지금 모두 막힙니다.", "It has expired — every payment from this AI is blocked now.")}</p>}

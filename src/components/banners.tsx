@@ -60,8 +60,8 @@ export function SettingsBrokenBanner() {
       <AlertTriangle size={16} className="shrink-0 text-[var(--color-ink-500)]" />
       <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
         {t(
-          "설정 파일(~/.budu/settings.json)을 읽지 못했습니다. 한도·옵션은 기본값이고, 체인과 RPC는 지금 화면에 보이는 대로입니다. 파일을 고치거나 지우면 돌아옵니다.",
-          "Couldn't read the settings file (~/.budu/settings.json). Limits and options are at their defaults; the chain and RPC are what the screens show. Fix or delete the file to get the rest back.",
+          "설정 파일(~/.budu/settings.json)을 읽지 못했습니다. 읽을 수 있는 한도는 유지되고, 확인하지 못한 한도는 결제를 막습니다(자율 결제는 꺼짐). 파일을 고치거나 지우면 돌아옵니다.",
+          "Couldn't read the settings file (~/.budu/settings.json). Readable limits stay active, unreadable limits block payments, and autopay stays off. Fix or delete the file to restore it.",
         )}
       </p>
     </motion.div>

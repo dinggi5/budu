@@ -3,7 +3,7 @@
 // 감지(설치·등록)는 3초 폴링 — 전부 로컬 파일 읽기라 싸고, 사용자가 터미널에서 등록하고 돌아오면
 // 화면이 스스로 따라잡는다. 이 화면은 큰 창에만 있다(팝오버엔 들어오는 길이 없다 — `WalletScreen` 의 goPage).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { withUnlock } from "@/lib/sealUnlock";
 import { cn } from "@/lib/cn";
@@ -73,15 +73,24 @@ function useRunner(cmd: string, refresh: () => void) {
 
 export function ConnectScreen() {
   const [status, setStatus] = useState<ConnectStatus | null>(null);
+  const statusSeq = useRef(0);
 
   const refresh = useCallback(() => {
-    invoke<ConnectStatus>("get_connect_status").then(setStatus).catch(() => {});
+    const seq = ++statusSeq.current;
+    invoke<ConnectStatus>("get_connect_status")
+      .then((next) => {
+        if (statusSeq.current === seq) setStatus(next);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
     refresh();
     const h = setInterval(refresh, 3000);
-    return () => clearInterval(h);
+    return () => {
+      statusSeq.current += 1;
+      clearInterval(h);
+    };
   }, [refresh]);
 
   // Claude Code·Codex 는 CLI 대행, Antigravity 는 설정 파일을 직접 고친다(connect_antigravity).

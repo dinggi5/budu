@@ -15,11 +15,15 @@ export function money(s: string | undefined): string {
   return `${i}.${f.padEnd(2, "0")}`;
 }
 
-/** USDC 십진 문자열 → 1e-6 정수. 못 읽으면 null. */
+/** USDC 십진 문자열 → 1e-6 정수. Rust `parse_amount` 와 같은 규칙(선택적 `+`, 소수 6자리 초과 거부) — 못 읽으면 null. */
 export function units(s: string): bigint | null {
-  const m = /^(\d*)(?:\.(\d*))?$/.exec(s.trim());
+  const trimmed = s.trim();
+  const body = trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
+  const m = /^(\d*)(?:\.(\d*))?$/.exec(body);
   if (!m || (m[1] === "" && !m[2])) return null;
-  return BigInt((m[1] || "0") + (m[2] ?? "").padEnd(6, "0").slice(0, 6));
+  const frac = (m[2] ?? "").replace(/0+$/, "");
+  if (frac.length > 6) return null;
+  return BigInt((m[1] || "0") + frac.padEnd(6, "0"));
 }
 
 /** 1e-6 정수 → 장부 금액. */
@@ -65,8 +69,9 @@ export function limitKind(v: string | undefined): "loading" | "unknown" | "unlim
   if (v === undefined) return "loading";
   const x = v.trim();
   if (x === "") return "unknown";
-  // 숫자가 하나는 있어야 한다 — 「.」 하나는 백엔드가 거부하는 값(결제 막힘)이다.
-  if (/^0*(\.0*)?$/.test(x) && /\d/.test(x)) return "unlimited";
+  const u = units(x);
+  if (u === null) return "unknown";
+  if (u === 0n) return "unlimited";
   return "set";
 }
 
@@ -249,8 +254,8 @@ function formatReasonCode(body: string): string | null {
     case "mandate.archive_damaged":
       return rest
         ? t(
-            `AI 예산 밖 — 보관 파일(${rest})에 깨진 줄이 있습니다 — 그 줄을 고치거나 지우면 AI 예산 사용액을 다시 셉니다`,
-            `Outside the mandate — the history archive (${rest}) has a damaged line — fix or delete that line to count the mandate's spending again`,
+            `AI 예산 밖 — 보관 파일(${rest})에 손상된 줄이 있어 사용액을 확정할 수 없습니다 — 원본을 보존한 채 영수증·서명 기록으로 확인해 복구하기 전까지 결제를 막습니다`,
+            `Outside the mandate — the history archive (${rest}) has a damaged line so spending can't be verified — keep the original file and restore from verified receipts before resuming`,
           )
         : null;
     default:

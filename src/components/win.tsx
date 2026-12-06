@@ -8,6 +8,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { useCopy } from "@/lib/useCopy";
 import { Check, Copy, ExternalLink, Pencil, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -368,17 +369,8 @@ export function GhostButton({
  *  목록·제목 같은 좁은 자리는 축약이 맞지만, 전체를 확인하고 싶은 사람에게 길이 하나는 있어야 한다. */
 export function Addr({ value, explorer, className }: { value: string; explorer?: string; className?: string }) {
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, copy, copiedText] = useCopy();
   const short = value.length < 12 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`;
-  const copy = () => {
-    navigator.clipboard
-      ?.writeText(value)
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1400);
-      })
-      .catch(() => {});
-  };
   return (
     <span className={cn("inline-flex items-center gap-0.5 min-w-0 max-w-full align-middle", className)}>
       <button
@@ -390,8 +382,8 @@ export function Addr({ value, explorer, className }: { value: string; explorer?:
       >
         {open ? value : short}
       </button>
-      <IconButton label={t("복사", "Copy")} onClick={copy}>
-        {copied ? <Check size={13} className="text-[var(--color-ok)]" /> : <Copy size={13} />}
+      <IconButton label={t("복사", "Copy")} onClick={() => void copy(value)}>
+        {copied && copiedText === value ? <Check size={13} className="text-[var(--color-ok)]" /> : <Copy size={13} />}
       </IconButton>
       {explorer && (
         <IconButton label={t("탐색기에서 보기", "View in explorer")} onClick={() => void openUrl(explorer).catch(() => {})}>

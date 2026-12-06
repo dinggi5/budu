@@ -1,51 +1,63 @@
 // 화이트리스트 목록 — 저장된 네트워크의 주소들. 넣고 빼기는 즉시 반영된다(설정 «저장하기» 와 무관).
+// 읽기 실패를 빈 목록으로 숨기지 않고, 동기화 이벤트가 오면 같은 체인이라도 다시 읽는다.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { withUnlock } from "@/lib/sealUnlock";
+import { notifySync, useSync } from "@/lib/sync";
 
 export function useTrustedList(savedChain: number | undefined) {
-  // 화이트리스트 주소 목록 — null=로딩 중. 추가·철회는 즉시 반영(저장 버튼과 무관).
   const [trusted, setTrusted] = useState<string[] | null>(null);
-  // 그 목록을 읽은 체인 — 추가·빼기는 이 체인을 실어 보낸다(백엔드가 지금 체인과 다르면 거절).
+  const [trustedError, setTrustedError] = useState<string | null>(null);
   const [trustedChain, setTrustedChain] = useState<number | null>(null);
+  const seq = useRef(0);
 
-  // 화이트리스트는 체인별 — 저장된 네트워크가 바뀌면(이 창의 저장이든 다른 창이든) 다시 읽는다.
-  useEffect(() => {
-    let live = true; // 네트워크가 연달아 바뀌면 늦게 온 옛 목록을 버린다
-    setTrusted(null);
+  const reload = useCallback(() => {
+    const req = ++seq.current;
+    setTrustedError(null);
     invoke<{ chain_id: number; addrs: string[] }>("get_trusted_addrs")
       .then((r) => {
-        if (!live) return;
+        if (seq.current !== req) return;
         setTrustedChain(r.chain_id);
         setTrusted(r.addrs);
+        setTrustedError(null);
       })
-      .catch(() => live && setTrusted([]));
-    return () => {
-      live = false;
-    };
-  }, [savedChain]);
+      .catch((e) => {
+        if (seq.current !== req) return;
+        setTrustedError(String(e));
+      });
+  }, []);
 
-  async function revokeTrusted(addr: string) {
+  useEffect(() => {
+    setTrusted(null);
+    setTrustedError(null);
+    reload();
+  }, [savedChain, reload]);
+
+  useSync(reload);
+
+  async function revokeTrusted(addr: string): Promise<string | null> {
     try {
       await withUnlock(() => invoke("remove_trusted_addr", { to: addr, chainId: trustedChain ?? savedChain }));
       setTrusted((prev) => (prev ? prev.filter((a) => a !== addr) : prev));
-    } catch {
-      /* 철회 실패는 목록 유지 — 다음 시도에서 다시 */
-    }
-  }
-
-  // 직접 추가 — 검증(32바이트 base58)은 백엔드가 한다. 실패하면 이유를 그대로 돌려준다.
-  async function addTrusted(addr: string): Promise<string | null> {
-    const a = addr.trim();
-    try {
-      await withUnlock(() => invoke("add_trusted_addr", { to: a, chainId: trustedChain ?? savedChain }));
-      setTrusted((prev) => (prev && !prev.includes(a) ? [...prev, a] : prev));
+      notifySync();
       return null;
     } catch (e) {
       return String(e);
     }
   }
 
-  return { trusted, revokeTrusted, addTrusted };
+  async function addTrusted(addr: string): Promise<string | null> {
+    const a = addr.trim();
+    try {
+      await withUnlock(() => invoke("add_trusted_addr", { to: a, chainId: trustedChain ?? savedChain }));
+      setTrusted((prev) => (prev && !prev.includes(a) ? [...prev, a] : prev));
+      notifySync();
+      return null;
+    } catch (e) {
+      return String(e);
+    }
+  }
+
+  return { trusted, trustedError, reload, revokeTrusted, addTrusted };
 }

@@ -5,6 +5,7 @@
 import { useEffect, useMemo } from "react";
 import { Download, PanelLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
 import { renameJob, useJobNames } from "@/lib/jobNames";
 import { fromUnits, groupEntries, money, ratio, type Group } from "@/lib/ledger";
@@ -21,6 +22,7 @@ import { Fact, Library, LibraryItem, PartialNote, PaymentList, groupMeta, useRec
 
 export function LedgerPage({
   entries,
+  historyChainId,
   job,
   locked,
   scope,
@@ -32,6 +34,7 @@ export function LedgerPage({
   partial,
 }: {
   entries: HistoryEntry[] | null;
+  historyChainId?: number;
   job: JobView | null;
   locked: boolean;
   scope: Scope;
@@ -43,6 +46,7 @@ export function LedgerPage({
   onMore?: () => void;
   partial?: number;
 }) {
+  const chain = useChain();
   const names = useJobNames();
   const receipt = useReceipt();
   const savings = useSavingsToday();
@@ -140,19 +144,25 @@ export function LedgerPage({
 
   let head: React.ReactNode;
   if (scope === "all") {
-    // 오늘의 사용량과 캐시가 막은 중복 결제 — 같은 데이터를 두 번째 부르면 0원이다.
+    // 오늘의 사용량과 캐시가 막은 중복 결제 — 로딩/오류/잘림을 0건과 구분한다.
     const paid = paidToday(entries, todayStart());
+    const paidLabel = entries === null ? "…" : partial ? `${paid}+` : `${paid}`;
+    const savingsText = savings.error
+      ? t("절약 기록 확인 실패", "couldn't read savings")
+      : !savings.loaded
+        ? t("중복 확인 중…", "checking repeats…")
+        : savings.count > 0
+          ? t(
+              `중복 ${savings.count}건 · ${fromUnits(savings.saved)} USDC 절약 (체인 전체)`,
+              `${savings.count} repeats · ${fromUnits(savings.saved)} USDC saved (chain-wide)`,
+            )
+          : t("중복 없음", "no repeats");
     head = (
       <PageTitle
         title={t("전체 결제 내역", "All payments")}
         sub={
           <span className="num">
-            {savings.count > 0
-              ? t(
-                  `오늘 결제 ${paid}건 · 중복 ${savings.count}건 · ${fromUnits(savings.saved)} USDC 절약`,
-                  `Today: ${paid} paid · ${savings.count} repeats · ${fromUnits(savings.saved)} USDC saved`,
-                )
-              : t(`오늘 결제 ${paid}건 · 중복 없음`, `Today: ${paid} paid · no repeats`)}
+            {t(`오늘 결제 ${paidLabel}건 · ${savingsText}`, `Today: ${paidLabel} paid · ${savingsText}`)}
           </span>
         }
       />
@@ -172,7 +182,7 @@ export function LedgerPage({
     head = (
       <div>
         <Eyebrow className="mb-1">{isOpen ? t("진행 중인 프로젝트", "Project in progress") : t("지난 프로젝트", "Past project")}</Eyebrow>
-        <RenameField key={label} value={names.label(label)} placeholder={label} onSave={(n) => renameJob(label, n)} />
+        <RenameField key={label} value={names.label(label)} placeholder={label} onSave={(n) => renameJob(label, n, chain.id)} />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <p className={cn("min-w-0 text-md num", muted)}>
             {note ??
@@ -219,6 +229,7 @@ export function LedgerPage({
           </>
         }
         entries={listEntries}
+        chainId={historyChainId}
         groupDays
         showJob={scope === "all"}
         footer={<PartialNote n={partial} onMore={onMore} />}

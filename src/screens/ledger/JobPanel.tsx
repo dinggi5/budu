@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, Download } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
 import { renameJob, useJobNames } from "@/lib/jobNames";
 import { entryFacts, formatReason, journalLine, money, when } from "@/lib/ledger";
@@ -38,6 +39,7 @@ export function JobPanel({
   onOpenJob: (label: string) => void;
   className?: string;
 }) {
+  const chain = useChain();
   const names = useJobNames();
   const receipt = useReceipt();
   const rows = (entries ?? []).slice(0, JOURNAL_ROWS);
@@ -50,7 +52,7 @@ export function JobPanel({
       </div>
       {shown ? (
         <div>
-          <RenameField size="sm" key={shown.job} value={names.label(shown.job)} placeholder={shown.job} onSave={(n) => renameJob(shown.job, n)} />
+          <RenameField size="sm" key={shown.job} value={names.label(shown.job)} placeholder={shown.job} onSave={(n) => renameJob(shown.job, n, chain.id)} />
           <p className={cn("mt-1 text-sm num", muted)}>
             {!job
               ? t("끝냈습니다", "Ended")

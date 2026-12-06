@@ -1,11 +1,12 @@
 // 자율 결제 세션 — 메인 화면 상태 바 + 잠금 해제 모달.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Clock, Loader2, Unlock, Zap } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { fmtCountdown, fmtExact } from "@/lib/format";
 import type { SessionStatus } from "@/lib/types";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import { enter, modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/components/ui";
 import { t } from "@/lib/i18n";
 
@@ -114,27 +115,46 @@ export function SessionBar({
 
 export function UnlockSessionModal({
   autoLimit,
+  suspended = false,
   onUnlock,
   onClose,
 }: {
   autoLimit: string;
+  suspended?: boolean;
   onUnlock: (password: string) => Promise<void>;
   onClose: () => void;
 }) {
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const dialogRef = useRef<HTMLElement>(null);
+
+  useFocusTrap(dialogRef, !suspended);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (suspended || e.key !== "Escape" || busyRef.current) return;
+      setPw("");
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [suspended, onClose]);
 
   async function submit() {
-    if (!pw || busy) return;
+    if (!pw || busyRef.current) return;
+    const pass = pw;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
+    setPw("");
     try {
-      await onUnlock(pw);
+      await onUnlock(pass);
       onClose();
     } catch (e) {
       setError(String(e));
-      setPw("");
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -148,11 +168,16 @@ export function UnlockSessionModal({
       className={modalOverlay}
     >
       <motion.section
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("자율 결제 잠금 해제", "Unlock autopay")}
         initial={{ scale: 0.9, opacity: 0, y: 12 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.95, opacity: 0 }}
         transition={{ type: "spring", stiffness: 340, damping: 24 }}
-        className={cn(modalCard, "px-8 py-7")}
+        className={cn(modalCard, "px-8 py-7 outline-none")}
       >
         <span className="flex items-center gap-1.5 text-sm text-[var(--color-ok)]">
           <Zap size={13} />

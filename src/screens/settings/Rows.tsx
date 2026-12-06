@@ -1,6 +1,6 @@
 // 설정 줄 — 자동 잠금·화면 모드·언어·단위 입력·한도 묶음.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -99,22 +99,44 @@ type Theme = "system" | "light" | "dark";
 export function ThemeRow() {
   const [theme, setTheme] = useState<Theme | null>(null);
   const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   useEffect(() => {
+    let live = true;
     invoke<Theme>("get_theme")
-      .then(setTheme)
-      .catch(() => setTheme("system"));
+      .then((v) => {
+        if (live) {
+          setTheme(v);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
   }, []);
 
-  function pick(next: Theme) {
-    if (theme === null || next === theme) return;
+  async function pick(next: Theme) {
+    if (theme === null || next === theme || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     const before = theme;
-    setTheme(next); // 낙관적 반영, 실패하면 원복
+    setTheme(next);
     setFailed(false);
-    invoke("set_theme", { theme: next }).catch(() => {
-      setTheme(before);
+    try {
+      await invoke("set_theme", { theme: next });
+    } catch {
       setFailed(true);
-    });
+      await invoke<Theme>("get_theme")
+        .then(setTheme)
+        .catch(() => setTheme(before));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
 
   return (
@@ -123,7 +145,7 @@ export function ThemeRow() {
         <p className="text-md">{t("화면 모드", "Appearance")}</p>
         {failed && (
           <p className="mt-0.5 text-sm leading-snug text-[var(--color-danger)]">
-            {t("저장하지 못했습니다.", "Couldn't save.")}
+            {t("화면 모드를 읽거나 저장하지 못했습니다.", "Couldn't read or save appearance.")}
           </p>
         )}
       </div>
@@ -134,7 +156,8 @@ export function ThemeRow() {
           { value: "dark", label: t("다크", "Dark") },
         ]}
         value={theme}
-        onPick={(v) => pick(v as Theme)}
+        onPick={(v) => void pick(v as Theme)}
+        disabled={busy || theme === null}
       />
     </div>
   );

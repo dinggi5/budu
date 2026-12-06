@@ -7,7 +7,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertTriangle, Briefcase, ExternalLink, PanelLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { explorerAddrUrl, explorerTxUrl, useChain } from "@/lib/chain";
+import { chainFromId, explorerAddrUrl, explorerTxUrl, useChain } from "@/lib/chain";
 import { locale, t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
 import { useCopy } from "@/lib/useCopy";
@@ -114,11 +114,13 @@ export function groupMeta(g: Pick<Group, "rows" | "first" | "last" | "pending">)
 /** 결제 한 줄 — 무엇 + 금액 / 두 줄 미리보기 / 꼬리표. 누르면 그 줄 바로 아래에 세부가 펼쳐진다(옆 패널 없음). */
 export function PaymentRow({
   entry,
+  chainId,
   on,
   onPick,
   jobLabel,
 }: {
   entry: HistoryEntry;
+  chainId?: number;
   on: boolean;
   onPick: () => void;
   /** «모든 결제» 에서만 — 어느 작업인지 꼬리표 옆에. */
@@ -165,7 +167,7 @@ export function PaymentRow({
             transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
             className="overflow-hidden"
           >
-            <PaymentDetail entry={entry} />
+            <PaymentDetail entry={entry} chainId={chainId} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -174,8 +176,9 @@ export function PaymentRow({
 }
 
 /** 줄 아래에 펼쳐지는 세부 — 고른 결제 하나의 모든 사실. 금액·무엇·상태는 위 줄에 이미 있어 되풀이하지 않는다. */
-export function PaymentDetail({ entry }: { entry: HistoryEntry }) {
-  const chain = useChain();
+export function PaymentDetail({ entry, chainId }: { entry: HistoryEntry; chainId?: number }) {
+  const activeChain = useChain();
+  const chain = chainId !== undefined ? chainFromId(chainId) : activeChain;
   const names = useJobNames();
   const f = entryFacts(entry);
   const reason = entry.status === "blocked" || entry.status === "failed" ? formatReason(entry.detail) : "";
@@ -286,12 +289,14 @@ function VerifyLinkRow({ signature }: { signature: string }) {
 export function PaymentList({
   head,
   entries,
+  chainId,
   groupDays,
   showJob,
   footer,
 }: {
   head: React.ReactNode;
   entries: HistoryEntry[] | null;
+  chainId?: number;
   groupDays?: boolean;
   showJob?: boolean;
   footer?: React.ReactNode;
@@ -329,6 +334,7 @@ export function PaymentList({
                   <FragmentWithDay key={`${k}-${i}`} day={newDay ? dayLabel(e.ts) : null} first={i === 0}>
                     <PaymentRow
                       entry={e}
+                      chainId={chainId}
                       on={picked === k}
                       onPick={() => setPicked(picked === k ? null : k)}
                       jobLabel={showJob && job ? names.label(job) : undefined}

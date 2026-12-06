@@ -14,15 +14,47 @@ import { t } from "@/lib/i18n";
 import { notifySync } from "@/lib/sync";
 import { isWindow } from "@/lib/win";
 import { setUnlockAsker, withUnlock } from "@/lib/sealUnlock";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import { modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput, FieldHint } from "@/components/ui";
 
 type SealItem = { label: string; before: string; after: string };
 export type SealCheck = { state: "ok" | "changed" | "missing"; items: SealItem[]; digest?: string };
+type AgentKeySnap = { id: string; registered: boolean; key_tail: string };
 
-function Overlay({ children, label }: { children: React.ReactNode; label: string }) {
+async function readAgentKeysSnap(): Promise<string | null> {
+  try {
+    const list = await invoke<AgentKeySnap[]>("get_agents");
+    return JSON.stringify(list.map((a) => [a.id, a.registered, a.key_tail]));
+  } catch {
+    return null;
+  }
+}
+
+function Overlay({
+  children,
+  label,
+  active,
+  inert = false,
+}: {
+  children: React.ReactNode;
+  label: string;
+  active: boolean;
+  inert?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, active && !inert);
   return (
-    <motion.div className={modalOverlay} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+    <motion.div
+      inert={inert ? true : undefined}
+      className={modalOverlay}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18 }}
+    >
       <motion.div
+        ref={ref}
+        tabIndex={-1}
         role="alertdialog"
         aria-modal="true"
         aria-label={label}
@@ -30,7 +62,7 @@ function Overlay({ children, label }: { children: React.ReactNode; label: string
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 6 }}
         transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
-        className={cn(modalCard, "px-6 py-6")}
+        className={cn(modalCard, "px-6 py-6 outline-none")}
       >
         {children}
       </motion.div>
@@ -38,17 +70,30 @@ function Overlay({ children, label }: { children: React.ReactNode; label: string
   );
 }
 
-export function SealAlert() {
+export function SealAlert({
+  onOpenChange,
+  suspended = false,
+}: {
+  onOpenChange?: (open: boolean) => void;
+  suspended?: boolean;
+}) {
   const [check, setCheck] = useState<SealCheck | null>(null);
+  const [agentSnap, setAgentSnap] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const busyRef = useRef(false);
 
   const load = useCallback(() => {
-    invoke<SealCheck>("seal_check")
-      .then((c) => setCheck(c.state === "ok" ? null : c))
-      .catch(() => {});
+    Promise.all([invoke<SealCheck>("seal_check"), readAgentKeysSnap()])
+      .then(([c, snap]) => {
+        setCheck(c.state === "ok" ? null : c);
+        setAgentSnap(c.state === "ok" ? null : snap);
+      })
+      .catch((e) => {
+        setErr(t(`설정 보호 상태를 확인하지 못했습니다: ${String(e)}`, `Couldn't check settings protection: ${String(e)}`));
+      });
   }, []);
 
   useEffect(() => {
@@ -62,13 +107,45 @@ export function SealAlert() {
     };
   }, [load]);
 
+  useEffect(() => {
+    onOpenChange?.(isWindow && check !== null);
+    return () => onOpenChange?.(false);
+  }, [check, onOpenChange]);
+
   if (!isWindow) return null;
 
-  async function run(cmd: string, args?: Record<string, unknown>) {
-    return act(() => invoke(cmd, args));
+  /** 사용자가 검토한 `reviewed` 스냅샷(및 등록된 에이전트 키 스냅샷)과 실행 직전 상태가 일치할 때만 서명/채택을 진행한다. */
+  async function verifyUnchanged(reviewed: SealCheck | null, reviewedAgents: string | null): Promise<boolean> {
+    if (!reviewed) return false;
+    const [latest, latestAgents] = await Promise.all([invoke<SealCheck>("seal_check"), readAgentKeysSnap()]);
+    if (latest.state === "ok") {
+      setCheck(null);
+      setAgentSnap(null);
+      setAsking(false);
+      setPw("");
+      return false;
+    }
+    const keysChanged = reviewedAgents !== null && latestAgents !== null && latestAgents !== reviewedAgents;
+    const digestChanged = (reviewed.digest ?? null) !== (latest.digest ?? null);
+    if (latest.state !== reviewed.state || digestChanged || JSON.stringify(latest.items) !== JSON.stringify(reviewed.items) || keysChanged) {
+      setCheck(latest);
+      setAgentSnap(latestAgents);
+      setAsking(false);
+      setPw("");
+      setErr(
+        t(
+          "검토하는 사이 설정이나 에이전트 키가 다시 바뀌었습니다. 새 변경 내용을 확인한 뒤 다시 진행해 주십시오.",
+          "Settings or agent keys changed again while you were reviewing. Check the updated changes and try again.",
+        ),
+      );
+      return false;
+    }
+    return true;
   }
 
   async function act(fn: () => Promise<unknown>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setErr(null);
     try {
@@ -81,15 +158,41 @@ export function SealAlert() {
       setErr(String(e));
       load();
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
+  }
+
+  function submitAccept() {
+    if (!pw || busyRef.current || !check) return;
+    const pass = pw;
+    const reviewed = check;
+    const reviewedAgents = agentSnap;
+    setPw("");
+    void act(async () => {
+      if (!(await verifyUnchanged(reviewed, reviewedAgents))) return;
+      await invoke("seal_accept", { password: pass, expectedDigest: reviewed.digest ?? null });
+    });
+  }
+
+  function submitAdopt() {
+    if (busyRef.current || !check) return;
+    const reviewed = check;
+    const reviewedAgents = agentSnap;
+    void act(() =>
+      withUnlock(async () => {
+        // 잠금 해제 비밀번호 입력 도중 설정·에이전트 키가 바뀌었으면 재시도에서도 채택하지 않고 다시 검토하게 한다.
+        if (!(await verifyUnchanged(reviewed, reviewedAgents))) return;
+        await invoke("seal_adopt", { expectedDigest: reviewed.digest ?? null });
+      }),
+    );
   }
 
   const missing = check?.state === "missing";
   return (
     <AnimatePresence>
       {check && (
-        <Overlay key="seal" label={t("설정 변조 위험", "Settings tampering risk")}>
+        <Overlay key="seal" label={t("설정 변조 위험", "Settings tampering risk")} active={!!check} inert={suspended}>
           <p className="text-md font-semibold leading-relaxed">
             <span className="text-[var(--color-danger)]">{t("(변조 위험) ", "(Tampering risk) ")}</span>
             {t("앱 외부에서 앱 설정을 강제로 바꿨습니다.", "The app's settings were changed from outside the app.")}
@@ -140,10 +243,9 @@ export function SealAlert() {
               <div className="mt-5">
                 <button
                   type="button"
-                  autoFocus
                   className={cn(primaryBtn, "h-10 w-full")}
                   disabled={busy}
-                  onClick={() => void act(() => withUnlock(() => invoke("seal_adopt", { expectedDigest: check.digest ?? null })))}
+                  onClick={submitAdopt}
                 >
                   {busy && <Loader2 size={15} className="animate-spin" />}
                   {t("닫기", "Close")}
@@ -158,14 +260,14 @@ export function SealAlert() {
                 placeholder={t("지갑 비밀번호", "Wallet password")}
                 autoFocus
                 disabled={busy}
-                onEnter={() => pw && void run("seal_accept", { password: pw, expectedDigest: check.digest ?? null })}
+                onEnter={submitAccept}
               />
               {err && <FieldHint>{err}</FieldHint>}
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { setAsking(false); setPw(""); setErr(null); }}>
                   {t("취소", "Cancel")}
                 </button>
-                <button type="button" className={cn(primaryBtn, "h-10")} disabled={busy || !pw} onClick={() => void run("seal_accept", { password: pw, expectedDigest: check.digest ?? null })}>
+                <button type="button" className={cn(primaryBtn, "h-10")} disabled={busy || !pw} onClick={submitAccept}>
                   {busy && <Loader2 size={15} className="animate-spin" />}
                   {t("바뀐 값 사용", "Use new values")}
                 </button>
@@ -191,47 +293,84 @@ export function SealAlert() {
   );
 }
 
-export function UnlockPrompt() {
+type PendingAsk = { id: number; resolve: (ok: boolean) => void };
+
+export function UnlockPrompt({
+  onOpenChange,
+  suspended = false,
+}: {
+  onOpenChange?: (open: boolean) => void;
+  suspended?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const resolver = useRef<((ok: boolean) => void) | null>(null);
+  const busyRef = useRef(false);
+  const nextId = useRef(1);
+  // 동시 보호 작업 요청을 큐로 직렬화 — 앞선 인증 성공이 뒤의 다른 요청을 승인하지 못하게 한다.
+  const queue = useRef<PendingAsk[]>([]);
+  const active = useRef<PendingAsk | null>(null);
+
+  const showNext = useCallback(() => {
+    if (active.current) return;
+    const head = queue.current.shift() ?? null;
+    active.current = head;
+    if (head) {
+      setPw("");
+      setErr(null);
+      setOpen(true);
+    } else {
+      setOpen(false);
+    }
+  }, []);
 
   useEffect(() => {
     setUnlockAsker(
       () =>
         new Promise<boolean>((resolve) => {
-          resolver.current?.(false);
-          resolver.current = resolve;
-          setPw("");
-          setErr(null);
-          setOpen(true);
+          queue.current.push({ id: nextId.current++, resolve });
+          showNext();
         }),
     );
     return () => {
       setUnlockAsker(null);
-      resolver.current?.(false);
+      active.current?.resolve(false);
+      active.current = null;
+      for (const item of queue.current) item.resolve(false);
+      queue.current = [];
     };
-  }, []);
+  }, [showNext]);
 
-  function finish(ok: boolean) {
-    setOpen(false);
+  useEffect(() => {
+    onOpenChange?.(open);
+    return () => onOpenChange?.(false);
+  }, [open, onOpenChange]);
+
+  function finish(target: PendingAsk | null, ok: boolean) {
+    if (!target || active.current?.id !== target.id) return;
+    active.current = null;
     setPw("");
-    resolver.current?.(ok);
-    resolver.current = null;
+    setErr(null);
+    target.resolve(ok);
+    showNext();
   }
 
   async function unlock() {
-    if (!pw) return;
+    const current = active.current;
+    if (!pw || busyRef.current || !current) return;
+    const pass = pw;
+    busyRef.current = true;
     setBusy(true);
     setErr(null);
+    setPw("");
     try {
-      await invoke("unlock_session", { password: pw });
-      finish(true);
+      await invoke("unlock_session", { password: pass });
+      finish(current, true);
     } catch (e) {
-      setErr(String(e));
+      if (active.current?.id === current.id) setErr(String(e));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -239,7 +378,7 @@ export function UnlockPrompt() {
   return (
     <AnimatePresence>
       {open && (
-        <Overlay key="unlock" label={t("잠금 해제", "Unlock")}>
+        <Overlay key="unlock" label={t("잠금 해제", "Unlock")} active={open} inert={suspended}>
           <p className="text-md font-semibold">{t("잠금을 해제하십시오", "Unlock to continue")}</p>
           <p className="mt-2 text-md leading-relaxed text-[var(--color-ink-500)]">
             {t("이 설정을 바꾸려면 비밀번호가 필요합니다.", "Changing this setting needs your password.")}
@@ -249,7 +388,7 @@ export function UnlockPrompt() {
             {err && <FieldHint>{err}</FieldHint>}
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2">
-            <button type="button" className={secondaryBtn} disabled={busy} onClick={() => finish(false)}>
+            <button type="button" className={secondaryBtn} disabled={busy} onClick={() => finish(active.current, false)}>
               {t("취소", "Cancel")}
             </button>
             <button type="button" className={cn(primaryBtn, "h-10")} disabled={busy || !pw} onClick={() => void unlock()}>
