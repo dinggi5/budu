@@ -9,6 +9,7 @@ import { useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
 import { MAINNET_STABLE_PRESETS, type TokenPreset } from "@/lib/tokens";
 import { shortenAddress } from "@/lib/format";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import type { CustomToken } from "@/lib/types";
 import { CloseButton, modalCard, modalOverlay, primaryBtn, secondaryBtn } from "@/components/ui";
 import { hairline, ink, muted } from "@/components/win";
@@ -32,10 +33,16 @@ export function AddTokenSheet({
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
   const dialogRef = useRef<HTMLElement>(null);
+  const openedChainRef = useRef(chain.id);
+
+  useFocusTrap(dialogRef, !suspended);
 
   useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
+    if (openedChainRef.current !== chain.id) {
+      openedChainRef.current = chain.id;
+      setError(null);
+    }
+  }, [chain.id]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -5,22 +5,25 @@ import { invoke } from "@tauri-apps/api/core";
 import { motion } from "framer-motion";
 import { AlertTriangle, ChevronDown, FileSignature, Loader2, Lock, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { useChain } from "@/lib/chain";
+import { CHAINS, chainFromId } from "@/lib/chain";
 import { accountName, fmtAmount, fmtCountdown, fmtExact, secsLeft, shortenAddress } from "@/lib/format";
 import { Addr } from "@/components/win";
 import type { Account, Balances, JobView, LimitRoom, PaymentRequest, RequestAgentView } from "@/lib/types";
+import type { BalanceScope } from "@/lib/useBalances";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import { inputBase, modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/components/ui";
-import { t } from "@/lib/i18n";
+import { holdLangReload, t } from "@/lib/i18n";
 import { money } from "@/lib/ledger";
 import { useJobNames } from "@/lib/jobNames";
 
-/// 십진 문자열을 토큰 decimals 기준 base unit(BigInt)으로. 형식이 아니면 null(검사 생략).
-/// 부동소수 비교의 정밀도 손실을 피하려고 정수 비교용으로 쓴다.
+/// 십진 문자열을 토큰 decimals 기준 base unit(BigInt)으로. Rust `parse_amount` 와 같은 규칙(선택적 `+`, `.5` 허용, 자릿수 초과 거부).
 function toBaseUnits(decimal: string, decimals: number): bigint | null {
-  const s = decimal.trim();
-  if (!/^\d+(\.\d+)?$/.test(s)) return null;
-  const [whole, frac = ""] = s.split(".");
-  // 자릿수를 넘는 입력은 잘라 받지 않는다 — 잘리면 사람이 넣은 값과 백엔드에 가는 값이 달라진다.
+  const trimmed = decimal.trim();
+  const body = trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
+  const m = /^(\d*)(?:\.(\d*))?$/.exec(body);
+  if (!m || (m[1] === "" && !m[2])) return null;
+  const whole = m[1] || "0";
+  const frac = (m[2] ?? "").replace(/0+$/, "");
   if (frac.length > decimals) return null;
   const fracPadded = (frac + "0".repeat(decimals)).slice(0, decimals);
   try {
@@ -33,22 +36,33 @@ function toBaseUnits(decimal: string, decimals: number): bigint | null {
 export function PaymentApprovalModal({
   request,
   locked,
+  activeChainId,
   balances,
+  balanceScope,
   accounts,
-  client,
   onResolved,
 }: {
   request: PaymentRequest;
-  /** 지금 붙어 있는 AI 클라이언트 이름(예: Claude Code) — 시트 맨 위 «누가» 한 줄. 모르면 «AI». */
-  client?: string;
   locked: boolean;
-  // 메인 화면이 이미 폴링 중인 잔액 — 사전 검사용(없으면 검사 생략, 백엔드가 최종 방어).
+  /** 앱이 읽어 둔 현재 활성 체인 ID(아직 못 읽었으면 null). */
+  activeChainId: number | null;
   balances: Balances | null;
-  /** 지갑의 계정 목록 — 요청이 각인한 `from` 을 이름으로 바꿔 보여준다. */
+  /** 잔액이 어느 체인·주소에서 언제 읽혔는지(실패로 오래된 값이면 사전 차단에 쓰지 않는다). */
+  balanceScope: BalanceScope | null;
   accounts: Account[];
   onResolved: () => void;
 }) {
-  const chain = useChain();
+  const dialogRef = useRef<HTMLElement>(null);
+  useFocusTrap(dialogRef, true);
+  useEffect(() => holdLangReload(), []);
+
+  // 요청에 각인된 체인을 우선 표시한다 — 설정 로드 전·실패 상태에서 메인넷 요청을 데브넷으로 보이지 않게.
+  const reqChainId = request.chain_id && request.chain_id > 0 ? request.chain_id : null;
+  const reqChainKnown = reqChainId != null ? CHAINS.find((c) => c.id === reqChainId) ?? null : null;
+  const chainUnknown = reqChainId != null && !reqChainKnown;
+  const chainLoading = activeChainId === null;
+  const chainMismatch = reqChainId != null && activeChainId !== null && reqChainId !== activeChainId;
+  const displayChain = reqChainKnown ?? (activeChainId !== null ? chainFromId(activeChainId) : null);
   // 어느 계정에서 나가는 결제인지. 요청이 각인한 주소가 지갑 계정 중 하나면 그 이름,
   // 아니면(다른 지갑·손상) 주소만 — 백엔드가 승인 시 거부하니 여기선 사실만 보여준다.
   // base58 은 대소문자를 가린다 — 백엔드와 같은 정확 일치.
@@ -140,11 +154,17 @@ export function PaymentApprovalModal({
   // 부두가 받는 결제는 x402 USDC 뿐이다(백엔드도 다른 토큰을 거절한다). 여기서 걸러야 "승인할 수 없는 요청"으로 정직하게 뜬다.
   const tokenOk = request.token === "USDC";
 
-  // 사전 잔액 검사 — 거부밖에 못 누르는 막다른 길(정산 실패)을 미리 막는다. 잔액을 아직 못 읽었으면
-  // (balances=null)·파싱 실패면 검사를 생략한다. ⚠️ UX 가드일 뿐 보안 경계가 아니다 — 실제 방어선은
-  // 백엔드의 한도·긴급잠금·정산 시 온체인 검사. 비교는 base unit BigInt 로(JS Number 정밀도 손실 방지).
-  // x402 는 서명만 하고 수수료는 페이실리테이터가 낸다 → SOL 여유분은 따지지 않는다.
-  const haveStr = balances?.usdc;
+  // 사전 잔액 검사 — 잔액이 최신이고 이 요청의 체인·계정과 일치할 때만 사전 차단한다.
+  // 오래된 0 잔액이나 다른 체인·계정의 잔액으로 정상 결제를 막지 않는다(백엔드가 최종 방어).
+  const targetChainId = displayChain?.id ?? null;
+  const balanceFreshForRequest =
+    balances != null &&
+    balanceScope != null &&
+    !balanceScope.stale &&
+    targetChainId !== null &&
+    balanceScope.chainId === targetChainId &&
+    (!request.from || balanceScope.address === request.from.trim());
+  const haveStr = balanceFreshForRequest ? balances?.usdc : undefined;
   const decimals = 6; // 솔라나 USDC 민트는 데브넷·메인넷 모두 6
   const needUnits = toBaseUnits(request.amount, decimals);
   const haveUnits = haveStr != null ? toBaseUnits(haveStr, decimals) : null;
@@ -187,7 +207,8 @@ export function PaymentApprovalModal({
             v &&
             v.job === job &&
             (!request.chain_id || v.chain_id === request.chain_id) &&
-            (!request.from || v.from.trim() === request.from.trim()) &&
+            !!request.from &&
+            v.from.trim() === request.from.trim() &&
             // 예산은 연 AI의 키에 묶인다(job.rs) — 다른 AI의 예산을 «열린 같은 예산» 으로 보면 남의 사용액을 기준으로 보낸다.
             (v.agent_key ?? null) === (request.agent?.pubkey ?? null)
               ? v
@@ -212,68 +233,101 @@ export function PaymentApprovalModal({
   // 남는 예산이 0.02 가 되는 일을 막는다.
   const spentUnits = openJob ? toBaseUnits(openJob.spent, 6) ?? 0n : 0n;
   const minBudget = needUnits != null ? needUnits + spentUnits : null;
-  // 예산 칸을 손댄 순간 보던 기준(«이미 쓴 돈», 열린 예산이 없었으면 null). 승인 때 이걸 보낸다 —
-  // 손댄 뒤 기준이 바뀌었는데 지금 값을 보내면 백엔드 대조가 통과해, «쓴 0.18 포함 총 0.20» 으로 넣은 칸이
-  // 0 부터 새 예산 0.20 으로 열렸다(사람이 허락한 것보다 많이).
   const base = openJob ? openJob.spent : null;
   const baseAtEdit = useRef<string | null>(null);
+  const prevJobSig = useRef<string | null>(null);
   const [budgetReset, setBudgetReset] = useState(false);
-  // 손댄 뒤 기준이 바뀌면 손댐을 풀고 기본값으로 되돌린 뒤 알린다(아래 기본값 effect 보다 먼저 돌아야 한다).
+
+  // 열린 예산이 끝나거나(non-null → null), 늦게 도착해 이미 편집한 기준과 달라지거나(null → non-null),
+  // 사용액·총액이 바뀌면 편집 기준과 비밀번호를 초기화하고 새 기본값으로 맞춘다.
+  const openJobSig = openJob ? `${openJob.job}|${openJob.chain_id}|${openJob.from}|${openJob.agent_key ?? ""}|${openJob.spent}|${openJob.budget}` : null;
   useEffect(() => {
-    if (!budgetTouched.current || base === baseAtEdit.current) return;
-    budgetTouched.current = false;
-    setBudgetReset(true);
-    if (base === null) setBudget(freshBudget());
+    const prev = prevJobSig.current;
+    prevJobSig.current = openJobSig;
+    if (prev === openJobSig) return;
+    if (prev !== null || budgetTouched.current || budgetMode === "job") {
+      budgetTouched.current = false;
+      baseAtEdit.current = null;
+      setPw("");
+      if (budgetMode === "job") setBudgetReset(true);
+      if (openJob === null) {
+        setBudget(freshBudget());
+        return;
+      }
+    }
+    if (openJob && !budgetTouched.current && minBudget != null) {
+      const cur = toBaseUnits(openJob.budget, 6) ?? 0n;
+      const want = cur > minBudget ? cur : minBudget;
+      const s = want.toString().padStart(7, "0");
+      setBudget(`${s.slice(0, -6)}.${s.slice(-6)}`.replace(/\.?0+$/, "") || "0");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base]);
-  useEffect(() => {
-    if (!openJob || budgetTouched.current || minBudget == null) return;
-    const cur = toBaseUnits(openJob.budget, 6) ?? 0n;
-    const want = cur > minBudget ? cur : minBudget;
-    const s = want.toString().padStart(7, "0");
-    setBudget(`${s.slice(0, -6)}.${s.slice(-6)}`.replace(/\.?0+$/, "") || "0");
-  }, [openJob, minBudget]);
+  }, [openJobSig, minBudget]);
+
   const budgetBad = budgetMode === "job" && (budgetUnits == null || minBudget == null || budgetUnits < minBudget || budgetUnits === 0n);
-  const blocked = !tokenOk || locked || insufficient || roomError != null || memoHidden || budgetBad;
+  const blocked =
+    !tokenOk ||
+    locked ||
+    chainLoading ||
+    chainMismatch ||
+    chainUnknown ||
+    insufficient ||
+    roomError != null ||
+    memoHidden ||
+    budgetBad;
 
   async function approve() {
+    if (!pw || busyRef.current || blocked) return;
+    const pass = pw;
     busyRef.current = true;
     setBusy(true);
     setError(null);
+    setPw("");
     try {
       await invoke("approve_payment", {
         id: request.id,
-        password: pw,
+        password: pass,
         jobBudget: job && budgetMode === "job" ? budget.trim() : null,
         // 창이 그린 요청 그대로 — 백엔드가 파일과 대조해 다르면 서명하지 않는다.
         seen: request,
         // 예산을 고를 때 본 «이미 쓴 돈»(열린 같은 예산이 없었으면 null) — 그 사이 바뀌었으면 백엔드가 거절한다.
         jobBase: budgetTouched.current ? baseAtEdit.current : base,
       });
-      setPw(""); // 성공 후 비번 즉시 비움 (입력칸 수명에만 두는 불변식)
       onResolved(); // 성공 → 팝업 닫고 잔액/내역 갱신
     } catch (e) {
-      // 비번 오류·잠금·한도 등 — 요청은 살아있으니 재시도하거나 거부할 수 있다.
       setError(String(e));
-      setPw("");
       busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function reject() {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
+    setError(null);
+    setPw("");
     try {
-      // 이 문구는 내역에 그대로 저장된다 — 나중에 언어를 바꿔도 옛 기록은 그때 언어로 남는다
-      // (기록은 "그때 그렇게 보였다"의 사본이라 소급해 고치지 않는다).
       await invoke("reject_payment", {
         id: request.id,
         reason: t("사용자가 거부함", "Rejected by the user"),
       });
-    } catch {
-      /* 거부 실패는 무시 — 어차피 닫는다 */
+      onResolved();
+    } catch (e) {
+      // 거절 실패를 삼키고 닫지 않는다 — 같은 요청이 여전히 대기 중인지 확인한다.
+      try {
+        const still = await invoke<PaymentRequest | null>("get_pending_request");
+        if (!still || still.id !== request.id) {
+          onResolved();
+          return;
+        }
+      } catch {
+        /* 확인 실패 시에도 사용자가 상태를 알 수 있게 창을 유지한다 */
+      }
+      setError(String(e));
+      busyRef.current = false;
+      setBusy(false);
     }
-    onResolved();
   }
 
   // 받는 판매자 이름 — 결제 대상 URL 의 호스트. AI가 정한 값이라 판정이 아니라 표시다(받는 주소는 아래 줄에 그대로).
@@ -326,6 +380,8 @@ export function PaymentApprovalModal({
       {/* 승인 시트(시안 «공통 · 승인 시트») — 금액이 맨 위에 크게, 판매자·대상·작업·한도가 한 장의 표에, 고르기 둘, 비번 한 칸.
           판단 근거가 아닌 장식(아이콘 줄줄이)은 뺐다. 경고는 표 아래 한곳에 모은다. */}
       <motion.section
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={t("결제 승인", "Approve payment")}
@@ -333,14 +389,20 @@ export function PaymentApprovalModal({
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 8 }}
         transition={{ duration: 0.24, ease: [0.4, 0, 0.2, 1] }}
-        className={cn(modalCard, "max-w-[448px] px-7 pt-7 pb-6 shadow-[0_20px_60px_rgba(0,0,0,0.22)] border-0")}
+        className={cn(modalCard, "max-w-[448px] px-7 pt-7 pb-6 shadow-[0_20px_60px_rgba(0,0,0,0.22)] border-0 outline-none")}
       >
-        {/* 누가 · 남은 시간 */}
+        {/* 누가 · 남은 시간 — 공용 하트비트가 아니라 이 요청의 서명 검증 결과(who)로 표시한다. */}
         <div className="flex items-center justify-between text-sm text-[var(--color-ink-500)]">
           <span className="truncate">
-            {client
-              ? t(`${client} 가 결제를 요청했습니다`, `${client} is asking to pay`)
-              : t("AI가 결제를 요청했습니다", "An AI is asking to pay")}
+            {who?.state === "registered"
+              ? t(`${agentName(who.id)} 가 결제를 요청했습니다`, `${agentName(who.id)} is asking to pay`)
+              : who?.state === "unregistered"
+                ? t(`${agentName(who.id)} (미등록 키)가 결제를 요청했습니다`, `${agentName(who.id)} (unregistered key) is asking to pay`)
+                : who?.state === "bad"
+                  ? t("서명이 맞지 않는 결제 요청입니다", "Payment request has an invalid signature")
+                  : who?.state === "keyless"
+                    ? t("키 없는 연결에서 결제를 요청했습니다", "A keyless connection is asking to pay")
+                    : t("AI가 결제를 요청했습니다", "An AI is asking to pay")}
           </span>
           <span className="num shrink-0 ml-3">{fmtCountdown(remaining)}</span>
         </div>
@@ -360,11 +422,18 @@ export function PaymentApprovalModal({
         <p className="mt-1.5 text-md text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] truncate">
           {sellerHost ? t(`${sellerHost} 에게`, `To ${sellerHost}`) : t("받는 곳에게", "To the recipient")}
           <span className="text-[var(--color-ink-500)]"> · </span>
-          {/* 메인넷이면 실제 자금 — 빨강(멈춰·확인해). */}
-          <span className={cn(chain.testnet ? "text-[var(--color-ink-500)]" : "text-[var(--color-danger)] font-semibold")}>
-            {chain.name}
-            {!chain.testnet && t(" · 실제 자금", " · real funds")}
-          </span>
+          {chainUnknown ? (
+            <span className="text-[var(--color-danger)] font-semibold">
+              {t(`알 수 없는 네트워크 (${reqChainId})`, `Unknown network (${reqChainId})`)}
+            </span>
+          ) : !displayChain ? (
+            <span className="text-[var(--color-ink-500)]">{t("네트워크 확인 중…", "Checking network…")}</span>
+          ) : (
+            <span className={cn(displayChain.testnet ? "text-[var(--color-ink-500)]" : "text-[var(--color-danger)] font-semibold")}>
+              {displayChain.name}
+              {!displayChain.testnet && t(" · 실제 자금", " · real funds")}
+            </span>
+          )}
         </p>
 
         {/* 사실 표 — 사람이 승인 전에 맞춰 볼 것. 판단에 꼭 필요한 줄만 펴 두고 나머지는 «상세 보기» 로 접는다.
@@ -494,8 +563,21 @@ export function PaymentApprovalModal({
         )}
 
         {/* 알아 둘 것·막는 것 — 한곳에. */}
-        {(openJob || repeatSecs != null || sealHeld || locked || !tokenOk || memoHidden || roomError || insufficient) && (
+        {(openJob || repeatSecs != null || sealHeld || locked || chainLoading || chainMismatch || chainUnknown || !tokenOk || memoHidden || roomError || insufficient) && (
           <div className="mt-4 flex flex-col gap-1.5">
+            {chainLoading && (
+              <p className="text-sm leading-snug text-[var(--color-ink-500)]">
+                {t("현재 활성 네트워크를 확인하는 중입니다.", "Checking the active network…")}
+              </p>
+            )}
+            {(chainMismatch || chainUnknown) && (
+              <p className={warn}>
+                <ShieldAlert size={12} className="shrink-0 mt-px" />
+                {chainUnknown
+                  ? t("알 수 없는 네트워크의 결제 요청은 승인할 수 없습니다.", "Requests for an unknown network can't be approved.")
+                  : t("현재 선택된 네트워크와 요청의 네트워크가 달라 승인할 수 없습니다.", "This request is for a different network than the one currently active.")}
+              </p>
+            )}
             {sealHeld && (
               <p className={caution}>
                 <ShieldAlert size={12} className="shrink-0 mt-px" />
@@ -584,7 +666,9 @@ export function PaymentApprovalModal({
                       )}
                     >
                       {m === "once"
-                        ? t("다음 결제도 다시 묻습니다", "Asks again next time")
+                        ? openJob
+                          ? t("이 결제만 승인 · 열린 예산 유지", "Approve only this · open budget stays")
+                          : t("다음 결제도 다시 묻습니다", "Asks again next time")
                         : openJob
                           ? t(
                               `총 ${budgetUnits != null ? money(budget.trim()) : "—"} 까지 · 쓴 ${money(openJob.spent)} 포함`,

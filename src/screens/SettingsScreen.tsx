@@ -103,8 +103,8 @@ export function SettingsScreen({
   });
   // 화이트리스트는 체인별 — 저장된 네트워크가 바뀌면(이 창의 저장이든 다른 창이든) 훅이 다시 읽는다.
   const savedChain = current?.chain_id;
-  const { trusted, revokeTrusted, addTrusted } = useTrustedList(savedChain);
-  const { autostart, toggleAutostart, menubar, toggleMenubar } = useAppToggles();
+  const { trusted, trustedError, reload: reloadTrusted, revokeTrusted, addTrusted } = useTrustedList(savedChain);
+  const { autostart, autostartError, toggleAutostart, menubar, menubarError, toggleMenubar } = useAppToggles();
   // «저장됨» 을 거두는 타이머 — 언마운트 때 정리.
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 이미 닫혔는지 — 저장 invoke 가 늦게 resolve 돼도(닫기를 그 사이 눌렀을 때) 늦은 상태 변경을 막는다.
@@ -191,6 +191,7 @@ export function SettingsScreen({
   // 매핑하고, 직접 입력한 커스텀 URL 만 새 체인 공식으로 되돌린다(커스텀은 보통 체인 전용 — 예: Alchemy
   // 키에 클러스터가 박힘) — 옛 체인 전용 RPC 가 새 체인에 남지 않게. 저장해야 적용.
   function selectChain(id: number) {
+    if (s && s.chain_id === id) return;
     const next = chainFromId(id);
     setS((prev) => {
       if (!prev) return prev;
@@ -295,11 +296,13 @@ export function SettingsScreen({
               <RowGroup first>
                 <ToggleRow
                   title={t("로그인 시 자동 시작", "Start at login")}
+                  desc={autostartError ? t("현재 상태를 확인하거나 저장하지 못했습니다.", "Couldn't read or save this setting.") : undefined}
                   checked={autostart ?? false}
                   onToggle={toggleAutostart}
                 />
                 <ToggleRow
                   title={t("메뉴바에 두기", "Show in menu bar")}
+                  desc={menubarError ? t("현재 상태를 확인하거나 저장하지 못했습니다.", "Couldn't read or save this setting.") : undefined}
                   checked={menubar ?? true}
                   onToggle={toggleMenubar}
                 />
@@ -411,6 +414,8 @@ export function SettingsScreen({
 
               <TrustedList
                 addrs={trusted}
+                loadError={trustedError}
+                onRetry={reloadTrusted}
                 onAdd={addTrusted}
                 onRevoke={revokeTrusted}
                 autoLearn={s.auto_learn_trusted ?? false}

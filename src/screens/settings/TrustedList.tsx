@@ -13,6 +13,8 @@ import { RowGroup } from "./Section";
  *  안에서 주소를 직접 넣고 뺀다(즉시 저장). 자동 학습 옵션은 다른 토글처럼 «저장하기» 로 적용된다. */
 export function TrustedList({
   addrs,
+  loadError = null,
+  onRetry,
   onAdd,
   onRevoke,
   autoLearn,
@@ -20,8 +22,10 @@ export function TrustedList({
   locked = false,
 }: {
   addrs: string[] | null;
+  loadError?: string | null;
+  onRetry?: () => void;
   onAdd: (addr: string) => Promise<string | null>;
-  onRevoke: (addr: string) => Promise<void>;
+  onRevoke: (addr: string) => Promise<string | null>;
   autoLearn: boolean;
   onToggleAutoLearn: () => void;
   /** 폼의 네트워크가 저장된 네트워크와 다르다 — 목록은 저장된 쪽 것이라 넣고 빼기를 막는다. */
@@ -30,6 +34,7 @@ export function TrustedList({
   const [open, setOpen] = useState(false);
   // 빼기는 실수 방지로 행별 2단계 확인.
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState(false);
   const [draft, setDraft] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -43,8 +48,26 @@ export function TrustedList({
     if (!e) setDraft("");
   }
 
-  const summary =
-    addrs === null ? t("불러오는 중…", "Loading…") : addrs.length === 0 ? t("아직 없습니다", "None yet") : t(`${addrs.length}개`, `${addrs.length}`);
+  async function revoke(addr: string) {
+    if (revoking) return;
+    setRevoking(true);
+    setErr(null);
+    const e = await onRevoke(addr);
+    setRevoking(false);
+    if (e) {
+      setErr(e);
+    } else {
+      setConfirming(null);
+    }
+  }
+
+  const summary = loadError
+    ? t("읽기 실패", "Read failed")
+    : addrs === null
+      ? t("불러오는 중…", "Loading…")
+      : addrs.length === 0
+        ? t("아직 없습니다", "None yet")
+        : t(`${addrs.length}개`, `${addrs.length}`);
 
   return (
     <RowGroup>
@@ -67,6 +90,19 @@ export function TrustedList({
               {t("네트워크를 저장한 뒤 바꿀 수 있습니다.", "Save the network first, then edit the list.")}
             </p>
           )}
+          {loadError && (
+            <div className="mb-3 flex items-center justify-between gap-2 text-sm text-[var(--color-danger)]">
+              <span className="break-all">
+                {t("화이트리스트를 읽지 못했습니다: ", "Couldn't read whitelist: ")}
+                {loadError}
+              </span>
+              {onRetry && (
+                <button type="button" onClick={onRetry} className="shrink-0 underline underline-offset-2">
+                  {t("다시 읽기", "Retry")}
+                </button>
+              )}
+            </div>
+          )}
           <fieldset disabled={locked} className={cn("border-0 p-0 m-0 min-w-0", locked && "opacity-40")}>
           {addrs && addrs.length > 0 && (
             <ul className="-mx-2 mb-3 space-y-0.5">
@@ -77,15 +113,13 @@ export function TrustedList({
                     <span className="flex items-center gap-2 shrink-0 text-sm">
                       <button
                         type="button"
-                        onClick={() => {
-                          setConfirming(null);
-                          void onRevoke(addr);
-                        }}
-                        className="font-semibold text-[var(--color-danger)] hover:underline"
+                        disabled={revoking}
+                        onClick={() => void revoke(addr)}
+                        className="font-semibold text-[var(--color-danger)] hover:underline disabled:opacity-50"
                       >
                         {t("빼기", "Remove")}
                       </button>
-                      <button type="button" onClick={() => setConfirming(null)} className="text-[var(--color-ink-300)] hover:underline">
+                      <button type="button" disabled={revoking} onClick={() => setConfirming(null)} className="text-[var(--color-ink-300)] hover:underline disabled:opacity-50">
                         {t("취소", "Cancel")}
                       </button>
                     </span>

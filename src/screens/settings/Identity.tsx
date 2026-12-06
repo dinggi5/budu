@@ -33,8 +33,11 @@ export function IdentitySection({ group }: { group?: string }) {
         setView(v);
         setDomain(v.domain);
         setName(v.name);
+        setError("");
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (alive) setError(String(e));
+      });
     return () => {
       alive = false;
     };
@@ -60,9 +63,12 @@ export function IdentitySection({ group }: { group?: string }) {
 
   async function verify() {
     setBusy(true);
+    setError("");
     setCheck(null);
     try {
       setCheck(await invoke<IdentityCheck>("check_identity"));
+    } catch (e) {
+      setError(String(e));
     } finally {
       setBusy(false);
     }

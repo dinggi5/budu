@@ -2,7 +2,7 @@
 // - create : 새 지갑 생성 (생성 직후 시드 백업 플로우)
 // - import : 다른 지갑의 12~24단어를 가져와 비번으로 암호화 (이미 시드 보유 → 백업 생략)
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { motion } from "framer-motion";
 import { Loader2, Lock, ShieldCheck, KeyRound, Download } from "lucide-react";
@@ -10,12 +10,18 @@ import { cn } from "@/lib/cn";
 import type { WalletInfo } from "@/lib/types";
 import { cardBase, enter, primaryBtn, shell, FieldHint, FlowIcon, PwInput } from "@/components/ui";
 import { BackupFlow } from "@/screens/BackupFlow";
-import { t } from "@/lib/i18n";
+import { holdLangReload, t } from "@/lib/i18n";
 
 // BIP-39 표준 길이. 백엔드(import_wallet)와 같은 집합으로 버튼 활성을 가볍게 게이팅한다.
 const VALID_WORD_COUNTS = [12, 15, 18, 21, 24];
 
-export function SetupScreen({ onDone }: { onDone: (address: string, backedUp: boolean) => void }) {
+export function SetupScreen({
+  onCreated,
+  onDone,
+}: {
+  onCreated?: () => void;
+  onDone: (address: string, backedUp: boolean) => void;
+}) {
   const [mode, setMode] = useState<"create" | "import">("create");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
@@ -23,8 +29,10 @@ export function SetupScreen({ onDone }: { onDone: (address: string, backedUp: bo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 새 지갑 생성 직후 → 시드 백업 플로우. (비번을 들고 있어 바로 열람 가능)
+  // 새 지갑 생성 직후 → 시드 백업 플로우. 비밀번호는 최초 열람에 한 번만 쓰고 비운다.
   const [created, setCreated] = useState<{ address: string; pw: string } | null>(null);
+
+  useEffect(() => (busy || created ? holdLangReload() : undefined), [busy, created]);
 
   const isImport = mode === "import";
 
@@ -41,14 +49,26 @@ export function SetupScreen({ onDone }: { onDone: (address: string, backedUp: bo
 
   async function submit() {
     if (!canSubmit) return;
+    const pass = pw;
+    let hiddenDuringCreate = document.hidden;
+    const onVis = () => {
+      if (document.hidden) hiddenDuringCreate = true;
+    };
+    document.addEventListener("visibilitychange", onVis);
     setBusy(true);
     setError(null);
     try {
-      const w = await invoke<WalletInfo>("create_wallet", { password: pw });
-      setCreated({ address: w.address, pw });
+      const w = await invoke<WalletInfo>("create_wallet", { password: pass });
+      setPw("");
+      setPw2("");
+      onCreated?.();
+      // 생성 도중 창을 숨겼다면 자동 열람하지 않고 비밀번호 입력부터 다시 받는다.
+      setCreated({ address: w.address, pw: hiddenDuringCreate || document.hidden ? "" : pass });
     } catch (e) {
       setError(String(e));
       setBusy(false);
+    } finally {
+      document.removeEventListener("visibilitychange", onVis);
     }
   }
 
@@ -56,13 +76,12 @@ export function SetupScreen({ onDone }: { onDone: (address: string, backedUp: bo
   // 백업 플로우·투어 없이 바로 진입한다(backed_up=true).
   async function submitImport() {
     if (!canImport) return;
+    const pass = pw;
+    const seed = phrase;
     setBusy(true);
     setError(null);
     try {
-      const w = await invoke<WalletInfo>("import_wallet", { password: pw, phrase });
-      // 메모리 위생: 화면 전환 전에 민감 상태(문구·비번)를 비운다(완벽한 제로화는 불가하나
-      // 문구만 비우고 비번은 남기던 비대칭 제거). create 경로는 BackupFlow 가 비번을 써야 해서
-      // 의도적으로 유지하므로 여기(import)만 정리한다.
+      const w = await invoke<WalletInfo>("import_wallet", { password: pass, phrase: seed });
       setPhrase("");
       setPw("");
       setPw2("");
@@ -76,7 +95,9 @@ export function SetupScreen({ onDone }: { onDone: (address: string, backedUp: bo
   function switchMode(next: "create" | "import") {
     setMode(next);
     setError(null);
-    setPhrase(""); // 모드 전환 시 입력 중인 문구는 남기지 않는다.
+    setPhrase("");
+    setPw("");
+    setPw2("");
   }
 
   if (created) {
@@ -84,6 +105,7 @@ export function SetupScreen({ onDone }: { onDone: (address: string, backedUp: bo
       <BackupFlow
         mode="onboard"
         initialPassword={created.pw}
+        onPasswordConsumed={() => setCreated((prev) => (prev ? { ...prev, pw: "" } : prev))}
         onComplete={() => onDone(created.address, true)}
         onExit={() => onDone(created.address, false)}
       />

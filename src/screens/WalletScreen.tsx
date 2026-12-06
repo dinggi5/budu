@@ -78,9 +78,11 @@ export function WalletScreen({
   // 활성 계정 객체 — 목록에 없으면(있을 수 없지만) 주소만으로 만든다.
   const account: Account =
     accounts.find((a) => a.index === active) ?? { index: active, address, label: "" };
-  const [copied, copy] = useCopy();
+  const [copied, copy, copiedText] = useCopy();
+  const [settings, setSettings] = useState<Settings | null>(null);
   const {
     balances,
+    balanceScope,
     setBalances,
     customTokens,
     setCustomTokens,
@@ -93,7 +95,7 @@ export function WalletScreen({
     refreshBalances,
     refreshBalancesSilent,
     removeCustomToken,
-  } = useBalances(address);
+  } = useBalances(address, settings?.chain_id);
   const [showAddToken, setShowAddToken] = useState(false);
   const [backedUp, setBackedUp] = useState(initialBackedUp);
   // 다른 창에서 백업을 마쳤으면 App 이 다시 읽은 값이 여기로 내려온다. 내려가는 쪽(true → false)은
@@ -109,13 +111,16 @@ export function WalletScreen({
   useEffect(() => {
     pendingReturn = null;
   }, []);
-  const [settings, setSettings] = useState<Settings | null>(null);
   // 설정 파일이 있는데 못 읽는 중인가 — 그때 위 settings 는 기본값이고, 그 사실을 배너로 알린다.
   const [settingsBroken, setSettingsBroken] = useState(false);
   const [spend, setSpend] = useState<SpendView | null>(null);
   const [locked, setLocked] = useState(false);
+  const [lockError, setLockError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
-  const { history, setHistory, historyLimit, historyMore, loadHistory, setHistoryPage } = useHistory();
+  const { history, historyChainId, setHistory, historyLimit, historyMore, loadHistory, setHistoryPage } = useHistory(settings?.chain_id, address);
+  const sendBusyRef = useRef(false);
+  const [sealAlertOpen, setSealAlertOpen] = useState(false);
+  const [unlockPromptOpen, setUnlockPromptOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showConnect, setShowConnect] = useState(false);
   // 큰 창의 판매자 페이지. 작업은 내역(장부)의 왼쪽 단에서 고른다.
@@ -148,15 +153,17 @@ export function WalletScreen({
     !jobHere && endedJob != null && endedJob.chain_id === chain.id && endedJob.from.trim() === address.trim() ? endedJob : null;
 
 
-  // 긴급 잠금 토글.
+  // 긴급 잠금 토글 — 실패를 삼키지 않고 실제 상태를 다시 읽고 사용자에게 알린다.
   const toggleLock = useCallback(async () => {
     const next = !locked;
+    setLockError(null);
     try {
       await invoke("set_locked", { locked: next });
       setLocked(next);
       notifySync();
-    } catch {
-      /* 토글 실패는 조용히 무시 */
+    } catch (e) {
+      setLockError(t(`긴급 잠금 상태를 바꾸지 못했습니다: ${String(e)}`, `Couldn't change emergency lock: ${String(e)}`));
+      invoke<boolean>("is_locked").then(setLocked).catch(() => {});
     }
   }, [locked]);
 
@@ -184,8 +191,9 @@ export function WalletScreen({
     setTokenBalances({});
     setBalanceError(null);
     setHistory(null);
-    setMode("balance");
-  }, [address]);
+    // 수동 송금이 진행 중일 때는 시트를 강제로 닫아 결과를 잃지 않게 한다.
+    if (!sendBusyRef.current) setMode("balance");
+  }, [address, setBalances, setTokenBalances, setBalanceError, setHistory]);
 
   // 체인이 바뀌면(설정에서 테스트넷↔메인넷 전환) 잔액·내역은 체인별로 다르므로 다시 불러온다.
   // (사용액 spend 는 loadLimits 가 설정 저장 후 onClose 에서 갱신한다.)
@@ -339,6 +347,10 @@ export function WalletScreen({
       }
       // 처음 보는 요청 → 자율 승인 1회 시도.
       autoTried.current.add(r.id);
+      if (autoTried.current.size > 200) {
+        const oldest = autoTried.current.values().next().value;
+        if (oldest !== undefined) autoTried.current.delete(oldest);
+      }
       autoBusy.current = r.id;
       const req = r;
       try {
@@ -360,14 +372,9 @@ export function WalletScreen({
           }
           return;
         }
-        // 자율 불가(세션 잠김·한도 초과·자율 꺼짐) 또는 차단 → 사람 승인 모달.
-        // ⚠️ `autoTried` 는 요청 id 당 영구라, **다른 결제가 마침 처리 중이라** 거절된 경우
-        //에도 이 요청은 영영 수동이 된다. 일부러 그대로 둔다 — 자동
-        // 재시도를 넣으면 「A 가 끝나자마자 B 가 사람 없이 나가는」 순차 재시도를 우리가
-        // 만들어 주는 꼴이다. 사람 쪽으로 기우는 실패가 맞는 방향이다.
         if (active) setPending(req);
       } finally {
-        autoBusy.current = null;
+        if (autoBusy.current === req.id) autoBusy.current = null;
       }
     };
     void tick();
@@ -390,42 +397,55 @@ export function WalletScreen({
     };
   }, [pendingId]);
 
-  // 세션 잠금 해제 — 비번 한 번 입력 → 메모리에 키 보관, 한도 이하 자동 결제 활성화.
+  // 세션 잠금 해제 — 잠금 해제가 성공한 뒤 상태 재조회만 실패해도 해제 실패로 오인하지 않는다.
   const unlockSession = useCallback(async (password: string) => {
+    setLockError(null);
     await invoke("unlock_session", { password });
-    const s = await invoke<SessionStatus>("session_status");
-    setSession(s);
+    try {
+      const s = await invoke<SessionStatus>("session_status");
+      setSession(s);
+    } catch {
+      setSession((prev) => ({ ...prev, unlocked: true }));
+    }
+    notifySync();
   }, []);
 
-  // 세션 수동 잠금 — 메모리 키 즉시 소멸.
+  // 세션 수동 잠금 — 실패 시 잠겼다고 거짓 표시하지 않고 실제 상태를 재조회하고 오류를 알린다.
   const lockSession = useCallback(async () => {
+    setLockError(null);
     try {
       await invoke("lock_session");
-    } catch {
-      /* 무시 */
+      setSession((prev) => ({ ...prev, unlocked: false, remaining_secs: 0 }));
+      notifySync();
+    } catch (e) {
+      setLockError(t(`세션 잠금에 실패했습니다: ${String(e)}`, `Couldn't lock the session: ${String(e)}`));
+      invoke<SessionStatus>("session_status").then(setSession).catch(() => {});
     }
-    setSession((prev) => ({ ...prev, unlocked: false, remaining_secs: 0 }));
   }, []);
 
+  const approvalOpen = !!pending && isApprover;
+  const topBlockingModal = approvalOpen || sealAlertOpen || unlockPromptOpen;
+
   // 결제 승인 팝업은 어떤 하위 화면(백업/설정/내역) 위에도 떠야 하므로 모든 반환을 감싼다.
-  // 활성 체인을 모든 하위 화면·모달에 내려주고(useChain), 결제 승인 팝업도 그 안에 둔다.
+  // 최상단 모달(결제 승인 > 잠금 해제 > 설정 보호) 하나만 포커스를 받고 아래 층은 `inert` 로 막는다.
   const withModal = (node: React.ReactNode) => (
     <ChainProvider value={chain}>
-      {node}
+      <div className="min-h-screen w-full" inert={topBlockingModal ? true : undefined}>
+        {node}
+      </div>
       {/* 설정 보호 — 평소엔 안 보인다. 승인 시트가 그 위에 뜨도록 앞에 둔다. */}
-      <SealAlert />
-      <UnlockPrompt />
+      <SealAlert onOpenChange={setSealAlertOpen} suspended={approvalOpen || unlockPromptOpen} />
+      <UnlockPrompt onOpenChange={setUnlockPromptOpen} suspended={approvalOpen} />
       <AnimatePresence>
-        {pending && isApprover && (
+        {approvalOpen && (
           <PaymentApprovalModal
-            // 내용까지 열쇠로 — 같은 id 로 받는 곳·금액이 바뀌면 창을 새로 띄워 입력한 비번·예산을 버린다
-            // (옛 내용을 보고 넣은 비번이 새 내용의 승인으로 넘어가지 않게).
             key={`${pending.id}:${JSON.stringify(pending)}`}
             request={pending}
             locked={locked}
+            activeChainId={settings ? settings.chain_id : null}
             balances={balances}
+            balanceScope={balanceScope}
             accounts={accounts}
-            client={agent.connected ? agent.client : ""}
             onResolved={() => {
               setPending(null);
               void refreshBalances();
@@ -507,19 +527,32 @@ export function WalletScreen({
   // 장부엔 왼쪽 작업 단이 같은 일을 한다. 홈에선 기본으로 열려 있고, 오른쪽 위 네모 단추 하나로 닫고 연다.
   const [homePanel, setHomePanel] = usePref<"open" | "closed">("homePanel", "open");
   const endJob = () => {
-    jobSeq.current++;
-    setEndedJob(jobView);
-    setJobView(null);
-    invoke("end_job").catch(() => {});
+    const prev = jobView;
+    const seq = ++jobSeq.current;
+    invoke("end_job")
+      .then(() => {
+        if (seq !== jobSeq.current) return;
+        setEndedJob(prev);
+        setJobView(null);
+        notifySync();
+      })
+      .catch(() => {
+        invoke<JobView | null>("job_status")
+          .then((v) => {
+            if (seq === jobSeq.current) setJobView(v ?? null);
+          })
+          .catch(() => {});
+      });
   };
   const resumeJob = () => {
-    jobSeq.current++;
-    const seq = jobSeq.current;
-    setEndedJob(null);
+    const seq = ++jobSeq.current;
     invoke<boolean>("resume_job")
       .then(() => invoke<JobView | null>("job_status"))
       .then((v) => {
-        if (seq === jobSeq.current) setJobView(v ?? null);
+        if (seq !== jobSeq.current) return;
+        setEndedJob(null);
+        setJobView(v ?? null);
+        notifySync();
       })
       .catch(() => {});
   };
@@ -647,6 +680,7 @@ export function WalletScreen({
       framed(
         <LedgerPage
           entries={history}
+          historyChainId={historyChainId}
           job={jobHere}
           locked={locked}
           scope={ledgerScope}
@@ -661,7 +695,7 @@ export function WalletScreen({
     );
   }
   if (showSellers) {
-    return withModal(framed(<SellersPage entries={history} job={jobView} partial={partial} address={address} />));
+    return withModal(framed(<SellersPage entries={history} job={jobHere} partial={partial} address={address} />));
   }
 
   // 도움말 화면.
@@ -680,6 +714,11 @@ export function WalletScreen({
   if (isWindow) {
     const notices = (
       <>
+        {lockError && (
+          <p role="alert" className="w-full rounded-[var(--radius-card)] bg-[var(--color-danger-tint)] px-4 py-3 text-sm text-[var(--color-danger)] break-words">
+            {lockError}
+          </p>
+        )}
         {locked && <LockBanner onUnlock={toggleLock} />}
         {!locked && (Number(session.auto_limit) > 0 || session.unlocked) && (
           <SessionBar session={session} onUnlock={() => setShowUnlock(true)} onLock={lockSession} />
@@ -689,7 +728,7 @@ export function WalletScreen({
       </>
     );
     const anyNotice =
-      locked || Number(session.auto_limit) > 0 || session.unlocked || !backedUp || settingsBroken;
+      !!lockError || locked || Number(session.auto_limit) > 0 || session.unlocked || !backedUp || settingsBroken;
     return withModal(
       <>
         {framed(
@@ -749,6 +788,10 @@ export function WalletScreen({
               from={address}
               sol={balances?.sol}
               usdc={balances?.usdc}
+              suspended={topBlockingModal}
+              onBusyChange={(b) => {
+                sendBusyRef.current = b;
+              }}
               onClose={() => setMode("balance")}
               onSent={() => void refreshBalances()}
             />
@@ -756,6 +799,7 @@ export function WalletScreen({
           {showUnlock && (
             <UnlockSessionModal
               autoLimit={session.auto_limit}
+              suspended={topBlockingModal}
               onUnlock={unlockSession}
               onClose={() => setShowUnlock(false)}
             />
@@ -765,7 +809,7 @@ export function WalletScreen({
               key="accounts"
               accounts={accounts}
               active={active}
-              suspended={!!pending && isApprover}
+              suspended={topBlockingModal}
               onWalletChange={onWalletChange}
               onClose={() => setShowAccounts(false)}
             />
@@ -774,7 +818,7 @@ export function WalletScreen({
             <AddTokenSheet
               key="add-token"
               existingMints={new Set(customTokens.map((t) => t.mint))}
-              suspended={!!pending && isApprover}
+              suspended={topBlockingModal}
               onAdded={() => {
                 void refreshTokens();
                 notifySync();
@@ -830,6 +874,11 @@ export function WalletScreen({
           </div>
         </header>
 
+        {lockError && (
+          <p role="alert" className="w-full rounded-[var(--radius-card)] bg-[var(--color-danger-tint)] px-4 py-3 text-sm text-[var(--color-danger)] break-words">
+            {lockError}
+          </p>
+        )}
         {!isApprover && pending && <ApprovalElsewhereBanner />}
         {locked && <LockBanner onUnlock={toggleLock} />}
         {!locked && (jobHere || endedHere) && (
@@ -843,8 +892,8 @@ export function WalletScreen({
       <div className="w-full max-w-md">
         <BalanceCard
           address={address}
-          copied={copied}
-          onCopy={() => copy(address)}
+          copied={copied && copiedText === address}
+          onCopy={() => void copy(address)}
           balances={balances}
           balanceError={balanceError}
           refreshing={refreshing}
@@ -863,7 +912,7 @@ export function WalletScreen({
 
       <AnimatePresence>
         {showUnlock && (
-          <UnlockSessionModal autoLimit={session.auto_limit} onUnlock={unlockSession} onClose={() => setShowUnlock(false)} />
+          <UnlockSessionModal autoLimit={session.auto_limit} suspended={topBlockingModal} onUnlock={unlockSession} onClose={() => setShowUnlock(false)} />
         )}
       </AnimatePresence>
     </main>,

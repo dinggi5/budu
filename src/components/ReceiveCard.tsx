@@ -1,5 +1,6 @@
 // 받기 카드 — 주소 QR + 복사 + (테스트넷) 테스트 코인 Faucet / (메인넷) 거래소 입금 안내 + (브릿지가 있는 체인) 공식 브릿지 한 줄.
 
+import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { motion } from "framer-motion";
 import { Check, Copy, Droplets, Fuel } from "lucide-react";
@@ -12,10 +13,12 @@ import { t } from "@/lib/i18n";
 
 export function ReceiveCard({ address, onClose }: { address: string; onClose: () => void }) {
   const chain = useChain();
-  const [copied, copy] = useCopy();
+  const [copied, copy, copiedText] = useCopy();
+  const [copyWarn, setCopyWarn] = useState(false);
 
   async function openFaucet(url: string) {
-    navigator.clipboard?.writeText(address).catch(() => {});
+    const ok = await copy(address);
+    setCopyWarn(!ok);
     try {
       await openUrl(url);
     } catch {
@@ -39,8 +42,16 @@ export function ReceiveCard({ address, onClose }: { address: string; onClose: ()
         {address}
       </p>
 
-      <button type="button" onClick={() => copy(address)} className={cn(secondaryBtn, "mt-4 w-full")}>
-        {copied ? (
+      <button
+        type="button"
+        onClick={() =>
+          void copy(address).then((ok) => {
+            setCopyWarn(!ok);
+          })
+        }
+        className={cn(secondaryBtn, "mt-4 w-full")}
+      >
+        {copied && copiedText === address ? (
           <>
             <Check size={13} className="text-[var(--color-ok)]" />
             {t("복사됨", "Copied")}
@@ -52,6 +63,11 @@ export function ReceiveCard({ address, onClose }: { address: string; onClose: ()
           </>
         )}
       </button>
+      {copyWarn && (
+        <p className="mt-2 text-center text-sm text-[var(--color-danger)]">
+          {t("클립보드 복사에 실패했습니다. 위 주소를 직접 복사해 주십시오.", "Couldn't copy to clipboard. Copy the address above manually.")}
+        </p>
+      )}
 
       {chain.testnet ? (
         <div className="mt-6 pt-5 border-t border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)]">

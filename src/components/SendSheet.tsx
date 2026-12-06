@@ -5,16 +5,17 @@
 // 결제 한도는 «AI가 쓰는 돈» 의 장치라 사람 송금엔 걸리지 않는다 — 시트가 그 사실을 말한다.
 // USDC 도 수수료(와 받는 쪽 USDC 계좌가 없으면 그 계좌 렌트)는 SOL 로 낸다 — 모자라면 «다음» 전에 막는다.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { motion } from "framer-motion";
 import { ArrowUpRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { useChain } from "@/lib/chain";
+import { chainFromId, useChain } from "@/lib/chain";
 import { fmtExact, shortenAddress } from "@/lib/format";
-import { t } from "@/lib/i18n";
+import { holdLangReload, t } from "@/lib/i18n";
 import { when } from "@/lib/ledger";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import { cardBase, CloseButton, inputBase, modalOverlay, primaryBtn, PwInput, secondaryBtn } from "@/components/ui";
 import { Tag } from "@/components/win";
 
@@ -70,6 +71,8 @@ export function SendSheet({
   from,
   sol,
   usdc,
+  suspended = false,
+  onBusyChange,
   onClose,
   onSent,
 }: {
@@ -77,10 +80,15 @@ export function SendSheet({
   from: string;
   sol: string | undefined;
   usdc: string | undefined;
+  /** 위에 더 높은 모달(결제 승인 등)이 떠 있을 때 Esc·포커스를 멈춘다. */
+  suspended?: boolean;
+  onBusyChange?: (busy: boolean) => void;
   onClose: () => void;
   onSent: () => void;
 }) {
   const chain = useChain();
+  const dialogRef = useRef<HTMLElement>(null);
+  const busyRef = useRef(false);
   const [token, setToken] = useState<Token>("USDC");
   const [step, setStep] = useState<"form" | "confirm" | "done">("form");
   const [to, setTo] = useState("");
@@ -88,9 +96,9 @@ export function SendSheet({
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ signature: string; status: string } | null>(null);
+  const [result, setResult] = useState<{ signature: string; status: string; chainId: number } | null>(null);
   const [rules, setRules] = useState<Rules>({ fee_lamports: 5000, rent_exempt_min: 890880, ata_rent: 2039280 });
-  const [recent, setRecent] = useState<Send[]>([]);
+  const [recent, setRecent] = useState<{ chainId: number; items: Send[] }>({ chainId: chain.id, items: [] });
   // USDC: 받는 주소를 적으면 그쪽 USDC 계좌가 있는지 묻는다(없으면 렌트가 든다).
   const [quote, setQuote] = useState<{ to: string; chain: number; q: Quote } | { to: string; chain: number; err: string } | null>(null);
   // 확인 단계에 들어갈 때 본 네트워크·계정·송금 의도·계좌 생성 동의·견적 수수료 상한 — 보낼 때 이 값을 넘겨 백엔드가 대조한다.
@@ -102,30 +110,52 @@ export function SendSheet({
     maxSolNeed?: number;
   } | null>(null);
   const [resetNote, setResetNote] = useState<string | null>(null);
+  const recentSeq = useRef(0);
+  const activeScopeRef = useRef({ chainId: chain.id, from });
+  activeScopeRef.current = { chainId: chain.id, from };
 
-  const loadRecent = () =>
-    invoke<Send[]>("get_sends")
-      .then((l) => setRecent(l.slice(0, 5)))
-      .catch(() => {});
+  useFocusTrap(dialogRef, !suspended);
+  useEffect(() => (busy ? holdLangReload() : undefined), [busy]);
   useEffect(() => {
-    invoke<Rules>("send_rules").then(setRules).catch(() => {});
-    loadRecent();
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
+
+  const loadRecent = (targetChainId: number) => {
+    const seq = ++recentSeq.current;
+    return invoke<Send[]>("get_sends")
+      .then((l) => {
+        if (recentSeq.current === seq) setRecent({ chainId: targetChainId, items: l.slice(0, 5) });
+      })
+      .catch(() => {});
+  };
+  useEffect(() => {
+    let live = true;
+    const cid = chain.id;
+    recentSeq.current += 1;
+    setRecent({ chainId: cid, items: [] });
+    invoke<Rules>("send_rules").then((r) => live && setRules(r)).catch(() => {});
+    void loadRecent(cid);
     // «확인 중» 으로 남은 것의 결말을 체인에 묻는다.
     invoke<boolean>("check_sends")
       .then((changed) => {
-        if (changed) void loadRecent();
+        if (live && changed) void loadRecent(cid);
       })
       .catch(() => {});
+    return () => {
+      live = false;
+    };
   }, [chain.id, from]);
 
-  // Esc = 닫기(보내는 중엔 닫지 않는다 — 결과를 못 보고 다시 보내는 일이 없게).
+  // Esc = 닫기(보내는 중이거나 더 높은 모달이 떠 있을 땐 닫지 않는다).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
+      if (suspended || e.key !== "Escape" || busyRef.current) return;
+      onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, onClose]);
+  }, [suspended, onClose]);
 
   const addr = to.trim();
   const addrOk = ADDR.test(addr);
@@ -200,30 +230,36 @@ export function SendSheet({
     (token === "SOL" || (q != null && "q" in q && !solErr));
 
   async function send() {
-    if (!pw || busy) return;
+    if (!pw || busyRef.current) return;
+    const pass = pw;
+    const targetChainId = seen?.chain ?? chain.id;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
+    setPw("");
     try {
       const r = await invoke<{ signature: string; status: string }>("send_funds", {
-        password: pw,
+        password: pass,
         token,
         to: addr,
         amount: amount.trim(),
-        expectedChainId: seen?.chain ?? chain.id,
+        expectedChainId: targetChainId,
         expectedFrom: seen?.from ?? from,
         intentId: seen?.intentId,
         allowCreateAta: seen?.allowCreateAta ?? false,
         maxSolNeed: seen?.maxSolNeed,
       });
-      setResult(r);
+      setResult({ ...r, chainId: targetChainId });
       setStep("done");
       setSeen(null);
       onSent();
-      loadRecent();
+      if (activeScopeRef.current.chainId === targetChainId && activeScopeRef.current.from === (seen?.from ?? from)) {
+        void loadRecent(targetChainId);
+      }
     } catch (e) {
       setError(String(e));
-      setPw("");
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -242,10 +278,12 @@ export function SendSheet({
       }}
     >
       <motion.section
+        ref={dialogRef}
+        tabIndex={-1}
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-        className={cn(cardBase, "relative w-full max-w-sm my-auto px-7 py-7")}
+        className={cn(cardBase, "relative w-full max-w-sm my-auto px-7 py-7 outline-none")}
         role="dialog"
         aria-modal="true"
         aria-label={t("보내기", "Send")}
@@ -364,6 +402,10 @@ export function SendSheet({
             </div>
             <dl className="mt-4 flex flex-col gap-2 text-md">
               <div>
+                <dt className={label}>{t("보내는 계정", "From account")}</dt>
+                <dd className="mt-0.5 font-mono text-sm break-all">{seen?.from ?? from}</dd>
+              </div>
+              <div>
                 <dt className={label}>{t("받는 주소", "Recipient")}</dt>
                 <dd className="mt-0.5 font-mono text-sm break-all">{addr}</dd>
               </div>
@@ -391,7 +433,16 @@ export function SendSheet({
             </div>
             {error && <p className="mt-3 text-sm text-[var(--color-danger)] break-all">{error}</p>}
             <div className="mt-5 grid grid-cols-[1fr_1.8fr] gap-2">
-              <button type="button" onClick={() => setStep("form")} disabled={busy} className={cn(secondaryBtn, "w-full")}>
+              <button
+                type="button"
+                onClick={() => {
+                  setPw("");
+                  setError(null);
+                  setStep("form");
+                }}
+                disabled={busy}
+                className={cn(secondaryBtn, "w-full")}
+              >
                 {t("뒤로", "Back")}
               </button>
               <button type="button" onClick={send} disabled={!pw || busy} className={primaryBtn}>
@@ -415,31 +466,37 @@ export function SendSheet({
                       "Sent, but not confirmed yet. It may have gone through — don't send again; reopen this sheet in a moment to check.",
                     )}
             </p>
-            <button
-              type="button"
-              onClick={() => void openUrl(`${chain.explorerTx}${result.signature}${chain.explorerTxSuffix}`).catch(() => {})}
-              className={cn(secondaryBtn, "mt-4 w-full")}
-            >
-              <ArrowUpRight size={13} />
-              {chain.explorerName}
-            </button>
+            {(() => {
+              const rc = chainFromId(result.chainId);
+              return (
+                <button
+                  type="button"
+                  onClick={() => void openUrl(`${rc.explorerTx}${result.signature}${rc.explorerTxSuffix}`).catch(() => {})}
+                  className={cn(secondaryBtn, "mt-4 w-full")}
+                >
+                  <ArrowUpRight size={13} />
+                  {rc.explorerName}
+                </button>
+              );
+            })()}
           </div>
         )}
 
-        {recent.length > 0 && step !== "confirm" && (
+        {recent.items.length > 0 && step !== "confirm" && (
           <div className="mt-7">
             <p className={label}>{t("최근 보낸 것", "Recent sends")}</p>
             <ul className="mt-2 flex flex-col gap-2">
-              {recent.map((r) => {
+              {recent.items.map((r) => {
                 const s = stateOf(r.status);
                 const tk: Token = r.token === "USDC" ? "USDC" : "SOL";
+                const rc = chainFromId(recent.chainId);
                 return (
                   <li key={r.signature} className="flex items-center justify-between gap-3 text-sm">
                     <button
                       type="button"
                       className="min-w-0 truncate text-left font-mono text-[var(--color-ink-500)] hover:underline"
                       title={r.signature}
-                      onClick={() => void openUrl(`${chain.explorerTx}${r.signature}${chain.explorerTxSuffix}`).catch(() => {})}
+                      onClick={() => void openUrl(`${rc.explorerTx}${r.signature}${rc.explorerTxSuffix}`).catch(() => {})}
                     >
                       {when(r.ts)} → {shortenAddress(r.to)}
                     </button>

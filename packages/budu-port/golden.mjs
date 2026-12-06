@@ -29,7 +29,14 @@ const server = http.createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", () => {
-    const { id, method } = JSON.parse(body);
+    let parsed;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
+    const { id, method } = parsed ?? {};
     if (method !== "getAccountInfo") {
       res.writeHead(500).end();
       return;
@@ -54,7 +61,13 @@ const server = http.createServer((req, res) => {
     );
   });
 });
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
+await new Promise((resolve, reject) => {
+  server.once("error", reject);
+  server.listen(0, "127.0.0.1", () => {
+    server.off("error", reject);
+    resolve();
+  });
+});
 const rpcUrl = `http://127.0.0.1:${server.address().port}`;
 
 // 사례들 — 개인키 시드·받는 쪽·수수료 지불자·금액·memo·블록해시. memo 는 반드시 주어야 결정적이다
@@ -81,32 +94,35 @@ const cases = [
 ];
 
 const out = [];
-for (const c of cases) {
-  const signer = await createKeyPairSignerFromPrivateKeyBytes(new Uint8Array(32).fill(c.seed));
-  const scheme = new ExactSvmScheme(signer, { rpcUrl });
-  const req = {
-    scheme: "exact",
-    network: DEVNET,
-    amount: c.amount,
-    asset: USDC_DEVNET,
-    payTo: c.payTo,
-    maxTimeoutSeconds: 60,
-    extra: { feePayer: c.feePayer, memo: c.memo, recentBlockhash: c.blockhash },
-  };
-  const { payload } = await scheme.createPaymentPayload(2, req);
-  out.push({
-    name: c.name,
-    seed_byte: c.seed,
-    owner: signer.address,
-    pay_to: c.payTo,
-    fee_payer: c.feePayer,
-    mint: USDC_DEVNET,
-    decimals: 6,
-    amount: c.amount,
-    memo: c.memo,
-    blockhash: c.blockhash,
-    transaction_base64: payload.transaction,
-  });
+try {
+  for (const c of cases) {
+    const signer = await createKeyPairSignerFromPrivateKeyBytes(new Uint8Array(32).fill(c.seed));
+    const scheme = new ExactSvmScheme(signer, { rpcUrl });
+    const req = {
+      scheme: "exact",
+      network: DEVNET,
+      amount: c.amount,
+      asset: USDC_DEVNET,
+      payTo: c.payTo,
+      maxTimeoutSeconds: 60,
+      extra: { feePayer: c.feePayer, memo: c.memo, recentBlockhash: c.blockhash },
+    };
+    const { payload } = await scheme.createPaymentPayload(2, req);
+    out.push({
+      name: c.name,
+      seed_byte: c.seed,
+      owner: signer.address,
+      pay_to: c.payTo,
+      fee_payer: c.feePayer,
+      mint: USDC_DEVNET,
+      decimals: 6,
+      amount: c.amount,
+      memo: c.memo,
+      blockhash: c.blockhash,
+      transaction_base64: payload.transaction,
+    });
+  }
+} finally {
+  server.close();
 }
-server.close();
 console.log(JSON.stringify({ generator: "@x402/svm 2.30.0 ExactSvmScheme", cases: out }, null, 2));

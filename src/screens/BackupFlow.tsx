@@ -2,7 +2,7 @@
 // onboard: 새 지갑 생성 직후 (비번 보유) → 안내 → 12단어 → 확인 퀴즈
 // review:  나중에 다시 보기 → 비번 입력 → 안내 → 12단어 → 확인(퀴즈 없음)
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { motion } from "framer-motion";
 import { ArrowLeft, Check, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
@@ -13,12 +13,13 @@ import {
   enter,
   pageShell,
   primaryBtn,
+  secondaryBtn,
   ScreenHeader,
   shell,
   FlowIcon,
   PwInput,
 } from "@/components/ui";
-import { t } from "@/lib/i18n";
+import { holdLangReload, t } from "@/lib/i18n";
 import { isWindow } from "@/lib/win";
 import { RailPage, inkSoft } from "@/components/win";
 
@@ -71,11 +72,13 @@ function makeChallenges(words: string[]): Challenge[] {
 export function BackupFlow({
   mode,
   initialPassword,
+  onPasswordConsumed,
   onComplete,
   onExit,
 }: {
   mode: "onboard" | "review";
   initialPassword?: string;
+  onPasswordConsumed?: () => void;
   onComplete: () => void;
   onExit: () => void;
 }) {
@@ -83,50 +86,90 @@ export function BackupFlow({
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [markError, setMarkError] = useState<string | null>(null);
   const [words, setWords] = useState<string[] | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [challenges, setChallenges] = useState<Challenge[] | null>(null);
+  const revealSeq = useRef(0);
+  const busyRef = useRef(false);
   // 가져온 지갑은 15~24단어일 수 있다 — 복호화 전엔 모르니 그때만 「단어」로 부른다.
   const n = words?.length ?? 12;
 
+  const clearSecrets = useCallback(
+    (resetToPassword = false) => {
+      revealSeq.current += 1;
+      busyRef.current = false;
+      setBusy(false);
+      setPw("");
+      setWords(null);
+      setChallenges(null);
+      setRevealed(false);
+      onPasswordConsumed?.();
+      if (resetToPassword) {
+        setError(null);
+        setMarkError(null);
+        setStep("password");
+      }
+    },
+    [onPasswordConsumed],
+  );
+
+  useEffect(() => holdLangReload(), []);
+
+  // 창 숨김(닫기 버튼 · ⌘W) 시 민감한 복구 문구·퀴즈·비밀번호를 즉시 폐기하고 비밀번호 단계로 되돌린다.
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden) clearSecrets(true);
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [clearSecrets]);
+
   const reveal = useCallback(async (password: string, nextStep: BackupStep = "intro") => {
+    if (!password || busyRef.current) return;
+    const req = ++revealSeq.current;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
+    setPw("");
     try {
       const w = await invoke<string[]>("reveal_mnemonic", { password });
+      if (revealSeq.current !== req || document.hidden) return;
       setWords(w);
       setStep(nextStep);
     } catch (e) {
+      if (revealSeq.current !== req) return;
       setError(String(e));
       setStep("password");
     } finally {
-      setBusy(false);
+      if (revealSeq.current === req) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   }, []);
 
-  // review 모드에서 창이 숨겨지면 메모리·DOM 의 복구 단어를 즉시 지우고 재인증으로 돌린다.
-  useEffect(() => {
-    if (mode !== "review") return;
-    const onVis = () => {
-      if (document.hidden) {
-        setWords(null);
-        setRevealed(false);
-        setChallenges(null);
-        setPw("");
-        setStep("password");
-      }
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, [mode]);
-
   async function finish() {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setMarkError(null);
     try {
       await invoke("mark_backed_up");
-    } catch {
-      /* 표시 실패해도 백업 자체는 됐으니 통과 */
+      clearSecrets(false);
+      onComplete();
+    } catch (e) {
+      setMarkError(String(e));
+      busyRef.current = false;
+      setBusy(false);
     }
-    onComplete();
+  }
+
+  function exitClean() {
+    clearSecrets(false);
+    onExit();
   }
 
   const wideReview = isWindow && mode === "review";
@@ -148,7 +191,8 @@ export function BackupFlow({
                 onChange={setPw}
                 placeholder={t("비밀번호", "Password")}
                 autoFocus
-                onEnter={() => pw && reveal(pw)}
+                disabled={busy}
+                onEnter={() => pw && !busy && void reveal(pw)}
               />
             </div>
             {error && <p className="mt-4 text-sm text-[var(--color-danger)] break-all">{error}</p>}
@@ -174,7 +218,9 @@ export function BackupFlow({
                 if (words) {
                   setStep("words");
                 } else if (initialPassword) {
-                  void reveal(initialPassword, "words");
+                  const pass = initialPassword;
+                  onPasswordConsumed?.();
+                  void reveal(pass, "words");
                 } else {
                   setStep("password");
                 }
@@ -220,6 +266,7 @@ export function BackupFlow({
                     )}
                   >
                     <span className="w-4 text-right num text-sm text-[var(--color-ink-300)]">{i + 1}</span>
+                    {/* 가린 상태에서는 복구 문구 원문을 DOM 에 올리지 않는다. */}
                     <span className="text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
                       {revealed ? w : "••••••"}
                     </span>
@@ -258,8 +305,8 @@ export function BackupFlow({
                 {t("적었습니다, 확인하기", "I wrote them down — check me")}
               </button>
             ) : (
-              <button type="button" onClick={finish} className={cn(primaryBtn, "mt-5")}>
-                <Check size={15} /> {t("확인했습니다", "Done")}
+              <button type="button" onClick={() => void finish()} disabled={busy} className={cn(primaryBtn, "mt-5")}>
+                {busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {t("확인했습니다", "Done")}
               </button>
             )}
           </>
@@ -267,7 +314,24 @@ export function BackupFlow({
 
         {/* 3) 확인 퀴즈 (onboard 전용) */}
         {step === "verify" && challenges && (
-          <BackupQuiz challenges={challenges} onPass={finish} onBack={() => setStep("words")} />
+          <BackupQuiz challenges={challenges} busy={busy} onPass={() => void finish()} onBack={() => setStep("words")} />
+        )}
+
+        {markError && (
+          <div className="mt-4 space-y-2">
+            <p className="text-sm text-[var(--color-danger)] break-all">
+              {t("단어 확인은 마쳤지만 백업 완료 표식을 저장하지 못했습니다: ", "Words were verified, but saving the backup flag failed: ")}
+              {markError}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => void finish()} disabled={busy} className={primaryBtn}>
+                {t("다시 저장", "Retry save")}
+              </button>
+              <button type="button" onClick={exitClean} disabled={busy} className={secondaryBtn}>
+                {t("나중에 저장", "Continue anyway")}
+              </button>
+            </div>
+          </div>
         )}
     </>
   );
@@ -289,7 +353,7 @@ export function BackupFlow({
       <ScreenHeader
         icon={<KeyRound size={12} />}
         title={t("시드 백업", "Back up your words")}
-        onClose={onExit}
+        onClose={exitClean}
         closeLabel={mode === "onboard" ? t("나중에", "Later") : t("닫기", "Close")}
         railed={mode === "review"}
       />
@@ -311,10 +375,12 @@ export function BackupFlow({
 
 function BackupQuiz({
   challenges,
+  busy,
   onPass,
   onBack,
 }: {
   challenges: Challenge[];
+  busy: boolean;
   onPass: () => void;
   onBack: () => void;
 }) {
@@ -323,6 +389,7 @@ function BackupQuiz({
   const c = challenges[qi];
 
   function pick(opt: string) {
+    if (busy) return;
     if (opt === c.answer) {
       setWrong(false);
       if (qi + 1 >= challenges.length) onPass();
