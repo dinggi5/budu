@@ -44,8 +44,32 @@ export function AboutSection() {
           <ExternalLink size={12} />
           {t("소스 코드 보기", "View source code")}
         </button>
+        <button
+          type="button"
+          onClick={() => openUrl(`${GITHUB_URL}/blob/main/TERMS.md`).catch(() => {})}
+          className="inline-flex items-center gap-1.5 text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)] hover:underline"
+        >
+          <ExternalLink size={12} />
+          {t("서비스 약관", "Terms of Service")}
+        </button>
+        <button
+          type="button"
+          onClick={() => openUrl(`${GITHUB_URL}/blob/main/PRIVACY.md`).catch(() => {})}
+          className="inline-flex items-center gap-1.5 text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)] hover:underline"
+        >
+          <ExternalLink size={12} />
+          {t("개인정보 처리방침", "Privacy Policy")}
+        </button>
+        <button
+          type="button"
+          onClick={() => openUrl(`${GITHUB_URL}/blob/main/LICENSE`).catch(() => {})}
+          className="inline-flex items-center gap-1.5 text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)] hover:underline"
+        >
+          <ExternalLink size={12} />
+          {t("오픈소스 라이선스", "Open Source License")}
+        </button>
         {/* 앱에 Pretendard 를 함께 담아 배포하므로 OFL 1.1 이 고지를 요구한다. */}
-        <span className="text-[var(--color-ink-300)]">
+        <span className="mt-1 text-[var(--color-ink-300)]">
           {t("글꼴 Pretendard — SIL Open Font License 1.1", "Font Pretendard — SIL Open Font License 1.1")}
         </span>
         <span className="text-[var(--color-ink-300)]">{t("MIT 라이선스", "MIT License")}</span>

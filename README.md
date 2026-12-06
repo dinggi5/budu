@@ -137,9 +137,9 @@ npm run check
 
 <br />
 
-### 라이선스
+### 라이선스 및 정책
 
-[MIT](LICENSE)
+[MIT](LICENSE) · [서비스 약관](TERMS.md) · [개인정보 처리방침](PRIVACY.md)
 
 이름과 로고는 라이선스에 포함되지 않으며, 허락 없이 쓸 수 없습니다.
 
