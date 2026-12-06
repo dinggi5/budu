@@ -9,10 +9,9 @@ use super::*;
 /// 그런데 Finder 로 뜬 이 앱은 셸·데스크톱 설정에서 잡은 `CLAUDE_CONFIG_DIR` 를 못 본다 — 그 값을 바꾼 사람은
 /// 화면엔 «연결됨» 인데 Claude 쪽은 다른 폴더를 읽어 budu 가 안 보일 수 있다(독립 CLI 에도 원래 있던 구멍).
 pub(super) fn find_claude_cli() -> Option<PathBuf> {
-    // is_file 은 심링크를 따라간다 — 공식 설치가 심링크라 이게 맞다.
     claude_candidates(dirs::home_dir().as_deref(), std::env::var_os("PATH"))
         .into_iter()
-        .find(|p| p.is_file())
+        .find(|p| is_trusted_executable(p))
 }
 
 /// Claude 데스크톱 앱이 내려받아 두는 Claude Code 폴더(홈 기준). 그 아래가 `<버전>/<해시>/claude.app/…`.
@@ -30,7 +29,11 @@ pub(super) fn claude_candidates(home: Option<&std::path::Path>, path: Option<std
     candidates.push(PathBuf::from("/opt/homebrew/bin/claude"));
     candidates.push(PathBuf::from("/usr/local/bin/claude"));
     if let Some(path) = path {
-        candidates.extend(std::env::split_paths(&path).map(|d| d.join("claude")));
+        candidates.extend(
+            std::env::split_paths(&path)
+                .filter(|d| d.is_absolute())
+                .map(|d| d.join("claude")),
+        );
     }
     if let Some(home) = home {
         for ver in dirs_by_version_desc(&home.join(CLAUDE_DESKTOP_CODE_DIR)) {
@@ -100,8 +103,69 @@ fn claude_json_path() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".claude.json"))
 }
 
+const CLAUDE_JSON_MAX_BYTES: u64 = 4 * 1024 * 1024;
+
 fn read_claude_json() -> Option<String> {
-    std::fs::read_to_string(claude_json_path()?).ok()
+    crate::store::read_to_string_limited(&claude_json_path()?, CLAUDE_JSON_MAX_BYTES).ok()
+}
+
+/// `.claude.json` 에서 기존 `budu` 항목을 엄격히 읽는다 — 파일이 있는데 못 읽거나 JSON 이 깨졌으면 Err
+/// (스냅숏 없이 `claude mcp remove` 를 돌려 기존 설정을 날리지 않게 한다).
+fn read_claude_entry_strict() -> Result<Option<serde_json::Value>, String> {
+    let Some(path) = claude_json_path() else {
+        return Ok(None);
+    };
+    let text = match crate::store::read_to_string_limited(&path, CLAUDE_JSON_MAX_BYTES) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(tf!(
+                ".claude.json 을 읽지 못해 등록을 중단했습니다: {e}",
+                "Couldn't read .claude.json, so registration was aborted: {e}"
+            ))
+        }
+    };
+    let root: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+        tf!(
+            ".claude.json 형식이 손상되어 등록을 중단했습니다: {e}",
+            ".claude.json is malformed, so registration was aborted: {e}"
+        )
+    })?;
+    Ok(root
+        .get("mcpServers")
+        .and_then(|s| s.get("budu"))
+        .cloned()
+        .filter(|v| !v.is_null()))
+}
+
+/// UI·셸 이력에 노출되는 복구 명령에서 비밀(`BUDU_AGENT` 외 env · HTTP `headers` · 토큰이 섞인 URL)을 가린다.
+/// 하나라도 가렸으면 true.
+fn redact_entry_secrets(entry: &serde_json::Value) -> (serde_json::Value, bool) {
+    let mut copy = entry.clone();
+    let mut redacted = false;
+    if let Some(env) = copy.get_mut("env").and_then(|e| e.as_object_mut()) {
+        for (k, v) in env.iter_mut() {
+            if k != crate::agent_shared::AGENT_ENV {
+                *v = serde_json::Value::String("<REDACTED>".into());
+                redacted = true;
+            }
+        }
+    }
+    if let Some(headers) = copy.get_mut("headers").and_then(|h| h.as_object_mut()) {
+        for (_, v) in headers.iter_mut() {
+            *v = serde_json::Value::String("<REDACTED>".into());
+            redacted = true;
+        }
+    }
+    for key in ["url", "serverUrl"] {
+        if let Some(s) = copy.get(key).and_then(|v| v.as_str()) {
+            if s.contains('@') || s.contains('?') {
+                copy[key] = serde_json::Value::String("<REDACTED_URL>".into());
+                redacted = true;
+            }
+        }
+    }
+    (copy, redacted)
 }
 
 pub(super) fn registered_cli_command() -> Option<String> {
@@ -213,7 +277,10 @@ pub(super) enum AddWith {
 /// 건너뛰면 add 가 "already exists" 로 죽는다. 없어서 실패하는 remove 는 정상.
 /// 부르는 쪽이 `REREGISTER` 를 쥐고 부른다(판단부터 등록까지 한 덩이).
 pub(super) fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), ConnectError> {
-    let old_entry = registered_cli_entry();
+    let old_entry = read_claude_entry_strict().map_err(|message| ConnectError {
+        message,
+        restore_command: None,
+    })?;
     let mut rm = Command::new(cli);
     rm.args(["mcp", "remove", "--scope", "user", "budu"]);
     let _ = output_within(rm, 30);
@@ -238,22 +305,39 @@ pub(super) fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), Conn
             let mut back = Command::new(cli);
             back.args(["mcp", "add-json", "--scope", "user", "budu"]).arg(&old_json);
             let restored = output_within(back, 30).is_ok_and(|o| o.status.success());
+            let (safe_old, redacted) = redact_entry_secrets(&old);
+            let backup_saved = if redacted {
+                crate::store::budu_dir()
+                    .and_then(|dir| crate::store::write_atomic(&dir.join("claude_mcp_backup.json"), old_json.as_bytes()))
+                    .is_ok()
+            } else {
+                false
+            };
             let note = if restored {
                 ts!(
                     " 기존 등록은 그대로 되돌려 놨습니다.",
                     " Your previous entry was put back."
                 )
+            } else if redacted && backup_saved {
+                ts!(
+                    " 기존 budu 등록을 복원하지 못했습니다 — 인증 정보는 보안을 위해 가렸고 원본은 ~/.budu/claude_mcp_backup.json 에 저장했습니다.",
+                    " Couldn't restore your previous budu entry — credentials are redacted below and the original was saved to ~/.budu/claude_mcp_backup.json."
+                )
+            } else if redacted {
+                ts!(
+                    " 기존 budu 등록을 복원하지 못했습니다 — 인증 정보는 보안을 위해 가렸습니다(원본 백업 저장 실패).",
+                    " Couldn't restore your previous budu entry — credentials are redacted below (couldn't save the backup file)."
+                )
             } else {
                 ts!(" 기존 budu 등록을 복원하지 못했습니다 — 아래 명령으로 직접 등록하십시오.", " Couldn't restore your previous budu entry — register it yourself with the command below.")
             };
-            // 원복이 성공했든 실패했든 이 명령을 준다. 성공했어도 아래 수동 시퀀스의
-            // remove 가 그걸 다시 지울 수 있으니, 되돌릴 손잡이는 손에 쥐고 있어야 한다.
+            // 원복이 성공했든 실패했든 이 명령을 준다(단 비밀 환경변수는 가린다).
             (
                 note,
                 Some(format!(
                     "{} mcp add-json --scope user budu {}",
                     cli_cmd_head(cli, "claude"),
-                    shell_single_quote(&old_json)
+                    shell_single_quote(&safe_old.to_string())
                 )),
             )
         }

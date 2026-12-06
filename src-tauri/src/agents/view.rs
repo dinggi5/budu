@@ -54,9 +54,12 @@ pub(super) fn view(id: &str, reg: &a::Registry, chain_id: u64, from: &str) -> Ag
     let alive: Option<Alive> = budu_dir()
         .ok()
         .and_then(|d| a::alive_path(&d, id))
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| crate::store::read_to_string_limited(&p, 4 * 1024).ok())
         .and_then(|t| serde_json::from_str(&t).ok());
-    let fresh = alive.as_ref().is_some_and(|x| now_secs().saturating_sub(x.ts) <= 15);
+    let now = now_secs();
+    let fresh = alive
+        .as_ref()
+        .is_some_and(|x| x.ts <= now.saturating_add(30) && now.saturating_sub(x.ts) <= 15);
     let (cur, mandate_error) = match key.as_deref().map(|k| current_mandate(id, k, chain_id, from)) {
         Some(Ok(c)) => (c, String::new()),
         Some(Err(e)) => (None, e),

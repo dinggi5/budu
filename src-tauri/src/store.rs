@@ -24,7 +24,7 @@ pub(crate) fn budu_dir() -> Result<PathBuf, String> {
 /// 데이터 폴더당 앱 하나. 승인·한도 장부·내역·지갑 파일의 잠금은 전부 **프로세스 안** `Mutex` 라,
 /// 같은 폴더를 쓰는 앱이 둘 뜨면(DMG 사본 + 설치본, 자동 시작 + 손으로 연 것) 둘 다 「첫 승인」으로 보고 같은 요청을
 /// 두 번 보내거나 장부를 서로 덮을 수 있었다. 폴더의 잠금 파일을 OS 잠금(flock)으로 쥐고, 프로세스가 끝나면 OS 가 푼다.
-static APP_LOCK: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+static APP_LOCK: std::sync::OnceLock<(std::fs::File, PathBuf)> = std::sync::OnceLock::new();
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum AppLock {
@@ -37,8 +37,28 @@ pub(crate) enum AppLock {
 }
 
 /// 이 프로세스가 지갑 폴더 잠금을 쥐고 있나 — 결제의 문(`limits::reserve_spend`)이 묻는다.
+/// Unix 에서는 쥐고 있는 파일 디스크립터의 `(dev, ino)` 와 현재 디스크 경로의 `(dev, ino)` 가
+/// 일치하는지까지 대조해 `app.lock` 파일 교체·삭제를 감지한다.
 pub(crate) fn app_lock_held() -> bool {
-    APP_LOCK.get().is_some()
+    let Some((file, path)) = APP_LOCK.get() else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(held) = file.metadata() else {
+            return false;
+        };
+        let Ok(disk) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        disk.file_type().is_file() && held.dev() == disk.dev() && held.ino() == disk.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (file, path);
+        true
+    }
 }
 
 /// 잠금을 잡는다. 이미 잡혀 있으면 `wait` 동안 다시 해 본다 — 업데이트 재시작은 새 앱을 먼저 띄우고 옛 앱이 곧 끝나서
@@ -50,11 +70,41 @@ pub(crate) fn hold_app_lock(wait: std::time::Duration) -> AppLock {
     if std::fs::create_dir_all(&dir).is_err() {
         return AppLock::Unavailable;
     }
-    let (verdict, file) = lock_at(&dir.join("app.lock"), wait);
+    let path = dir.join("app.lock");
+    let (verdict, file) = lock_at(&path, wait);
     if let Some(f) = file {
-        let _ = APP_LOCK.set(f);
+        let _ = APP_LOCK.set((f, path));
     }
     verdict
+}
+
+/// 크기 상한을 두고 파일을 읽는다 — 비정상적으로 큰 파일이 파싱 전 메모리를 고갈시키지 않게 한다.
+pub(crate) fn read_limited(path: &Path, max_bytes: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let f = fs::File::open(path)?;
+    if let Ok(m) = f.metadata() {
+        if m.len() > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "file exceeds size limit",
+            ));
+        }
+    }
+    let mut buf = Vec::new();
+    f.take(max_bytes.saturating_add(1)).read_to_end(&mut buf)?;
+    if buf.len() as u64 > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "file exceeds size limit",
+        ));
+    }
+    Ok(buf)
+}
+
+pub(crate) fn read_to_string_limited(path: &Path, max_bytes: u64) -> std::io::Result<String> {
+    let bytes = read_limited(path, max_bytes)?;
+    String::from_utf8(bytes)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
 /// `hold_app_lock` 의 몸통 — 경로를 받는다(테스트가 실지갑 폴더를 안 건드리게). 잡았으면 쥘 파일도 돌려준다.
@@ -96,27 +146,21 @@ pub(crate) fn current_day() -> u64 {
         .unwrap_or(0)
 }
 
-/// 원자 쓰기의 임시 파일 경로 — **작성자마다 다르다**.
-///
-/// 임시 파일 이름이 대상마다 하나면, 같은 파일을 두 작성자가 동시에 쓸 때(예: KDF 업그레이드와 계정 이름 바꾸기가
-/// 둘 다 wallet.enc 를) 그 한 임시 파일을 번갈아 truncate·쓰기 하다 **섞인 내용을 rename** 한다.
-/// 프로세스 id + 프로세스 안 순번이면 두 프로세스(GUI·MCP) 사이에서도 겹치지 않는다. 결과는 「마지막
-/// 작성자가 이긴다」 — 내용이 섞이는 일은 없다.
+/// 원자 쓰기의 임시 파일 경로 — 프로세스 id + 순번 + OS 무작위 64비트로 예측·심링크 충돌을 차단한다.
 fn unique_tmp(path: &Path) -> PathBuf {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let r: u64 = rand::random();
     let name = path
         .file_name()
         .map(|f| f.to_string_lossy().into_owned())
         .unwrap_or_default();
-    path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()))
+    path.with_file_name(format!(".{name}.{}.{n}.{r:016x}.tmp", std::process::id()))
 }
 
 /// 임시 파일에 쓴 뒤 rename 으로 원자 교체한다 — 쓰는 도중 크래시해도 기존 파일이 절반만
 /// 써진 채 깨지지 않는다(wallet.enc 손상 = 키 유실, spend.json 손상 = 일일 한도 리셋이라 치명적).
-/// ~/.budu 디렉터리는 0700, 파일은 0600 — 내역·설정도 같은 머신의 타 계정에게 안 보이게.
-/// **권한은 내용을 쓰기 "전"에** 좁힌다: 디렉터리는 생성 직후 chmod, 임시 파일은 0600 으로 생성 →
-/// umask 가 느슨해도 평문 직전 데이터(임시 파일의 salt/nonce/ciphertext 등)가 잠깐도 넓게 노출되지 않게.
+/// ~/.budu 디렉터리는 0700, 파일은 0600 — `create_new(O_EXCL)` 로 새 임시 파일만 만들어 링크 덮어쓰기를 차단한다.
 pub(crate) fn write_atomic(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
     let dir = path.parent().ok_or(ts!(
         "경로에 부모 디렉터리가 없습니다",
@@ -131,14 +175,12 @@ pub(crate) fn write_atomic(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
         let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
     }
     let tmp = unique_tmp(path);
-    // 실패하면 임시 파일을 지운다 — 안 지우면 `.이름.pid.n.tmp` 가 ~/.budu 에 쌓인다.
-    let res = write_file_private(&tmp, bytes).and_then(|()| {
-        fs::rename(&tmp, path).map_err(|e| tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}"))
-    });
-    if res.is_err() {
+    write_file_private(&tmp, bytes, false)?;
+    if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
+        return Err(tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}"));
     }
-    res
+    Ok(())
 }
 
 /// `write_atomic_durable` 의 실패 — 둘은 뒷수습이 다르다.
@@ -196,14 +238,8 @@ fn write_durable(path: &PathBuf, bytes: &[u8], replace: bool) -> Result<(), Dura
         return Err(not("주입된 실패".into()));
     }
     let tmp = unique_tmp(path);
-    // 내걸기 전에 실패하면 임시 파일을 치운다 — 이름이 매번 달라 남기면 쌓이고, 지갑 파일이면 암호문 사본이 흩어진다.
-    let staged = write_file_private(&tmp, bytes).and_then(|()| {
-        fs::File::open(&tmp)
-            .and_then(|f| f.sync_all())
-            .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))
-    });
-    if let Err(e) = staged {
-        let _ = fs::remove_file(&tmp);
+    // create_new(O_EXCL) 로 새 파일만 생성하고 같은 디스크립터에서 쓰기·sync_all 까지 끝낸다(경로 재열기 없음).
+    if let Err(e) = write_file_private(&tmp, bytes, true) {
         return Err(not(e));
     }
     if replace {
@@ -294,27 +330,42 @@ pub(crate) mod fault {
     }
 }
 
-/// 임시 파일을 처음부터 0600 으로 생성해 내용을 쓴다 (생성 후 chmod 사이의 노출 창 제거).
+/// 임시 파일을 `create_new(O_EXCL)` + 0600 으로 생성해 내용을 쓰고(필요 시 같은 디스크립터에서 fsync) 닫는다.
+/// 쓰기나 동기화에 실패하면 방금 만든 임시 파일을 지우고 Err 를 돌려준다(이미 있던 파일은 절대 건드리지 않는다).
 #[cfg(unix)]
-fn write_file_private(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
+fn write_file_private(path: &PathBuf, bytes: &[u8], sync: bool) -> Result<(), String> {
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
     let mut f = fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(path)
         .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))?;
-    // 기존 tmp 가 느슨한 권한으로 남아 있던 경우(create 시 mode 미적용)까지 보장.
-    let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
-    f.write_all(bytes)
-        .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))
+    let res = f.write_all(bytes).and_then(|()| if sync { f.sync_all() } else { Ok(()) });
+    if let Err(e) = res {
+        drop(f);
+        let _ = fs::remove_file(path);
+        return Err(tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"));
+    }
+    Ok(())
 }
 
 #[cfg(not(unix))]
-fn write_file_private(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
-    fs::write(path, bytes).map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))
+fn write_file_private(path: &PathBuf, bytes: &[u8], sync: bool) -> Result<(), String> {
+    use std::io::Write;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))?;
+    let res = f.write_all(bytes).and_then(|()| if sync { f.sync_all() } else { Ok(()) });
+    if let Err(e) = res {
+        drop(f);
+        let _ = fs::remove_file(path);
+        return Err(tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"));
+    }
+    Ok(())
 }
 
 pub(crate) fn write_json<T: Serialize>(path: PathBuf, value: &T) -> Result<(), String> {

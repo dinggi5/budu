@@ -2,24 +2,120 @@
 
 use super::*;
 
+/// TOML 한 줄에서 따옴표 바깥의 `#` 주석을 떼어낸다.
+fn strip_toml_comment(line: &str) -> &str {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_double = false;
+            }
+        } else if in_single {
+            if ch == '\'' {
+                in_single = false;
+            }
+        } else {
+            match ch {
+                '"' => in_double = true,
+                '\'' => in_single = true,
+                '#' => return &line[..idx],
+                _ => {}
+            }
+        }
+    }
+    line
+}
+
+fn parse_toml_string(v: &str) -> Option<String> {
+    let v = v.trim();
+    if let Some(body) = v.strip_prefix('\'') {
+        let end = body.find('\'')?;
+        return body[end + 1..].trim().is_empty().then(|| body[..end].to_string());
+    }
+    let body = v.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = body.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return chars.as_str().trim().is_empty().then_some(out),
+            '\\' => match chars.next()? {
+                '"' => out.push('"'),
+                '\\' => out.push('\\'),
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                _ => return None,
+            },
+            c => out.push(c),
+        }
+    }
+    None
+}
+
+fn kv_is_codex_agent(pair: &str) -> bool {
+    let Some((k, v)) = pair.split_once('=') else {
+        return false;
+    };
+    let k = k.trim().trim_matches('"').trim_matches('\'');
+    k == crate::agent_shared::AGENT_ENV && parse_toml_string(v).as_deref() == Some("codex")
+}
+
 /// config.toml 의 budu 등록에 `BUDU_AGENT = "codex"` 가 있나 — `[mcp_servers.budu.env]` 표나 budu 표 안의 인라인 `env = {…}`.
-/// TOML 파서를 들이지 않는 최선 노력 감지다(못 알아보면 «다시 등록 필요» 로 보일 뿐).
+/// TOML 파서를 들이지 않는 최선 노력 감지다(주석 제외 · 실제 대입식만 판정).
 pub(crate) fn codex_toml_budu_keyed(toml: &str) -> bool {
-    let mut inside = false;
+    #[derive(Clone, Copy, PartialEq)]
+    enum Sec {
+        Other,
+        Budu,
+        BuduEnv,
+    }
+    let mut sec = Sec::Other;
     for line in toml.lines() {
-        let l = line.trim();
-        if l.starts_with('[') {
-            inside = matches!(
-                l,
-                "[mcp_servers.budu]" | "[mcp_servers.\"budu\"]" | "[mcp_servers.budu.env]" | "[mcp_servers.\"budu\".env]"
-            );
+        let l = strip_toml_comment(line).trim();
+        if l.is_empty() {
             continue;
         }
-        if inside && l.contains(crate::agent_shared::AGENT_ENV) && l.contains("\"codex\"") {
-            return true;
+        if l.starts_with('[') {
+            sec = match l {
+                "[mcp_servers.budu]" | "[mcp_servers.\"budu\"]" | "[mcp_servers.'budu']" => Sec::Budu,
+                "[mcp_servers.budu.env]" | "[mcp_servers.\"budu\".env]" | "[mcp_servers.'budu'.env]" => Sec::BuduEnv,
+                _ => Sec::Other,
+            };
+            continue;
+        }
+        match sec {
+            Sec::BuduEnv => {
+                if kv_is_codex_agent(l) {
+                    return true;
+                }
+            }
+            Sec::Budu => {
+                if let Some((k, v)) = l.split_once('=') {
+                    if k.trim() == "env" {
+                        let v = v.trim();
+                        if let Some(inner) = v.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                            if inner.split(',').any(kv_is_codex_agent) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            Sec::Other => {}
         }
     }
     false
+}
+
+fn codex_toml_has_budu_section(toml: &str) -> bool {
+    toml.lines()
+        .map(|line| strip_toml_comment(line).trim())
+        .any(|l| matches!(l, "[mcp_servers.budu]" | "[mcp_servers.\"budu\"]" | "[mcp_servers.'budu']"))
 }
 
 
@@ -52,7 +148,10 @@ fn probe_shell_codex_home() -> Option<String> {
     if std::env::var("CODEX_HOME").is_ok_and(|v| !v.trim().is_empty()) {
         return None;
     }
-    let shell = std::env::var("SHELL").ok().filter(|s| s.starts_with('/')).unwrap_or_else(|| "/bin/zsh".into());
+    let shell = std::env::var("SHELL")
+        .ok()
+        .filter(|s| is_trusted_executable(std::path::Path::new(s)))
+        .unwrap_or_else(|| "/bin/zsh".into());
     let mut cmd = Command::new(shell);
     cmd.args(["-ilc", &format!("printf '{SHELL_MARK}%s{SHELL_MARK}' \"${{CODEX_HOME-}}\"")]);
     let out = output_within(cmd, 5).ok()?;
@@ -95,9 +194,12 @@ pub(super) fn codex_home() -> Option<PathBuf> {
 pub(crate) fn codex_toml_budu_command(toml: &str) -> Option<String> {
     let mut inside = false;
     for line in toml.lines() {
-        let l = line.trim();
+        let l = strip_toml_comment(line).trim();
+        if l.is_empty() {
+            continue;
+        }
         if l.starts_with('[') {
-            inside = l == "[mcp_servers.budu]" || l == "[mcp_servers.\"budu\"]";
+            inside = matches!(l, "[mcp_servers.budu]" | "[mcp_servers.\"budu\"]" | "[mcp_servers.'budu']");
             continue;
         }
         if !inside {
@@ -106,34 +208,15 @@ pub(crate) fn codex_toml_budu_command(toml: &str) -> Option<String> {
         let Some(rest) = l.strip_prefix("command") else { continue };
         let rest = rest.trim_start();
         let Some(v) = rest.strip_prefix('=') else { continue };
-        let v = v.trim();
-        // "…" 기본 문자열(\ 탈출 처리) 또는 '…' 리터럴 문자열.
-        if let Some(body) = v.strip_prefix('\'') {
-            return body.split('\'').next().map(str::to_string);
-        }
-        let body = v.strip_prefix('"')?;
-        let mut out = String::new();
-        let mut chars = body.chars();
-        while let Some(c) = chars.next() {
-            match c {
-                '"' => return Some(out),
-                '\\' => match chars.next()? {
-                    '"' => out.push('"'),
-                    '\\' => out.push('\\'),
-                    'n' => out.push('\n'),
-                    't' => out.push('\t'),
-                    _ => return None,
-                },
-                c => out.push(c),
-            }
-        }
-        return None;
+        return parse_toml_string(v);
     }
     None
 }
 
+const CODEX_TOML_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
 pub(super) fn registered_codex_command() -> Option<String> {
-    let text = std::fs::read_to_string(codex_home()?.join("config.toml")).ok()?;
+    let text = crate::store::read_to_string_limited(&codex_home()?.join("config.toml"), CODEX_TOML_MAX_BYTES).ok()?;
     codex_toml_budu_command(&text)
 }
 
@@ -149,7 +232,7 @@ pub(super) fn is_chatgpt_bundled(p: &std::path::Path) -> bool {
 pub(super) fn find_codex_cli() -> Option<PathBuf> {
     codex_candidates(dirs::home_dir().as_deref(), std::env::var_os("PATH"))
         .into_iter()
-        .find(|p| p.is_file())
+        .find(|p| is_trusted_executable(p))
 }
 
 /// 찾는 순서: 사용자가 따로 깐 CLI(`~/.local/bin` · nvm · Homebrew · PATH)가 먼저, ChatGPT 앱 내장본은 맨 끝.
@@ -164,7 +247,11 @@ pub(super) fn codex_candidates(home: Option<&std::path::Path>, path: Option<std:
     candidates.push(PathBuf::from("/opt/homebrew/bin/codex"));
     candidates.push(PathBuf::from("/usr/local/bin/codex"));
     if let Some(path) = path {
-        candidates.extend(std::env::split_paths(&path).map(|d| d.join("codex")));
+        candidates.extend(
+            std::env::split_paths(&path)
+                .filter(|d| d.is_absolute())
+                .map(|d| d.join("codex")),
+        );
     }
     candidates.push(PathBuf::from("/Applications").join(CHATGPT_BUNDLED_CODEX));
     if let Some(home) = home {
@@ -182,7 +269,7 @@ fn codex_command(cli: &std::path::Path) -> Command {
     if let Some(dir) = cli.parent() {
         let rest = std::env::var_os("PATH").unwrap_or_default();
         let mut paths = vec![dir.to_path_buf(), PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin")];
-        paths.extend(std::env::split_paths(&rest));
+        paths.extend(std::env::split_paths(&rest).filter(|d| d.is_absolute()));
         if let Ok(joined) = std::env::join_paths(paths) {
             cmd.env("PATH", joined);
         }
@@ -190,6 +277,7 @@ fn codex_command(cli: &std::path::Path) -> Command {
     cmd
 }
 
+static CODEX_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(super) fn connect_codex_blocking() -> Result<(), ConnectError> {
     let bare = |message: String| ConnectError { message, restore_command: None };
@@ -217,7 +305,45 @@ pub(super) fn connect_codex_blocking() -> Result<(), ConnectError> {
             .into(),
         ));
     };
-    let old = registered_codex_command();
+    let _one = match CODEX_LOCK.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return Err(bare(
+                ts!(
+                    "다른 등록 작업이 진행 중입니다. 잠시 뒤 다시 눌러 주십시오.",
+                    "Another registration is in progress. Try again in a moment."
+                )
+                .into(),
+            ))
+        }
+    };
+    let (old, old_keyed) = if let Some(cfg) = codex_home().map(|h| h.join("config.toml")) {
+        match crate::store::read_to_string_limited(&cfg, CODEX_TOML_MAX_BYTES) {
+            Ok(text) => {
+                let cmd = codex_toml_budu_command(&text);
+                if codex_toml_has_budu_section(&text) && cmd.is_none() {
+                    return Err(bare(
+                        ts!(
+                            "기존 Codex budu 설정 형식을 해석하지 못해 안전을 위해 등록을 중단했습니다. config.toml 의 [mcp_servers.budu] 를 확인해 주십시오.",
+                            "Couldn't parse the existing Codex budu entry, so registration was aborted to avoid data loss. Check [mcp_servers.budu] in config.toml."
+                        )
+                        .into(),
+                    ));
+                }
+                (cmd, codex_toml_budu_keyed(&text))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, false),
+            Err(e) => {
+                return Err(bare(tf!(
+                    "Codex 설정(config.toml)을 읽지 못해 등록을 중단했습니다: {e}",
+                    "Couldn't read Codex config.toml, so registration was aborted: {e}"
+                )))
+            }
+        }
+    } else {
+        (None, false)
+    };
     let run = |args: &[&str], last: &std::path::Path| {
         let mut c = codex_command(&cli);
         c.args(args).arg(last);
@@ -238,8 +364,17 @@ pub(super) fn connect_codex_blocking() -> Result<(), ConnectError> {
         Err(e) => tf!("codex 실행 실패: {e}", "Couldn't run codex: {e}"),
     };
     let restore_command = old.map(|cmd| {
-        let _ = run(&["mcp", "add", "budu", "--"], std::path::Path::new(&cmd));
-        format!("{} mcp add budu -- {}", cli_cmd_head(&cli, "codex"), shell_single_quote(&cmd))
+        if old_keyed {
+            let _ = run(&["mcp", "add", "budu", "--env", &env_arg, "--"], std::path::Path::new(&cmd));
+            format!(
+                "{} mcp add budu --env {env_arg} -- {}",
+                cli_cmd_head(&cli, "codex"),
+                shell_single_quote(&cmd)
+            )
+        } else {
+            let _ = run(&["mcp", "add", "budu", "--"], std::path::Path::new(&cmd));
+            format!("{} mcp add budu -- {}", cli_cmd_head(&cli, "codex"), shell_single_quote(&cmd))
+        }
     });
     Err(ConnectError { message: failure, restore_command })
 }

@@ -89,6 +89,7 @@ pub(crate) fn fmt_units(v: u64) -> String {
 
 /// 작업 예산을 닫는다 — 긴급 잠금·세션 잠금·「작업 끝내기」.
 pub(crate) fn clear() {
+    crate::session::bump_lock_gen();
     *guard() = None;
     *ended() = None;
 }

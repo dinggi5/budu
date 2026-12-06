@@ -29,18 +29,9 @@ fn enc_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join("wallet.enc"))
 }
 
-/// 활성 계정의 내역 파일 (체인별 + 계정별). src-tauri 의 account_file 과 같은 규칙.
-/// 계정 0 폴백은 **wallet.enc 가 없을 때뿐**(지갑이 없으면 내역도 없다 — 0 의 파일이 비어 있을 뿐이다).
-/// 파일은 있는데 못 읽거나 깨졌으면 에러 — 그것까지 0 으로 접으면 활성이 딴 계정일 때 **남의
-/// 계정 내역**을 활성 계정 것처럼 AI 에게 준다. read_history 는 에러를
-/// 빈 목록으로 다룬다.
-fn history_path() -> Result<PathBuf, String> {
-    let index = history_account_index(enc_path()?.exists(), active_account)?;
-    Ok(budu_dir()?.join(account_file_name(&chain_file("history"), index)))
-}
-
 /// 내역 파일의 계정 인덱스 — 순수 판정(테스트용). 암호화 지갑이 없으면 0, 있으면 활성 계정을
 /// 읽되 실패는 그대로 에러(폴백 금지).
+#[cfg(test)]
 fn history_account_index(
     enc_exists: bool,
     active: impl FnOnce() -> Result<Account, String>,
@@ -87,7 +78,7 @@ pub use crate::policy::Account;
 /// (N = 파생 인덱스 + 1). AI 가 파생 인덱스(0부터)를 그대로 말하면 화면의 「계정 1」을 «0번 계정» 이라 부른다.
 pub fn account_name(a: &Account) -> String {
     if a.label.is_empty() {
-        tf!("계정 {}", "Account {}", a.index + 1)
+        tf!("계정 {}", "Account {}", a.index.saturating_add(1))
     } else {
         a.label.clone()
     }
@@ -187,13 +178,30 @@ impl EncMeta {
     }
 }
 
+const WALLET_MAX_BYTES: u64 = 256 * 1024;
+
 fn read_enc_meta() -> Result<EncMeta, String> {
-    let data = fs::read_to_string(enc_path()?).map_err(|e| {
+    use std::io::Read as _;
+    let f = fs::File::open(enc_path()?).map_err(|e| {
         tf!(
             "지갑 파일 읽기 실패: {e}",
             "Couldn't read the wallet file: {e}"
         )
     })?;
+    if let Ok(m) = f.metadata() {
+        if m.len() > WALLET_MAX_BYTES {
+            return Err(ts!("지갑 파일이 너무 큽니다", "The wallet file is too large").into());
+        }
+    }
+    let mut buf = Vec::new();
+    f.take(WALLET_MAX_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| tf!("지갑 파일 읽기 실패: {e}", "Couldn't read the wallet file: {e}"))?;
+    if buf.len() as u64 > WALLET_MAX_BYTES {
+        return Err(ts!("지갑 파일이 너무 큽니다", "The wallet file is too large").into());
+    }
+    let data = String::from_utf8(buf)
+        .map_err(|e| tf!("지갑 파일 읽기 실패: {e}", "Couldn't read the wallet file: {e}"))?;
     serde_json::from_str(&data).map_err(|e| {
         tf!(
             "지갑 파일 파싱 실패: {e}",
@@ -338,15 +346,25 @@ pub use crate::policy::HistoryEntry;
 /// 주인이 다른 기록(지갑 파일을 지우고 다른 시드를 가져온 뒤 남은 옛 기록)은 뺀다. 주소를 못 읽으면
 /// 거르지 않는다 — 예전과 같다.
 pub fn read_history(limit: usize) -> Vec<HistoryEntry> {
-    read_history_where(limit, |_| true)
+    read_history_where_result(limit, |_| true).unwrap_or_default()
 }
 
-/// `read_history` + 거름 — 거른 뒤에 `limit` 을 채운다(본 파일이 모자라면 보관 파일까지).
-fn read_history_where(limit: usize, keep: impl Fn(&HistoryEntry) -> bool) -> Vec<HistoryEntry> {
-    let owner = active_account().map(|a| a.address).unwrap_or_default();
-    let mut entries: Vec<HistoryEntry> = history_path()
-        .map(|p| crate::policy::read_sent_history_where(&p, limit, &owner, keep))
-        .unwrap_or_default();
+/// `read_history` + 거름 — 활성 계정과 주소를 **한 번의 `wallet.enc` 읽기**로 맞춰 가져온 뒤 거른다.
+/// `wallet.enc` 가 없을 때만 빈 목록, 파일이 있는데 못 읽으면 오류를 그대로 돌려줘 빈 소유자 필터로 떨어지지 않게 한다.
+fn read_history_where_result(
+    limit: usize,
+    keep: impl Fn(&HistoryEntry) -> bool,
+) -> Result<Vec<HistoryEntry>, String> {
+    if !enc_path()?.exists() {
+        return Ok(Vec::new());
+    }
+    let acct = active_account()?;
+    if acct.address.trim().is_empty() {
+        return Err(ts!("지갑 주소가 비어 있습니다", "The wallet address is empty").into());
+    }
+    let path = budu_dir()?.join(account_file_name(&chain_file("history"), acct.index));
+    let mut entries: Vec<HistoryEntry> =
+        crate::policy::read_sent_history_where(&path, limit, &acct.address, keep);
     let is_en = crate::i18n::lang() == crate::i18n::Lang::En;
     for e in &mut entries {
         if let Some(formatted) = crate::policy::format_reason_code(&e.detail, is_en) {
@@ -355,7 +373,7 @@ fn read_history_where(limit: usize, keep: impl Fn(&HistoryEntry) -> bool) -> Vec
         e.detail = redact_urls(&e.detail);
     }
     entries.truncate(limit);
-    entries
+    Ok(entries)
 }
 
 /// 이 AI 의 결제인가 — `agent` 칸(앱이 등록된 키로 요청 서명을 확인한 경우에만 적는 이름)이 내 이름과 같은 기록.
@@ -377,7 +395,7 @@ pub fn read_own_history(limit: usize) -> Result<Vec<HistoryEntry>, String> {
         )
         .to_string()
     })?;
-    Ok(read_history_where(limit, |e| is_agents(e, &me)))
+    read_history_where_result(limit, |e| is_agents(e, &me))
 }
 
 #[cfg(test)]
