@@ -7,7 +7,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Check, Loader2, Settings as SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { chainFromId } from "@/lib/chain";
-import type { NetLimits, Settings } from "@/lib/types";
+import type { Account, NetLimits, Settings } from "@/lib/types";
 import { cardBase, pageColumn, pageShell, primaryBtn, ScreenHeader, enter } from "@/components/ui";
 import { isWindow } from "@/lib/win";
 import { RailPage, Selectable, ink, inkSoft } from "@/components/win";
@@ -29,16 +29,18 @@ import {
 const G_APP = 0;
 const G_NETWORK = 1;
 const G_PAY = 2;
-const G_SECURITY = 3;
+const G_SECURITY = 4;
 
 export function SettingsScreen({
   current,
+  accounts = [],
   onClose,
   onSaved,
   onGuard,
   initialGroup,
 }: {
   current: Settings | null;
+  accounts?: Account[];
   onClose: () => void;
   /** 저장이 끝났다 — 부모가 설정·한도를 다시 읽는다(화면은 설정에 머문다). */
   onSaved: () => void;
@@ -144,7 +146,33 @@ export function SettingsScreen({
   }
 
   function toggle(key: BoolSettingKey) {
-    setS((prev) => (prev ? { ...prev, [key]: !prev[key] } : prev));
+    setS((prev) => {
+      if (!prev) return prev;
+      const cur = key === "notify_approval" || key === "notify_limit" ? (prev[key] ?? true) : Boolean(prev[key]);
+      return { ...prev, [key]: !cur };
+    });
+    setSaved(false);
+    setDirty(true);
+  }
+
+  function toggleMutedAccount(index: number) {
+    setS((prev) => {
+      if (!prev) return prev;
+      const list = prev.notify_muted_accounts ?? [];
+      const next = list.includes(index) ? list.filter((x) => x !== index) : [...list, index];
+      return { ...prev, notify_muted_accounts: next };
+    });
+    setSaved(false);
+    setDirty(true);
+  }
+
+  function toggleMutedAgent(id: string) {
+    setS((prev) => {
+      if (!prev) return prev;
+      const list = prev.notify_muted_agents ?? [];
+      const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+      return { ...prev, notify_muted_agents: next };
+    });
     setSaved(false);
     setDirty(true);
   }
@@ -178,7 +206,11 @@ export function SettingsScreen({
       // 폼을 채운 원본이 없으면(있을 수 없지만) 전부 바꾼 것으로 — 예전 동작.
       const from = base.current;
       const changed: string[] = (Object.keys(s) as (keyof Settings)[]).filter(
-        (k) => k !== "limits" && !(LIMIT_KEYS as readonly string[]).includes(k) && (!from || s[k] !== from[k]),
+        (k) =>
+          k !== "limits" &&
+          k !== "hide_balances" &&
+          !(LIMIT_KEYS as readonly string[]).includes(k) &&
+          (!from || JSON.stringify(s[k]) !== JSON.stringify(from[k])),
       );
       // 네트워크를 바꾼 저장이면 RPC 는 늘 보낸다 — 옛 체인용 커스텀 RPC(다른 창이 넣었을 수도)가 새 체인에 남지 않게.
       if (from && s.chain_id !== from.chain_id && !changed.includes("rpc_url")) changed.push("rpc_url");
@@ -233,7 +265,7 @@ export function SettingsScreen({
 
   // 큰 창 — 왼쪽 묶음 목록에서 고른 묶음 하나만 오른쪽에. 값은 폼 하나라 묶음을 옮겨도 그대로다.
   // 순서가 곧 왼쪽 목록 순서다. 저장 단추는 마지막 둘(비즈니스 모드·정보)에서 숨는다 — 둘 다 폼 밖이라.
-  const groups = [t("앱", "App"), t("네트워크", "Network"), t("결제", "Payments"), t("보안", "Security"), t("비즈니스 모드", "Business mode"), t("정보", "About")];
+  const groups = [t("앱", "App"), t("네트워크", "Network"), t("결제", "Payments"), t("알림", "Notifications"), t("보안", "Security"), t("비즈니스 모드", "Business mode"), t("정보", "About")];
   const [navSel, setNavSel] = useState(() => (initialGroup === "network" ? G_NETWORK : G_APP));
   const body = (
     <>
@@ -251,6 +283,7 @@ export function SettingsScreen({
         <fieldset disabled={busy} className="flex flex-col gap-3 win:gap-0 border-0 p-0 m-0 min-w-0">
           <SettingsFormSections
             s={s}
+            accounts={accounts}
             lim={lim!}
             chain={chain}
             presets={presets}
@@ -273,6 +306,8 @@ export function SettingsScreen({
             field={field}
             limitField={limitField}
             toggle={toggle}
+            toggleMutedAccount={toggleMutedAccount}
+            toggleMutedAgent={toggleMutedAgent}
             selectChain={selectChain}
           />
 

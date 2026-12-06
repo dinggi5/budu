@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Briefcase } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { money } from "@/lib/ledger";
+import { MASK, usePrivacy } from "@/lib/privacy";
 import { useJobNames } from "@/lib/jobNames";
 import type { JobView } from "@/lib/types";
 import { enter } from "@/components/ui";
@@ -12,6 +13,7 @@ import { t } from "@/lib/i18n";
 
 export function JobBar({ job, ended, onEnd, onResume }: { job: JobView; ended: boolean; onEnd: () => void; onResume: () => void }) {
   const names = useJobNames();
+  const { hideBalances } = usePrivacy();
   return (
     <motion.div
       {...enter}
@@ -30,8 +32,8 @@ export function JobBar({ job, ended, onEnd, onResume }: { job: JobView; ended: b
           {ended
             ? t("끝냈습니다", "Ended")
             : t(
-                `프로젝트 예산 ${money(job.spent)} / ${money(job.budget)} USDC`,
-                `Project budget ${money(job.spent)} / ${money(job.budget)} USDC`,
+                `프로젝트 예산 ${hideBalances ? MASK : money(job.spent)} / ${hideBalances ? MASK : money(job.budget)} USDC`,
+                `Project budget ${hideBalances ? MASK : money(job.spent)} / ${hideBalances ? MASK : money(job.budget)} USDC`,
               )}
         </p>
       </div>

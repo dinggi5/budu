@@ -166,11 +166,12 @@ pub(super) fn merge_edit(
     serde_json::from_value(out).map_err(|_| bad())
 }
 
-/// 앱이 관리하는 필드(자동 시작 희망값·화면 언어·메뉴바)를 `from` 에서 가져온다.
+/// 앱이 관리하는 필드(자동 시작 희망값·화면 언어·메뉴바·화면 모드·회사 신원·잔액 가리기)를 `from` 에서 가져온다.
 pub(super) fn preserve_managed(settings: &mut Settings, from: &Settings) {
     settings.autostart = from.autostart;
     settings.lang = from.lang.clone();
     settings.menubar = from.menubar;
     settings.theme = from.theme.clone();
     settings.org = from.org.clone();
+    settings.hide_balances = from.hide_balances;
 }

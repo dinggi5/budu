@@ -9,6 +9,7 @@ import { locale, t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
 import { useCopy } from "@/lib/useCopy";
 import { entryFacts, formatReason, hhmm, money, shortReason } from "@/lib/ledger";
+import { MASK, usePrivacy } from "@/lib/privacy";
 import type { HistoryEntry } from "@/lib/types";
 import { Addr, FactRow, Selectable, Tag, faint, hairline, ink, muted, sunken } from "@/components/win";
 
@@ -27,6 +28,7 @@ export function PaymentRow({
   /** «모든 결제» 에서만 — 어느 작업인지 꼬리표 옆에. */
   jobLabel?: string;
 }) {
+  const { hideBalances } = usePrivacy();
   const f = entryFacts(entry);
   // 미리보기는 짧게 — 사유는 앞머리를 떼고, 주소·포트는 세부에만.
   const preview = f.undelivered || f.tone === "bad" ? shortReason(f.why) : hhmm(entry.ts);
@@ -41,7 +43,7 @@ export function PaymentRow({
               f.struck ? "line-through text-[var(--color-ink-300)]" : f.tone === "bad" ? "text-[var(--color-danger)]" : ink,
             )}
           >
-            {money(entry.amount)}
+            {hideBalances ? MASK : money(entry.amount)}
           </span>
         </span>
         <span

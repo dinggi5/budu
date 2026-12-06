@@ -1,7 +1,8 @@
 import { ChevronDown, CreditCard, Network, Power, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { CHAINS, type ChainConfig } from "@/lib/chain";
-import type { NetLimits, Settings } from "@/lib/types";
+import { usePrivacy } from "@/lib/privacy";
+import type { Account, NetLimits, Settings } from "@/lib/types";
 import { inputBase } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import {
@@ -15,6 +16,8 @@ import {
   UnitInput,
   LimitGroup,
 } from "@/screens/settings/parts";
+import { NotifySection } from "./NotifySection";
+import { PasswordChangeRow } from "./PasswordChangeRow";
 
 export const RPC_CUSTOM = "__custom__";
 
@@ -22,6 +25,8 @@ export const RPC_CUSTOM = "__custom__";
 export type BoolSettingKey =
   | "lock_on_blur"
   | "notify_auto"
+  | "notify_approval"
+  | "notify_limit"
   | "notify_hide_amount"
   | "auto_trusted_only"
   | "auto_learn_trusted";
@@ -52,6 +57,7 @@ export function presetUrl(rpc: string | undefined, chain: ChainConfig): string {
 
 export function SettingsFormSections({
   s,
+  accounts,
   lim,
   chain,
   presets,
@@ -74,9 +80,12 @@ export function SettingsFormSections({
   field,
   limitField,
   toggle,
+  toggleMutedAccount,
+  toggleMutedAgent,
   selectChain,
 }: {
   s: Settings;
+  accounts: Account[];
   lim: NetLimits;
   chain: ChainConfig;
   presets: { label: string; url: string }[];
@@ -99,8 +108,11 @@ export function SettingsFormSections({
   field: (key: keyof Settings, value: string) => void;
   limitField: (key: LimitKey, value: string) => void;
   toggle: (key: BoolSettingKey) => void;
+  toggleMutedAccount: (index: number) => void;
+  toggleMutedAgent: (id: string) => void;
   selectChain: (id: number) => void;
 }) {
+  const { hideBalances, toggleHideBalances } = usePrivacy();
   return (
     <>
       {/* 앱 — 상시 구동: 창을 닫아도 백그라운드에서 결제 요청을 받는다 */}
@@ -204,18 +216,9 @@ export function SettingsFormSections({
           />
         </div>
 
-        {/* 알림·화이트리스트는 자율 결제에만 의미가 있다 — 금액이 0(꺼짐)이면 흐리게. 미리 맞춰 둘 수는 있다. */}
+        {/* 화이트리스트는 자율 결제에만 의미가 있다 — 금액이 0(꺼짐)이면 흐리게. 미리 맞춰 둘 수는 있다. */}
         <div className={cn("transition-opacity duration-[var(--duration-base)]", autopayOff && "opacity-40")}>
           <RowGroup>
-            <ToggleRow
-              title={t("자율 결제 알림", "Autopay notifications")}
-              desc={t(
-                "자동 승인된 결제를 macOS 알림으로 알려줍니다.",
-                "A macOS notification tells you about payments approved automatically.",
-              )}
-              checked={s.notify_auto}
-              onToggle={() => toggle("notify_auto")}
-            />
             <ToggleRow
               title={t("화이트리스트 자율 결제", "Whitelist autopay")}
               desc={t(
@@ -240,14 +243,35 @@ export function SettingsFormSections({
         />
       </Section>
 
+      <NotifySection
+        s={s}
+        accounts={accounts}
+        onToggle={toggle}
+        onToggleMutedAccount={toggleMutedAccount}
+        onToggleMutedAgent={toggleMutedAgent}
+      />
+
       <Section
         icon={<ShieldCheck size={13} className="text-[var(--color-ok)]" />}
         title={t("보안", "Security")}
         delay={0.04}
       >
+        {/* 프라이버시 모드 — 홈 눈 아이콘과 즉시 연동. 자율 결제 여부와 무관하게 항상 활성화. */}
+        <RowGroup first>
+          <ToggleRow
+            title={t("잔액 · 금액 가리기", "Hide balances & amounts")}
+            desc={t(
+              "홈 잔액과 결제 내역 금액을 •••• 로 가립니다. 홈 잔액 옆 눈 아이콘으로도 바로 켜고 끌 수 있습니다.",
+              "Masks home balances and payment amounts as ••••. Also synced with the eye icon on Home.",
+            )}
+            checked={hideBalances}
+            onToggle={toggleHideBalances}
+          />
+        </RowGroup>
+
         {/* 잠금은 자율 결제 세션에만 의미가 있다 — 자율이 꺼져 있으면 흐리게. */}
         <div className={cn("transition-opacity duration-[var(--duration-base)]", autopayOff && "opacity-40")}>
-          <RowGroup first>
+          <RowGroup>
             <LockRow value={s.auto_lock_mins} onChange={(v) => field("auto_lock_mins", v)} />
             <ToggleRow
               title={t("자리 비우면 자동 잠금", "Lock when you step away")}
@@ -258,17 +282,10 @@ export function SettingsFormSections({
               checked={s.lock_on_blur}
               onToggle={() => toggle("lock_on_blur")}
             />
-            {/* 알림이 꺼져 있으면 의미 없는 토글이라 행 자체를 접는다. */}
-            {s.notify_auto && (
-              <ToggleRow
-                title={t("알림에 금액 숨기기", "Hide amounts in notifications")}
-                desc={t("알림에 금액이 보이지 않게 합니다.", "Notifications don't show the amount.")}
-                checked={s.notify_hide_amount}
-                onToggle={() => toggle("notify_hide_amount")}
-              />
-            )}
           </RowGroup>
         </div>
+
+        <PasswordChangeRow />
 
         {/* RPC 서버 — 프라이버시: 공개 RPC는 내 IP↔지갑을 볼 수 있음 */}
         <p className="mt-6 text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{t("RPC 서버", "RPC server")}</p>

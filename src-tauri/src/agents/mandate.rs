@@ -211,8 +211,12 @@ fn check_at_reason(m: &MandateBody, to: &str, amount: u64, now: u64, (used, used
 /// 위임장 밖이라 막은 결제를 사람에게 알린다 — 창은 안 띄우지만 모르고 지나가지 않게.
 pub(crate) fn notify_blocked(agent: &str, why: &str, amount: &str) {
     let settings = crate::settings::read_settings();
+    let active_idx = crate::wallet::read_encrypted().ok().map(|w| w.active_account().index);
+    if !crate::notify::should_notify(&settings, crate::notify::NotifyKind::Limit, active_idx, Some(agent)) {
+        return;
+    }
     let body = if settings.notify_hide_amount {
-        tf!("AI 예산 밖 — {why}", "Outside the mandate — {why}")
+        ts!("AI 예산 밖이라 결제를 막았습니다", "Blocked: outside the AI budget").to_string()
     } else {
         tf!("AI 예산 밖 — {why} · {amount} USDC", "Outside the mandate — {why} · {amount} USDC")
     };

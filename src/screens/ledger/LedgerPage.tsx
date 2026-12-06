@@ -9,6 +9,7 @@ import { useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
 import { renameJob, useJobNames } from "@/lib/jobNames";
 import { fromUnits, groupEntries, money, ratio, type Group } from "@/lib/ledger";
+import { MASK, usePrivacy } from "@/lib/privacy";
 import { paidToday, todayStart, useSavingsToday } from "@/lib/savings";
 import type { HistoryEntry, JobView } from "@/lib/types";
 import { Eyebrow, Gauge, GhostButton, IconButton, PageTitle, RenameField, ink, muted, usePref, useWidth } from "@/components/win";
@@ -47,6 +48,8 @@ export function LedgerPage({
   partial?: number;
 }) {
   const chain = useChain();
+  const { hideBalances } = usePrivacy();
+  const amt = (v: string) => (hideBalances ? MASK : v);
   const names = useJobNames();
   const receipt = useReceipt();
   const savings = useSavingsToday();
@@ -74,7 +77,7 @@ export function LedgerPage({
   const listEntries: HistoryEntry[] | null =
     entries == null ? null : scope === "all" ? all : scope === "nojob" ? noJob : (jobGroups.find((g) => g.job === scopeJob)?.rows ?? []);
 
-  const jobMeta = (g?: Group) => (g ? t(`${g.rows.length}건 · ${fromUnits(g.paid)} USDC`, `${g.rows.length} · ${fromUnits(g.paid)} USDC`) : t("아직 결제 없음", "No payments yet"));
+  const jobMeta = (g?: Group) => (g ? t(`${g.rows.length}건 · ${amt(fromUnits(g.paid))} USDC`, `${g.rows.length} · ${amt(fromUnits(g.paid))} USDC`) : t("아직 결제 없음", "No payments yet"));
 
   // 다른 화면(데이터 구매처 · AI 연결)처럼 왼쪽 위에 묶음 이름 하나, 그 아래 줄들은 모두 같은 위계.
   // 진행 중인 프로젝트는 초록 가방 아이콘으로 가른다.
@@ -86,7 +89,7 @@ export function LedgerPage({
           on={scope === "all"}
           onPick={() => onScope("all")}
           name={t("전체 결제 내역", "All payments")}
-          meta={entries ? t(`${entries.length}건 · ${fromUnits(paidAll)} USDC`, `${entries.length} · ${fromUnits(paidAll)} USDC`) : "…"}
+          meta={entries ? t(`${entries.length}건 · ${amt(fromUnits(paidAll))} USDC`, `${entries.length} · ${amt(fromUnits(paidAll))} USDC`) : "…"}
         />
         {openLabel && (
           <LibraryItem
@@ -94,7 +97,7 @@ export function LedgerPage({
             on={scope === `job:${openLabel}`}
             onPick={() => onScope(`job:${openLabel}`)}
             name={names.label(openLabel)}
-            meta={locked ? t("긴급 잠금 중", "Emergency lock on") : t(`${money(job!.left)} 남음`, `${money(job!.left)} left`)}
+            meta={locked ? t("긴급 잠금 중", "Emergency lock on") : t(`${amt(money(job!.left))} 남음`, `${amt(money(job!.left))} left`)}
           />
         )}
         {past.map((g) => (
@@ -105,7 +108,7 @@ export function LedgerPage({
             on={scope === "nojob"}
             onPick={() => onScope("nojob")}
             name={t("프로젝트 없음", "No project")}
-            meta={t(`${noJob.length}건 · ${fromUnits(paidNoJob)} USDC`, `${noJob.length} · ${fromUnits(paidNoJob)} USDC`)}
+            meta={t(`${noJob.length}건 · ${amt(fromUnits(paidNoJob))} USDC`, `${noJob.length} · ${amt(fromUnits(paidNoJob))} USDC`)}
           />
         )}
       </ul>
@@ -153,8 +156,8 @@ export function LedgerPage({
         ? t("중복 확인 중…", "checking repeats…")
         : savings.count > 0
           ? t(
-              `중복 ${savings.count}건 · ${fromUnits(savings.saved)} USDC 절약 (체인 전체)`,
-              `${savings.count} repeats · ${fromUnits(savings.saved)} USDC saved (chain-wide)`,
+              `중복 ${savings.count}건 · ${amt(fromUnits(savings.saved))} USDC 절약 (체인 전체)`,
+              `${savings.count} repeats · ${amt(fromUnits(savings.saved))} USDC saved (chain-wide)`,
             )
           : t("중복 없음", "no repeats");
     head = (
@@ -186,7 +189,7 @@ export function LedgerPage({
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <p className={cn("min-w-0 text-md num", muted)}>
             {note ??
-              [names.renamed(label) ? t(`AI 이름표 ${label}`, `AI label ${label}`) : null, g ? `${groupMeta(g)} · ${fromUnits(g.paid)} USDC` : null]
+              [names.renamed(label) ? t(`AI 이름표 ${label}`, `AI label ${label}`) : null, g ? `${groupMeta(g)} · ${amt(fromUnits(g.paid))} USDC` : null]
                 .filter(Boolean)
                 .join("  ·  ")}
           </p>
@@ -204,8 +207,8 @@ export function LedgerPage({
             <div className="mt-8 grid grid-cols-1 min-[560px]:grid-cols-2 gap-8">
               <Gauge
                 title={t("예산", "Budget")}
-                total={money(job!.budget)}
-                value={locked ? t("긴급 잠금 중, 결제 멈춤", "Emergency lock on, paused") : t(`${money(job!.left)} 남음`, `${money(job!.left)} left`)}
+                total={amt(money(job!.budget))}
+                value={locked ? t("긴급 잠금 중, 결제 멈춤", "Emergency lock on, paused") : t(`${amt(money(job!.left))} 남음`, `${amt(money(job!.left))} left`)}
                 fill={locked ? 0 : ratio(job!.left, job!.budget)}
                 muted={locked}
               />

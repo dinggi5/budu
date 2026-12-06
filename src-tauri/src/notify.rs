@@ -5,6 +5,87 @@
 /// 최신 macOS(26에서 확인)가 이를 조용히 버린다 — show()가 Ok 인데 화면엔 안 뜸.
 /// 동작이 확인된 osascript 경로를 쓴다. (장기적으론 UNUserNotificationCenter + 서명 번들이 정석)
 use crate::i18n::{tf, ts};
+use crate::settings::Settings;
+
+/// OS 알림 범주 — 보안 경고는 항상 켜짐(필터·토글로 끌 수 없음).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotifyKind {
+    Approval,
+    AutoPay,
+    Limit,
+    #[allow(dead_code)]
+    Security,
+}
+
+/// 설정(종류별 토글 + 계정·AI 필터)에 따라 이 알림을 보낼지 결정한다.
+/// 보안 경고(`Security`)는 필터·토글과 무관하게 항상 보낸다.
+pub(crate) fn should_notify(
+    settings: &Settings,
+    kind: NotifyKind,
+    account: Option<u32>,
+    agent: Option<&str>,
+) -> bool {
+    if kind == NotifyKind::Security {
+        return true;
+    }
+    let enabled = match kind {
+        NotifyKind::Approval => settings.notify_approval,
+        NotifyKind::AutoPay => settings.notify_auto,
+        NotifyKind::Limit => settings.notify_limit,
+        NotifyKind::Security => true,
+    };
+    if !enabled {
+        return false;
+    }
+    if let Some(idx) = account {
+        if settings.notify_muted_accounts.contains(&idx) {
+            return false;
+        }
+    }
+    if let Some(a) = agent {
+        let a = a.trim();
+        if !a.is_empty() && settings.notify_muted_agents.iter().any(|m| m == a) {
+            return false;
+        }
+    }
+    true
+}
+
+/// 승인 요청 알림 문구 (title, body).
+pub(crate) fn approval_notice(
+    token: &str,
+    amount: &str,
+    to: &str,
+    resource: &str,
+    hide_amount: bool,
+) -> (String, String) {
+    let title = if hide_amount {
+        ts!("결제 승인 요청", "Payment approval needed").to_string()
+    } else {
+        tf!("결제 승인 요청 · {amount} {token}", "Approval needed · {amount} {token}")
+    };
+    let target = if resource.is_empty() { short_addr(to) } else { resource.to_string() };
+    let body = tf!("확인 후 승인해 주세요 · {target}", "Review and approve · {target}");
+    (title, body)
+}
+
+/// 요청당 한 번만 승인 요청 OS 알림을 보낸다(창 깨우기·프론트 폴링 양쪽에서 불려도 중복 발송 방지).
+pub(crate) fn notify_approval_once(req: &crate::ipc::PaymentRequest) {
+    static LAST_ID: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    if let Ok(mut g) = LAST_ID.lock() {
+        if g.as_deref() == Some(req.id.as_str()) {
+            return;
+        }
+        *g = Some(req.id.clone());
+    }
+    let settings = crate::settings::read_settings();
+    let agent_opt = req.agent.as_ref().map(|a| a.id.as_str());
+    if !should_notify(&settings, NotifyKind::Approval, Some(req.account), agent_opt) {
+        return;
+    }
+    let (title, body) = approval_notice(&req.token, &req.amount, &req.to, &req.resource, settings.notify_hide_amount);
+    show_notification(&title, &body);
+}
 
 pub(crate) fn show_notification(title: &str, body: &str) {
     let script = format!(
@@ -142,5 +223,29 @@ mod tests {
         );
         assert_eq!(applescript_escape(r"back\slash"), r"back\\slash");
         assert_eq!(applescript_escape("평범한 문장"), "평범한 문장");
+    }
+
+    #[test]
+    fn should_notify_respects_toggles_and_filters() {
+        let mut s = Settings::default();
+        assert!(should_notify(&s, NotifyKind::Approval, Some(0), Some("codex")));
+        assert!(should_notify(&s, NotifyKind::AutoPay, Some(0), Some("codex")));
+        assert!(should_notify(&s, NotifyKind::Limit, Some(0), Some("codex")));
+        assert!(should_notify(&s, NotifyKind::Security, Some(0), Some("codex")));
+
+        s.notify_auto = false;
+        assert!(!should_notify(&s, NotifyKind::AutoPay, Some(0), Some("codex")));
+        assert!(should_notify(&s, NotifyKind::Approval, Some(0), Some("codex")));
+
+        s.notify_muted_accounts.push(1);
+        assert!(!should_notify(&s, NotifyKind::Approval, Some(1), Some("codex")));
+        assert!(should_notify(&s, NotifyKind::Approval, Some(0), Some("codex")));
+        // 보안 경고는 계정·AI 필터와 무관하게 항상 켜짐
+        assert!(should_notify(&s, NotifyKind::Security, Some(1), Some("codex")));
+
+        s.notify_muted_agents.push("codex".into());
+        assert!(!should_notify(&s, NotifyKind::Limit, Some(0), Some("codex")));
+        assert!(should_notify(&s, NotifyKind::Limit, Some(0), Some("claude-code")));
+        assert!(should_notify(&s, NotifyKind::Security, Some(0), Some("codex")));
     }
 }

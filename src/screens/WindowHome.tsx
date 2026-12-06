@@ -6,12 +6,13 @@
 //
 // 데이터는 WalletScreen 이 이미 폴링하는 것을 그대로 받는다. 금액·상태 규칙은 lib/ledger.ts 한 곳.
 
-import { ChevronDown, PanelRight, QrCode, RotateCw, Send } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, PanelRight, QrCode, RotateCw, Send } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { accountName } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { balanceText, limitKind, minusDec, money, ratio } from "@/lib/ledger";
+import { MASK, usePrivacy } from "@/lib/privacy";
 import { JobPanel } from "@/screens/ledger/JobPanel";
 import { useSmoothSpin } from "@/components/ui";
 import { Gauge, GhostButton, IconButton, Skel, useDelayed } from "@/components/win";
@@ -91,6 +92,7 @@ export function WindowHome({
   const balanceLate = useDelayed(balances == null && !balanceError);
   const chain = useChain();
   const spin = useSmoothSpin(refreshing);
+  const { hideBalances, toggleHideBalances } = usePrivacy();
   const spent = spend?.usdc;
   const daily = settings?.daily_usdc?.trim() ?? "";
   const dailyKind = limitKind(settings?.daily_usdc);
@@ -162,9 +164,25 @@ export function WindowHome({
         {/* 잔액 — 이 화면의 주인공 하나. */}
         <div className="mt-3.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span className="balance num text-hero leading-none font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
-            {balances == null && !balanceError ? (balanceLate ? <Skel className="inline-block h-10 w-40 align-middle" /> : "\u00a0") : balanceText(balances)}
+            {hideBalances
+              ? MASK
+              : balances == null && !balanceError
+                ? balanceLate
+                  ? <Skel className="inline-block h-10 w-40 align-middle" />
+                  : "\u00a0"
+                : balanceText(balances)}
           </span>
           <span className="text-lg font-semibold text-[var(--color-ink-500)]">USDC</span>
+          <button
+            type="button"
+            onClick={toggleHideBalances}
+            title={hideBalances ? t("잔액 보이기", "Show balances") : t("잔액 가리기", "Hide balances")}
+            aria-label={hideBalances ? t("잔액 보이기", "Show balances") : t("잔액 가리기", "Hide balances")}
+            aria-pressed={hideBalances}
+            className="ml-1 self-center w-8 h-8 grid place-items-center rounded-full transition-colors text-[var(--color-ink-300)] hover:text-[var(--color-ink-700)] dark:hover:text-[var(--color-night-ink)]"
+          >
+            {hideBalances ? <EyeOff size={15} /> : <Eye size={15} />}
+          </button>
           <button
             type="button"
             onClick={onRefresh}
@@ -173,7 +191,7 @@ export function WindowHome({
             aria-label={t("잔액 새로고침", "Refresh balance")}
             // 도는 동안 흐리게 하지 않고 진하게 — 옅은 회색에 반투명까지 겹치면 돌아가는 게 안 보인다.
             className={cn(
-              "ml-1 self-center w-8 h-8 grid place-items-center rounded-full transition-colors disabled:cursor-default",
+              "self-center w-8 h-8 grid place-items-center rounded-full transition-colors disabled:cursor-default",
               spin.spinning
                 ? "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)]"
                 : "text-[var(--color-ink-300)] hover:text-[var(--color-ink-700)]",
@@ -190,7 +208,10 @@ export function WindowHome({
           ) : spent == null ? (
             t("오늘 쓴 돈을 못 읽었습니다 · 결제는 한도 확인이 막습니다", "Couldn't read today's spending · payments stay blocked by the limit check")
           ) : (
-            t(`오늘 총 ${money(spent)} USDC 를 썼습니다`, `Spent ${money(spent)} USDC in total today`)
+            t(
+              `오늘 총 ${hideBalances ? MASK : money(spent)} USDC 를 썼습니다`,
+              `Spent ${hideBalances ? MASK : money(spent)} USDC in total today`,
+            )
           )}
         </p>
 
@@ -198,7 +219,7 @@ export function WindowHome({
         <div className={cn("mt-12 grid grid-cols-1 gap-8", HOME_W)}>
           <Gauge
             title={t("오늘 한도", "Today's limit")}
-            total={dailyKind === "set" ? money(daily) : dailyKind === "unlimited" ? t("없음", "none") : ""}
+            total={dailyKind === "set" ? (hideBalances ? MASK : money(daily)) : dailyKind === "unlimited" ? t("없음", "none") : ""}
             value={
               dailyKind === "loading"
                 ? "—"
@@ -208,7 +229,7 @@ export function WindowHome({
                     ? t("한도 없이 씁니다", "No daily limit")
                     : spent == null
                       ? "—"
-                      : t(`${minusDec(daily, spent)} 남음`, `${minusDec(daily, spent)} left`)
+                      : t(`${hideBalances ? MASK : minusDec(daily, spent)} 남음`, `${hideBalances ? MASK : minusDec(daily, spent)} left`)
             }
             fill={dailyKind === "set" && spent != null ? ratio(minusDec(daily, spent), daily) : 0}
             warn={dailyKind === "unknown"}
@@ -216,12 +237,12 @@ export function WindowHome({
           />
           <Gauge
             title={t("프로젝트 예산", "Project budget")}
-            total={job ? money(job.budget) : ""}
+            total={job ? (hideBalances ? MASK : money(job.budget)) : ""}
             value={
               locked
                 ? t("긴급 잠금 중 · 결제 멈춤", "Emergency lock on · payments paused")
                 : job
-                  ? t(`${money(job.left)} 남음`, `${money(job.left)} left`)
+                  ? t(`${hideBalances ? MASK : money(job.left)} 남음`, `${hideBalances ? MASK : money(job.left)} left`)
                   : t("진행 중인 프로젝트 없음", "No project in progress")
             }
             fill={job && !locked ? ratio(job.left, job.budget) : 0}

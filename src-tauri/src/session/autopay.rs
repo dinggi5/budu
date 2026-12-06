@@ -89,7 +89,10 @@ pub(super) async fn auto_approve_pinned(
     // 자율 결제 사후 통지 — 비번 없이 돈이 나간 유일한 경로이므로,
     // 보호자가 자리에 없어도 OS 알림으로 인지하게 한다. 알림 실패가 결제를 막으면 안 된다.
     // 불명(unknown)은 전송 쪽이 이미 「확인 필요」 알림을 띄웠다 — 「자동으로 결제했어요」를 겹쳐 말하지 않는다.
-    if settings.notify_auto && result.status == "approved" {
+    let agent_opt = req.agent.as_ref().map(|a| a.id.as_str());
+    if crate::notify::should_notify(&settings, crate::notify::NotifyKind::AutoPay, Some(req.account), agent_opt)
+        && result.status == "approved"
+    {
         let notice = auto_pay_notice(
             &req.kind,
             &req.token,
@@ -120,7 +123,10 @@ pub(super) async fn job_approve(req: crate::ipc::PaymentRequest) -> Result<Payme
     let _in_flight = crate::ipc::begin_approval(&req)?;
     let outcome = job_work(&req).await;
     let result = crate::ipc::finish_approval(&req, outcome)?;
-    if settings.notify_auto && result.status == "approved" {
+    let agent_opt = req.agent.as_ref().map(|a| a.id.as_str());
+    if crate::notify::should_notify(&settings, crate::notify::NotifyKind::AutoPay, Some(req.account), agent_opt)
+        && result.status == "approved"
+    {
         let notice = auto_pay_notice(
             &req.kind,
             &req.token,

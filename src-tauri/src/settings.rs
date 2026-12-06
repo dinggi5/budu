@@ -142,6 +142,20 @@ pub(crate) fn get_menubar() -> bool {
     read_settings().menubar
 }
 
+/// 프라이버시 모드(잔액·금액 가리기)를 켜고 끈다 — 홈 눈 아이콘·설정 보안 토글이 즉시 저장한다.
+#[tauri::command]
+pub(crate) fn set_hide_balances(on: bool) -> Result<(), String> {
+    let mut s = read_settings_for_update().ok_or_else(|| {
+        ts!(
+            "설정 파일을 읽지 못해서 저장하지 않았습니다",
+            "Couldn't read the settings file, so nothing was saved."
+        )
+        .to_string()
+    })?;
+    s.hide_balances = on;
+    save_settings(&s)
+}
+
 /// 현재 화면 언어 코드("ko"/"en"). 프론트가 첫 화면을 그리기 전에 물어본다 —
 /// 설정에 값이 없으면 i18n::init 이 시작할 때 정한 **시스템 언어**가 나온다.
 #[tauri::command]
