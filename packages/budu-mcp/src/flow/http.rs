@@ -80,3 +80,15 @@ pub(super) fn payment_url_ok(u: &reqwest::Url) -> bool {
     let d = host.trim_end_matches('.').to_ascii_lowercase();
     d == "localhost" || d.ends_with(".localhost")
 }
+
+/// 공유 영수증·검증 링크·내역에 안전하게 담을 URL — userinfo·query·fragment(서명 URL 토큰·API 키)를 뗀다.
+pub(super) fn display_safe_url(raw: &str) -> String {
+    let Ok(mut u) = reqwest::Url::parse(raw) else {
+        return raw.to_string();
+    };
+    let _ = u.set_username("");
+    let _ = u.set_password(None);
+    u.set_query(None);
+    u.set_fragment(None);
+    u.to_string()
+}

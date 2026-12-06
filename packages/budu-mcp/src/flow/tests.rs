@@ -1,4 +1,5 @@
 use super::*;
+use crate::fetch::FetchedBody;
 
 /// 🔴 결제는 https 또는 이 컴퓨터 안의 http 만.
 #[test]

@@ -1,4 +1,6 @@
 use super::*;
+use reqwest::header::HeaderValue;
+use reqwest::Method;
 
 fn h(k: &str, v: &str) -> (String, String) {
     (k.into(), v.into())
