@@ -27,95 +27,11 @@ use crate::svm_x402::{self, PayTerms, MAX_MEMO_BYTES};
 use crate::trusted::record_trusted;
 use crate::wallet::{active_account_index, unlock_signer_keep, with_pinned_account};
 
-/// 활성 클러스터의 CAIP-2 (`solana:` + genesis 앞 32자).
-pub(crate) fn caip2_of(genesis: &str) -> String {
-    format!("solana:{}", &genesis[..32.min(genesis.len())])
-}
-
-/// 조건을 블록해시 없이 해석·대조한다 (순수 — 테스트가 직접 부른다).
-///
-/// 🔴 MCP 가 고른 조건을 그대로 믿지 않는다 — 요청 파일은 같은 사용자 권한의 아무 프로세스나 쓸 수 있다.
-/// 사람이 승인 창에서 본 것은 `to`·`amount`(십진) 이므로 서명할 조건이 그 둘과 **정확히** 같아야 하고,
-/// 네트워크·민트는 활성 클러스터의 것이어야 한다.
-pub(crate) fn resolve_terms(
-    terms: &SvmTerms,
-    to: &str,
-    amount_usdc: &str,
-    owner: [u8; 32],
-) -> Result<PayTerms, String> {
-    let chain = active_chain();
-    let bad = |what: &str| -> String {
-        format!(
-            "{} ({what})",
-            ts!(
-                "결제 조건이 이 지갑과 맞지 않아 서명하지 않았습니다. 아무것도 결제하지 않았습니다",
-                "The payment terms don't match this wallet, so nothing was signed or paid"
-            )
-        )
-    };
-    if terms.network != caip2_of(chain.genesis_hash) {
-        return Err(bad("network"));
-    }
-    if terms.asset != chain.usdc_mint {
-        return Err(bad("asset"));
-    }
-    // base58 은 대소문자를 가린다 — 정확히 같아야 같은 주소.
-    if terms.pay_to != to.trim() {
-        return Err(bad("payTo"));
-    }
-    let pay_to = parse_pubkey(&terms.pay_to).ok_or_else(|| bad("payTo"))?;
-    let fee_payer = parse_pubkey(&terms.fee_payer).ok_or_else(|| bad("feePayer"))?;
-    if fee_payer == owner {
-        return Err(bad("feePayer"));
-    }
-    let amount: u64 = terms
-        .amount
-        .trim()
-        .parse()
-        .ok()
-        .filter(|&a| a > 0 && terms.amount.bytes().all(|b| b.is_ascii_digit()))
-        .ok_or_else(|| bad("amount"))?;
-    let shown: u128 = parse_usdc_nonneg(amount_usdc.trim(), chain.usdc_decimals)?;
-    if shown != u128::from(amount) {
-        return Err(bad("amount"));
-    }
-    let memo = match &terms.memo {
-        Some(m) => {
-            // 숨은 문자(제어·방향) 검사는 MCP 도 하지만 요청 파일은 아무나 쓴다 — 자율·작업 예산 경로엔 사람 눈이 없다.
-            // `budu:` 는 지갑이 쓰는 위임장 약속 자리 — 판매자가 그 글자를 고르면 다른 위임장 아래 결제로 보이게 꾸밀 수 있다.
-            if m.is_empty()
-                || m.len() > MAX_MEMO_BYTES
-                || m.chars().any(crate::policy::is_hidden_char)
-                || m.starts_with(crate::agent_shared::MEMO_PREFIX)
-            {
-                return Err(bad("memo"));
-            }
-            m.as_bytes().to_vec()
-        }
-        None => svm_x402::random_memo(),
-    };
-    Ok(PayTerms {
-        fee_payer,
-        owner,
-        mint: parse_pubkey(chain.usdc_mint).ok_or_else(|| bad("asset"))?,
-        pay_to,
-        amount,
-        decimals: chain.usdc_decimals,
-        memo,
-        blockhash: [0u8; 32], // 한도 예약 뒤에 받는다
-    })
-}
-
-/// 판매자가 메모를 정하지 않았고 위임장 아래 결제면 메모에 위임장 약속을 싣는다 — `budu:<위임장 해시>:<난수>`
-/// (`budu-shared/agent_shared.rs` 결제 메모 절). 난수는 `resolve_terms` 가 이미 넣은 16바이트 hex 를 그대로 쓴다.
-/// 판매자 메모가 있으면 손대지 않는다 — 판매자가 그 글자를 대조한다(그때 끈은 조달 영수증이 대신한다).
-fn commit_mandate(pay: &mut PayTerms, terms: &SvmTerms, mandate: Option<&crate::agent_shared::SignedNote>) {
-    let (None, Some(note)) = (&terms.memo, mandate) else { return };
-    let Ok(nonce) = std::str::from_utf8(&pay.memo) else { return };
-    if let Some(memo) = crate::agent_shared::mandate_memo(&note.message, nonce) {
-        pay.memo = memo.into_bytes();
-    }
-}
+mod terms;
+#[cfg(test)]
+pub(crate) use terms::caip2_of;
+pub(crate) use terms::resolve_terms;
+use terms::{commit_mandate, revalidate_mandate_before_sign};
 
 /// x402 결제를 서명한다 — 비번 승인 경로. 서명 성공 + 자동 학습 켬 = 신뢰 주소 학습.
 /// **`#[tauri::command]` 가 아니다** — 시작점은 승인(`approve_payment`) 하나뿐이다.
@@ -303,25 +219,26 @@ async fn do_sign_x402_inner(
     let signer_addr = encode_pubkey(&signer.public_key());
     // 블록해시를 기다리는 사이 위임장이 만료·축소·회수·신규 발급됐을 수 있다 — 서명 직전에 다시 확인하고
     // 최신 위임장 id 를 그대로 내역에 기록한다(승인 시점과 커밋 시점의 위임장·키 불일치 차단).
-    let verified_mandate_id = match revalidate_mandate_before_sign(who, chain.chain_id, &signer_addr, to, pay.amount) {
-        Ok(m_id) => m_id,
-        Err((code, why)) => {
-            release_reservation(reserved_day, &res_id).await;
-            crate::history::log_attempt_for_agent(
-                "USDC",
-                to,
-                amt,
-                "blocked",
-                &code,
-                &resource,
-                &job,
-                &who.agent,
-                who.mandate_id(),
-            );
-            crate::agents::notify_blocked(&who.agent, &why, amt);
-            return Err(crate::agents::outside_message(&why));
-        }
-    };
+    let verified_mandate_id =
+        match revalidate_mandate_before_sign(who, chain.chain_id, &signer_addr, to, pay.amount) {
+            Ok(m_id) => m_id,
+            Err((code, why)) => {
+                release_reservation(reserved_day, &res_id).await;
+                crate::history::log_attempt_for_agent(
+                    "USDC",
+                    to,
+                    amt,
+                    "blocked",
+                    &code,
+                    &resource,
+                    &job,
+                    &who.agent,
+                    who.mandate_id(),
+                );
+                crate::agents::notify_blocked(&who.agent, &why, amt);
+                return Err(crate::agents::outside_message(&why));
+            }
+        };
 
     // 조립 → 자체 검증 → 서명. 하나라도 어긋나면 서명하지 않는다.
     let (tx, sig) = match svm_x402::sign_payment(signer, &pay) {
@@ -417,233 +334,5 @@ async fn do_sign_x402_inner(
     })
 }
 
-/// 서명 직전 위임장 재검증 — 블록해시 대기 중 만료·축소·키 교체/회수·위임장 변경이 일어났으면 서명을 막고,
-/// 통과 시 실제 커밋할 위임장 id 를 돌려준다.
-fn revalidate_mandate_before_sign(
-    who: &crate::agents::Who,
-    chain_id: u64,
-    from: &str,
-    to: &str,
-    amount_units: u64,
-) -> Result<String, (String, String)> {
-    if let Err(deny) = who.check_reason(to, amount_units) {
-        return Err((deny.code(), deny.message()));
-    }
-    if who.agent.is_empty() {
-        return Ok(String::new());
-    }
-    let reg = crate::agents::registry();
-    let Some(pk) = reg.key_of(&who.agent) else {
-        let why = ts!(
-            "이 AI의 등록 키가 회수되어 결제를 막았습니다",
-            "this AI's registered key was revoked, so the payment was blocked"
-        )
-        .to_string();
-        return Err(("reason:mandate.stale".into(), why));
-    };
-    // 원래 승인에 쓰인 위임장의 에이전트 키와 지금 등록된 키가 다르면 키 교체가 일어난 것 → 중단.
-    if let Some(orig) = &who.mandate {
-        if orig.body.agent_key != pk {
-            let why = ts!(
-                "결제 도중 이 AI의 등록 키가 바뀌어 결제를 막았습니다",
-                "this AI's registered key changed during approval, so the payment was blocked"
-            )
-            .to_string();
-            return Err(("reason:mandate.stale".into(), why));
-        }
-    }
-    let fresh = crate::agents::current_mandate(&who.agent, pk, chain_id, from)
-        .map_err(|e| ("reason:mandate.unreadable".to_string(), e))?;
-    if let Some(c) = &fresh {
-        if let Err(deny) = crate::agents::check_reason(c, to, amount_units) {
-            return Err((deny.code(), deny.message()));
-        }
-        // 승인 시점에 없던 위임장이 도중에 새로 생겼거나 판이 바뀌었으면 최신 위임장 id 를 커밋에 반영한다.
-        return Ok(c.body.id.clone());
-    }
-    Ok(who.mandate_id().to_string())
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const PAYTO: &str = "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4";
-    const FEEPAYER: &str = "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5";
-
-    fn terms() -> SvmTerms {
-        SvmTerms {
-            network: caip2_of(crate::chain::SOLANA_DEVNET.genesis_hash),
-            asset: solana::USDC_MINT_DEVNET.into(),
-            pay_to: PAYTO.into(),
-            amount: "10000".into(),
-            fee_payer: FEEPAYER.into(),
-            memo: Some("inv-1".into()),
-        }
-    }
-
-    async fn on_devnet<F: std::future::Future>(f: F) -> F::Output {
-        with_pinned_chain(crate::chain::SOLANA_DEVNET.chain_id, f).await
-    }
-
-    #[tokio::test]
-    async fn resolve_terms_matches_and_rejects() {
-        on_devnet(async {
-            let owner = [5u8; 32];
-            let p = resolve_terms(&terms(), PAYTO, "0.01", owner).unwrap();
-            assert_eq!(p.amount, 10_000);
-            assert_eq!(p.memo, b"inv-1");
-            assert_eq!(p.decimals, 6);
-            // 사람이 본 금액·받는 주소와 하나라도 다르면 거절
-            assert!(resolve_terms(&terms(), PAYTO, "0.02", owner).is_err());
-            assert!(resolve_terms(&terms(), FEEPAYER, "0.01", owner).is_err());
-            // 대소문자만 다른 주소도 다른 주소
-            assert!(resolve_terms(&terms(), &PAYTO.to_lowercase(), "0.01", owner).is_err());
-            for f in [
-                |t: &mut SvmTerms| t.network = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp".into(),
-                |t: &mut SvmTerms| t.asset = solana::USDC_MINT_MAINNET.into(),
-                |t: &mut SvmTerms| t.fee_payer = "nope".into(),
-                |t: &mut SvmTerms| t.amount = "0".into(),
-                |t: &mut SvmTerms| t.amount = "+10000".into(),
-                |t: &mut SvmTerms| t.amount = "1e4".into(),
-                |t: &mut SvmTerms| t.memo = Some(String::new()),
-                |t: &mut SvmTerms| t.memo = Some("a".repeat(MAX_MEMO_BYTES + 1)),
-                |t: &mut SvmTerms| t.memo = Some("inv\u{202E}1".into()), // 방향 문자
-                |t: &mut SvmTerms| t.memo = Some("inv\n1".into()),       // 제어 문자
-                |t: &mut SvmTerms| t.memo = Some(format!("budu:{}:{}", "0".repeat(32), "1".repeat(32))), // 지갑의 약속 자리
-            ] {
-                let mut t = terms();
-                f(&mut t);
-                assert!(resolve_terms(&t, PAYTO, "0.01", owner).is_err());
-            }
-            // 수수료 지불자가 나 자신이면 거절
-            let me = parse_pubkey(FEEPAYER).unwrap();
-            assert!(resolve_terms(&terms(), PAYTO, "0.01", me).is_err());
-            // memo 없으면 난수 hex 32자
-            let mut t = terms();
-            t.memo = None;
-            assert_eq!(resolve_terms(&t, PAYTO, "0.01", owner).unwrap().memo.len(), 32);
-
-            // 위임장 아래 + 판매자 메모 없음 → `budu:<위임장 해시>:<그 난수>`, 서명까지 통과
-            let note = crate::agent_shared::SignedNote {
-                message: r#"{"v":1,"kind":"budu.mandate","id":"m-1"}"#.into(),
-                signer: PAYTO.into(),
-                sig: "x".into(),
-            };
-            let mut p = resolve_terms(&t, PAYTO, "0.01", owner).unwrap();
-            let nonce = String::from_utf8(p.memo.clone()).unwrap();
-            commit_mandate(&mut p, &t, Some(&note));
-            let memo = String::from_utf8(p.memo.clone()).unwrap();
-            let (h, n) = crate::agent_shared::parse_mandate_memo(&memo).unwrap();
-            assert_eq!((h, n), (crate::agent_shared::mandate_hash(&note.message).as_str(), nonce.as_str()));
-            let kp = crate::keys::keypair_for_account(
-                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
-                0,
-            )
-            .unwrap();
-            let mut p2 = resolve_terms(&t, PAYTO, "0.01", kp.public_key()).unwrap();
-            commit_mandate(&mut p2, &t, Some(&note));
-            assert!(svm_x402::sign_payment(&kp, &p2).is_ok());
-            // 위임장 없으면 난수 그대로 · 판매자 메모가 있으면 판매자 메모 그대로
-            let mut p = resolve_terms(&t, PAYTO, "0.01", owner).unwrap();
-            let before = p.memo.clone();
-            commit_mandate(&mut p, &t, None);
-            assert_eq!(p.memo, before);
-            let mut p = resolve_terms(&terms(), PAYTO, "0.01", owner).unwrap();
-            commit_mandate(&mut p, &terms(), Some(&note));
-            assert_eq!(p.memo, b"inv-1");
-        })
-        .await;
-    }
-
-    /// 🔴 **데브넷 실결제**. 네트워크·데모 판매자가 필요해 무시해 둔다:
-    ///   `cd budu-port && npm start` 를 띄운 뒤
-    ///   `cargo test --lib live_devnet_x402_payment -- --ignored --nocapture`
-    /// 지갑 = 공개 테스트 니모닉(abandon ×11 about)의 첫 계정(데브넷 USDC 0.24 남짓). ~/.budu 를 건드리지 않으려고 정책 껍데기
-    /// (한도·내역 파일) 대신 같은 순수 함수들(resolve_terms → 블록해시 → sign_payment)을 그대로 부른다.
-    #[tokio::test]
-    #[ignore]
-    async fn live_devnet_x402_payment() {
-        use base64::{engine::general_purpose::STANDARD as B64, Engine};
-        use serde_json::{json, Value};
-        let url = std::env::var("BUDU_PORT_URL").unwrap_or("http://localhost:4021/wave".into());
-        let http = reqwest::Client::new();
-        let r = http.get(&url).send().await.unwrap();
-        assert_eq!(r.status().as_u16(), 402);
-        let pr: Value = serde_json::from_slice(
-            &B64.decode(r.headers()["payment-required"].to_str().unwrap()).unwrap(),
-        )
-        .unwrap();
-        let req = pr["accepts"][0].clone();
-        let terms = SvmTerms {
-            network: req["network"].as_str().unwrap().into(),
-            asset: req["asset"].as_str().unwrap().into(),
-            pay_to: req["payTo"].as_str().unwrap().into(),
-            amount: req["amount"].as_str().unwrap().into(),
-            fee_payer: req["extra"]["feePayer"].as_str().unwrap().into(),
-            memo: None,
-        };
-        let kp = crate::keys::keypair_for_account(
-            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
-            0,
-        )
-        .unwrap();
-        let signed_tx = on_devnet(async {
-            let chain = active_chain();
-            let mut pay = resolve_terms(&terms, &terms.pay_to, "0.01", kp.public_key()).unwrap();
-            let lb = solana::fetch_latest_blockhash(&http, chain.default_rpc, chain.genesis_hash)
-                .await
-                .unwrap();
-            pay.blockhash = lb.blockhash;
-            svm_x402::sign_payment(&kp, &pay).unwrap()
-        })
-        .await;
-        let (tx, sig) = signed_tx;
-        let ours = bs58::encode(sig).into_string();
-        let envelope = json!({"x402Version":2,"resource":pr["resource"],"accepted":req,
-            "payload":{"transaction":B64.encode(&tx)}});
-        let paid = http
-            .get(&url)
-            .header("PAYMENT-SIGNATURE", B64.encode(envelope.to_string()))
-            .send()
-            .await
-            .unwrap();
-        let status = paid.status().as_u16();
-        let settle = paid
-            .headers()
-            .get("payment-response")
-            .map(|h| String::from_utf8(B64.decode(h.to_str().unwrap()).unwrap()).unwrap());
-        let body = paid.text().await.unwrap();
-        println!("HTTP {status}\nPAYMENT-RESPONSE {settle:?}\nbody {body}\nours {ours}");
-        assert_eq!(status, 200, "{body}");
-        let settle: Value = serde_json::from_str(&settle.unwrap()).unwrap();
-        assert_eq!(settle["success"], true);
-        let txid = settle["transaction"].as_str().unwrap().to_string();
-        // 판매자가 준 tx id 를 믿지 않고 체인에서 그 tx 의 signatures[1] 이 우리 서명인지 본다.
-        let mut found = Value::Null;
-        for _ in 0..20 {
-            let v = solana::rpc_call(
-                &http,
-                crate::chain::SOLANA_DEVNET.default_rpc,
-                "getTransaction",
-                json!([txid, {"commitment":"confirmed","encoding":"json","maxSupportedTransactionVersion":0}]),
-            )
-            .await
-            .unwrap();
-            if !v.is_null() {
-                found = v;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        }
-        println!("explorer https://explorer.solana.com/tx/{txid}?cluster=devnet");
-        assert_eq!(found["transaction"]["signatures"][1], json!(ours));
-        assert_eq!(found["meta"]["err"], Value::Null);
-    }
-
-    #[test]
-    fn caip2_is_genesis_prefix() {
-        assert_eq!(caip2_of(solana::GENESIS_DEVNET), "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1");
-        assert_eq!(caip2_of(solana::GENESIS_MAINNET), "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
-    }
-}
+mod tests;
