@@ -6,7 +6,67 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::chain::{active_chain, chain_file};
-use crate::store::{current_day, budu_dir, write_json};
+use crate::store::{budu_dir, current_day, now_secs};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// 프로세스가 본 장부 고수위 — (파일 경로) → (마지막 날, 그 날의 최소 확인 사용액).
+/// 같은 프로세스 안에서 `spend.json` 을 지우거나 예전 사본으로 되감아 하루 한도를 초기화하는 시도를 가려낸다.
+/// 🔴 고수위 갱신은 `SPEND_LOCK` 을 쥔 쓰기 경로만 한다 — 읽기 전용 미리보기가 환불 전 잔액을 보고
+/// 고수위를 되올려 정상 환불 뒤 장부가 영영 막히는 경합을 차단한다.
+static HIGH_WATER: Mutex<Option<HashMap<PathBuf, (u64, u128)>>> = Mutex::new(None);
+
+fn high_water_check(path: &PathBuf, spend: Option<&Spend>, today: u64, update: bool) -> bool {
+    let mut g = HIGH_WATER.lock().unwrap_or_else(|e| e.into_inner());
+    let map = g.get_or_insert_with(HashMap::new);
+    if let Some(&(seen_day, seen_spent)) = map.get(path) {
+        if today < seen_day {
+            return false; // 시계가 과거로 되감김
+        }
+        if today == seen_day {
+            match spend {
+                Some(s) if s.day == seen_day && spent_of(s, "USDC") >= seen_spent => {
+                    if update {
+                        map.insert(path.clone(), (s.day, spent_of(s, "USDC")));
+                    }
+                    return true;
+                }
+                _ => return false, // 파일이 사라지거나 과거/더 작은 금액으로 되감김
+            }
+        }
+    }
+    if update {
+        if let Some(s) = spend {
+            map.insert(path.clone(), (s.day, spent_of(s, "USDC")));
+        }
+    }
+    true
+}
+
+fn high_water_record(path: &std::path::Path, day: u64, spent: u128) {
+    let mut g = HIGH_WATER.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_with(HashMap::new).insert(path.to_path_buf(), (day, spent));
+}
+
+fn new_reservation_id() -> String {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let r: u32 = rand::random();
+    format!("res-{}-{}-{n}-{r:08x}", now_secs(), std::process::id())
+}
+
+/// 개별 예약 1건 — 서명 전 크래시 복구 및 체인 환불 시 신뢰 금액 검증에 쓴다.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub(crate) struct Reservation {
+    pub(crate) id: String,
+    pub(crate) amount: String,
+    /// 빈 값 = 아직 서명 전(블록해시 대기 중 크래시 시 복구 가능).
+    /// `"signing"` = 서명 진입 직전. 그 외 = 실제 솔라나 서명(base58).
+    #[serde(default)]
+    pub(crate) signature: String,
+    #[serde(default)]
+    pub(crate) ts: u64,
+}
 
 /// 일일 한도 장부(spend.json) 직렬화 락. read-check-write 를 하나의 임계영역으로 묶어, 동시 결제가
 /// 같은 누적액을 보고 둘 다 통과(일일 한도 우회)하는 경합을 막는다. **락은 빠른 파일 I/O 구간만**
@@ -39,16 +99,16 @@ impl ReserveError {
 }
 
 /// 일일 장부에 사용액을 **예약**한다(낙관적 선반영) — 락 안에서 read-check-write 를 빠른 I/O 로만.
-/// 한도 통과 + 디스크 기록 성공 시 **예약한 날(UTC 에포크일)** 을 돌려준다(환불이 같은 날에만 적용되게).
+/// 한도 통과 + 디스크 기록 성공 시 **(예약한 날, 예약 id)** 를 돌려준다.
 /// 한도 초과/기록 실패면 Err — 기록이 안 됐는데 Ok 를 주면 나중에 헛환불로 다른 사용액을 깎는다.
-/// 네트워크 전송은 호출자가 락 밖에서 수행하고, 실패하면 refund_spend 로 되돌린다(reserve-then-execute).
+/// 네트워크 전송은 호출자가 락 밖에서 수행하고, 실패하면 `release_reservation` 으로 되돌린다.
 pub(crate) async fn reserve_spend(
     token: &str,
     value: u128,
     single: u128,
     daily: u128,
     decimals: u8,
-) -> Result<u64, ReserveError> {
+) -> Result<(u64, String), ReserveError> {
     // 같은 지갑 폴더의 앱이 하나뿐임을 쥐지 못했으면 돈을 내보내지 않는다 — 이 잠금(SPEND_LOCK 등)은
     // 프로세스 안에서만 통해, 잠금 파일을 못 만든 채(권한 등) 앱이 둘 뜨면 장부를 서로 덮고 같은 요청을 두 번 보낼 수 있다.
     if !crate::store::app_lock_held() {
@@ -76,7 +136,21 @@ pub(crate) async fn reserve_spend(
         message: e.to_string(),
         code: None,
     })?;
-    set_spent(&mut spend, token, spent.saturating_add(value));
+    let res_id = new_reservation_id();
+    let next_spent = spent.saturating_add(value);
+    // 옛 미추적 장부에서 처음 추적 모드로 넘어갈 때 기존 미추적 사용액을 `legacy_usdc` 에 보존해
+    // 업그레이드 직전의 미정산 결제 환불이 막히지 않게 한다.
+    if !spend.tracked && spent > 0 {
+        spend.legacy_usdc = spent.to_string();
+    }
+    set_spent(&mut spend, token, next_spent);
+    spend.tracked = true;
+    spend.reservations.push(Reservation {
+        id: res_id.clone(),
+        amount: value.to_string(),
+        signature: String::new(),
+        ts: now_secs(),
+    });
     // 기록 실패면 예약도 실패(헛환불 방지). 디스크까지 내린다 — 이 뒤에 돈이 나간다.
     let json = serde_json::to_string_pretty(&spend).map_err(|e| ReserveError {
         message: e.to_string(),
@@ -84,7 +158,10 @@ pub(crate) async fn reserve_spend(
     })?;
     let path = spend_path().map_err(|message| ReserveError { message, code: None })?;
     commit_reservation(&path, &before, &json)
-        .map(|()| spend.day)
+        .map(|()| {
+            high_water_record(&path, spend.day, next_spent);
+            (spend.day, res_id)
+        })
         .map_err(|message| ReserveError { message, code: None })
 }
 
@@ -102,48 +179,188 @@ fn commit_reservation(path: &PathBuf, before: &str, after: &str) -> Result<(), S
     }
 }
 
-/// 전송/서명 실패 시 reserve_spend 로 선반영했던 사용액을 되돌린다(환불). 락 안에서.
-/// **예약한 그 날에만** 차감한다 — 자정을 넘겨 장부가 리셋된 뒤 환불하면 새 날의 정상 사용액을
-/// 깎아 일일 한도가 우회될 수 있으므로, 날이 다르면 그 예약은 이미 사라진 것으로 보고 no-op.
-pub(crate) async fn refund_spend(token: &str, value: u128, reserved_day: u64) {
+fn write_spend_durable(path: &PathBuf, spend: &Spend) -> bool {
+    let Ok(json) = serde_json::to_string_pretty(spend) else {
+        return false;
+    };
+    match crate::store::write_atomic_durable(path, json.as_bytes()) {
+        Ok(()) => {
+            high_water_record(path, spend.day, spent_of(spend, "USDC"));
+            true
+        }
+        Err(crate::store::DurableError::NotDurable(_)) => {
+            // 파일 교체(rename)는 이미 완료됐으므로 디렉터리 동기화를 한 번 더 시도하고,
+            // 고수위도 디스크의 실제 값과 맞춘다(어긋나면 남은 프로세스 내내 장부가 막힌다).
+            let synced = path
+                .parent()
+                .map(|d| fs::File::open(d).and_then(|f| f.sync_all()).is_ok())
+                .unwrap_or(false);
+            high_water_record(path, spend.day, spent_of(spend, "USDC"));
+            synced
+        }
+        Err(crate::store::DurableError::NotWritten(_)) => false,
+    }
+}
+
+/// 프로세스 안에서 이미 서명에 묶인 예약 id 집합 — 같은 실행 중 직전 스냅숏이 되살아나
+/// 이미 서명된 예약이 «미서명 예약» 으로 오인·회수되는 것을 막는다.
+static BOUND_RES_IDS: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+
+fn mark_reservation_bound(res_id: &str) {
+    if res_id.is_empty() {
+        return;
+    }
+    if let Ok(mut g) = BOUND_RES_IDS.lock() {
+        let set = g.get_or_insert_with(std::collections::HashSet::new);
+        if set.len() > 2048 {
+            set.clear();
+        }
+        set.insert(res_id.to_string());
+    }
+}
+
+fn is_reservation_bound(res_id: &str) -> bool {
+    BOUND_RES_IDS
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|s| s.contains(res_id)))
+        .unwrap_or(false)
+}
+
+/// 서명 직전 예약을 `"signing"` 또는 실제 서명 문자열로 묶는다 —
+/// `"signing"` 이후에는 서명 전 크래시 자동 환불 대상에서 빠진다.
+pub(crate) async fn bind_reservation(day: u64, res_id: &str, signature: &str) -> bool {
     let _g = SPEND_LOCK.lock().await;
-    // 못 읽는 장부엔 환불하지 않는다 — 0 에서 빼 봐야 0 이고, 새로 쓰면 깨진 파일(오늘 쓴 기록)을 덮는다.
+    let Ok(path) = spend_path() else { return false };
+    let Some(mut spend) = spend_for_reserve() else {
+        return false;
+    };
+    if spend.day != day {
+        return false;
+    }
+    let Some(r) = spend.reservations.iter_mut().find(|r| r.id == res_id) else {
+        return false;
+    };
+    r.signature = signature.to_string();
+    mark_reservation_bound(res_id);
+    write_spend_durable(&path, &spend)
+}
+
+/// 서명 전/기록 실패 시 `reserve_spend` 로 선반영했던 특정 예약을 id 기준으로 되돌린다(디스크 동기화 포함).
+pub(crate) async fn release_reservation(day: u64, res_id: &str) -> bool {
+    let _g = SPEND_LOCK.lock().await;
+    let Ok(path) = spend_path() else { return false };
+    let Some(mut spend) = spend_for_reserve() else {
+        return false;
+    };
+    if spend.day != day {
+        return true; // 다른 날 → 이미 리셋됨
+    }
+    let Some(pos) = spend.reservations.iter().position(|r| r.id == res_id) else {
+        return true; // 이미 해제됨
+    };
+    let removed = spend.reservations.remove(pos);
+    let value = removed.amount.parse::<u128>().unwrap_or(0);
+    let spent = spent_of(&spend, "USDC");
+    set_spent(&mut spend, "USDC", spent.saturating_sub(value));
+    write_spend_durable(&path, &spend)
+}
+
+/// 서명에 도달하지 못한 채(블록해시 대기 중 크래시 등) 2분 넘게 남은 미서명 예약을 회수한다.
+/// 호출자는 진행 중인 승인이 없을 때만 부른다.
+pub(crate) async fn recover_unsigned_reservations() {
+    if !crate::store::app_lock_held() {
+        return;
+    }
+    let _g = SPEND_LOCK.lock().await;
+    let Ok(path) = spend_path() else { return };
     let Some(mut spend) = spend_for_reserve() else {
         return;
     };
-    if spend.day != reserved_day {
-        return; // 다른 날 → 예약분은 이미 리셋됨, 건드리지 않는다
+    let now = now_secs();
+    let mut reclaimed = 0u128;
+    spend.reservations.retain(|r| {
+        if r.signature.is_empty() && !is_reservation_bound(&r.id) && r.ts > 0 && now.saturating_sub(r.ts) >= 120 {
+            reclaimed = reclaimed.saturating_add(r.amount.parse::<u128>().unwrap_or(0));
+            false
+        } else {
+            true
+        }
+    });
+    if reclaimed > 0 {
+        let spent = spent_of(&spend, "USDC");
+        set_spent(&mut spend, "USDC", spent.saturating_sub(reclaimed));
+        let _ = write_spend_durable(&path, &spend);
     }
-    let spent = spent_of(&spend, token);
-    set_spent(&mut spend, token, spent.saturating_sub(value));
-    let _ = spend_path().and_then(|p| write_json(p, &spend));
 }
 
-/// 체인 확인이 확정한 「돈이 안 나간 결제」의 한도를 **기록 하나당 한 번만** 돌려준다.
-/// `key` = 내역 기록의 열쇠(고유 id, 옛 기록은 시각·해시). 오늘 장부가 아니거나(예약한 날이 지났다) 이미 돌려준 열쇠면 아무것도 안 한다.
-/// 못 읽는 장부엔 손대지 않는다.
-/// 반환 = **끝났나**: 돌려줬거나 돌려줄 게 없으면 true, 장부를 못 읽었거나 못 써서 다시 해야 하면 false
-/// (그때는 열쇠도 안 남았으니 다시 해도 두 번 깎이지 않는다).
-/// 부르는 곳 = 솔라나 정산 확정.
-pub(crate) async fn refund_once(token: &str, value: u128, day: u64, key: &str) -> bool {
+/// 체인 확인이 확정한 「돈이 안 나간 결제」의 한도를 **기록 하나당 한 번만** 돌려준다(디스크 동기화 포함).
+/// `spend.tracked == true` 이면 앱이 직접 적어 둔 예약(`reservations`)과 서명이 일치할 때만, 그 예약의 금액만 돌려준다 —
+/// 외부 프로세스가 내역 파일의 금액이나 `refund_due` 를 고쳐 한도를 늘리는 길을 막는다.
+/// 반환 = **끝났나**: 돌려줬거나 돌려줄 게 없으면 true, 장부를 못 읽었거나 디스크까지 못 내려 다시 해야 하면 false.
+pub(crate) async fn refund_once(token: &str, value: u128, day: u64, key: &str, signature: &str) -> bool {
+    if !crate::store::app_lock_held() {
+        return false;
+    }
     let _g = SPEND_LOCK.lock().await;
+    let Ok(path) = spend_path() else { return false };
     let Some(mut spend) = spend_for_reserve() else {
         return false;
     };
-    if !apply_refund_once(&mut spend, token, value, day, key) {
-        return true; // 날짜가 지났거나 이미 돌려줬다 — 할 일 없음
+    if !apply_refund_once_sig(&mut spend, token, value, day, key, signature) {
+        return true; // 날짜가 지났거나 이미 돌려줬거나 일치하는 예약이 없음 — 할 일 없음
     }
-    spend_path().and_then(|p| write_json(p, &spend)).is_ok()
+    write_spend_durable(&path, &spend)
 }
 
 /// `refund_once` 의 판단 (순수 — 테스트용).
+#[cfg(test)]
 fn apply_refund_once(spend: &mut Spend, token: &str, value: u128, day: u64, key: &str) -> bool {
+    apply_refund_once_sig(spend, token, value, day, key, "")
+}
+
+fn apply_refund_once_sig(
+    spend: &mut Spend,
+    token: &str,
+    value: u128,
+    day: u64,
+    key: &str,
+    signature: &str,
+) -> bool {
     if spend.day != day || key.is_empty() || spend.refunded.iter().any(|k| k == key) {
         return false;
     }
+    if !signature.is_empty() && spend.refunded.iter().any(|k| k == signature) {
+        return false;
+    }
+    let refund_amount = if spend.tracked {
+        // 추적 장부: 앱이 직접 기록한 예약(서명 일치)을 우선 환불하고, 일치하는 예약이 없으면
+        // 업그레이드 직전 미추적 사용액(`legacy_usdc`) 잔여분 안에서만 허용한다.
+        let pos = if !signature.is_empty() {
+            spend.reservations.iter().position(|r| r.signature == signature)
+        } else {
+            spend.reservations.iter().position(|r| r.id == key)
+        };
+        if let Some(idx) = pos {
+            let removed = spend.reservations.remove(idx);
+            removed.amount.parse::<u128>().unwrap_or(0)
+        } else {
+            let legacy = spend.legacy_usdc.parse::<u128>().unwrap_or(0);
+            if value == 0 || legacy < value {
+                return false;
+            }
+            spend.legacy_usdc = legacy.saturating_sub(value).to_string();
+            value
+        }
+    } else {
+        value
+    };
     let spent = spent_of(spend, token);
-    set_spent(spend, token, spent.saturating_sub(value));
+    set_spent(spend, token, spent.saturating_sub(refund_amount));
     spend.refunded.push(key.to_string());
+    if !signature.is_empty() && signature != key {
+        spend.refunded.push(signature.to_string());
+    }
     true
 }
 
@@ -209,6 +426,15 @@ pub(crate) struct Spend {
     /// 영영 안 줬다. 장부 한 파일 안에서 「빼기」와 「적어 두기」를 같이 쓰므로 둘이 갈리지 않는다. 날이 바뀌면 같이 비워진다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) refunded: Vec<String>,
+    /// 앱이 기록한 개별 예약 목록(서명 전 크래시 복구 및 체인 환불 금액 검증용).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) reservations: Vec<Reservation>,
+    /// 이 장부가 개별 예약 추적을 쓰는지(옛 장부 호환용).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) tracked: bool,
+    /// 같은 날 추적 모드로 올라오기 전의 미추적 누적 사용액(해당 날 업그레이드 전 결제 환불 상한).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) legacy_usdc: String,
 }
 
 /// 프론트로 주는 오늘 사용액 (보기 좋은 십진수).
@@ -221,12 +447,19 @@ pub(crate) fn spend_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join(chain_file("spend")))
 }
 
-/// 예약·환불용 오늘 장부. 옛 `read_spend_today` 는 못 읽으면 0 으로 삼켰다 —
-/// **돈이 나가기 전의 한도 검사**에선 「오늘 19 USDC 를 썼는데 장부가 상해 0 부터」가 되어 일일 한도를 넘겨 보냈다
-/// (내역·입금에서 두 번 본 「못 읽으면 빈 값」 병). 파일이 있는데 못 읽으면 None — 단 마지막 수정이 **어제 이전**이면 그 파일은
-/// 오늘 쓴 돈을 담을 수 없으니 새 날 장부로 간다(안 그러면 한 번 상한 장부가 영영 결제를 막는다).
+/// 쓰기 경로(`SPEND_LOCK` 내부) 전용 오늘 장부 읽기 — 고수위를 확인하고 갱신한다.
 fn spend_for_reserve() -> Option<Spend> {
+    read_spend_checked(true)
+}
+
+/// 읽기 전용 미리보기(`get_today_spend`, `precheck_usdc`) — 고수위와 대조만 하고 절대 갱신하지 않는다.
+fn spend_for_preview() -> Option<Spend> {
+    read_spend_checked(false)
+}
+
+fn read_spend_checked(update_high_water: bool) -> Option<Spend> {
     let path = spend_path().ok()?;
+    let today = current_day();
     let raw = match fs::read_to_string(&path) {
         Ok(t) => Some(Ok(t)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -237,7 +470,11 @@ fn spend_for_reserve() -> Option<Spend> {
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs() / 86_400);
-    judge_spend(raw, mtime_day, current_day())
+    let judged = judge_spend(raw, mtime_day, today);
+    if !high_water_check(&path, judged.as_ref(), today, update_high_water) {
+        return None;
+    }
+    judged
 }
 
 /// `spend_for_reserve` 의 판단 (순수 — 테스트용). `raw` = None(파일 없음) | Ok(본문) | Err(있는데 못 읽음).
@@ -251,22 +488,29 @@ fn judge_spend(
         usdc: "0".into(),
         ..Default::default()
     };
-    // 금액 칸이 숫자가 아닌 장부도 「못 읽음」이다 — JSON 모양만 맞으면 통과시키고
-    // `spent_of` 가 그 칸을 0 으로 읽어, 오늘 쓴 돈이 지워진 채 한도를 검사했다(「못 읽으면 빈 값」 다섯 번째).
-    // 빈 칸도 못 읽음이다 — 72 에선 「옛 기본값」이라 0 으로 쳤는데, 0.1.0 부터 장부를 쓰는 곳은
-    // 전부 숫자("0" 포함)를 쓴다. 오늘 장부의 빈 칸은 손상뿐이고, 0 으로 치면 오늘 쓴 돈이 지워진다.
-    // 빈 칸은 따로 거른다(옛 `u128::from_str("")` 은 Ok(0) 이었다 — u128 은 Err 지만 뜻을 글로 남겨 둔다).
     let amount_ok = |v: &str| !v.trim().is_empty() && v.parse::<u128>().is_ok();
     let parsed = match raw {
         None => return Some(fresh),
-        Some(Ok(t)) => serde_json::from_str::<Spend>(&t)
-            .ok()
-            .filter(|s| amount_ok(&s.usdc)),
+        Some(Ok(t)) => serde_json::from_str::<Spend>(&t).ok().filter(|s| {
+            amount_ok(&s.usdc)
+                && (s.legacy_usdc.is_empty() || amount_ok(&s.legacy_usdc))
+                && s.reservations.iter().all(|r| !r.id.is_empty() && amount_ok(&r.amount))
+                && {
+                    let sum: u128 = s
+                        .reservations
+                        .iter()
+                        .filter_map(|r| r.amount.parse::<u128>().ok())
+                        .fold(0u128, u128::saturating_add);
+                    sum <= spent_of(s, "USDC")
+                }
+        }),
         Some(Err(())) => None,
     };
     match parsed {
         Some(s) if s.day == today => Some(s),
-        Some(_) => Some(fresh),
+        // 과거 날 장부만 새 날로 넘긴다 — 미래 날(시계 역전)을 0 으로 초기화하면 시계 보정으로 하루 한도가 풀린다.
+        Some(s) if s.day < today => Some(fresh),
+        Some(_) => None,
         None if mtime_day.is_some_and(|d| d < today) => Some(fresh),
         None => None,
     }
@@ -325,7 +569,7 @@ fn enforce_caps_detailed(
 /// 🔴 장부를 못 읽으면 **오류**다 — 0 을 돌려주면 결제는 막히는데 화면은 「오늘 남은 한도」를 꽉 찬 값으로 보인다. 판정은 결제 검사와 같은 `spend_for_reserve`.
 #[tauri::command]
 pub(crate) fn get_today_spend() -> Result<SpendView, String> {
-    let s = spend_for_reserve().ok_or_else(|| {
+    let s = spend_for_preview().ok_or_else(|| {
         ts!(
             "오늘 쓴 금액 기록을 읽지 못했습니다.",
             "Couldn't read today's spending record."
@@ -410,7 +654,7 @@ pub(crate) fn precheck_usdc(amount_usdc: &str) -> Result<LimitRoom, Precheck> {
     };
     let single = parse_lim(&settings.single_usdc)?;
     let daily = parse_lim(&settings.daily_usdc)?;
-    let spend = spend_for_reserve().map(Ok).unwrap_or_else(|| {
+    let spend = spend_for_preview().map(Ok).unwrap_or_else(|| {
         Err(Precheck::Unreadable {
             message: ts!(
                 "오늘 쓴 금액 장부를 읽지 못해 결제를 막았습니다. 한도를 지킬 수 없어서입니다 — 내일(UTC) 새 장부로 풀리거나, 파일을 고치면 됩니다.",

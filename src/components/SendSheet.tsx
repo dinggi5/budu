@@ -19,7 +19,16 @@ import { cardBase, CloseButton, inputBase, modalOverlay, primaryBtn, PwInput, se
 import { Tag } from "@/components/win";
 
 type Token = "USDC" | "SOL";
-type Send = { ts: number; to: string; token: Token; units: number; signature: string; status: string; detail: string };
+type Send = {
+  ts: number;
+  to: string;
+  token: Token;
+  units: number;
+  units_str?: string;
+  signature: string;
+  status: string;
+  detail: string;
+};
 type Rules = { fee_lamports: number; rent_exempt_min: number; ata_rent: number };
 type Quote = { ata_exists: boolean; sol_need: number; rent_exempt_min: number };
 
@@ -84,8 +93,14 @@ export function SendSheet({
   const [recent, setRecent] = useState<Send[]>([]);
   // USDC: 받는 주소를 적으면 그쪽 USDC 계좌가 있는지 묻는다(없으면 렌트가 든다).
   const [quote, setQuote] = useState<{ to: string; chain: number; q: Quote } | { to: string; chain: number; err: string } | null>(null);
-  // 확인 단계에 들어갈 때 본 네트워크·계정 — 보낼 때 이 값을 넘겨 그 사이 바뀌었으면 백엔드가 멈춘다.
-  const [seen, setSeen] = useState<{ chain: number; from: string } | null>(null);
+  // 확인 단계에 들어갈 때 본 네트워크·계정·송금 의도·계좌 생성 동의·견적 수수료 상한 — 보낼 때 이 값을 넘겨 백엔드가 대조한다.
+  const [seen, setSeen] = useState<{
+    chain: number;
+    from: string;
+    intentId: string;
+    allowCreateAta: boolean;
+    maxSolNeed?: number;
+  } | null>(null);
   const [resetNote, setResetNote] = useState<string | null>(null);
 
   const loadRecent = () =>
@@ -101,7 +116,7 @@ export function SendSheet({
         if (changed) void loadRecent();
       })
       .catch(() => {});
-  }, []);
+  }, [chain.id, from]);
 
   // Esc = 닫기(보내는 중엔 닫지 않는다 — 결과를 못 보고 다시 보내는 일이 없게).
   useEffect(() => {
@@ -196,6 +211,9 @@ export function SendSheet({
         amount: amount.trim(),
         expectedChainId: seen?.chain ?? chain.id,
         expectedFrom: seen?.from ?? from,
+        intentId: seen?.intentId,
+        allowCreateAta: seen?.allowCreateAta ?? false,
+        maxSolNeed: seen?.maxSolNeed,
       });
       setResult(r);
       setStep("done");
@@ -321,7 +339,13 @@ export function SendSheet({
               type="button"
               disabled={!ready}
               onClick={() => {
-                setSeen({ chain: chain.id, from });
+                const intentId =
+                  typeof crypto !== "undefined" && "randomUUID" in crypto
+                    ? crypto.randomUUID()
+                    : `send-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+                const allowCreateAta = token === "USDC" && q != null && "q" in q && !q.q.ata_exists;
+                const maxSolNeed = token === "USDC" && q != null && "q" in q ? q.q.sol_need : undefined;
+                setSeen({ chain: chain.id, from, intentId, allowCreateAta, maxSolNeed });
                 setResetNote(null);
                 setStep("confirm");
               }}
@@ -421,7 +445,7 @@ export function SendSheet({
                     </button>
                     <span className="shrink-0 flex items-center gap-2">
                       <span className="num">
-                        {fromUnits(BigInt(r.units), DEC[tk])} {tk}
+                        {fromUnits(BigInt(r.units_str || r.units), DEC[tk])} {tk}
                       </span>
                       <Tag tone={s.tone}>{s.text}</Tag>
                     </span>

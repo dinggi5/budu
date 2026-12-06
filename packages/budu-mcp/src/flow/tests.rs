@@ -131,32 +131,35 @@ fn submission() -> x402::Submission {
     }
 }
 
-/// 판매자 정산 tx 는 2xx·성공·해시 꼴일 때만 링크가 된다.
+/// 판매자 정산 tx 는 2xx·명시적 성공·네트워크/결제자 일치·해시 꼴일 때만 링크가 된다.
 #[test]
 fn seller_settlement_link_only_for_clean_success() {
     use base64::Engine;
     let enc = |v: serde_json::Value| base64::engine::general_purpose::STANDARD.encode(v.to_string());
     let h = bs58::encode([3u8; 64]).into_string();
-    let ok = enc(serde_json::json!({"success": true, "transaction": h}));
+    let ok = enc(serde_json::json!({"success": true, "transaction": h, "network": "solana:dev", "payer": "P1"}));
     let p = ("https://explorer.solana.com/tx/", "?cluster=devnet");
     assert_eq!(
-        seller_settlement_link(true, &ok, p),
+        seller_settlement_link(true, &ok, p, Some("solana:dev"), Some("P1")),
         (h.clone(), format!("https://explorer.solana.com/tx/{h}?cluster=devnet"))
     );
+    // 네트워크·결제자가 다르면 거절
+    let none = (String::new(), String::new());
+    assert_eq!(seller_settlement_link(true, &ok, p, Some("solana:main"), Some("P1")), none);
+    assert_eq!(seller_settlement_link(true, &ok, p, Some("solana:dev"), Some("P2")), none);
     // EVM 해시 꼴은 이제 링크가 안 된다
     let evm = enc(serde_json::json!({"success": true, "transaction": format!("0x{}", "ab".repeat(32))}));
-    assert_eq!(seller_settlement_link(true, &evm, p).0, "");
-    // success 가 없으면 parse_settlement 처럼 성공으로 읽는다.
+    assert_eq!(seller_settlement_link(true, &evm, p, None, None).0, "");
+    // success 가 없으면 성공 증빙으로 인정하지 않는다
     let silent = enc(serde_json::json!({"txHash": h}));
-    assert_eq!(seller_settlement_link(true, &silent, p).0, h);
-    let none = (String::new(), String::new());
+    assert_eq!(seller_settlement_link(true, &silent, p, None, None), none);
     // 비-2xx · 실패라 말함 · 해시 꼴 아님 · 못 읽는 헤더
-    assert_eq!(seller_settlement_link(false, &ok, p), none);
+    assert_eq!(seller_settlement_link(false, &ok, p, None, None), none);
     let failed = enc(serde_json::json!({"success": false, "transaction": h}));
-    assert_eq!(seller_settlement_link(true, &failed, p), none);
+    assert_eq!(seller_settlement_link(true, &failed, p, None, None), none);
     let odd = enc(serde_json::json!({"success": true, "transaction": "https://evil.example/"}));
-    assert_eq!(seller_settlement_link(true, &odd, p), none);
-    assert_eq!(seller_settlement_link(true, "!!", p), none);
+    assert_eq!(seller_settlement_link(true, &odd, p, None, None), none);
+    assert_eq!(seller_settlement_link(true, "!!", p, None, None), none);
 }
 
 /// 🔴 **결제 재요청은 첫 요청과 같은 method·headers·body 로 나간다.** 사람이 승인한 결제는 그 요청에 대한
@@ -189,6 +192,9 @@ async fn paid_retry_repeats_method_headers_and_body() {
         signed: sample_signed(),
         explorer: ("https://x/tx/", ""),
         chain_id: 103,
+        network_caip2: "",
+        payer: String::new(),
+        account_index: None,
         amount: "0.007".into(),
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: url.clone(),
@@ -236,6 +242,9 @@ async fn paid_retry_does_not_follow_redirects() {
         signed: sample_signed(),
         explorer: ("https://x/tx/", ""),
         chain_id: 103,
+        network_caip2: "",
+        payer: String::new(),
+        account_index: None,
         amount: "0.007".into(),
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: url.clone(),
@@ -281,6 +290,9 @@ async fn paid_response_cut_short_is_not_plain_success() {
         signed: sample_signed(),
         explorer: ("https://x/tx/", ""),
         chain_id: 103,
+        network_caip2: "",
+        payer: String::new(),
+        account_index: None,
         amount: "0.03".into(),
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: url.clone(),
@@ -356,7 +368,7 @@ fn no_content(reason: &str) -> X402Outcome {
     }
 }
 
-fn paid(ok: bool, tx: &str) -> X402Outcome {
+fn paid(ok: bool, tx: &str, settlement_tx: &str) -> X402Outcome {
     X402Outcome::Paid {
         notice: String::new(),
         tx: tx.into(),
@@ -367,7 +379,7 @@ fn paid(ok: bool, tx: &str) -> X402Outcome {
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: "https://ex.com/a".into(),
         settlement: String::new(),
-        settlement_tx: String::new(),
+        settlement_tx: settlement_tx.into(),
         settlement_explorer: String::new(),
         body: FetchedBody::default(),
     }
@@ -396,9 +408,10 @@ fn payment_state_table() {
         (no_content("pending"), PAYMENT_UNKNOWN),
         (no_content("unknown"), PAYMENT_UNKNOWN),
         (no_content("someday-new"), PAYMENT_UNKNOWN), // 모르는 값을 「안 나감」으로 접지 않는다
-        (paid(true, ""), PAYMENT_CONFIRMED),          // 서명 갈래 정산 성공
-        (paid(false, ""), PAYMENT_UNKNOWN),           // 서명 갈래 거절 — 정산 여부 모름(#7)
-        (paid(false, "0xTX"), PAYMENT_CONFIRMED),     // 직접 제출은 채굴 성공 뒤에만 여기 온다
+        (paid(true, "", "5txSig"), PAYMENT_PROVISIONAL), // 서명 갈래 2xx + 유효 정산 증빙(체인 확정 전 잠정)
+        (paid(true, "", ""), PAYMENT_UNKNOWN),         // 정산 증빙 없는 2xx 는 확정으로 단정하지 않는다
+        (paid(false, "", ""), PAYMENT_UNKNOWN),        // 서명 갈래 거절 — 정산 여부 모름
+        (paid(false, "0xTX", ""), PAYMENT_CONFIRMED),  // 직접 제출은 채굴 성공 뒤에만 여기 온다
     ];
     for (o, want) in &cases {
         assert_eq!(o.payment_state(), *want, "{}", o.to_json());
@@ -435,4 +448,25 @@ fn cached_outcome_says_nothing_was_paid() {
     assert_eq!(v["paid"], false);
     assert_eq!(v["saved"], "0.01");
     assert_eq!(v["body"], "{\"wave\":1}");
+}
+
+#[test]
+fn display_safe_url_strips_query_fragment_and_userinfo() {
+    assert_eq!(
+        display_safe_url("https://user:pass@api.example.com/v1/file?token=secret&sig=abc#frag"),
+        "https://api.example.com/v1/file"
+    );
+    assert_eq!(
+        display_safe_url("https://api.example.com:8443/wave"),
+        "https://api.example.com:8443/wave"
+    );
+}
+
+#[tokio::test]
+async fn cleartext_http_with_headers_or_body_is_blocked_before_probe() {
+    let err = match run_x402("http://api.example.com/paid", &sample_request(), None, None, false).await {
+        Err(e) => e,
+        Ok(_) => panic!("평문 HTTP 로 헤더·본문이 나가면 안 된다"),
+    };
+    assert!(err.contains("http"), "{err}");
 }

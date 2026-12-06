@@ -35,61 +35,65 @@ const EXPIRY_MARGIN: u64 = 32;
 /// 체인이 정한 결말.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Verdict {
-    /// 우리 서명이 든 tx 가 성공했다(tx = 그 tx id).
+    /// 우리 서명이 든 tx 가 confirmed 수준에서 성공했다 — 화면엔 바로 보이지만 finalized 까지 계속 추적한다.
+    SettledConfirmed { tx: String },
+    /// 우리 서명이 든 tx 가 finalized 로 성공했다(tx = 그 tx id).
     Settled { tx: String },
-    /// 들어갔지만 실패했다 — 결제액은 안 나갔다.
+    /// finalized 에서 실패했다 — 결제액은 안 나갔다.
     Reverted { tx: String },
     /// 마지막 유효 높이가 확정된 뒤에도 없다 — 영원히 안 나감.
     Expired,
 }
 
-/// (commitment, tx id) → (signatures[1], 실패했나). 한 번 본 tx 는 다시 받지 않는다.
-/// commitment 를 열쇠에 넣는다 — confirmed 로 본 tx 는 아직 갈래(fork)에서 떨어질 수 있어,
-/// 그걸 «만료 · 안 나감» 을 말하는 finalized 판정이 재사용하면 안 된다. finalized 로 본 것은 confirmed 질문에도 쓴다(더 강하다).
+/// (genesis_hash, tx id) → (signatures[1], 실패했나).
+/// **finalized 확정 결과만** 캐시한다 — confirmed 는 갈래에서 떨어질 수 있으므로 캐시하면
+/// 갈래에서 탈락한 tx 가 영원히 잠정 성공으로 굳어 만료 판정에 닿지 못한다.
 type SeenMap = HashMap<(String, String), (String, bool)>;
 static SEEN: Mutex<Option<SeenMap>> = Mutex::new(None);
 
-/// 이 commitment 질문에 쓸 수 있는 열쇠들 — 강한 것부터 (순수 — 테스트용).
-fn seen_keys(tx: &str, commitment: &str) -> Vec<(String, String)> {
-    let mut keys = vec![("finalized".to_string(), tx.to_string())];
-    if commitment != "finalized" {
-        keys.push((commitment.to_string(), tx.to_string()));
-    }
-    keys
-}
-
-fn seen_get(tx: &str, commitment: &str) -> Option<(String, bool)> {
+fn seen_get(genesis: &str, tx: &str) -> Option<(String, bool)> {
     let g = SEEN.lock().ok()?;
     let m = g.as_ref()?;
-    seen_keys(tx, commitment).iter().find_map(|k| m.get(k).cloned())
+    m.get(&(genesis.to_string(), tx.to_string())).cloned()
 }
 
-fn seen_put(tx: &str, commitment: &str, v: (String, bool)) {
+fn seen_put(genesis: &str, tx: &str, v: (String, bool)) {
     if let Ok(mut g) = SEEN.lock() {
         let m = g.get_or_insert_with(HashMap::new);
         if m.len() > 4096 {
             m.clear();
         }
-        m.insert((commitment.to_string(), tx.to_string()), v);
+        m.insert((genesis.to_string(), tx.to_string()), v);
     }
 }
 
 /// `getTransaction` 결과에서 (signatures[1], 실패했나). 없거나 모양이 다르면 None (순수 — 테스트용).
-/// 서명이 하나뿐인 tx(입금·faucet 등 — 우리 결제 모양이 아님)는 `("", _)` — 「우리 것 아님」 으로 캐시된다
-/// (「못 읽음」 으로 두면 그런 tx 하나 때문에 모든 판정이 영원히 보류된다).
-fn second_sig_of(v: &Value) -> Option<(String, bool)> {
-    let sigs = v["transaction"]["signatures"].as_array()?;
+/// `expected_tx` 가 비어 있지 않으면 `signatures[0]` 이 그 tx id 와 일치하는지 대조하고,
+/// `meta` 객체와 `meta.err` 칸이 명시적으로 존재할 때만 성공/실패를 판정한다(누락은 None).
+fn second_sig_of(v: &Value, expected_tx: &str) -> Option<(String, bool)> {
+    let sigs = v.pointer("/transaction/signatures")?.as_array()?;
+    let first = sigs.first()?.as_str()?;
+    if !expected_tx.is_empty() && first != expected_tx {
+        return None;
+    }
     let sig = match sigs.get(1) {
         Some(s) => s.as_str()?.to_string(),
-        None if !sigs.is_empty() => String::new(),
-        None => return None,
+        None => String::new(),
     };
-    let failed = !v["meta"]["err"].is_null();
+    let meta = v.get("meta")?.as_object()?;
+    let err_val = meta.get("err")?;
+    let failed = !err_val.is_null();
     Some((sig, failed))
 }
 
-async fn fetch_tx(c: &reqwest::Client, rpc: &str, tx: &str, commitment: &str) -> Result<Option<(String, bool)>, ()> {
-    if let Some(v) = seen_get(tx, commitment) {
+async fn fetch_tx(
+    c: &reqwest::Client,
+    rpc: &str,
+    genesis: &str,
+    tx: &str,
+    commitment: &str,
+) -> Result<Option<(String, bool)>, ()> {
+    if let Some(v) = seen_get(genesis, tx) {
         return Ok(Some(v));
     }
     let v = rpc_call(
@@ -103,15 +107,15 @@ async fn fetch_tx(c: &reqwest::Client, rpc: &str, tx: &str, commitment: &str) ->
     if v.is_null() {
         return Ok(None);
     }
-    let got = second_sig_of(&v).ok_or(())?;
-    seen_put(tx, commitment, got.clone());
+    let got = second_sig_of(&v, tx).ok_or(())?;
+    if commitment == "finalized" {
+        seen_put(genesis, tx, got.clone());
+    }
     Ok(Some(got))
 }
 
-/// 내 ATA 의 서명 목록 — slot 이 `since_slot` 보다 충분히 이른 tx 가 나올 때까지(또는 목록 끝까지). 끝까지 봤으면 complete=true.
-/// `since_slot` 0(모름)이면 목록 끝까지 가야만 complete. 반환 = (tx id 들, 상태).
-/// `Seen::Cutoff` = 서명 슬롯보다 이른 tx 까지 내려갔다 — 그 노드가 그 구간 기록을 갖고 있다는 **직접 증거**다.
-/// `Seen::Exhausted` = 목록이 그냥 끝났다 — 기록을 잘라 낸 노드에서도 이렇게 보이므로 따로 확인이 필요하다.
+/// 내 ATA 의 서명 목록 — slot 이 `since_slot` 보다 충분히 이른 tx 가 나올 때까지(또는 목록 끝까지).
+/// 목록 원소 중 서명·슬롯·정렬(비증가)이 하나라도 깨져 있으면 페이지 전체를 불명(Err)으로 처리해 거짓 만료를 막는다.
 async fn list_ata(
     c: &reqwest::Client,
     rpc: &str,
@@ -121,6 +125,7 @@ async fn list_ata(
 ) -> Result<(Vec<String>, Seen), ()> {
     let mut out = Vec::new();
     let mut before: Option<String> = None;
+    let mut prev_slot: Option<u64> = None;
     for _ in 0..MAX_PAGES {
         let mut cfg = json!({"limit": PAGE, "commitment": commitment});
         if let Some(b) = &before {
@@ -131,9 +136,19 @@ async fn list_ata(
             .map_err(|_| ())?;
         let items = v.as_array().ok_or(())?;
         for it in items {
-            let Some(sig) = it["signature"].as_str() else { continue };
+            let sig = it.get("signature").and_then(Value::as_str).ok_or(())?;
+            if !solana::is_signature(sig) {
+                return Err(());
+            }
+            let slot = it.get("slot").and_then(Value::as_u64).filter(|&s| s > 0).ok_or(())?;
+            if let Some(ps) = prev_slot {
+                if slot > ps {
+                    return Err(()); // 슬롯 순서 역전 — 페이지 불신
+                }
+            }
+            prev_slot = Some(slot);
             // 블록해시를 받기 충분히 전의 slot 이면 그 뒤(더 오래된 것)는 볼 필요가 없다 — 그 블록해시로 만든 tx 는 그 뒤에만 들어간다.
-            if since_slot > 0 && it["slot"].as_u64().is_some_and(|s| s + SLACK_SLOTS < since_slot) {
+            if since_slot > 0 && slot.saturating_add(SLACK_SLOTS) < since_slot {
                 return Ok((out, Seen::Cutoff));
             }
             out.push(sig.to_string());
@@ -141,7 +156,8 @@ async fn list_ata(
         if (items.len() as u64) < PAGE {
             return Ok((out, Seen::Exhausted));
         }
-        before = items.last().and_then(|i| i["signature"].as_str()).map(String::from);
+        let last_sig = items.last().and_then(|i| i.get("signature")).and_then(Value::as_str).ok_or(())?;
+        before = Some(last_sig.to_string());
     }
     Ok((out, Seen::Partial))
 }
@@ -158,12 +174,13 @@ enum Seen {
 async fn find_ours(
     c: &reqwest::Client,
     rpc: &str,
+    genesis: &str,
     txs: &[String],
     ours: &str,
     commitment: &str,
 ) -> Result<Option<(String, bool)>, ()> {
     for tx in txs {
-        match fetch_tx(c, rpc, tx, commitment).await? {
+        match fetch_tx(c, rpc, genesis, tx, commitment).await? {
             Some((second, failed)) if second == ours => return Ok(Some((tx.clone(), failed))),
             Some(_) => {}
             // 목록엔 있는데 아직 못 받는 tx — 판정 보류(그게 우리 것일 수 있다).
@@ -174,10 +191,9 @@ async fn find_ours(
 }
 
 /// 「목록에 없음」 을 믿어도 되나 — RPC 의 가장 오래된 슬롯(`minimumLedgerSlot`)이 서명 슬롯 이하일 때만.
-/// 서명 슬롯 0(모름 — 이 칸이 없던 옛 기록)은 예전 판정을 따른다. 가장 오래된 슬롯을 못 읽었으면 믿지 않는다(다음 차례에 다시).
-/// 한계: 로드밸런서 뒤 RPC 는 두 질문을 다른 노드가 답할 수 있다.
+/// 서명 슬롯 0(모름)은 잘라 낸 노드에서 거짓 만료·환불을 낼 수 있어 원장 범위로 만료를 증명하지 않는다.
 fn ledger_covers(min_ledger: Option<u64>, sign_slot: u64) -> bool {
-    sign_slot == 0 || min_ledger.is_some_and(|m| m <= sign_slot)
+    sign_slot > 0 && min_ledger.is_some_and(|m| m <= sign_slot)
 }
 
 /// 목록을 다 봤다고 믿을 수 있나 (순수 — 테스트용).
@@ -197,15 +213,27 @@ fn verdict_of(tx: String, failed: bool) -> Verdict {
     }
 }
 
-/// 「실패」 판정은 finalized 로 다시 본 뒤에만 — 그 판정에 한도·예산 환불이 붙는다. confirmed 블록이
-/// 갈래에서 떨어지고 같은 tx 가 다른 갈래에서 성공하면 돈은 나갔는데 «안 나감» 으로 돌려주게 된다. 성공은 confirmed 로 둔다.
-async fn verdict_checked(c: &reqwest::Client, rpc: &str, ours: &str, tx: String, failed: bool, commitment: &str) -> Option<Verdict> {
-    if !failed || commitment == "finalized" {
+/// 최종 판정(성공 확정·실패 확정)은 finalized 에서만 내린다.
+/// 만료 높이 전에는 confirmed 성공을 `SettledConfirmed` 로 잠정 표시하고, 만료 높이를 넘긴 뒤에는
+/// finalized 확인 실패 시 잠정 성공으로 굳히지 않고 None 으로 넘겨 ATA finalized 전수 스캔으로 판정한다.
+#[allow(clippy::too_many_arguments)]
+async fn verdict_checked(
+    c: &reqwest::Client,
+    rpc: &str,
+    genesis: &str,
+    ours: &str,
+    tx: String,
+    failed: bool,
+    commitment: &str,
+    expired: bool,
+) -> Option<Verdict> {
+    if commitment == "finalized" {
         return Some(verdict_of(tx, failed));
     }
-    match fetch_tx(c, rpc, &tx, "finalized").await {
+    match fetch_tx(c, rpc, genesis, &tx, "finalized").await {
         Ok(Some((second, f))) if second == ours => Some(verdict_of(tx, f)),
-        _ => None, // 아직 finalized 아님 — 다음 차례에 다시
+        _ if !failed && !expired => Some(Verdict::SettledConfirmed { tx }),
+        _ => None,
     }
 }
 
@@ -213,19 +241,20 @@ async fn verdict_checked(c: &reqwest::Client, rpc: &str, ours: &str, tx: String,
 async fn judge(
     c: &reqwest::Client,
     rpc: &str,
+    genesis: &str,
     mint: &str,
     e: &HistoryEntry,
     finalized: u64,
     min_ledger: Option<u64>,
 ) -> Option<Verdict> {
     let ours = e.detail.as_str();
-    // ① 판매자가 준 tx id — 그 tx 의 signatures[1] 이 우리 서명일 때만 믿는다.
+    let expired = finalized > e.valid_until.saturating_add(EXPIRY_MARGIN);
+    // ① 판매자가 준 tx id — 만료 높이를 넘긴 뒤에는 finalized 로 직접 확인해 갈래 탈락 tx 가 굳지 않게 한다.
     if solana::is_signature(&e.settle_tx) {
-        if let Ok(Some((second, failed))) = fetch_tx(c, rpc, &e.settle_tx, "confirmed").await {
+        let hint_commit = if expired { "finalized" } else { "confirmed" };
+        if let Ok(Some((second, failed))) = fetch_tx(c, rpc, genesis, &e.settle_tx, hint_commit).await {
             if second == ours {
-                // 실패가 finalized 로 아직 확인 안 되면 ② 로 넘긴다 — 여기서 끝내면 갈래에서 떨어진 실패 tx 가 캐시에 남아
-                // 만료 판정까지 영영 못 갔다.
-                if let Some(v) = verdict_checked(c, rpc, ours, e.settle_tx.clone(), failed, "confirmed").await {
+                if let Some(v) = verdict_checked(c, rpc, genesis, ours, e.settle_tx.clone(), failed, hint_commit, expired).await {
                     return Some(v);
                 }
             }
@@ -233,12 +262,11 @@ async fn judge(
     }
     // ② 내 USDC 계정의 서명 목록에서 우리 서명이 든 tx 를 찾는다.
     let ata = solana::associated_token_address(&e.from, mint)?;
-    let expired = finalized > e.valid_until.saturating_add(EXPIRY_MARGIN);
     // 만료가 확정됐으면 finalized 기준으로 끝까지 본다 — 「없음」 을 말하려면 그래야 한다.
     let commitment = if expired { "finalized" } else { "confirmed" };
     let (txs, seen) = list_ata(c, rpc, &ata, e.sign_slot, commitment).await.ok()?;
-    match find_ours(c, rpc, &txs, ours, commitment).await {
-        Ok(Some((tx, failed))) => verdict_checked(c, rpc, ours, tx, failed, commitment).await,
+    match find_ours(c, rpc, genesis, &txs, ours, commitment).await {
+        Ok(Some((tx, failed))) => verdict_checked(c, rpc, genesis, ours, tx, failed, commitment, expired).await,
         // 「없음」 의 증거: 서명 슬롯보다 이른 tx 까지 내려갔거나(Cutoff — 아카이브 노드도 이걸로 닫힌다), 목록이 그냥 끝났으면
         // 그 노드의 원장이 서명 슬롯부터 있을 때만. 기록을 잘라 낸 RPC 는 우리 tx 보다 뒤에서 목록이 끝나도 «끝까지 봤다» 로 보인다.
         Ok(None) if expired && covered(seen, min_ledger, e.sign_slot) => Some(Verdict::Expired),
@@ -248,8 +276,15 @@ async fn judge(
 
 /// 한 차례 — 활성 체인의 확인할 기록을 다 본다.
 pub(crate) async fn tick() {
+    if !crate::store::app_lock_held() {
+        return;
+    }
     let chain = active_chain();
     with_pinned_chain(chain.chain_id, async move {
+        // 진행 중인 승인이 없을 때만 서명 전 크래시로 남은 미서명 예약을 회수한다.
+        if !crate::ipc::approval_in_flight() {
+            crate::limits::recover_unsigned_reservations().await;
+        }
         // 지난 차례에 「안 나감」 을 적고 돌려주기 전에 멈췄던 것부터 마저 돌려준다.
         settle_refunds().await;
         let candidates = crate::history::chain_candidates();
@@ -278,12 +313,19 @@ pub(crate) async fn tick() {
         let min_ledger = rpc_call(&c, &rpc, "minimumLedgerSlot", json!([])).await.ok().and_then(|v| v.as_u64());
         let mut by_account: HashMap<u32, Vec<(String, Verdict)>> = HashMap::new();
         for (index, e) in &candidates {
-            if let Some(v) = judge(&c, &rpc, chain.usdc_mint, e, finalized, min_ledger).await {
+            if let Some(v) = judge(&c, &rpc, chain.genesis_hash, chain.usdc_mint, e, finalized, min_ledger).await {
                 by_account.entry(*index).or_default().push((e.detail.clone(), v));
             }
         }
         let mut changed_any = false;
         for (index, verdicts) in by_account {
+            // 작업 예산(메모리)은 디스크의 임의 `refund_due` 가 아니라 방금 체인에서 직접 검증한
+            // finalized 만료·실패 판정으로만 돌려준다.
+            for (sig, v) in &verdicts {
+                if matches!(v, Verdict::Expired | Verdict::Reverted { .. }) {
+                    crate::job::release_signature(sig);
+                }
+            }
             if !crate::history::apply_chain_verdicts(index, &verdicts).is_empty() {
                 changed_any = true;
             }
@@ -297,7 +339,7 @@ pub(crate) async fn tick() {
     .await;
 }
 
-/// `refund_due` 가 남은 기록을 돌려주고 표시를 내린다. 돌려주기는 기록 키(한도)·서명(예산)으로 한 번만이라 두 번 불려도 안전하다.
+/// `refund_due` 가 남은 기록을 돌려주고 표시를 내린다. 돌려주기는 기록 키(한도)로 한 번만이라 두 번 불려도 안전하다.
 /// 장부를 못 읽거나 못 써서 다 못 돌려줬으면 표시를 남겨 다음 차례에 다시 한다.
 async fn settle_refunds() {
     let mut done: HashMap<u32, Vec<String>> = HashMap::new();
@@ -312,7 +354,8 @@ async fn settle_refunds() {
     }
 }
 
-/// 「안 나감」 으로 닫힌 결제의 한도를 기록 하나당 한 번 돌려준다(예약한 날의 장부에만). 작업 예산도 돌려준다.
+/// 「안 나감」 으로 닫힌 결제의 일일 한도를 기록 하나당 한 번 돌려준다(예약한 날의 장부에만).
+/// 작업 예산은 디스크 복구 경로에서 풀지 않고 체인 검증 직후(`tick`)에만 푼다.
 /// 반환 = 끝났나(다시 할 일 없음). 금액을 못 읽는 기록은 다시 해도 못 읽으니 끝난 것으로 친다.
 async fn refund(e: &HistoryEntry) -> bool {
     let dec = active_chain().usdc_decimals;
@@ -320,9 +363,7 @@ async fn refund(e: &HistoryEntry) -> bool {
         return true;
     };
     let key = if e.id.is_empty() { e.detail.as_str() } else { e.id.as_str() };
-    let limits_done = e.reserved_day == 0 || crate::limits::refund_once("USDC", value, e.reserved_day, key).await;
-    crate::job::release_signature(&e.detail); // 메모리 장부 — 서명을 빼며 돌려주니 두 번 불려도 한 번만
-    limits_done
+    e.reserved_day == 0 || crate::limits::refund_once("USDC", value, e.reserved_day, key, &e.detail).await
 }
 
 /// 확인이 내역을 바꿨다는 표식 — 화면이 1초 폴링에서 가져가 내역·잔액을 다시 읽는다.
@@ -353,34 +394,35 @@ mod tests {
         assert!(ledger_covers(Some(150), 150));
         assert!(!ledger_covers(Some(200), 150), "노드 기록이 서명 슬롯보다 뒤에서 시작");
         assert!(!ledger_covers(None, 150), "못 읽었으면 미룬다");
-        assert!(ledger_covers(None, 0), "옛 기록(슬롯 모름)은 예전 판정");
+        assert!(!ledger_covers(None, 0), "슬롯 0(모름)은 원장 범위 증명 불가");
         assert!(covered(Seen::Cutoff, Some(999), 150), "서명 슬롯보다 이른 tx 까지 봤으면 노드 원장과 무관");
         assert!(!covered(Seen::Exhausted, Some(999), 150));
         assert!(!covered(Seen::Partial, Some(0), 150));
     }
 
-    // confirmed 로 본 tx 는 finalized 질문(«만료 · 안 나감» 판정)에 재사용하지 않는다. 반대는 된다.
+    // finalized 확정 결과만 캐시하고 제네시스 해시로 구분한다.
     #[test]
-    fn seen_cache_respects_commitment() {
+    fn seen_cache_respects_genesis() {
         let tx = "seen-cache-test-tx";
-        seen_put(tx, "confirmed", ("ours".into(), false));
-        assert_eq!(seen_get(tx, "confirmed"), Some(("ours".into(), false)));
-        assert_eq!(seen_get(tx, "finalized"), None);
-        let tx2 = "seen-cache-test-tx2";
-        seen_put(tx2, "finalized", ("ours".into(), true));
-        assert_eq!(seen_get(tx2, "confirmed"), Some(("ours".into(), true)));
-        assert_eq!(seen_get(tx2, "finalized"), Some(("ours".into(), true)));
+        seen_put("gen-dev", tx, ("ours".into(), false));
+        assert_eq!(seen_get("gen-dev", tx), Some(("ours".into(), false)));
+        assert_eq!(seen_get("gen-main", tx), None);
     }
 
     #[test]
     fn second_signature_and_failure_are_read() {
         let ok = json!({"transaction": {"signatures": ["FEE", "OURS"]}, "meta": {"err": null}});
-        assert_eq!(second_sig_of(&ok), Some(("OURS".into(), false)));
+        assert_eq!(second_sig_of(&ok, "FEE"), Some(("OURS".into(), false)));
+        // 요청한 tx id 와 signatures[0] 이 다르면 거부.
+        assert_eq!(second_sig_of(&ok, "OTHER"), None);
+        // meta 나 meta.err 가 빠지면 성공으로 오판하지 않고 None.
+        assert_eq!(second_sig_of(&json!({"transaction": {"signatures": ["FEE", "OURS"]}}), "FEE"), None);
+        assert_eq!(second_sig_of(&json!({"transaction": {"signatures": ["FEE", "OURS"]}, "meta": {}}), "FEE"), None);
         let bad = json!({"transaction": {"signatures": ["FEE", "OURS"]}, "meta": {"err": {"InstructionError": [2, "Custom"]}}});
-        assert_eq!(second_sig_of(&bad), Some(("OURS".into(), true)));
+        assert_eq!(second_sig_of(&bad, "FEE"), Some(("OURS".into(), true)));
         // 서명이 하나뿐인 tx(입금 등)는 「우리 것 아님」 — 빈 서명으로 읽혀 캐시된다(판정을 막지 않는다).
-        assert_eq!(second_sig_of(&json!({"transaction": {"signatures": ["FEE"]}, "meta": {"err": null}})), Some((String::new(), false)));
-        assert_eq!(second_sig_of(&json!({"transaction": {}})), None);
+        assert_eq!(second_sig_of(&json!({"transaction": {"signatures": ["FEE"]}, "meta": {"err": null}}), "FEE"), Some((String::new(), false)));
+        assert_eq!(second_sig_of(&json!({"transaction": {}}), ""), None);
     }
 
     /// 🔴 만료 판정 실물: 서명만 하고 **아무 데도 안 보낸** 결제는 마지막 유효 높이가 확정된 뒤 `Expired` 로 닫힌다.
@@ -434,13 +476,13 @@ mod tests {
         let h0 = height().await;
         let min_ledger = rpc_call(&c, rpc, "minimumLedgerSlot", json!([])).await.ok().and_then(|v| v.as_u64());
         println!("signed {sig}\nvalid until {lvh}, finalized now {h0}");
-        assert_eq!(judge(&c, rpc, solana::USDC_MINT_DEVNET, &e, h0, min_ledger).await, None, "만료 전엔 보류");
+        assert_eq!(judge(&c, rpc, chain.genesis_hash, solana::USDC_MINT_DEVNET, &e, h0, min_ledger).await, None, "만료 전엔 보류");
         let mut verdict = None;
         for _ in 0..40 {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             let h = height().await;
             if h > lvh + EXPIRY_MARGIN {
-                verdict = judge(&c, rpc, solana::USDC_MINT_DEVNET, &e, h, min_ledger).await;
+                verdict = judge(&c, rpc, chain.genesis_hash, solana::USDC_MINT_DEVNET, &e, h, min_ledger).await;
                 println!("finalized {h} > {lvh} → {verdict:?}");
                 if verdict.is_some() {
                     break;
@@ -457,9 +499,10 @@ mod tests {
     async fn live_confirm_reads_devnet_payment() {
         let c = reqwest::Client::new();
         let rpc = crate::chain::SOLANA_DEVNET.default_rpc;
+        let gen = crate::chain::SOLANA_DEVNET.genesis_hash;
         // 실결제 — 판매자가 준 tx id.
         let tx = "5fe1Q947rzY4FZqwn5Ztwf2yc9rBzzpm63DstCzH4Rv4QzSHFMMZ1PvHfg3tMPqWCFJoNigjoV4NJTxdRTTfV5ur";
-        let got = fetch_tx(&c, rpc, tx, "confirmed").await.unwrap().unwrap();
+        let got = fetch_tx(&c, rpc, gen, tx, "confirmed").await.unwrap().unwrap();
         println!("signatures[1] = {}  failed = {}", got.0, got.1);
         assert!(!got.1);
         assert!(solana::is_signature(&got.0));
@@ -473,7 +516,7 @@ mod tests {
         let ata = solana::associated_token_address(&owner, solana::USDC_MINT_DEVNET).unwrap();
         let (txs, seen) = list_ata(&c, rpc, &ata, 0, "finalized").await.unwrap(); // slot 모름 → 끝까지
         println!("ATA {ata}: {} txs, seen={seen:?}", txs.len());
-        let found = find_ours(&c, rpc, &txs, &got.0, "finalized").await;
+        let found = find_ours(&c, rpc, gen, &txs, &got.0, "finalized").await;
         println!("found = {found:?}");
         assert!(matches!(found, Ok(Some((ref t, false))) if t == tx));
     }

@@ -178,8 +178,16 @@ pub fn new_id() -> String {
         .to_string()
 }
 
+/// 요청 파일에 각인된 결제 식별 정보 — 후속 캐시·영수증·정산 기록이 정확히 같은 계정을 가리키게 돌려준다.
+#[derive(Debug)]
+pub struct WrittenRequest {
+    pub id: String,
+    pub account: crate::wallet::Account,
+}
+
 /// x402 솔라나 결제 요청을 파일에 쓴다 (kind=`x402-svm`, USDC 고정).
 /// amount 는 십진 USDC 문자열(승인 창 표시), resource 는 결제 대상 URL, terms 는 GUI 가 조립할 결제 조건.
+/// single-flight 슬롯을 잡은 뒤 판매자 1분 빈도 한도를 한 번 더 확인해 동시 호출 경합을 닫는다.
 pub fn write_x402_request(
     to: &str,
     amount: &str,
@@ -188,7 +196,7 @@ pub fn write_x402_request(
     picked_chain: u64,
     terms: crate::policy::SvmTerms,
     job: &str,
-) -> Result<String, String> {
+) -> Result<WrittenRequest, String> {
     write_request(
         "USDC",
         to,
@@ -203,22 +211,31 @@ pub fn write_x402_request(
 }
 
 /// 결과를 timeout까지 폴링한다. 오면 Some(소비 후 파일 정리), 끝내 아무것도 안 나갔으면 None.
-///
-/// 🔴 **시간 초과 = 「응답 없음」이 아니다**. 사람이 5분이 끝나 갈 무렵
-/// 비번을 넣으면 GUI 는 전송 중이다 — 「응답 없음」 이라 하면 돈은 나가고 AI 는 재시도한다. 시간이 다 되면:
-///   ① 요청을 **먼저** 거두고(더는 새 승인이 시작되지 않는다) ② GUI 의 결제 시도 기록을 읽는다.
-/// 순서가 중요하다 — GUI 는 기록을 먼저 쓰고 요청을 보므로(budu-shared/policy/attempt.rs 규약), 전송을 시작한 승인은
-/// 반드시 기록으로 보인다. 기록이 「처리 중」이면 `LATE_SEND_WAIT` 까지 더 기다리고, 그래도 안 끝나면
-/// status "unknown" 으로 돌려준다. None 은 **아무것도 안 나갔을 때만** 이다(시작된 적 없음·확실한 실패).
-///
-/// 이 함수의 future 가 **완료되기 전에 버려지면**(= 클라이언트가 죽어 런타임이 내려가면)
-/// 대기 중이던 요청을 거둔다 — 위 `CancelOnDrop` 참고.
-/// 돌려주는 값 = (결과, 앱이 꺼져서 일찍 거뒀나). 둘째 값으로 «사용자가 응답 안 함» 과 «앱이 꺼짐» 을 가른다.
 pub async fn await_result(id: &str, timeout: Duration) -> (Option<PaymentResult>, bool) {
-    // 경로를 못 구하는 상황(홈 디렉터리 없음)은 애초에 요청도 못 썼다는 뜻이라, 거둘 것도 없다.
+    await_result_expected(id, None, 0, timeout).await
+}
+
+/// 기대한 `kind`·`chain_id` 까지 대조하며 승인 결과를 기다린다.
+pub async fn await_result_expected(
+    id: &str,
+    expected_kind: Option<&str>,
+    expected_chain: u64,
+    timeout: Duration,
+) -> (Option<PaymentResult>, bool) {
     let dir = budu_dir().unwrap_or_default();
     let gone = std::sync::atomic::AtomicBool::new(false);
-    let r = await_result_in(&dir, id, timeout, LATE_SEND_WAIT, &|| !app_alive(), APP_GONE_GRACE, &gone).await;
+    let r = await_result_in_checked(
+        &dir,
+        id,
+        expected_kind,
+        expected_chain,
+        timeout,
+        LATE_SEND_WAIT,
+        &|| !app_alive(),
+        APP_GONE_GRACE,
+        &gone,
+    )
+    .await;
     (r, gone.load(std::sync::atomic::Ordering::Relaxed))
 }
 

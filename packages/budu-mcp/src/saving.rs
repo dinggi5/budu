@@ -260,10 +260,21 @@ pub fn append_saving_in(path: &Path, e: &SavingEntry) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+fn safe_display_url(raw: &str) -> String {
+    let Ok(mut u) = reqwest::Url::parse(raw) else {
+        return raw.to_string();
+    };
+    let _ = u.set_username("");
+    let _ = u.set_password(None);
+    u.set_query(None);
+    u.set_fragment(None);
+    u.to_string()
+}
+
 pub fn record_saving(chain_id: u64, c: &CachedResponse, job: &str) {
     let e = SavingEntry {
         ts: crate::payment::now_secs(),
-        url: policy::clip_resource(&c.url),
+        url: policy::clip_resource(&safe_display_url(&c.url)),
         amount: c.amount.clone(),
         pay_to: c.pay_to.clone(),
         job: policy::clip_job(job),
@@ -292,6 +303,18 @@ pub fn recent_to_seller(history: &[policy::HistoryEntry], pay_to: &str, now: u64
 
 pub fn seller_rate_exceeded(pay_to: &str) -> bool {
     let history = crate::wallet::read_history(policy::HISTORY_HOT_CAP);
+    recent_to_seller(&history, pay_to, crate::payment::now_secs()) >= SELLER_PER_MIN
+}
+
+/// 특정 체인·계정 기준으로 지난 60초 동안 이 판매자에게 낸 결제 수가 상한을 넘었는지 검사한다.
+/// 지갑 폴더를 읽지 못하면 닫힌 쪽(`true`)으로 막아 빈도 한도 우회를 차단한다.
+pub fn seller_rate_exceeded_for(chain_id: u64, account_index: u32, owner: &str, pay_to: &str) -> bool {
+    let Ok(dir) = crate::wallet::budu_dir() else {
+        return true;
+    };
+    let base = policy::chain_file_name(chain_id, "history");
+    let path = dir.join(policy::account_file_name(&base, account_index));
+    let history = policy::read_sent_history_where(&path, policy::HISTORY_HOT_CAP, owner, |_| true);
     recent_to_seller(&history, pay_to, crate::payment::now_secs()) >= SELLER_PER_MIN
 }
 

@@ -7,8 +7,25 @@ use super::*;
 /// **인자 없는 GET 일 때만** 쓴다 — method·headers·body 가 있으면 첫 요청도 리다이렉트를 따라가지 않는다
 /// (301/302 는 POST 를 GET 으로 바꾸고 body 를 버리며, 호출자 헤더는 다른 호스트로도 따라간다).
 pub(super) fn http_client() -> Result<reqwest::Client, String> {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            return attempt.error("too many redirects");
+        }
+        let next = attempt.url();
+        if !matches!(next.scheme(), "https" | "http") {
+            return attempt.error("unsupported redirect scheme");
+        }
+        if !next.username().is_empty() || next.password().is_some() {
+            return attempt.error("redirect URL contains credentials");
+        }
+        if next.query().is_some() && !payment_url_ok(next) {
+            return attempt.error("refusing cleartext http redirect with query parameters");
+        }
+        attempt.follow()
+    });
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
+        .redirect(policy)
         .build()
         .map_err(|e| {
             tf!(

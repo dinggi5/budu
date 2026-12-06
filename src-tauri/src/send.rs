@@ -31,7 +31,7 @@ use crate::keys::SolKeypair;
 use crate::lock::read_lock;
 use crate::settings::{effective_rpc, redact_urls};
 use crate::solana::{self, encode_pubkey, parse_pubkey, rpc_call, RpcError};
-use crate::store::{budu_dir, now_secs, write_json};
+use crate::store::{budu_dir, now_secs};
 use crate::wallet::{account_file_name, active_account_index, unlock_signer_keep, with_pinned_account};
 
 mod amount;
@@ -60,13 +60,24 @@ pub(crate) struct Rent {
 
 pub(crate) const RENT_FALLBACK: Rent = Rent { sys: 890_880, ata: 2_039_280 };
 
-/// 실측 rent. 한쪽이라도 못 읽거나 값이 이상하면(0 · 옛 값보다 큼) 둘 다 옛 값.
-async fn fetch_rent(c: &reqwest::Client, rpc: &str) -> Rent {
+/// 실측 rent (엄격 — 견적·송금용). RPC 오류나 비정상 값은 폴백하지 않고 실패로 돌린다.
+async fn fetch_rent_strict(c: &reqwest::Client, rpc: &str) -> Result<Rent, String> {
     let q = |n: u64| rpc_call(c, rpc, "getMinimumBalanceForRentExemption", json!([n, {"commitment": "confirmed"}]));
     let (a, b) = tokio::join!(q(0), q(165));
-    match (a.ok().and_then(|v| v.as_u64()), b.ok().and_then(|v| v.as_u64())) {
-        (Some(sys), Some(ata)) if sys > 0 && ata > sys && sys <= RENT_FALLBACK.sys && ata <= RENT_FALLBACK.ata => Rent { sys, ata },
-        _ => RENT_FALLBACK,
+    let sys = a.map_err(|e| e.to_string())?.as_u64().ok_or_else(|| "rent(0) format".to_string())?;
+    let ata = b.map_err(|e| e.to_string())?.as_u64().ok_or_else(|| "rent(165) format".to_string())?;
+    if sys == 0 || ata <= sys {
+        return Err("invalid rent values".into());
+    }
+    Ok(Rent { sys, ata })
+}
+
+/// 실측 rent (화면 안내용 — 못 읽으면 옛 값으로 폴백).
+async fn fetch_rent(c: &reqwest::Client, rpc: &str) -> Rent {
+    match fetch_rent_strict(c, rpc).await {
+        Ok(r) if r.sys <= RENT_FALLBACK.sys && r.ata <= RENT_FALLBACK.ata => r,
+        Ok(r) => r,
+        Err(_) => RENT_FALLBACK,
     }
 }
 /// 파일에 남길 최근 기록 수.
@@ -128,10 +139,29 @@ pub(crate) struct SolSend {
     /// 이 블록해시의 마지막 유효 높이 — 만료 판정의 열쇠.
     pub(crate) valid_until: u64,
     /// 블록해시를 받은 슬롯. «체인에 없음 → 만료» 는 RPC 가 이 슬롯부터의 기록을 갖고 있을 때만 믿는다
-    /// (기록을 지운 노드는 나간 송금도 «없음» 이라고 답한다). 옛 기록은 0.
+    /// (기록을 지운 노드는 나간 송금도 «없음» 이라고 답한다).
     /// None = 옛 기록(이 칸이 생기기 전). Some(0) = RPC 가 슬롯을 안 알려 줌(→ «없음» 을 못 믿는다).
     #[serde(default)]
     pub(crate) slot: Option<u64>,
+    /// 화면 확인 시트 1건의 멱등 식별자 — 같은 시트 재시도에서 앞 송금이 방금 확정됐을 때 중복 송금을 막는다.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) intent_id: String,
+    /// 체인에서 finalized 수준까지 최종 확정됐는지 — confirmed 만 본 상태는 갈래가 되돌려질 수 있어 계속 확인한다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) finalized: bool,
+    /// 보낸 지갑 주소(계정 대조용).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) from: String,
+    /// 송금한 체인 id(탐색기 링크 대조용).
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub(crate) chain_id: u64,
+    /// JS 정밀도(2^53) 손실 방지용 십진 문자열 base unit (`get_sends` 에서 채운다).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) units_str: String,
+}
+
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
 }
 
 /// 송금 결과(화면용).
@@ -143,6 +173,7 @@ pub(crate) struct SolSendResult {
 
 /// SOL 또는 USDC 를 보낸다 — 비밀번호 승인. AI 쪽(MCP)에는 이 명령이 없다.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn send_funds(
     password: String,
     token: String,
@@ -150,10 +181,20 @@ pub(crate) async fn send_funds(
     amount: String,
     expected_chain_id: u64,
     expected_from: String,
+    intent_id: Option<String>,
+    allow_create_ata: Option<bool>,
+    max_sol_need: Option<u64>,
 ) -> Result<SolSendResult, String> {
     let password = Zeroizing::new(password);
     let token = Token::parse(&token)?;
-    // 사람이 확인 화면에서 본 네트워크와 지금 보낼 네트워크가 다르면 멈춘다(x402 의 ensure_request_chain 과 같은 뜻).
+    // 잠금 대기 전(명령 시작 시점)의 긴급 잠금 세대를 붙잡아 대기 중 잠금→해제가 끼어도 전송하지 않게 한다.
+    let lock_gen = crate::lock::lock_generation();
+    if read_lock() {
+        return Err(lock_msg());
+    }
+    // 한 번에 한 건 — 이중 송금 가드(has_pending)와 기록(prepend) 사이를 동시 호출이 지나가지 못하게.
+    // 잠금을 잡은 **뒤** 활성 체인을 대조해 대기 중 네트워크 전환을 차단한다.
+    let _one = SEND_LOCK.lock().await;
     if active_chain().chain_id != expected_chain_id {
         return Err(ts!(
             "확인 화면을 연 뒤 네트워크 설정이 바뀌었습니다. 보내지 않았습니다 — 시트를 다시 여십시오.",
@@ -161,12 +202,23 @@ pub(crate) async fn send_funds(
         )
         .into());
     }
-    // 한 번에 한 건 — 이중 송금 가드(has_pending)와 기록(prepend) 사이를 동시 호출이 지나가지 못하게.
-    let _one = SEND_LOCK.lock().await;
     // 대조한 그 체인으로 고정한다(설정을 다시 읽지 않는다).
     with_pinned_chain(
         expected_chain_id,
-        with_pinned_account(active_account_index(), async move { send_inner(&password, token, &to, &amount, &expected_from).await }),
+        with_pinned_account(active_account_index(), async move {
+            send_inner(
+                &password,
+                token,
+                &to,
+                &amount,
+                &expected_from,
+                intent_id.as_deref().unwrap_or("").trim(),
+                allow_create_ata.unwrap_or(false),
+                max_sol_need,
+                lock_gen,
+            )
+            .await
+        }),
     )
     .await
 }
@@ -197,14 +249,45 @@ fn self_check_failed(e: String) -> String {
 /// 받는 지갑 계정 확인 — 프로그램 소유 계정(토큰 계정·PDA)이나 프로그램이면 거절. 있으면 true.
 /// SOL 이든 USDC 든 «일반 지갑 주소» 에만 보낸다 — 사람이 USDC «계좌 주소» 를 붙여 넣는 실수를 막는다.
 fn wallet_account_exists(info: &Value) -> Result<bool, String> {
-    let Some(a) = info.pointer("/value").filter(|v| !v.is_null()) else {
-        return Ok(false);
+    let Some(val) = info.pointer("/value") else {
+        return Err(ts!(
+            "받는 주소 조회 응답 형식이 올바르지 않아 보내지 않았습니다.",
+            "The recipient account lookup returned an unexpected format, so nothing was sent."
+        )
+        .into());
     };
-    let owner_prog = a.get("owner").and_then(Value::as_str).unwrap_or("");
-    let executable = a.get("executable").and_then(Value::as_bool).unwrap_or(false);
-    // System 소유라도 데이터가 있으면(nonce 계정 등) 지갑이 아니다.
-    let has_data = a.pointer("/data/0").and_then(Value::as_str).is_some_and(|d| !d.is_empty());
-    if executable || owner_prog != SYSTEM_PROGRAM || has_data {
+    if val.is_null() {
+        return Ok(false);
+    }
+    let Some(a) = val.as_object() else {
+        return Err(ts!(
+            "받는 주소 조회 응답 형식이 올바르지 않아 보내지 않았습니다.",
+            "The recipient account lookup returned an unexpected format, so nothing was sent."
+        )
+        .into());
+    };
+    let Some(owner_prog) = a.get("owner").and_then(Value::as_str) else {
+        return Err(ts!(
+            "받는 주소의 소유자 정보를 확인하지 못해 보내지 않았습니다.",
+            "Couldn't verify the recipient account owner, so nothing was sent."
+        )
+        .into());
+    };
+    let Some(executable) = a.get("executable").and_then(Value::as_bool) else {
+        return Err(ts!(
+            "받는 주소의 계정 속성을 확인하지 못해 보내지 않았습니다.",
+            "Couldn't verify the recipient account flags, so nothing was sent."
+        )
+        .into());
+    };
+    // System 소유라도 데이터가 있거나(nonce 계정 등) 데이터 칸이 누락/비정상 인코딩이면 지갑이 아니다.
+    let data_empty = match a.get("data") {
+        Some(Value::Array(arr)) if arr.len() == 2 => {
+            arr[0].as_str() == Some("") && arr[1].as_str() == Some("base64")
+        }
+        _ => false,
+    };
+    if executable || owner_prog != SYSTEM_PROGRAM || !data_empty {
         return Err(ts!(
             "받는 주소가 일반 지갑이 아닙니다(토큰 계정이나 프로그램). 여기로 보낸 돈은 꺼낼 수 없을 수 있어 보내지 않았습니다.",
             "That address isn't a regular wallet (a token account or a program). Funds sent there may be stuck, so nothing was sent."
@@ -222,7 +305,26 @@ fn not_wallet_msg() -> String {
     .into()
 }
 
-async fn send_inner(password: &str, token: Token, to: &str, amount: &str, expected_from: &str) -> Result<SolSendResult, String> {
+#[allow(clippy::too_many_arguments)]
+async fn send_inner(
+    password: &str,
+    token: Token,
+    to: &str,
+    amount: &str,
+    expected_from: &str,
+    intent_id: &str,
+    allow_create_ata: bool,
+    max_sol_need: Option<u64>,
+    lock_gen: u64,
+) -> Result<SolSendResult, String> {
+    // 같은 지갑 폴더를 쓰는 앱이 하나뿐임을 쥐지 못했으면 직접 송금도 막는다.
+    if !crate::store::app_lock_held() {
+        return Err(ts!(
+            "다른 Budu 가 같은 지갑을 쓰고 있지 않은지 확인하지 못해 송금을 막았습니다. ~/.budu/app.lock 권한을 확인하고 앱을 다시 시작해 주십시오.",
+            "Transfers are blocked because Budu couldn't confirm it's the only copy using this wallet. Check ~/.budu/app.lock permissions, then restart the app."
+        )
+        .into());
+    }
     let chain = active_chain();
     let units = match token {
         Token::Sol => parse_sol(amount)?,
@@ -230,15 +332,49 @@ async fn send_inner(password: &str, token: Token, to: &str, amount: &str, expect
     };
     let to = parse_to_addr(to)?;
     let to_key = parse_pubkey(&to).ok_or("bad address")?;
-    if token == Token::Usdc && !solana::is_on_curve(&to_key) {
+    // SOL·USDC 모두 일반 지갑(곡선 위 키)으로만 보낸다 — 이미 자금이 있는 PDA 로 보낸 SOL 도 꺼낼 수 없다.
+    if !solana::is_on_curve(&to_key) {
         return Err(not_wallet_msg());
     }
-    if read_lock() {
+    if read_lock() || crate::lock::lock_generation() != lock_gen {
         return Err(lock_msg());
     }
+    // 멱등 송금 식별자 확인: 같은 시트 재시도면 조건(토큰·받는 주소·금액·보내는 계정)을 대조한 뒤 기존 결과를 돌려준다.
+    if !intent_id.is_empty() {
+        if let Some(prev) = get_sends().into_iter().find(|r| r.intent_id == intent_id) {
+            let same_tuple = prev.token == token.name()
+                && prev.to == to
+                && prev.units == units
+                && (prev.from.is_empty() || prev.from == expected_from.trim());
+            if !same_tuple {
+                return Err(ts!(
+                    "송금 식별자가 다른 송금 조건과 충돌했습니다. 시트를 닫고 다시 열어 주십시오.",
+                    "That transfer ID conflicts with different transfer details. Close and reopen the sheet."
+                )
+                .into());
+            }
+            if needs_reconcile(&prev) {
+                check_inner().await;
+            }
+            if let Some(latest_row) = get_sends().into_iter().find(|r| r.intent_id == intent_id) {
+                if matches!(latest_row.status.as_str(), "confirmed" | "sending" | "unknown") {
+                    return Ok(SolSendResult {
+                        signature: latest_row.signature,
+                        status: latest_row.status,
+                    });
+                }
+            }
+        }
+    }
     // 🔴 결말을 모르는 앞 송금이 있으면 새로 보내지 않는다 — 사람이 «안 갔나?» 하고 같은 걸 다시 보내면 이중 송금이다.
-    //    먼저 체인에 물어 끝낼 수 있는 건 끝내고, 그래도 남으면 거절한다(블록해시 만료까지 1~2분이면 결말이 난다).
+    //    먼저 체인에 물어 끝낼 수 있는 건 끝낸다. 그 사이 앞 송금이 방금 확정(confirmed)됐거나 결말 모름(unknown)으로
+    //    바뀌었으면 같은 호출에서 바로 두 번째 송금을 내지 않고 멈춘다.
     if has_pending() {
+        let pending_before: Vec<String> = get_sends()
+            .into_iter()
+            .filter(|r| r.status == "sending")
+            .map(|r| r.signature)
+            .collect();
         check_inner().await;
         if has_pending() {
             return Err(ts!(
@@ -247,6 +383,42 @@ async fn send_inner(password: &str, token: Token, to: &str, amount: &str, expect
             )
             .into());
         }
+        let rows_after = get_sends();
+        let became_confirmed = rows_after
+            .iter()
+            .any(|r| pending_before.contains(&r.signature) && r.status == "confirmed");
+        if became_confirmed {
+            return Err(ts!(
+                "앞서 보낸 송금이 방금 체인에서 확인됐습니다. 중복 송금을 막으려 새로 보내지 않았습니다 — 잔액과 내역을 확인하십시오.",
+                "Your earlier transfer was just confirmed on-chain, so nothing new was sent to prevent a duplicate. Check your balance and history."
+            )
+            .into());
+        }
+        let became_unknown = rows_after
+            .iter()
+            .any(|r| pending_before.contains(&r.signature) && r.status == "unknown");
+        if became_unknown {
+            return Err(ts!(
+                "앞서 보낸 송금의 체인 결과를 RPC 기록 범위 때문에 확인하지 못했습니다(결말 모름). 중복 송금을 막으려 새로 보내지 않았습니다 — 탐색기에서 확인하십시오.",
+                "Your earlier transfer moved to unknown because the RPC didn't retain history for that slot. Nothing new was sent to prevent a duplicate — check the explorer first."
+            )
+            .into());
+        }
+    }
+    // 같은 조건(토큰·받는 주소·금액·계정)의 최근 미해결 `unknown` 송금이 남아 있으면 시트를 다시 열어도 중복 송금하지 않는다.
+    if let Some(unk) = get_sends().into_iter().find(|r| {
+        r.status == "unknown"
+            && r.token == token.name()
+            && r.to == to
+            && r.units == units
+            && (r.from.is_empty() || r.from == expected_from.trim())
+            && now_secs().saturating_sub(r.ts) < 3600
+    }) {
+        return Err(tf!(
+            "같은 주소·금액의 이전 송금({})이 아직 «결말 모름» 상태입니다. 중복 송금을 막으려 보내지 않았습니다 — 탐색기에서 확인하거나 RPC 를 바꾼 뒤 다시 확인하십시오.",
+            "An identical recent transfer ({}) still has an unknown outcome, so nothing was sent to avoid a duplicate. Check the explorer or verify with another RPC first.",
+            unk.signature
+        ));
     }
     // 12단어는 바로 버린다(Zeroizing) — 보내기는 작업 예산처럼 키를 들고 있지 않는다.
     let (signer, _phrase) = unlock_signer_keep(password)?;
@@ -266,20 +438,16 @@ async fn send_inner(password: &str, token: Token, to: &str, amount: &str, expect
     }
     let rpc = effective_rpc();
     let c = client()?;
-    // 블록해시는 클러스터 확인(genesis)과 같이 받는다 — 지정 RPC 가 딴 클러스터면 여기서 멈춘다.
-    let latest = solana::fetch_latest_blockhash(&c, &rpc, chain.genesis_hash).await.map_err(not_sent)?;
     let owner = signer.address();
     let (info, rent) = tokio::join!(
         rpc_call(&c, &rpc, "getAccountInfo", json!([to, {"commitment": "confirmed", "encoding": "base64"}])),
-        fetch_rent(&c, &rpc),
+        fetch_rent_strict(&c, &rpc),
     );
     let to_exists = wallet_account_exists(&info.map_err(|e| not_sent(e.to_string()))?)?;
-    // 아직 없는 곡선 밖 주소(만들어지기 전의 PDA·토큰 계좌 주소)는 개인키가 없다 — 여기로 간 SOL 은 꺼낼 수 없다.
-    if !to_exists && !solana::is_on_curve(&to_key) {
-        return Err(not_wallet_msg());
-    }
+    let rent = rent.map_err(not_sent)?;
 
-    let (tx, sig) = match token {
+    // 잔액·받는 계좌 확인을 블록해시 조회보다 먼저 끝내 서명 직전 블록해시의 신선도를 최대한 높인다.
+    match token {
         Token::Sol => {
             let balance = rpc_call(&c, &rpc, "getBalance", json!([owner, {"commitment": "confirmed"}]))
                 .await
@@ -288,10 +456,6 @@ async fn send_inner(password: &str, token: Token, to: &str, amount: &str, expect
                 .and_then(Value::as_u64)
                 .ok_or_else(|| not_sent("getBalance".into()))?;
             check_amounts(balance, units, to_exists, &rent)?;
-            if read_lock() {
-                return Err(lock_msg());
-            }
-            sign_transfer(&signer, &to_key, units, &latest.blockhash).map_err(self_check_failed)?
         }
         Token::Usdc => {
             let q = solana::BalanceQuery {
@@ -306,7 +470,6 @@ async fn send_inner(password: &str, token: Token, to: &str, amount: &str, expect
                 solana::token_account_exists(&c, &rpc, chain.genesis_hash, &to, chain.usdc_mint, chain.usdc_decimals),
             );
             let mine = mine.map_err(|e| crate::balance::describe(e, chain.genesis_hash))?;
-            // 받는 쪽 USDC 계좌가 이상하면(남의 민트·동결 등) 우리 송금이 들어갈 수 없다 — 체인에 내서 실패시키지 않는다.
             let ata_exists = ata.map_err(|e| {
                 let e = redact_urls(&e);
                 tf!(
@@ -314,41 +477,95 @@ async fn send_inner(password: &str, token: Token, to: &str, amount: &str, expect
                     "Couldn't check the recipient's USDC account, so nothing was sent ({e})"
                 )
             })?;
-            check_usdc_amounts(mine.lamports, mine.usdc_units, units, ata_exists, chain.usdc_decimals, &rent)?;
-            if read_lock() {
-                return Err(lock_msg());
+            if !ata_exists && !allow_create_ata {
+                return Err(ts!(
+                    "받는 쪽 USDC 계좌가 없어 계좌 생성 비용(SOL)이 추가로 필요합니다. 보내지 않았습니다 — 시트를 다시 열어 수수료를 확인하십시오.",
+                    "The recipient no longer has a USDC account, so opening one requires extra SOL rent. Nothing was sent — reopen the sheet to review the fee."
+                )
+                .into());
             }
+            if let Some(max_need) = max_sol_need {
+                let actual_need = usdc_sol_need(ata_exists, &rent);
+                if actual_need > max_need {
+                    return Err(ts!(
+                        "확인 화면에서 본 수수료·계좌 생성 비용보다 실제 비용이 커져 보내지 않았습니다 — 시트를 다시 열어 비용을 확인하십시오.",
+                        "The required SOL fee/rent rose above the quoted amount you reviewed, so nothing was sent — reopen the sheet to review the updated cost."
+                    )
+                    .into());
+                }
+            }
+            check_usdc_amounts(mine.lamports, mine.usdc_units, units, ata_exists, chain.usdc_decimals, &rent)?;
+        }
+    }
+
+    // 블록해시는 클러스터 확인(genesis)과 같이 서명 직전에 받는다.
+    let latest = solana::fetch_latest_blockhash(&c, &rpc, chain.genesis_hash).await.map_err(not_sent)?;
+    if latest.slot == 0 || latest.last_valid_block_height == 0 {
+        return Err(not_sent(
+            ts!("블록해시 슬롯·만료 높이 누락", "missing blockhash slot or expiry height").into(),
+        ));
+    }
+    if read_lock() || crate::lock::lock_generation() != lock_gen {
+        return Err(lock_msg());
+    }
+    let (tx, sig) = match token {
+        Token::Sol => sign_transfer(&signer, &to_key, units, &latest.blockhash).map_err(self_check_failed)?,
+        Token::Usdc => {
             let mint = parse_pubkey(chain.usdc_mint).expect("상수");
-            sign_usdc_transfer(&signer, &to_key, &mint, chain.usdc_decimals, units, &latest.blockhash).map_err(self_check_failed)?
+            if allow_create_ata {
+                sign_usdc_transfer(&signer, &to_key, &mint, chain.usdc_decimals, units, &latest.blockhash)
+            } else {
+                // 수수료만 승인한 경우 CreateIdempotent 를 빼고 TransferChecked 만 서명한다.
+                sign_usdc_transfer_only(&signer, &to_key, &mint, chain.usdc_decimals, units, &latest.blockhash)
+            }
+            .map_err(self_check_failed)?
         }
     };
     let signature = bs58::encode(sig).into_string();
 
-    // 🔴 먼저 적는다 — 못 적으면 보내지 않는다(기록 없는 송금은 «나갔나» 를 다시 물을 길이 없다).
-    prepend(SolSend {
-        ts: now_secs(),
-        to: to.clone(),
-        token: token.name().into(),
-        units,
-        signature: signature.clone(),
-        status: "sending".into(),
-        detail: String::new(),
-        valid_until: latest.last_valid_block_height,
-        slot: Some(latest.slot),
-    })
-    .map_err(|in_place| {
-        let msg = String::from(ts!(
-            "보낸 기록을 저장하지 못해 보내지 않았습니다 — 디스크 공간을 확인하십시오.",
-            "Couldn't save the record, so nothing was sent — check disk space."
-        ));
-        if in_place {
-            update(&signature, "failed", &msg);
+    // 🔴 긴급 잠금 활성화와 선기록을 한 줄로 세운다 — 못 적거나 잠겼으면 보내지 않는다.
+    let pre_err: Option<String> = {
+        let _gate = crate::lock::lock_gate();
+        if read_lock() || crate::lock::lock_generation() != lock_gen {
+            Some(lock_msg())
+        } else {
+            match prepend(SolSend {
+                ts: now_secs(),
+                to: to.clone(),
+                token: token.name().into(),
+                units,
+                signature: signature.clone(),
+                status: "sending".into(),
+                detail: String::new(),
+                valid_until: latest.last_valid_block_height,
+                slot: Some(latest.slot),
+                intent_id: intent_id.to_string(),
+                finalized: false,
+                from: owner.clone(),
+                chain_id: chain.chain_id,
+                units_str: units.to_string(),
+            }) {
+                Ok(()) => None,
+                Err(in_place) => {
+                    let msg = String::from(ts!(
+                        "보낸 기록을 저장하지 못해 보내지 않았습니다 — 디스크 공간을 확인하십시오.",
+                        "Couldn't save the record, so nothing was sent — check disk space."
+                    ));
+                    if in_place {
+                        let _ = update(&signature, "failed", &msg, true);
+                    }
+                    Some(msg)
+                }
+            }
         }
-        msg
-    })?;
-    // 기록을 디스크까지 내리는 사이 긴급 잠금이 켜졌으면 내지 않는다.
-    if read_lock() {
-        update(&signature, "failed", &lock_msg());
+    };
+    if let Some(msg) = pre_err {
+        return Err(msg);
+    }
+
+    // 전송 직전 긴급 잠금 세대 최종 확인 — 잠금이 끼었으면 RPC 에 내보내지 않고 기록을 failed 로 닫는다.
+    if read_lock() || crate::lock::lock_generation() != lock_gen {
+        let _ = update(&signature, "failed", &lock_msg(), true);
         return Err(lock_msg());
     }
 
@@ -362,33 +579,38 @@ async fn send_inner(password: &str, token: Token, to: &str, amount: &str, expect
     .await;
     match sent {
         Ok(_) => {}
-        // 노드가 «받지 않았다» 가 확실한 오류로 답했다(사전 시뮬레이션·서명 검증 실패, 잘못된 인자) — 안 나감.
-        // 그 밖의 JSON-RPC 오류(-32603 내부 오류·게이트웨이 타임아웃 등)는 넘긴 뒤에 났을 수 있다 → 아래 «보내는 중».
         Err(RpcError::Rpc { code, message }) if surely_rejected(code, &message) => {
             let why = redact_urls(&message);
-            update(&signature, "failed", &why);
+            let _ = update(&signature, "failed", &why, true);
             return Err(tf!(
                 "네트워크가 송금을 받지 않았습니다. 아무것도 나가지 않았습니다 ({why})",
                 "The network refused the transfer. Nothing was sent ({why})"
             ));
         }
-        // 응답이 끊겼거나 애매한 오류 — 들어갔을 수 있다. «보내는 중» 으로 두고 아래에서 체인에 물어본다.
         Err(_) => {}
     }
     // 25초까지 기다려 본다(RPC 가 느려도 전체 상한). 못 보면 «보내는 중» 으로 두고 화면이 나중에 다시 확인한다.
     let poll = async {
         for _ in 0..14 {
             tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-            if let Ok(Some(ok)) = signature_status(&c, &rpc, &signature).await {
-                return Some(ok);
+            if let Ok((s @ (SigStatus::ConfirmedOk | SigStatus::FinalizedOk | SigStatus::FinalizedFailed), _)) =
+                signature_status(&c, &rpc, &signature).await
+            {
+                return Some(s);
             }
         }
         None
     };
-    if let Ok(Some(ok)) = tokio::time::timeout(std::time::Duration::from_secs(25), poll).await {
-        let status = if ok { "confirmed" } else { "failed" };
-        update(&signature, status, "");
-        return Ok(SolSendResult { signature, status: status.into() });
+    if let Ok(Some(st)) = tokio::time::timeout(std::time::Duration::from_secs(25), poll).await {
+        let (status, fin) = match st {
+            SigStatus::FinalizedOk => ("confirmed", true),
+            SigStatus::ConfirmedOk => ("confirmed", false),
+            SigStatus::FinalizedFailed => ("failed", true),
+            _ => ("sending", false),
+        };
+        if update(&signature, status, "", fin).is_ok() {
+            return Ok(SolSendResult { signature, status: status.into() });
+        }
     }
     Ok(SolSendResult { signature, status: "sending".into() })
 }
@@ -418,7 +640,7 @@ pub(crate) async fn usdc_send_quote(to: String) -> Result<UsdcQuote, String> {
         let (info, ata, rent) = tokio::join!(
             rpc_call(&c, &rpc, "getAccountInfo", json!([to, {"commitment": "confirmed", "encoding": "base64"}])),
             solana::token_account_exists(&c, &rpc, chain.genesis_hash, &to, chain.usdc_mint, chain.usdc_decimals),
-            fetch_rent(&c, &rpc),
+            fetch_rent_strict(&c, &rpc),
         );
         let lookup_failed = |e: String| -> String {
             let e = redact_urls(&e);
@@ -429,6 +651,10 @@ pub(crate) async fn usdc_send_quote(to: String) -> Result<UsdcQuote, String> {
             let e = redact_urls(&e);
             tf!("받는 쪽 USDC 계좌를 확인하지 못했습니다 ({e})", "Couldn't check the recipient's USDC account ({e})")
         })?;
+        let rent = rent.map_err(|e| {
+            let e = redact_urls(&e);
+            tf!("계좌 생성 비용을 확인하지 못했습니다 ({e})", "Couldn't check rent cost ({e})")
+        })?;
         Ok(UsdcQuote { ata_exists, sol_need: usdc_sol_need(ata_exists, &rent), rent_exempt_min: rent.sys })
     })
     .await
@@ -436,10 +662,10 @@ pub(crate) async fn usdc_send_quote(to: String) -> Result<UsdcQuote, String> {
 
 /// 노드가 트랜잭션을 **받지 않았다** 가 확실한 JSON-RPC 오류 코드.
 /// -32002 사전 시뮬레이션 실패 · -32003 서명 검증 실패 · -32602 잘못된 인자 · -32600 잘못된 요청.
-/// 단 «이미 처리됨»(게이트웨이가 같은 tx 를 다시 보내 두 번째 preflight 가 받은 답)은 나간 것이라 빼고 체인에 묻는다.
+/// 메시지가 비어 있거나 «이미 처리됨» 이면 확실한 거절로 보지 않는다.
 fn surely_rejected(code: i64, message: &str) -> bool {
-    let m = message.to_ascii_lowercase();
-    if m.contains("alreadyprocessed") || m.contains("already been processed") {
+    let m = message.trim().to_ascii_lowercase();
+    if m.is_empty() || m.contains("alreadyprocessed") || m.contains("already been processed") {
         return false;
     }
     matches!(code, -32002 | -32003 | -32602 | -32600)
@@ -451,10 +677,16 @@ fn has_pending() -> bool {
     get_sends().iter().any(|r| r.status == "sending")
 }
 
-/// 최근 보낸 기록 — 화면용. 못 읽으면 빈 목록.
+/// 최근 보낸 기록 — 화면용. 못 읽으면 빈 목록. `units_str` 을 채워 JS 2^53 정밀도 손실을 막는다.
 #[tauri::command]
 pub(crate) fn get_sends() -> Vec<SolSend> {
-    path().and_then(|p| read_at(&p)).unwrap_or_default()
+    let mut list = path().and_then(|p| read_at(&p)).unwrap_or_default();
+    for r in &mut list {
+        if r.units_str.is_empty() {
+            r.units_str = r.units.to_string();
+        }
+    }
+    list
 }
 
 /// «보내는 중» 기록의 결말을 체인에 묻는다. 서명이 있으면 그 결과, 없으면 마지막 유효 높이가 finalized 된 뒤에만 «만료».
@@ -465,8 +697,11 @@ pub(crate) async fn check_sends() -> bool {
 }
 
 async fn check_inner() -> bool {
-    // «결말 모름» 도 계속 물어본다 — 체인에서 찾으면 확정한다(만료로는 내리지 않는다).
-    let pending: Vec<SolSend> = get_sends().into_iter().filter(|r| r.status == "sending" || r.status == "unknown").collect();
+    if !crate::store::app_lock_held() {
+        return false;
+    }
+    // «보내는 중» · «결말 모름» · finalized 전의 «confirmed» 를 계속 확인한다.
+    let pending: Vec<SolSend> = get_sends().into_iter().filter(needs_reconcile).collect();
     if pending.is_empty() {
         return false;
     }
@@ -486,32 +721,40 @@ async fn check_inner() -> bool {
     else {
         return false;
     };
-    // RPC 가 기록을 어디부터 갖고 있나. 덮지 못하면(또는 모르면) «만료 · 안 나감» 대신 «결말 모름» 으로 —
-    // «안 나감» 이라고 거짓말하면 사람이 다시 보내 이중 송금이 되고, «보내는 중» 으로 두면 새 송금이 영영 막힌다.
     let min_ledger = rpc_call(&c, &rpc, "minimumLedgerSlot", json!([])).await.ok().and_then(|v| v.as_u64());
     let mut changed = false;
     for r in pending {
-        match signature_status(&c, &rpc, &r.signature).await {
-            Ok(Some(ok)) => {
-                update(&r.signature, if ok { "confirmed" } else { "failed" }, "");
-                changed = true;
+        let res = match signature_status(&c, &rpc, &r.signature).await {
+            Ok((SigStatus::FinalizedOk, _)) => update(&r.signature, "confirmed", "", true),
+            Ok((SigStatus::ConfirmedOk, _)) => update(&r.signature, "confirmed", "", false),
+            Ok((SigStatus::FinalizedFailed, _)) => update(&r.signature, "failed", "", true),
+            Ok((SigStatus::Absent, ctx_slot))
+                if (r.status == "sending" || r.status == "unknown" || (r.status == "confirmed" && !r.finalized))
+                    && finalized > r.valid_until.saturating_add(EXPIRY_MARGIN) =>
+            {
+                let ctx_ok = ctx_slot.is_some_and(|cs| r.slot.is_some_and(|s| s > 0 && cs >= s));
+                if ctx_ok && ledger_covers(min_ledger, r.slot) {
+                    update(&r.signature, "expired", "", true)
+                } else {
+                    update(&r.signature, "unknown", "", false)
+                }
             }
-            Ok(None) if r.status == "sending" && finalized > r.valid_until.saturating_add(EXPIRY_MARGIN) => {
-                update(&r.signature, if ledger_covers(min_ledger, r.slot) { "expired" } else { "unknown" }, "");
-                changed = true;
-            }
-            _ => {}
+            // Pending · Malformed · RPC 오류는 결말을 단정하지 않고 다음 폴링으로 미룬다.
+            _ => Ok(false),
+        };
+        if matches!(res, Ok(true)) {
+            changed = true;
         }
     }
     changed
 }
 
-/// «체인에 없음» 을 믿어도 되나 — RPC 의 가장 오래된 슬롯이 송금 슬롯 이하일 때만. 옛 기록(None)은 예전 판정을 따른다.
-/// 한계: 로드밸런서 뒤 RPC 는 두 질문을 다른 노드가 답할 수 있다 — 그 경우까지는 못 막는다.
+/// «체인에 없음» 을 믿어도 되나 — RPC 의 가장 오래된 슬롯이 송금 슬롯 이하일 때만.
+/// 슬롯이 없거나(옛 기록) 0 이면 잘라 낸 노드에서 거짓 만료가 나올 수 있어 만료로 단정하지 않는다.
 fn ledger_covers(min_ledger: Option<u64>, slot: Option<u64>) -> bool {
     match slot {
-        None => true,
-        Some(s) => s > 0 && min_ledger.is_some_and(|m| m <= s),
+        Some(s) if s > 0 => min_ledger.is_some_and(|m| m <= s),
+        _ => false,
     }
 }
 
