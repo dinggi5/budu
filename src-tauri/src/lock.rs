@@ -32,25 +32,14 @@ fn lock_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join("lock.json"))
 }
 
-fn repair_marker_path(path: &std::path::Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map(|f| f.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "lock.json".into());
-    path.with_file_name(format!(".{name}.repairing"))
-}
-
 /// 긴급 잠금 상태를 읽는다. 파일이 없으면 "해제"(한 번도 안 켰다).
-/// 🔴 **있는데 못 읽거나 깨졌거나 심링크·디렉터리·복구 표식이 있으면 "잠금"** —
-/// 비상 스위치가 파일 손상·복구 중 크래시로 조용히 풀리지 않게 닫힌 쪽으로 판정한다.
+/// 🔴 **있는데 못 읽거나 깨졌거나 심링크·디렉터리면 "잠금"** —
+/// 비상 스위치가 파일 손상으로 조용히 풀리지 않게 닫힌 쪽으로 판정한다.
 pub(crate) fn read_lock() -> bool {
     lock_path().map(|p| lock_at(&p)).unwrap_or(true)
 }
 
 fn lock_at(path: &std::path::Path) -> bool {
-    if fs::symlink_metadata(repair_marker_path(path)).is_ok() {
-        return true;
-    }
     match fs::symlink_metadata(path) {
         Ok(m) => {
             if !m.file_type().is_file() {
@@ -97,29 +86,16 @@ pub(crate) fn set_locked(
     Ok(())
 }
 
-/// 잠금 상태를 디스크까지 내린다. 그 자리에 **디렉터리 등 일반 파일이 아닌 것**이 있으면
-/// 먼저 복구 표식(`.lock.json.repairing` — 있으면 `lock_at` 이 잠금으로 본다)을 세운 뒤 치우고,
-/// 새 잠금 파일이 디스크에 안착한 뒤에만 표식을 지워 복구 중 크래시에도 잠금이 풀리지 않게 한다.
+/// 잠금 상태를 디스크까지 내린다. 그 자리에 **디렉터리**가 있으면 옆으로 치우고 쓴다.
 fn write_lock_at(path: &std::path::Path, locked: bool) -> Result<(), String> {
-    let marker = repair_marker_path(path);
-    let mut created_marker = false;
-    if let Ok(m) = fs::symlink_metadata(path) {
-        if m.file_type().is_dir() {
-            let _ = crate::store::write_atomic_durable(&marker, b"1");
-            created_marker = true;
-            let aside = path.with_extension(format!("broken.{}", crate::store::now_secs()));
-            fs::rename(path, aside).map_err(|e| e.to_string())?;
-        }
+    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir()) {
+        let aside = path.with_extension(format!("broken.{}", crate::store::now_secs()));
+        fs::rename(path, aside).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string_pretty(&LockState { locked }).map_err(|e| e.to_string())?;
     let path_buf = path.to_path_buf();
     match crate::store::write_atomic_durable(&path_buf, json.as_bytes()) {
-        Ok(()) | Err(crate::store::DurableError::NotDurable(_)) => {
-            if created_marker || fs::symlink_metadata(&marker).is_ok() {
-                let _ = fs::remove_file(&marker);
-            }
-            Ok(())
-        }
+        Ok(()) | Err(crate::store::DurableError::NotDurable(_)) => Ok(()),
         Err(crate::store::DurableError::NotWritten(e)) => Err(e),
     }
 }
