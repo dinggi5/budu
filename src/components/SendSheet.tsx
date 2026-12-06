@@ -7,65 +7,27 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { motion } from "framer-motion";
-import { ArrowUpRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { chainFromId, useChain } from "@/lib/chain";
-import { fmtExact, shortenAddress } from "@/lib/format";
+import { useChain } from "@/lib/chain";
+import { fmtExact } from "@/lib/format";
 import { holdLangReload, t } from "@/lib/i18n";
-import { when } from "@/lib/ledger";
 import { useFocusTrap } from "@/lib/useFocusTrap";
-import { cardBase, CloseButton, inputBase, modalOverlay, primaryBtn, PwInput, secondaryBtn } from "@/components/ui";
-import { Tag } from "@/components/win";
-
-type Token = "USDC" | "SOL";
-type Send = {
-  ts: number;
-  to: string;
-  token: Token;
-  units: number;
-  units_str?: string;
-  signature: string;
-  status: string;
-  detail: string;
-};
-type Rules = { fee_lamports: number; rent_exempt_min: number; ata_rent: number };
-type Quote = { ata_exists: boolean; sol_need: number; rent_exempt_min: number };
-
-const DEC: Record<Token, number> = { SOL: 9, USDC: 6 };
-
-/** "0.5" → 최소 단위 bigint. 형식이 틀리면 null (백엔드 parse_amount 와 같은 규칙 — 최종 판정은 백엔드). */
-function toUnits(s: string, dec: number): bigint | null {
-  const m = new RegExp(`^(\\d*)(?:\\.(\\d{0,${dec}}))?$`).exec(s.trim());
-  if (!m || (m[1] === "" && !m[2])) return null;
-  return BigInt(m[1] || "0") * 10n ** BigInt(dec) + BigInt((m[2] ?? "").padEnd(dec, "0") || "0");
-}
-
-function fromUnits(v: bigint, dec: number): string {
-  const unit = 10n ** BigInt(dec);
-  const int = v / unit;
-  const frac = (v % unit).toString().padStart(dec, "0").replace(/0+$/, "");
-  return frac ? `${int}.${frac}` : `${int}`;
-}
-
-function stateOf(status: string): { tone: "ok" | "bad" | "idle"; text: string } {
-  switch (status) {
-    case "confirmed":
-      return { tone: "ok", text: t("보냄", "sent") };
-    case "failed":
-      return { tone: "bad", text: t("실패 · 안 나감", "failed · not sent") };
-    case "expired":
-      return { tone: "idle", text: t("만료 · 안 나감", "expired · not sent") };
-    case "unknown":
-      // RPC 가 그 무렵 기록을 안 갖고 있어 결말을 못 정했다 — 나갔을 수 있다.
-      return { tone: "bad", text: t("결말 모름 · 탐색기에서 확인", "unknown · check the explorer") };
-    default:
-      return { tone: "idle", text: t("확인 중 · 다시 보내지 마십시오", "checking · don't resend") };
-  }
-}
-
-const ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+import { cardBase, CloseButton, inputBase, modalOverlay, primaryBtn } from "@/components/ui";
+import {
+  ADDR,
+  DEC,
+  fromUnits,
+  RecentSendsList,
+  SendConfirmStep,
+  SendDoneStep,
+  toUnits,
+  type Quote,
+  type QuoteState,
+  type Rules,
+  type Send,
+  type Token,
+} from "./send/sendParts";
 
 export function SendSheet({
   from,
@@ -100,7 +62,7 @@ export function SendSheet({
   const [rules, setRules] = useState<Rules>({ fee_lamports: 5000, rent_exempt_min: 890880, ata_rent: 2039280 });
   const [recent, setRecent] = useState<{ chainId: number; items: Send[] }>({ chainId: chain.id, items: [] });
   // USDC: 받는 주소를 적으면 그쪽 USDC 계좌가 있는지 묻는다(없으면 렌트가 든다).
-  const [quote, setQuote] = useState<{ to: string; chain: number; q: Quote } | { to: string; chain: number; err: string } | null>(null);
+  const [quote, setQuote] = useState<QuoteState>(null);
   // 확인 단계에 들어갈 때 본 네트워크·계정·송금 의도·계좌 생성 동의·견적 수수료 상한 — 보낼 때 이 값을 넘겨 백엔드가 대조한다.
   const [seen, setSeen] = useState<{
     chain: number;
@@ -395,123 +357,32 @@ export function SendSheet({
         )}
 
         {step === "confirm" && units != null && (
-          <div className="mt-6">
-            <div className="flex items-baseline gap-1.5">
-              <span className="num text-lg font-semibold">{fromUnits(units, dec)}</span>
-              <span className="text-lg font-semibold text-[var(--color-ink-500)]">{token}</span>
-            </div>
-            <dl className="mt-4 flex flex-col gap-2 text-md">
-              <div>
-                <dt className={label}>{t("보내는 계정", "From account")}</dt>
-                <dd className="mt-0.5 font-mono text-sm break-all">{seen?.from ?? from}</dd>
-              </div>
-              <div>
-                <dt className={label}>{t("받는 주소", "Recipient")}</dt>
-                <dd className="mt-0.5 font-mono text-sm break-all">{addr}</dd>
-              </div>
-              <div>
-                <dt className={label}>{t("수수료", "Network fee")}</dt>
-                <dd className="mt-0.5 num">
-                  {token === "USDC" && q && "q" in q
-                    ? q.q.ata_exists
-                      ? `${fromUnits(fee, 9)} SOL`
-                      : t(
-                          `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (USDC 계좌 만들기 포함)`,
-                          `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (incl. opening a USDC account)`,
-                        )
-                    : `${fromUnits(fee, 9)} SOL`}
-                </dd>
-              </div>
-            </dl>
-            {!chain.testnet && (
-              <p className="mt-4 text-sm text-[var(--color-danger)]">
-                {t(`메인넷 — 실제 ${token} 가 나갑니다. 보낸 뒤엔 되돌릴 수 없습니다.`, `Mainnet — real ${token}. This can't be undone.`)}
-              </p>
-            )}
-            <div className="mt-5">
-              <PwInput value={pw} onChange={setPw} placeholder={t("비밀번호로 보내기", "Password to send")} autoFocus onEnter={send} />
-            </div>
-            {error && <p className="mt-3 text-sm text-[var(--color-danger)] break-all">{error}</p>}
-            <div className="mt-5 grid grid-cols-[1fr_1.8fr] gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setPw("");
-                  setError(null);
-                  setStep("form");
-                }}
-                disabled={busy}
-                className={cn(secondaryBtn, "w-full")}
-              >
-                {t("뒤로", "Back")}
-              </button>
-              <button type="button" onClick={send} disabled={!pw || busy} className={primaryBtn}>
-                {busy && <Loader2 size={15} className="animate-spin" />}
-                {busy ? t("보내는 중…", "Sending…") : t("보내기", "Send")}
-              </button>
-            </div>
-          </div>
+          <SendConfirmStep
+            units={units}
+            dec={dec}
+            token={token}
+            fromAccount={seen?.from ?? from}
+            addr={addr}
+            fee={fee}
+            q={q}
+            testnet={chain.testnet}
+            pw={pw}
+            onPwChange={setPw}
+            error={error}
+            busy={busy}
+            onBack={() => {
+              setPw("");
+              setError(null);
+              setStep("form");
+            }}
+            onSend={send}
+            labelClass={label}
+          />
         )}
 
-        {step === "done" && result && (
-          <div className="mt-6">
-            <Tag tone={stateOf(result.status).tone}>{stateOf(result.status).text}</Tag>
-            <p className="mt-3 text-md leading-relaxed text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
-              {result.status === "confirmed"
-                ? t("체인에서 확인했습니다.", "Confirmed on-chain.")
-                : result.status === "failed"
-                  ? t(`체인에서 실패했습니다. ${token} 는 나가지 않았습니다(수수료만).`, `It failed on-chain. The ${token} didn't move (only the fee).`)
-                  : t(
-                      "보냈지만 아직 체인에서 확인하지 못했습니다. 나갔을 수 있으니 다시 보내지 말고, 잠시 뒤 이 시트를 다시 열어 확인하십시오.",
-                      "Sent, but not confirmed yet. It may have gone through — don't send again; reopen this sheet in a moment to check.",
-                    )}
-            </p>
-            {(() => {
-              const rc = chainFromId(result.chainId);
-              return (
-                <button
-                  type="button"
-                  onClick={() => void openUrl(`${rc.explorerTx}${result.signature}${rc.explorerTxSuffix}`).catch(() => {})}
-                  className={cn(secondaryBtn, "mt-4 w-full")}
-                >
-                  <ArrowUpRight size={13} />
-                  {rc.explorerName}
-                </button>
-              );
-            })()}
-          </div>
-        )}
+        {step === "done" && result && <SendDoneStep result={result} token={token} />}
 
-        {recent.items.length > 0 && step !== "confirm" && (
-          <div className="mt-7">
-            <p className={label}>{t("최근 보낸 것", "Recent sends")}</p>
-            <ul className="mt-2 flex flex-col gap-2">
-              {recent.items.map((r) => {
-                const s = stateOf(r.status);
-                const tk: Token = r.token === "USDC" ? "USDC" : "SOL";
-                const rc = chainFromId(recent.chainId);
-                return (
-                  <li key={r.signature} className="flex items-center justify-between gap-3 text-sm">
-                    <button
-                      type="button"
-                      className="min-w-0 truncate text-left font-mono text-[var(--color-ink-500)] hover:underline"
-                      title={r.signature}
-                      onClick={() => void openUrl(`${rc.explorerTx}${r.signature}${rc.explorerTxSuffix}`).catch(() => {})}
-                    >
-                      {when(r.ts)} → {shortenAddress(r.to)}
-                    </button>
-                    <span className="shrink-0 flex items-center gap-2">
-                      <span className="num">
-                        {fromUnits(BigInt(r.units_str || r.units), DEC[tk])} {tk}
-                      </span>
-                      <Tag tone={s.tone}>{s.text}</Tag>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+        {recent.items.length > 0 && step !== "confirm" && <RecentSendsList recent={recent} labelClass={label} />}
       </motion.section>
     </motion.div>
   );

@@ -1,0 +1,316 @@
+import { motion } from "framer-motion";
+import { AlertTriangle, ChevronDown, ShieldAlert } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { accountName, fmtAmount, fmtExact, shortenAddress } from "@/lib/format";
+import { Addr } from "@/components/win";
+import type { Account, JobView, LimitRoom, PaymentRequest, RequestAgentView } from "@/lib/types";
+import { t } from "@/lib/i18n";
+import { money } from "@/lib/ledger";
+import type { useJobNames } from "@/lib/jobNames";
+import { agentName } from "./useApprovalData";
+
+export function ApprovalFacts({
+  request,
+  who,
+  isX402,
+  isX402Sign,
+  trusted,
+  job,
+  jobNames,
+  reason,
+  fromAccount,
+  multiAccount,
+  chainMemo,
+  memoHidden,
+  room,
+  feePayer,
+  detailsOpen,
+  onToggleDetails,
+}: {
+  request: PaymentRequest;
+  who: RequestAgentView | null;
+  isX402: boolean;
+  isX402Sign: boolean;
+  trusted: boolean | null;
+  job: string;
+  jobNames: ReturnType<typeof useJobNames>;
+  reason: string;
+  fromAccount: Account | null;
+  multiAccount: boolean;
+  chainMemo: string;
+  memoHidden: boolean;
+  room: LimitRoom | null;
+  feePayer: string;
+  detailsOpen: boolean;
+  onToggleDetails: () => void;
+}) {
+  const factGrid = "mt-5 grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-md";
+  // 어느 계정에서 나가는지 — 계정이 둘 이상이거나 각인된 주소가 이 지갑 계정이 아닐 때만. 모르는 계정이면 경고라 접지 않는다.
+  const acctRow = !!request.from && (multiAccount || !fromAccount);
+  const acctWarn = !fromAccount;
+  const accountFact = (
+    <>
+      <dt className="text-[var(--color-ink-500)]">{t("계정", "Account")}</dt>
+      <dd className={fromAccount ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-danger)]"}>
+        {fromAccount
+          ? accountName(fromAccount)
+          : t(`알 수 없는 계정 ${shortenAddress(request.from ?? "")}`, `Unknown account ${shortenAddress(request.from ?? "")}`)}
+      </dd>
+    </>
+  );
+  // 판매자가 정한 온체인 메모 — tx 에 그대로 새겨진다. 없으면 지갑이 정하니(난수 또는 AI 예산 해시) 말할 게 없다.
+  const memoRow = !!chainMemo;
+  const memoFact = (
+    <>
+      <dt className="text-[var(--color-ink-500)]">{t("온체인 메모", "On-chain memo")}</dt>
+      <dd className={cn("font-mono text-sm truncate", memoHidden ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]")} title={chainMemo ?? ""}>
+        {chainMemo}
+      </dd>
+    </>
+  );
+  const keyRow = who?.state === "registered";
+  const labelRow = !!job && jobNames.renamed(job);
+  const limitsRow = !!room && !!(room.single || room.daily);
+  const hasDetails = keyRow || labelRow || (acctRow && !acctWarn) || limitsRow || isX402Sign || (memoRow && !memoHidden);
+
+  return (
+    <>
+      {/* 사실 표 — 사람이 승인 전에 맞춰 볼 것. 판단에 꼭 필요한 줄만 펴 두고 나머지는 «상세 보기» 로 접는다.
+          🔴 경고가 걸린 줄(등록 안 된·틀린 키 · 화이트리스트 밖 · 알 수 없는 계정 · 숨은 문자 메모 · 이름 겹침)은
+          절대 접지 않는다 — 접힌 곳의 경고는 없는 경고다. */}
+      <dl className={factGrid}>
+        {who && (
+          <>
+            <dt className="text-[var(--color-ink-500)]">{t("요청한 AI", "Requested by")}</dt>
+            <dd className="min-w-0">
+              {who.state === "registered" ? (
+                <span className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{agentName(who.id)}</span>
+              ) : who.state === "unregistered" ? (
+                <span className="text-[var(--color-danger)]">
+                  {t(`등록되지 않은 키 (${agentName(who.id)} …${who.key_tail})`, `Unregistered key (${agentName(who.id)} …${who.key_tail})`)}
+                </span>
+              ) : who.state === "bad" ? (
+                <span className="text-[var(--color-danger)]">{t("서명이 맞지 않습니다 — 요청이 바뀌었습니다", "Signature doesn't match — the request was altered")}</span>
+              ) : (
+                <span className="text-[var(--color-ink-500)]">{t("키 없는 연결 — 자동 결제·AI 예산이 쓰이지 않습니다", "No agent key — autopay and mandates don't apply")}</span>
+              )}
+            </dd>
+          </>
+        )}
+        {isX402 && request.resource && (
+          <>
+            <dt className="text-[var(--color-ink-500)]">{t("결제 대상", "Paying for")}</dt>
+            <dd className="text-sm text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-all">{request.resource}</dd>
+          </>
+        )}
+        <dt className="text-[var(--color-ink-500)]">{t("받는 주소", "Pays to")}</dt>
+        <dd className="min-w-0">
+          <Addr value={request.to} className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" />
+          {/* 화이트리스트 여부 — 개발 14 부터 승인해도 저절로 들어가지 않아 «승인한 적 있음» 은 거짓이 된다. 목록 기준으로만 말한다. */}
+          {trusted === true && (
+            <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· 화이트리스트", "· on whitelist")}</span>
+          )}
+          {trusted === false && (
+            <span className="ml-2 text-sm text-[var(--color-danger)]">{t("· 화이트리스트 밖", "· not on whitelist")}</span>
+          )}
+        </dd>
+        {job && (
+          <>
+            {/* 작업 이름표 — AI가 붙인 이름이라 판단 근거가 아니라 묶음 표시다. 여기엔 사람이 단 이름만(AI 이름표는 상세에). */}
+            <dt className="text-[var(--color-ink-500)]">{t("프로젝트", "Project")}</dt>
+            <dd className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-words">
+              {jobNames.label(job)}
+              {!jobNames.renamed(job) && jobNames.collides(job) && (
+                <span className="block text-sm text-[var(--color-danger)]">
+                  {t("다른 프로젝트에 붙인 별명과 글자가 같지만 그 프로젝트와는 다른 프로젝트입니다.", "Same text as another project's display name, but it is a different project.")}
+                </span>
+              )}
+            </dd>
+          </>
+        )}
+        <dt className="text-[var(--color-ink-500)]">{t("메모", "Memo")}</dt>
+        <dd className={cn("break-words", reason ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-ink-300)]")}>
+          {reason || t("AI가 사유를 안 적었습니다", "No reason given")}
+        </dd>
+        {acctRow && acctWarn && accountFact}
+        {memoRow && memoHidden && memoFact}
+      </dl>
+
+      {hasDetails && (
+        <>
+          <button
+            type="button"
+            onClick={onToggleDetails}
+            aria-expanded={detailsOpen}
+            className="mt-3 inline-flex items-center gap-1 text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)] dark:hover:text-[var(--color-night-ink)]"
+          >
+            {detailsOpen ? t("접기", "Hide details") : t("상세 보기", "Show details")}
+            <ChevronDown size={13} className={cn("transition-transform duration-[var(--duration-fast)]", detailsOpen && "rotate-180")} />
+          </button>
+          {detailsOpen && (
+            <motion.dl
+              initial={{ opacity: 0, y: -2 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14 }}
+              className={cn(factGrid, "mt-2.5")}
+            >
+              {keyRow && who?.state === "registered" && (
+                <>
+                  <dt className="text-[var(--color-ink-500)]">{t("AI 키", "AI key")}</dt>
+                  <dd className="text-sm text-[var(--color-ink-500)]">
+                    <span className="font-mono">{`…${who.key_tail}`}</span>
+                    {who.mandate && t(" · AI 예산 안", " · within mandate")}
+                  </dd>
+                </>
+              )}
+              {labelRow && job && (
+                <>
+                  <dt className="text-[var(--color-ink-500)]">{t("AI 이름표", "AI label")}</dt>
+                  <dd className="text-sm text-[var(--color-ink-500)] break-words">{job}</dd>
+                </>
+              )}
+              {acctRow && !acctWarn && accountFact}
+              {/* 한도 상황 — 이 결제 뒤에 오늘 얼마가 남는지. 한도가 없으면(0 = 무제한) 그 조각을 뺀다. */}
+              {limitsRow && room && (
+                <>
+                  <dt className="text-[var(--color-ink-500)]">{t("한도", "Limits")}</dt>
+                  <dd className="num text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
+                    {[
+                      room.daily && t(`결제 뒤 오늘 ${fmtExact(room.left_after)} USDC 남음`, `${fmtExact(room.left_after)} USDC left today after this`),
+                      room.single && t(`건당 ${fmtExact(room.single)}`, `${fmtExact(room.single)} per payment`),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </dd>
+                </>
+              )}
+              {/* 🔴 이 결제가 어떻게 나가는가 — 서명 갈래는 우리 가스가 안 나간다. */}
+              {isX402Sign && (
+                <>
+                  <dt className="text-[var(--color-ink-500)]">{t("수수료", "Fee")}</dt>
+                  <dd className="text-[var(--color-ink-500)]">
+                    {feePayer
+                      ? t(`서명만 합니다 · 페이실리테이터(${shortenAddress(feePayer)})가 냅니다`, `Signature only · the facilitator (${shortenAddress(feePayer)}) pays`)
+                      : t("서명만 합니다 · 페이실리테이터가 냅니다", "Signature only · the facilitator pays")}
+                  </dd>
+                </>
+              )}
+              {memoRow && !memoHidden && memoFact}
+            </motion.dl>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+export function ApprovalWarnings({
+  openJob,
+  repeatSecs,
+  sealHeld,
+  locked,
+  chainLoading,
+  chainMismatch,
+  chainUnknown,
+  tokenOk,
+  memoHidden,
+  roomError,
+  insufficient,
+  token,
+  haveStr,
+  amount,
+  isX402Sign,
+}: {
+  openJob: JobView | null;
+  repeatSecs: number | null;
+  sealHeld: boolean;
+  locked: boolean;
+  chainLoading: boolean;
+  chainMismatch: boolean;
+  chainUnknown: boolean;
+  tokenOk: boolean;
+  memoHidden: boolean;
+  roomError: string | null;
+  insufficient: boolean;
+  token: string;
+  haveStr: string | undefined;
+  amount: string;
+  isX402Sign: boolean;
+}) {
+  if (!(openJob || repeatSecs != null || sealHeld || locked || chainLoading || chainMismatch || chainUnknown || !tokenOk || memoHidden || roomError || insufficient)) {
+    return null;
+  }
+  const warn = "flex items-start gap-1.5 text-sm leading-snug text-[var(--color-danger)]";
+  const caution = "flex items-start gap-1.5 text-sm leading-snug text-[var(--color-danger)]";
+  return (
+    <div className="mt-4 flex flex-col gap-1.5">
+      {chainLoading && (
+        <p className="text-sm leading-snug text-[var(--color-ink-500)]">
+          {t("현재 활성 네트워크를 확인하는 중입니다.", "Checking the active network…")}
+        </p>
+      )}
+      {(chainMismatch || chainUnknown) && (
+        <p className={warn}>
+          <ShieldAlert size={12} className="shrink-0 mt-px" />
+          {chainUnknown
+            ? t("알 수 없는 네트워크의 결제 요청은 승인할 수 없습니다.", "Requests for an unknown network can't be approved.")
+            : t("현재 선택된 네트워크와 요청의 네트워크가 달라 승인할 수 없습니다.", "This request is for a different network than the one currently active.")}
+        </p>
+      )}
+      {sealHeld && (
+        <p className={caution}>
+          <ShieldAlert size={12} className="shrink-0 mt-px" />
+          {t("앱 밖에서 설정이 바뀌어 자율 결제를 멈췄습니다.", "Settings were changed outside the app, so autopay is paused.")}
+        </p>
+      )}
+      {openJob && (
+        <p className="text-sm leading-snug text-[var(--color-ink-500)] num">
+          {t(
+            `프로젝트 예산 ${money(openJob.spent)} / ${money(openJob.budget)} USDC 사용 중`,
+            `Project budget ${money(openJob.spent)} / ${money(openJob.budget)} USDC used`,
+          )}
+        </p>
+      )}
+      {repeatSecs != null && (
+        <p className={caution}>
+          <AlertTriangle size={12} className="shrink-0 mt-px" />
+          {t(
+            `${Math.max(1, Math.round(repeatSecs / 60))}분 전에도 같은 곳에 같은 금액 결제가 있었습니다`,
+            `A payment of the same amount to this address was made ${Math.max(1, Math.round(repeatSecs / 60))} min ago`,
+          )}
+        </p>
+      )}
+      {locked && (
+        <p className={warn}>
+          <ShieldAlert size={12} className="shrink-0 mt-px" />
+          {t("긴급 잠금 중 — 승인해도 차단됩니다. 먼저 잠금을 해제하십시오.", "Emergency lock is on — approving won't send. Turn the lock off first.")}
+        </p>
+      )}
+      {!tokenOk && <p className={warn}>{t(`알 수 없는 토큰: ${token}`, `Unknown token: ${token}`)}</p>}
+      {memoHidden && (
+        <p className={warn}>
+          <AlertTriangle size={12} className="shrink-0 mt-px" />
+          {t("온체인 메모에 보이지 않는 문자가 섞여 있어 승인할 수 없습니다.", "The on-chain memo contains hidden characters, so it can't be approved.")}
+        </p>
+      )}
+      {roomError && (
+        <p className={warn}>
+          <AlertTriangle size={12} className="shrink-0 mt-px" />
+          {roomError}
+        </p>
+      )}
+      {insufficient && (
+        <p className={warn}>
+          <AlertTriangle size={12} className="shrink-0 mt-px" />
+          <span>
+            {t(
+              `${token} 잔액이 부족합니다 · 보유 ${fmtAmount(haveStr ?? "0", 6)} / 필요 ${fmtAmount(amount, 6)}`,
+              `Not enough ${token} · you have ${fmtAmount(haveStr ?? "0", 6)}, this needs ${fmtAmount(amount, 6)}`,
+            )}
+            {isX402Sign && t(" (정산 시 실패)", " (settlement would fail)")}
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}

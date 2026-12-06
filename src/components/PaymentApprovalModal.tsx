@@ -3,35 +3,19 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { motion } from "framer-motion";
-import { AlertTriangle, ChevronDown, FileSignature, Loader2, Lock, ShieldAlert } from "lucide-react";
+import { FileSignature, Loader2, Lock } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { CHAINS, chainFromId } from "@/lib/chain";
-import { accountName, fmtAmount, fmtCountdown, fmtExact, secsLeft, shortenAddress } from "@/lib/format";
-import { Addr } from "@/components/win";
-import type { Account, Balances, JobView, LimitRoom, PaymentRequest, RequestAgentView } from "@/lib/types";
+import { fmtCountdown, fmtExact } from "@/lib/format";
+import type { Account, Balances, PaymentRequest } from "@/lib/types";
 import type { BalanceScope } from "@/lib/useBalances";
 import { useFocusTrap } from "@/lib/useFocusTrap";
-import { inputBase, modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/components/ui";
+import { modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/components/ui";
 import { holdLangReload, t } from "@/lib/i18n";
-import { money } from "@/lib/ledger";
 import { useJobNames } from "@/lib/jobNames";
-
-/// 십진 문자열을 토큰 decimals 기준 base unit(BigInt)으로. Rust `parse_amount` 와 같은 규칙(선택적 `+`, `.5` 허용, 자릿수 초과 거부).
-function toBaseUnits(decimal: string, decimals: number): bigint | null {
-  const trimmed = decimal.trim();
-  const body = trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
-  const m = /^(\d*)(?:\.(\d*))?$/.exec(body);
-  if (!m || (m[1] === "" && !m[2])) return null;
-  const whole = m[1] || "0";
-  const frac = (m[2] ?? "").replace(/0+$/, "");
-  if (frac.length > decimals) return null;
-  const fracPadded = (frac + "0".repeat(decimals)).slice(0, decimals);
-  try {
-    return BigInt(whole + fracPadded);
-  } catch {
-    return null;
-  }
-}
+import { agentName, toBaseUnits, useApprovalData } from "./approval/useApprovalData";
+import { ApprovalFacts, ApprovalWarnings } from "./approval/ApprovalFacts";
+import { JobBudgetPicker } from "./approval/JobBudgetPicker";
 
 export function PaymentApprovalModal({
   request,
@@ -73,78 +57,12 @@ export function PaymentApprovalModal({
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [remaining, setRemaining] = useState(() => secsLeft(request.created));
-  // 받는 주소가 이전에 비번으로 승인된 적 있는지 (null = 조회 중).
-  const [trusted, setTrusted] = useState<boolean | null>(null);
   // 사실 표의 «상세 보기» — 기본 접힘. 경고가 걸린 줄은 접는 쪽에 들어가지 않는다(아래 표).
   const [detailsOpen, setDetailsOpen] = useState(false);
-
-  // 카운트다운(보통 5분, seed 결제는 마감까지). 0이 되면 MCP가 요청을 거둬가고 폴링이 팝업을 닫는다.
-  useEffect(() => {
-    const h = setInterval(() => setRemaining(secsLeft(request.created)), 1000);
-    return () => clearInterval(h);
-  }, [request.created]);
-
-  // 설정 보호 — 앱 밖에서 설정이 바뀌어 자율 결제가 멈춘 상태면 이 창이 왜 떴는지 한 줄로 알린다.
-  const [sealHeld, setSealHeld] = useState(false);
-  useEffect(() => {
-    invoke<{ state: string }>("seal_check")
-      .then((c) => setSealHeld(c.state !== "ok"))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    // 요청의 체인으로 묻는다 — 자율 결제 판정과 같은 목록(창이 떠 있는 동안 네트워크를 바꿔도).
-    invoke<boolean>("is_trusted_addr", { to: request.to, chainId: request.chain_id || null })
-      .then(setTrusted)
-      .catch(() => setTrusted(null));
-  }, [request.to, request.chain_id]);
-
-  // 한도 상황 — «건당 한도 · 오늘 남은 한도 → 결제 뒤». 한도를 넘는 요청은 백엔드가 창 전에 돌려보내므로
-  // 여기서 오류가 나는 건 창이 뜬 뒤 다른 결제로 한도가 줄었거나 장부를 못 읽은 경우뿐이다(서명 단계가 어차피 막는다).
-  const [room, setRoom] = useState<LimitRoom | null>(null);
-  const [roomError, setRoomError] = useState<string | null>(null);
   // 승인 처리 중엔 다시 읽지 않는다 — 방금 예약한 금액이 장부에 들어가 한 번 더 더해져 «한도 초과» 가 잠깐 뜬다.
   const busyRef = useRef(false);
-  // 창이 떠 있는 동안 한도를 바꾸거나 다른 결제가 나가면 숫자가 바뀐다 — 5초마다 다시 읽는다.
-  useEffect(() => {
-    const load = () =>
-      busyRef.current ||
-      invoke<LimitRoom>("limit_room", { amount: request.amount })
-        .then((r) => {
-          setRoom(r);
-          setRoomError(null);
-        })
-        .catch((e) => {
-          setRoom(null);
-          setRoomError(String(e));
-        });
-    load();
-    const h = setInterval(load, 5000);
-    return () => clearInterval(h);
-  }, [request.amount]);
 
-  // 누가 요청했나 — 에이전트 키 서명으로 가른다(AI 이름은 키가 증명한 것만 보인다).
-  const [who, setWho] = useState<RequestAgentView | null>(null);
-  useEffect(() => {
-    invoke<RequestAgentView | null>("get_request_agent", { id: request.id })
-      .then(setWho)
-      .catch(() => setWho(null));
-  }, [request.id]);
-  const agentName = (id: string) => (id === "claude-code" ? "Claude Code" : id === "codex" ? "Codex" : id === "antigravity" ? "Antigravity" : id);
-
-  // 같은 곳으로 같은 금액이 방금(10분 안) 나갔는가 — 자율 결제가 이 창으로 넘어온 흔한 이유이고,
-  // AI가 응답을 놓치고 다시 요청한 중복 결제를 사람이 알아보는 유일한 자리다. 몇 초 전인지, 없으면 null.
-  const [repeatSecs, setRepeatSecs] = useState<number | null>(null);
-  useEffect(() => {
-    invoke<number | null>("recent_same_payment_secs", {
-      token: request.token,
-      to: request.to,
-      amount: request.amount,
-    })
-      .then(setRepeatSecs)
-      .catch(() => setRepeatSecs(null));
-  }, [request.token, request.to, request.amount]);
+  const { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob } = useApprovalData(request, busyRef);
 
   // x402 = 서명만. 온체인 제출·가스는 페이실리테이터 몫 → 우리 잔액에서 가스가 안 나간다.
   // 부두가 받는 결제는 이것뿐이고(백엔드가 다른 kind 를 거절한다), 화면도 그 갈래만 그린다.
@@ -188,46 +106,8 @@ export function PaymentApprovalModal({
   };
   const [budget, setBudget] = useState(freshBudget);
   const budgetUnits = toBaseUnits(budget, 6);
-  // 같은 작업에 이미 열린 예산 — 이 창이 뜬 이유(처음 보는 판매자·예산 초과)를 사람이 알아보게.
-  const [openJob, setOpenJob] = useState<JobView | null>(null);
   // 사람이 예산 칸을 손댔나 — 손대기 전에만 열린 작업에 맞춘 기본값으로 바꾼다.
   const budgetTouched = useRef(false);
-  useEffect(() => {
-    if (!job) return;
-    // 창이 떠 있는 동안 1초마다 — 환불·시간 초과로 «이미 쓴 돈» 이 바뀌면 승인 때 보낸 기준(jobBase)이 백엔드와 어긋나
-    // 프로젝트 전체 승인이 영영 거절됐다.
-    let live = true;
-    const load = () =>
-      invoke<JobView | null>("job_status")
-        // 이름만이 아니라 체인·계정까지 — 백엔드(job.rs)는 셋이 다 같을 때만 기존 예산을 이어 쓰고, 하나라도 다르면 새 예산을 연다.
-        // 체인을 각인하지 않은 옛 요청(0)은 백엔드가 지금 체인으로 보므로 여기서도 체인을 따지지 않는다.
-        .then((v) => {
-          if (!live) return;
-          const next =
-            v &&
-            v.job === job &&
-            (!request.chain_id || v.chain_id === request.chain_id) &&
-            !!request.from &&
-            v.from.trim() === request.from.trim() &&
-            // 예산은 연 AI의 키에 묶인다(job.rs) — 다른 AI의 예산을 «열린 같은 예산» 으로 보면 남의 사용액을 기준으로 보낸다.
-            (v.agent_key ?? null) === (request.agent?.pubkey ?? null)
-              ? v
-              : null;
-          // 남은 시간(secs_left)은 매초 줄어 비교에서 뺀다 — 넣으면 매초 새 객체라 시트 전체가 다시 그려졌다.
-          const same = (a: JobView | null, b: JobView | null) =>
-            JSON.stringify(a && { ...a, secs_left: 0 }) === JSON.stringify(b && { ...b, secs_left: 0 });
-          setOpenJob((prev) => (same(prev, next) ? prev : next));
-        })
-        // 한 번 못 읽은 건 «예산이 바뀌었다» 가 아니다 — 지난 값을 두고 다음 폴링을 기다린다. 비우면 손댄 예산 칸이
-        // 기본값으로 되돌아가 사람이 넣은 금액이 사라진다(승인 기준은 백엔드가 어차피 다시 대조한다).
-        .catch(() => undefined);
-    void load();
-    const h = setInterval(load, 1000);
-    return () => {
-      live = false;
-      clearInterval(h);
-    };
-  }, [job, request.chain_id, request.from, request.agent?.pubkey]);
   // 🔴 같은 작업에 다시 «이 작업 전체» 를 고르면 예산은 **총액으로 덮어써진다**(job.rs — 이미 쓴 돈은 그대로 남는다).
   // 그래서 이미 쓴 돈 + 이 결제가 최소이고, 기본값도 «지금 예산과 그 최소 중 큰 쪽» — 0.18 을 쓴 뒤 0.20 기본값으로 승인해
   // 남는 예산이 0.02 가 되는 일을 막는다.
@@ -338,36 +218,6 @@ export function PaymentApprovalModal({
     sellerHost = "";
   }
   const amountText = fmtExact(request.amount);
-  const factGrid = "mt-5 grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-md";
-  // 어느 계정에서 나가는지 — 계정이 둘 이상이거나 각인된 주소가 이 지갑 계정이 아닐 때만. 모르는 계정이면 경고라 접지 않는다.
-  const acctRow = !!request.from && (multiAccount || !fromAccount);
-  const acctWarn = !fromAccount;
-  const accountFact = (
-    <>
-      <dt className="text-[var(--color-ink-500)]">{t("계정", "Account")}</dt>
-      <dd className={fromAccount ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-danger)]"}>
-        {fromAccount
-          ? accountName(fromAccount)
-          : t(`알 수 없는 계정 ${shortenAddress(request.from ?? "")}`, `Unknown account ${shortenAddress(request.from ?? "")}`)}
-      </dd>
-    </>
-  );
-  // 판매자가 정한 온체인 메모 — tx 에 그대로 새겨진다. 없으면 지갑이 정하니(난수 또는 AI 예산 해시) 말할 게 없다.
-  const memoRow = !!chainMemo;
-  const memoFact = (
-    <>
-      <dt className="text-[var(--color-ink-500)]">{t("온체인 메모", "On-chain memo")}</dt>
-      <dd className={cn("font-mono text-sm truncate", memoHidden ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]")} title={chainMemo ?? ""}>
-        {chainMemo}
-      </dd>
-    </>
-  );
-  const keyRow = who?.state === "registered";
-  const labelRow = !!job && jobNames.renamed(job);
-  const limitsRow = !!room && !!(room.single || room.daily);
-  const hasDetails = keyRow || labelRow || (acctRow && !acctWarn) || limitsRow || isX402Sign || (memoRow && !memoHidden);
-  const warn = "flex items-start gap-1.5 text-sm leading-snug text-[var(--color-danger)]";
-  const caution = "flex items-start gap-1.5 text-sm leading-snug text-[var(--color-danger)]";
 
   return (
     <motion.div
@@ -436,283 +286,62 @@ export function PaymentApprovalModal({
           )}
         </p>
 
-        {/* 사실 표 — 사람이 승인 전에 맞춰 볼 것. 판단에 꼭 필요한 줄만 펴 두고 나머지는 «상세 보기» 로 접는다.
-            🔴 경고가 걸린 줄(등록 안 된·틀린 키 · 화이트리스트 밖 · 알 수 없는 계정 · 숨은 문자 메모 · 이름 겹침)은
-            절대 접지 않는다 — 접힌 곳의 경고는 없는 경고다. */}
-        <dl className={factGrid}>
-          {who && (
-            <>
-              <dt className="text-[var(--color-ink-500)]">{t("요청한 AI", "Requested by")}</dt>
-              <dd className="min-w-0">
-                {who.state === "registered" ? (
-                  <span className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">{agentName(who.id)}</span>
-                ) : who.state === "unregistered" ? (
-                  <span className="text-[var(--color-danger)]">
-                    {t(`등록되지 않은 키 (${agentName(who.id)} …${who.key_tail})`, `Unregistered key (${agentName(who.id)} …${who.key_tail})`)}
-                  </span>
-                ) : who.state === "bad" ? (
-                  <span className="text-[var(--color-danger)]">{t("서명이 맞지 않습니다 — 요청이 바뀌었습니다", "Signature doesn't match — the request was altered")}</span>
-                ) : (
-                  <span className="text-[var(--color-ink-500)]">{t("키 없는 연결 — 자동 결제·AI 예산이 쓰이지 않습니다", "No agent key — autopay and mandates don't apply")}</span>
-                )}
-              </dd>
-            </>
-          )}
-          {isX402 && request.resource && (
-            <>
-              <dt className="text-[var(--color-ink-500)]">{t("결제 대상", "Paying for")}</dt>
-              <dd className="text-sm text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-all">{request.resource}</dd>
-            </>
-          )}
-          <dt className="text-[var(--color-ink-500)]">{t("받는 주소", "Pays to")}</dt>
-          <dd className="min-w-0">
-            <Addr value={request.to} className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" />
-            {/* 화이트리스트 여부 — 개발 14 부터 승인해도 저절로 들어가지 않아 «승인한 적 있음» 은 거짓이 된다. 목록 기준으로만 말한다. */}
-            {trusted === true && (
-              <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· 화이트리스트", "· on whitelist")}</span>
-            )}
-            {trusted === false && (
-              <span className="ml-2 text-sm text-[var(--color-danger)]">{t("· 화이트리스트 밖", "· not on whitelist")}</span>
-            )}
-          </dd>
-          {job && (
-            <>
-              {/* 작업 이름표 — AI가 붙인 이름이라 판단 근거가 아니라 묶음 표시다. 여기엔 사람이 단 이름만(AI 이름표는 상세에). */}
-              <dt className="text-[var(--color-ink-500)]">{t("프로젝트", "Project")}</dt>
-              <dd className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-words">
-                {jobNames.label(job)}
-                {!jobNames.renamed(job) && jobNames.collides(job) && (
-                  <span className="block text-sm text-[var(--color-danger)]">
-                    {t("다른 프로젝트에 붙인 별명과 글자가 같지만 그 프로젝트와는 다른 프로젝트입니다.", "Same text as another project's display name, but it is a different project.")}
-                  </span>
-                )}
-              </dd>
-            </>
-          )}
-          <dt className="text-[var(--color-ink-500)]">{t("메모", "Memo")}</dt>
-          <dd className={cn("break-words", reason ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-ink-300)]")}>
-            {reason || t("AI가 사유를 안 적었습니다", "No reason given")}
-          </dd>
-          {acctRow && acctWarn && accountFact}
-          {memoRow && memoHidden && memoFact}
-        </dl>
-
-        {hasDetails && (
-          <>
-            <button
-              type="button"
-              onClick={() => setDetailsOpen((o) => !o)}
-              aria-expanded={detailsOpen}
-              className="mt-3 inline-flex items-center gap-1 text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)] dark:hover:text-[var(--color-night-ink)]"
-            >
-              {detailsOpen ? t("접기", "Hide details") : t("상세 보기", "Show details")}
-              <ChevronDown size={13} className={cn("transition-transform duration-[var(--duration-fast)]", detailsOpen && "rotate-180")} />
-            </button>
-            {detailsOpen && (
-              <motion.dl
-                initial={{ opacity: 0, y: -2 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.14 }}
-                className={cn(factGrid, "mt-2.5")}
-              >
-                {keyRow && who?.state === "registered" && (
-                  <>
-                    <dt className="text-[var(--color-ink-500)]">{t("AI 키", "AI key")}</dt>
-                    <dd className="text-sm text-[var(--color-ink-500)]">
-                      <span className="font-mono">{`…${who.key_tail}`}</span>
-                      {who.mandate && t(" · AI 예산 안", " · within mandate")}
-                    </dd>
-                  </>
-                )}
-                {labelRow && job && (
-                  <>
-                    <dt className="text-[var(--color-ink-500)]">{t("AI 이름표", "AI label")}</dt>
-                    <dd className="text-sm text-[var(--color-ink-500)] break-words">{job}</dd>
-                  </>
-                )}
-                {acctRow && !acctWarn && accountFact}
-                {/* 한도 상황 — 이 결제 뒤에 오늘 얼마가 남는지. 한도가 없으면(0 = 무제한) 그 조각을 뺀다. */}
-                {limitsRow && room && (
-                  <>
-                    <dt className="text-[var(--color-ink-500)]">{t("한도", "Limits")}</dt>
-                    <dd className="num text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
-                      {[
-                        room.daily && t(`결제 뒤 오늘 ${fmtExact(room.left_after)} USDC 남음`, `${fmtExact(room.left_after)} USDC left today after this`),
-                        room.single && t(`건당 ${fmtExact(room.single)}`, `${fmtExact(room.single)} per payment`),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </dd>
-                  </>
-                )}
-                {/* 🔴 이 결제가 어떻게 나가는가 — 서명 갈래는 우리 가스가 안 나간다. */}
-                {isX402Sign && (
-                  <>
-                    <dt className="text-[var(--color-ink-500)]">{t("수수료", "Fee")}</dt>
-                    <dd className="text-[var(--color-ink-500)]">
-                      {feePayer
-                        ? t(`서명만 합니다 · 페이실리테이터(${shortenAddress(feePayer)})가 냅니다`, `Signature only · the facilitator (${shortenAddress(feePayer)}) pays`)
-                        : t("서명만 합니다 · 페이실리테이터가 냅니다", "Signature only · the facilitator pays")}
-                    </dd>
-                  </>
-                )}
-                {memoRow && !memoHidden && memoFact}
-              </motion.dl>
-            )}
-          </>
-        )}
+        <ApprovalFacts
+          request={request}
+          who={who}
+          isX402={isX402}
+          isX402Sign={isX402Sign}
+          trusted={trusted}
+          job={job}
+          jobNames={jobNames}
+          reason={reason}
+          fromAccount={fromAccount}
+          multiAccount={multiAccount}
+          chainMemo={chainMemo}
+          memoHidden={memoHidden}
+          room={room}
+          feePayer={feePayer}
+          detailsOpen={detailsOpen}
+          onToggleDetails={() => setDetailsOpen((o) => !o)}
+        />
 
         {/* 알아 둘 것·막는 것 — 한곳에. */}
-        {(openJob || repeatSecs != null || sealHeld || locked || chainLoading || chainMismatch || chainUnknown || !tokenOk || memoHidden || roomError || insufficient) && (
-          <div className="mt-4 flex flex-col gap-1.5">
-            {chainLoading && (
-              <p className="text-sm leading-snug text-[var(--color-ink-500)]">
-                {t("현재 활성 네트워크를 확인하는 중입니다.", "Checking the active network…")}
-              </p>
-            )}
-            {(chainMismatch || chainUnknown) && (
-              <p className={warn}>
-                <ShieldAlert size={12} className="shrink-0 mt-px" />
-                {chainUnknown
-                  ? t("알 수 없는 네트워크의 결제 요청은 승인할 수 없습니다.", "Requests for an unknown network can't be approved.")
-                  : t("현재 선택된 네트워크와 요청의 네트워크가 달라 승인할 수 없습니다.", "This request is for a different network than the one currently active.")}
-              </p>
-            )}
-            {sealHeld && (
-              <p className={caution}>
-                <ShieldAlert size={12} className="shrink-0 mt-px" />
-                {t("앱 밖에서 설정이 바뀌어 자율 결제를 멈췄습니다.", "Settings were changed outside the app, so autopay is paused.")}
-              </p>
-            )}
-            {openJob && (
-              <p className="text-sm leading-snug text-[var(--color-ink-500)] num">
-                {t(
-                  `프로젝트 예산 ${money(openJob.spent)} / ${money(openJob.budget)} USDC 사용 중`,
-                  `Project budget ${money(openJob.spent)} / ${money(openJob.budget)} USDC used`,
-                )}
-              </p>
-            )}
-            {repeatSecs != null && (
-              <p className={caution}>
-                <AlertTriangle size={12} className="shrink-0 mt-px" />
-                {t(
-                  `${Math.max(1, Math.round(repeatSecs / 60))}분 전에도 같은 곳에 같은 금액 결제가 있었습니다`,
-                  `A payment of the same amount to this address was made ${Math.max(1, Math.round(repeatSecs / 60))} min ago`,
-                )}
-              </p>
-            )}
-            {locked && (
-              <p className={warn}>
-                <ShieldAlert size={12} className="shrink-0 mt-px" />
-                {t("긴급 잠금 중 — 승인해도 차단됩니다. 먼저 잠금을 해제하십시오.", "Emergency lock is on — approving won't send. Turn the lock off first.")}
-              </p>
-            )}
-            {!tokenOk && <p className={warn}>{t(`알 수 없는 토큰: ${request.token}`, `Unknown token: ${request.token}`)}</p>}
-            {memoHidden && (
-              <p className={warn}>
-                <AlertTriangle size={12} className="shrink-0 mt-px" />
-                {t("온체인 메모에 보이지 않는 문자가 섞여 있어 승인할 수 없습니다.", "The on-chain memo contains hidden characters, so it can't be approved.")}
-              </p>
-            )}
-            {roomError && (
-              <p className={warn}>
-                <AlertTriangle size={12} className="shrink-0 mt-px" />
-                {roomError}
-              </p>
-            )}
-            {insufficient && (
-              <p className={warn}>
-                <AlertTriangle size={12} className="shrink-0 mt-px" />
-                <span>
-                  {t(
-                    `${request.token} 잔액이 부족합니다 · 보유 ${fmtAmount(haveStr ?? "0", 6)} / 필요 ${fmtAmount(request.amount, 6)}`,
-                    `Not enough ${request.token} · you have ${fmtAmount(haveStr ?? "0", 6)}, this needs ${fmtAmount(request.amount, 6)}`,
-                  )}
-                  {isX402Sign && t(" (정산 시 실패)", " (settlement would fail)")}
-                </span>
-              </p>
-            )}
-          </div>
-        )}
+        <ApprovalWarnings
+          openJob={openJob}
+          repeatSecs={repeatSecs}
+          sealHeld={sealHeld}
+          locked={locked}
+          chainLoading={chainLoading}
+          chainMismatch={chainMismatch}
+          chainUnknown={chainUnknown}
+          tokenOk={tokenOk}
+          memoHidden={memoHidden}
+          roomError={roomError}
+          insufficient={insufficient}
+          token={request.token}
+          haveStr={haveStr}
+          amount={request.amount}
+          isX402Sign={isX402Sign}
+        />
 
         {/* 작업 예산 고르기 — «이 결제만» 이 기본. 고르면 같은 작업·이 판매자·예산 안의 다음 결제는 비번 없이 나간다(자동 잠금 시간 동안 안 쓰면 닫힘). */}
         {job && (
-          <div className="mt-5">
-            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t("승인 범위", "Approval scope")}>
-              {(["once", "job"] as const).map((m) => {
-                const on = budgetMode === m;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    disabled={busy}
-                    onClick={() => setBudgetMode(m)}
-                    className={cn(
-                      "text-left rounded-xl px-3.5 py-3 transition-colors duration-[var(--duration-fast)]",
-                      on
-                        ? "bg-[var(--color-ok-tint)] shadow-[inset_0_0_0_1.5px_var(--color-ok)] dark:bg-[var(--color-ok)]/15"
-                        : "shadow-[inset_0_0_0_1px_var(--color-ivory-400)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)]",
-                    )}
-                  >
-                    <b className="block text-md font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
-                      {m === "once" ? t("해당 결제만", "Just this one") : t("프로젝트 전체", "Whole project")}
-                    </b>
-                    <span
-                      className={cn(
-                        "block mt-0.5 text-sm num",
-                        m === "job" && on ? "text-[var(--color-ok)]" : "text-[var(--color-ink-500)]",
-                      )}
-                    >
-                      {m === "once"
-                        ? openJob
-                          ? t("이 결제만 승인 · 열린 예산 유지", "Approve only this · open budget stays")
-                          : t("다음 결제도 다시 묻습니다", "Asks again next time")
-                        : openJob
-                          ? t(
-                              `총 ${budgetUnits != null ? money(budget.trim()) : "—"} 까지 · 쓴 ${money(openJob.spent)} 포함`,
-                              `${budgetUnits != null ? money(budget.trim()) : "—"} total · ${money(openJob.spent)} spent incl.`,
-                            )
-                          : t(`${budgetUnits != null ? money(budget.trim()) : "—"} USDC 까지`, `Up to ${budgetUnits != null ? money(budget.trim()) : "—"} USDC`)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            {budgetMode === "job" && (
-              <>
-                <div className="mt-2.5 flex items-center gap-2">
-                  <input
-                    value={budget}
-                    onChange={(e) => {
-                      if (!budgetTouched.current) baseAtEdit.current = base;
-                      budgetTouched.current = true;
-                      setBudgetReset(false);
-                      setBudget(e.target.value);
-                    }}
-                    inputMode="decimal"
-                    disabled={busy}
-                    aria-label={t("프로젝트 예산", "Project budget")}
-                    className={cn(inputBase, "num text-right")}
-                  />
-                  <span className="shrink-0 text-sm text-[var(--color-ink-500)]">{t("USDC 까지", "USDC max")}</span>
-                </div>
-                {(budgetBad || budgetReset) && (
-                  <p className={cn("mt-1.5 text-sm leading-snug", budgetBad ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]")}>
-                    {budgetBad
-                      ? openJob
-                        ? t(
-                            `이미 쓴 ${money(openJob.spent)} 와 이 결제를 합친 금액 이상을 넣어 주십시오.`,
-                            `Enter at least what's already spent (${money(openJob.spent)}) plus this payment.`,
-                          )
-                        : t("이 결제 금액 이상인 USDC 금액을 넣어 주십시오.", "Enter a USDC amount at least this payment.")
-                      : t("그 사이 예산이 바뀌어 기본값으로 되돌렸습니다.", "The budget changed, so this was reset to the default.")}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
+          <JobBudgetPicker
+            budgetMode={budgetMode}
+            onBudgetMode={setBudgetMode}
+            budget={budget}
+            budgetUnits={budgetUnits}
+            budgetBad={budgetBad}
+            budgetReset={budgetReset}
+            openJob={openJob}
+            busy={busy}
+            onBudgetChange={(v) => {
+              if (!budgetTouched.current) baseAtEdit.current = base;
+              budgetTouched.current = true;
+              setBudgetReset(false);
+              setBudget(v);
+            }}
+          />
         )}
 
         <div className="mt-4">
