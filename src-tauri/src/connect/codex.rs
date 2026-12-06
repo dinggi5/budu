@@ -243,3 +243,14 @@ pub(super) fn connect_codex_blocking() -> Result<(), ConnectError> {
     });
     Err(ConnectError { message: failure, restore_command })
 }
+
+pub(crate) struct Codex;
+
+impl AiClient for Codex {
+    fn id(&self) -> &'static str {
+        "codex"
+    }
+    fn register_blocking(&self) -> Result<(), ConnectError> {
+        connect_codex_blocking()
+    }
+}
