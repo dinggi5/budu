@@ -1,36 +1,13 @@
-// 정산·체인 확인 결과를 내역에 반영한다(confirm.rs 가 부른다). `history` 의 하위 모듈.
+// x402 정산 결과(MCP `x402_settlements.json`)를 내역에 반영한다. `history` 의 하위 모듈.
 
 use super::*;
 
-// ── 체인 확인 결과 반영 (confirm.rs) ────────────────────────────────────────────────────
-
-/// 보관 파일의 한 줄 — (원래 바이트, 풀린 기록). 못 읽는 줄은 기록이 None.
-pub(super) type ArchiveRow = (Vec<u8>, Option<HistoryEntry>);
-
-/// 보관 파일의 줄들 — (원래 바이트, 풀린 기록). **바이트로** 읽는다: 덧붙이다 끊겨 한글이 잘린 줄이
-/// 하나라도 있으면 `read_to_string` 이 통째로 실패해, 그 뒤의 멀쩡한 기록에 결말을 영영 못 적었다. 못 읽는 줄은 바이트 그대로
-/// 두고 다시 쓴다. 없는 파일은 빈 목록.
-pub(super) fn read_archive_rows(path: &std::path::Path) -> Result<Vec<ArchiveRow>, String> {
-    let raw = match fs::read(path) {
-        Ok(r) => r,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e.to_string()),
-    };
-    Ok(raw
-        .split(|b| *b == b'\n')
-        .filter(|l| !l.is_empty())
-        .map(|l| {
-            let e = std::str::from_utf8(l)
-                .ok()
-                .and_then(|t| serde_json::from_str(t).ok());
-            (l.to_vec(), e)
-        })
-        .collect())
-}
-
 /// 우리 서명이 detail 에 든 x402 서명 기록의 상태들 — 정산 대기·정산·정산 실패·만료·체인 실패.
 pub(crate) fn is_signature_row(status: &str) -> bool {
-    matches!(status, "signed" | "settled" | "settle_failed" | "expired" | "reverted")
+    matches!(
+        status,
+        "signed" | "settled" | "settle_failed" | "expired" | "reverted"
+    )
 }
 
 /// MCP가 기록한 정산 결과 1건. nonce 로 "signed" 내역과 매칭한다.
@@ -68,16 +45,30 @@ pub(super) fn take_receipt(e: &mut HistoryEntry, s: &Settlement) -> bool {
 }
 
 /// `take_receipt` 의 순수 부분 — 등록부에 적힌 이 에이전트의 키를 받는다.
-pub(super) fn take_receipt_with(e: &mut HistoryEntry, s: &Settlement, registered_key: Option<&str>) -> bool {
-    let Some(note) = &s.receipt else { return false };
+pub(super) fn take_receipt_with(
+    e: &mut HistoryEntry,
+    s: &Settlement,
+    registered_key: Option<&str>,
+) -> bool {
+    let Some(note) = &s.receipt else {
+        return false;
+    };
     if e.receipt.is_some() || e.agent.is_empty() {
         return false;
     }
-    let Some(r) = crate::agent_shared::parse_receipt(note) else { return false };
+    let Some(r) = crate::agent_shared::parse_receipt(note) else {
+        return false;
+    };
     let key_ok = registered_key == Some(note.signer.as_str());
     // 받는 곳·금액도 이 줄과 같아야 한다 — 다르면 사이드카가 다른 결제의 영수증을 실은 것이다.
-    let same_pay = r.pay_to == e.to.trim() && crate::job::usdc_units(&e.amount).is_some_and(|u| r.amount == u.to_string());
-    if r.payment_sig != e.detail || r.agent != e.agent || r.mandate != e.mandate || !key_ok || !same_pay {
+    let same_pay = r.pay_to == e.to.trim()
+        && crate::job::usdc_units(&e.amount).is_some_and(|u| r.amount == u.to_string());
+    if r.payment_sig != e.detail
+        || r.agent != e.agent
+        || r.mandate != e.mandate
+        || !key_ok
+        || !same_pay
+    {
         return false;
     }
     e.receipt = Some(note.clone());
@@ -117,7 +108,10 @@ pub(super) fn settlements_path_for(chain_id: u64) -> Result<PathBuf, String> {
 pub(super) fn apply_settlement(list: &mut [HistoryEntry], s: &Settlement) -> bool {
     if s.mark_only() {
         // 우리 서명(detail)이 같은 서명 기록 아무거나 — 결말이 이미 적혔어도(만료 등) 표시는 남긴다(화면이 상태 보고 고른다).
-        return match list.iter_mut().find(|e| e.detail == s.nonce && is_signature_row(&e.status)) {
+        return match list
+            .iter_mut()
+            .find(|e| e.detail == s.nonce && is_signature_row(&e.status))
+        {
             Some(e) => {
                 let before = (e.undelivered, e.delivered);
                 e.undelivered = true;
@@ -353,274 +347,12 @@ pub(crate) fn apply_x402_settlements() -> u32 {
     applied
 }
 
-// ── 체인 확인 (confirm.rs) ───────────────────────────────────────────────────────────────
-
-/// 체인에서 결말을 찾아야 하는 서명 기록인가 — 정산 대기·정산(판매자 말뿐)·정산 실패 가운데 아직 확인 안 했고,
-/// 우리 서명과 마지막 유효 블록 높이가 있는 것. 옛 기록(높이 0)은 판정할 수 없어 건드리지 않는다.
-pub(crate) fn needs_chain_check(e: &HistoryEntry) -> bool {
-    matches!(e.status.as_str(), "signed" | "settled" | "settle_failed")
-        && !e.checked
-        && e.valid_until > 0
-        && crate::solana::is_signature(&e.detail)
-}
-
-/// 내역을 볼 계정들 — 활성 계정 먼저, 그다음 지갑의 다른 계정.
-pub(super) fn history_indices() -> Vec<u32> {
-    let mut indices = vec![crate::wallet::active_account_index()];
-    if let Ok(w) = crate::wallet::read_encrypted() {
-        for a in w.accounts() {
-            if !indices.contains(&a.index) {
-                indices.push(a.index);
-            }
-        }
-    }
-    indices
-}
-
-/// 보관 파일에서 체인 확인이 묻는 기록의 나이 상한(기록 시각부터). 판정이 영영 안 나는 기록(기록을 잘라 낸 RPC·주소를 모르는
-/// 옛 기록)이 보관 파일에 쌓여 10초마다 RPC 를 부르지 않게 — 결말은 대개 몇 분 안에 나고, 일주일이면 넉넉하다.
-/// 돌려줄 표시(`refund_due`)는 나이와 무관하게 끝까지 본다(이미 결말이 난 것이라 RPC 가 들지 않는다).
-pub(super) const ARCHIVE_CHECK_SECS: u64 = 7 * 24 * 3600;
-
-/// 보관 파일에서 체인 확인이 손댈 기록(확인할 것·돌려줄 것)을 고른다.
-///
-/// 정산이 늦거나 확인이 밀린 사이 시도가 `HISTORY_HOT_CAP` 건을 넘게 쌓이면 그 «signed» 는 보관 파일로 밀려난다 —
-/// 거기서도 결말을 적고 한도를 돌려줘야 한다. 다만 확인은 10초마다 돌고 보관 파일은 몇만 줄일 수 있어서, 고른 목록을
-/// (길이·수정 시각)과 함께 기억해 두고 그대로면 다시 읽지 않는다. 보관 파일은 덧붙이기와 원자 교체로만 바뀌니 내용이 바뀌면
-/// 둘 중 하나가 반드시 바뀐다. 못 읽었거나 수정 시각을 모르면 기억하지 않는다(다음 차례에 다시 읽는다).
-pub(super) fn archive_work(hot: &std::path::Path) -> Vec<HistoryEntry> {
-    use std::collections::HashMap;
-    use std::sync::Mutex;
-    type Stamp = (u64, std::time::SystemTime);
-    type Seen = HashMap<PathBuf, (Stamp, Vec<HistoryEntry>)>;
-    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
-    let path = crate::policy::history_archive_path(hot);
-    let Ok(meta) = fs::metadata(&path) else {
-        return Vec::new(); // 없는 파일 = 밀려난 기록 없음
-    };
-    let stamp = meta.modified().ok().map(|m| (meta.len(), m));
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    let map = seen.get_or_insert_with(HashMap::new);
-    if let (Some(st), Some((old, list))) = (stamp, map.get(&path)) {
-        if *old == st {
-            return list.clone();
-        }
-    }
-    let Ok(rows) = read_archive_rows(&path) else {
-        map.remove(&path);
-        return Vec::new();
-    };
-    let found: Vec<HistoryEntry> = rows
-        .into_iter()
-        .filter_map(|(_, e)| e)
-        .filter(|e| needs_chain_check(e) || e.refund_due)
-        .collect();
-    match stamp {
-        Some(st) => {
-            map.insert(path, (st, found.clone()));
-        }
-        None => {
-            map.remove(&path);
-        }
-    }
-    found
-}
-
-/// 7일이 지난 보관 기록의 저빈도 재확인 간격(1시간) — 영영 포기하지 않고 아카이브 RPC 가 생겼을 때 복구한다.
-const OLD_ARCHIVE_RECHECK_SECS: u64 = 3600;
-
-/// 확인할 기록들 — (계정 번호, 기록). 활성 체인의 모든 계정 본 파일을 먼저(오래된 보관 기록이 새 결제의 확인을 늦추지 않게),
-/// 그다음 보관 파일. 본 파일에 같은 서명이 있으면 보관 사본은 빼고 본 파일 것을 믿는다(사본이 따로 판정돼 엇갈리지 않게).
-pub(crate) fn chain_candidates() -> Vec<(u32, HistoryEntry)> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static LAST_OLD_CHECK: AtomicU64 = AtomicU64::new(0);
-    let now = now_secs();
-    let prev_old = LAST_OLD_CHECK.load(Ordering::Relaxed);
-    let check_old = prev_old == 0 || now.saturating_sub(prev_old) >= OLD_ARCHIVE_RECHECK_SECS;
-    if check_old {
-        LAST_OLD_CHECK.store(now, Ordering::Relaxed);
-    }
-    let mut out = Vec::new();
-    let mut archived = Vec::new();
-    for i in history_indices() {
-        let Ok(p) = history_path_for(i) else { continue };
-        let hot = read_history_at(&p);
-        let hot_sigs: std::collections::HashSet<String> = hot.iter().map(|e| e.detail.clone()).collect();
-        out.extend(hot.into_iter().filter(needs_chain_check).map(|e| (i, e)));
-        archived.extend(
-            archive_work(&p)
-                .into_iter()
-                .filter(|e| needs_chain_check(e) && !hot_sigs.contains(&e.detail))
-                .filter(|e| check_old || e.ts.saturating_add(ARCHIVE_CHECK_SECS) >= now)
-                .map(|e| (i, e)),
-        );
-    }
-    out.extend(archived);
-    out
-}
-
-/// 보관 파일의 기록들을 고쳐 원자 교체한다 — `f` 가 고친 기록(고친 뒤 모양)을 돌려준다. 못 읽는 줄은 바이트 그대로 둔다.
-/// 고친 게 없으면 쓰지 않는다. 못 썼으면 Err(호출자는 다음 확인 때 다시 한다).
-pub(super) fn rewrite_archive(
-    hot: &std::path::Path,
-    mut f: impl FnMut(&mut HistoryEntry) -> bool,
-) -> Result<Vec<HistoryEntry>, String> {
-    let path = crate::policy::history_archive_path(hot);
-    let mut rows = read_archive_rows(&path)?;
-    let mut changed = Vec::new();
-    for (raw, entry) in rows.iter_mut() {
-        let Some(e) = entry else { continue };
-        if f(e) {
-            *raw = serde_json::to_vec(e).map_err(|x| x.to_string())?;
-            changed.push(e.clone());
-        }
-    }
-    if !changed.is_empty() {
-        let mut body = Vec::new();
-        for (raw, _) in &rows {
-            body.extend_from_slice(raw);
-            body.push(b'\n');
-        }
-        // 디스크까지 내린다 — 몇만 건이 든 파일을 통째로 바꾸는데, 전원이 나가 빈 파일이 남으면 기록 전체를 잃는다.
-        // 디렉터리만 못 내린 건(NotDurable) 새 내용이 이미 제자리라 성공으로 친다.
-        match crate::store::write_atomic_durable(&path, &body) {
-            Ok(()) | Err(crate::store::DurableError::NotDurable(_)) => {}
-            Err(crate::store::DurableError::NotWritten(e)) => return Err(e),
-        }
-    }
-    Ok(changed)
-}
-
-/// 체인이 정한 결말 하나를 목록에 적는다 (순수 — 테스트용). 바뀐 기록(바뀐 뒤 모양)을 돌려준다.
-/// 그 사이 다른 길(정산 반영 등)이 이미 확인했으면 손대지 않는다.
-pub(super) fn apply_verdict(list: &mut [HistoryEntry], sig: &str, v: &crate::confirm::Verdict) -> Option<HistoryEntry> {
-    use crate::confirm::Verdict;
-    let e = list.iter_mut().find(|e| e.detail == sig && needs_chain_check(e))?;
-    match v {
-        Verdict::SettledConfirmed { tx } => {
-            // confirmed 단계는 잠정 성공만 표시하고 finalized 까지 계속 추적한다.
-            if e.status == "settled" && e.settle_tx == *tx {
-                return None;
-            }
-            e.status = "settled".into();
-            e.settle_tx = tx.clone();
-            return Some(e.clone());
-        }
-        Verdict::Settled { tx } => {
-            e.status = "settled".into();
-            e.settle_tx = tx.clone();
-        }
-        Verdict::Reverted { tx } => {
-            e.status = "reverted".into();
-            e.settle_tx = tx.clone();
-        }
-        Verdict::Expired => {
-            e.status = "expired".into();
-            // 만료 확정 시 판매자가 임의로 적어 둔 tx 힌트를 비운다.
-            e.settle_tx.clear();
-        }
-    }
-    e.checked = true;
-    e.refund_due = matches!(e.status.as_str(), "expired" | "reverted");
-    Some(e.clone())
-}
-
-/// 계정 `index` 의 내역에 결말들을 적는다 — 본 파일에 없는 서명은 보관 파일에서 찾는다. 바뀐 기록을 돌려준다.
-/// 「안 나감」 은 같은 쓰기에 `refund_due` 가 실린다(돌려주기는 `confirm::settle_refunds`). 못 쓴 쪽은 다음 확인 때 다시 판정한다.
-pub(crate) fn apply_chain_verdicts(
-    index: u32,
-    verdicts: &[(String, crate::confirm::Verdict)],
-) -> Vec<HistoryEntry> {
-    let _g = history_guard();
-    let Ok(p) = history_path_for(index) else {
-        return Vec::new();
-    };
-    let mut changed = Vec::new();
-    let mut rest = Vec::new();
-    // 본 파일이 깨져 있으면 본 파일엔 손대지 않고(다음 기록이 옆으로 치운다) 보관 파일 쪽 결말만 적는다.
-    if history_unreadable(&p) {
-        rest.extend(verdicts.iter().map(|(sig, v)| (sig, v)));
-    } else {
-        let mut list = read_history_at(&p);
-        for (sig, v) in verdicts {
-            match apply_verdict(&mut list, sig, v) {
-                Some(e) => changed.push(e),
-                None => rest.push((sig, v)),
-            }
-        }
-        if !changed.is_empty() && write_json(p.clone(), &list).is_err() {
-            changed.clear();
-        }
-    }
-    if !rest.is_empty() {
-        let in_archive = rewrite_archive(&p, |e| {
-            rest.iter()
-                .any(|(sig, v)| apply_verdict(std::slice::from_mut(e), sig, v).is_some())
-        });
-        changed.extend(in_archive.unwrap_or_default());
-    }
-    changed
-}
-
-/// 돌려줄 게 남은 「안 나감」 기록들 — (계정 번호, 기록). 본 파일 + 보관 파일. 본 파일에 같은 서명이 있으면 보관 사본은 뺀다
-/// (본 파일 것이 결말의 정본 — 나간 결제의 옛 사본이 «안 나감» 으로 돌려받지 않게).
-/// 체인 확인(`checked`)을 거쳐 `expired`·`reverted` 로 닫힌 기록만 고른다.
-pub(crate) fn refunds_due() -> Vec<(u32, HistoryEntry)> {
-    let eligible = |e: &HistoryEntry| {
-        e.refund_due && e.checked && matches!(e.status.as_str(), "expired" | "reverted")
-    };
-    let mut out = Vec::new();
-    for i in history_indices() {
-        let Ok(p) = history_path_for(i) else { continue };
-        let hot = read_history_at(&p);
-        let hot_sigs: std::collections::HashSet<String> = hot.iter().map(|e| e.detail.clone()).collect();
-        out.extend(hot.into_iter().filter(&eligible).map(|e| (i, e)));
-        out.extend(
-            archive_work(&p)
-                .into_iter()
-                .filter(|e| eligible(e) && !hot_sigs.contains(&e.detail))
-                .map(|e| (i, e)),
-        );
-    }
-    out
-}
-
-/// 돌려준 기록들의 `refund_due` 를 내린다(본 파일, 거기 없는 건 보관 파일 — 파일마다 한 번에). 못 썼으면 다음 확인 때
-/// 한 번 더 돌려준다(기록 키로 한 번만이라 무해).
-pub(crate) fn clear_refund_due(index: u32, sigs: &[String]) {
-    if sigs.is_empty() {
-        return;
-    }
-    let _g = history_guard();
-    let Ok(p) = history_path_for(index) else { return };
-    let mut rest: Vec<&String> = sigs.iter().collect();
-    if !history_unreadable(&p) {
-        let mut list = read_history_at(&p);
-        let mut hit = false;
-        for e in list.iter_mut().filter(|e| e.refund_due && sigs.contains(&e.detail)) {
-            e.refund_due = false;
-            hit = true;
-            rest.retain(|s| **s != e.detail);
-        }
-        if hit {
-            let _ = write_json(p.clone(), &list);
-        }
-    }
-    if rest.is_empty() {
-        return;
-    }
-    let _ = rewrite_archive(&p, |e| {
-        let due = e.refund_due && rest.iter().any(|s| **s == e.detail);
-        if due {
-            e.refund_due = false;
-        }
-        due
-    });
-}
-
 /// 보관 파일에서 정산을 찾아 반영한다 — 맞은 게 있으면 파일을 통째로 원자 교체한다. 반환 = 반영 건수.
 /// 없는 파일은 0. 못 읽는 줄은 그대로 둔다(버리면 다시 쓸 때 사라진다).
-pub(super) fn settle_in_archive(path: &PathBuf, pending: &mut Vec<&Settlement>) -> Result<u32, String> {
+pub(super) fn settle_in_archive(
+    path: &PathBuf,
+    pending: &mut Vec<&Settlement>,
+) -> Result<u32, String> {
     // 바이트로 읽는다 — 한글이 잘린 줄 하나가 파일 전체 읽기를 실패시켜 보관된 signed 에 정산이 영영 안 붙었다.
     let mut rows = read_archive_rows(path)?;
     let mut hit = 0u32;
@@ -644,16 +376,9 @@ pub(super) fn settle_in_archive(path: &PathBuf, pending: &mut Vec<&Settlement>) 
             body.push(b'\n');
         }
         crate::store::write_atomic_durable(path, &body).map_err(|e| match e {
-            crate::store::DurableError::NotWritten(m) | crate::store::DurableError::NotDurable(m) => m,
+            crate::store::DurableError::NotWritten(m)
+            | crate::store::DurableError::NotDurable(m) => m,
         })?;
     }
     Ok(hit)
-}
-
-/// `write_json` 의 디스크까지 내리는 판 — 정산 묶음을 지우기 전에 쓴다. 디렉터리를 못 내린 것도 실패로 친다(묶음을 남긴다).
-fn write_durable_json(path: &std::path::PathBuf, list: &[HistoryEntry]) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
-    crate::store::write_atomic_durable(path, json.as_bytes()).map_err(|e| match e {
-        crate::store::DurableError::NotWritten(m) | crate::store::DurableError::NotDurable(m) => m,
-    })
 }

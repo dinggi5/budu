@@ -1,5 +1,5 @@
-// 생존 감시 스레드 — 하트비트·잠든 웹뷰 깨우기·죽은 요청 치우기·창 전 한도 거절.
-// ipc.rs 에서 떼어 낸 것(동작 그대로). 요청 파일·승인 중재는 부모 모듈(ipc.rs)에 있다.
+// 생존 감시 스레드 — 하트비트·잠든 웹뷰 깨우기·죽은 요청 치우기.
+// ipc.rs 에서 떼어 낸 것(동작 그대로). 요청 파일·승인 중재는 부모 모듈(ipc.rs)에, 창 전 거절은 precheck.rs 에 있다.
 
 use super::*;
 
@@ -67,7 +67,11 @@ pub(super) fn is_abandoned(req: &PaymentRequest) -> bool {
 /// `resolve_request` 로 결과를 쓸 때 자기 요청이 아직 있는지 보므로, 먼저 지우면
 /// **성공한 결제의 결과가 버려진다**.
 /// ①′ 또는 임대가 오래 끊겼다(`lease_dead` — 기다리던 MCP 가 죽었다).
-pub(super) fn should_clear_request(req: Option<&PaymentRequest>, in_flight: bool, lease_dead: bool) -> bool {
+pub(super) fn should_clear_request(
+    req: Option<&PaymentRequest>,
+    in_flight: bool,
+    lease_dead: bool,
+) -> bool {
     match req {
         Some(r) => !in_flight && (is_abandoned(r) || lease_dead),
         None => false,
@@ -131,7 +135,10 @@ pub(super) fn set_aside_if_stale_unreadable(path: &std::path::Path) {
             .file_name()
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let _ = fs::rename(path, path.with_file_name(format!("{name}.broken.{}", now_secs())));
+        let _ = fs::rename(
+            path,
+            path.with_file_name(format!("{name}.broken.{}", now_secs())),
+        );
     }
 }
 
@@ -229,7 +236,10 @@ pub(super) fn watchdog(app: tauri::AppHandle) {
         }
         if told_dead {
             crate::notify::show_notification(
-                ts!("지갑 화면이 응답하지 않습니다", "The wallet window isn't responding"),
+                ts!(
+                    "지갑 화면이 응답하지 않습니다",
+                    "The wallet window isn't responding"
+                ),
                 ts!(
                     "결제 승인 창을 띄우지 못했습니다. 앱을 완전히 종료했다 다시 켜 주십시오.",
                     "A payment approval prompt couldn't be shown. Quit the app completely and open it again."
@@ -247,134 +257,6 @@ pub(super) fn watchdog(app: tauri::AppHandle) {
             });
         }
     }
-}
-
-/// 창 전에 돌려보내는 이유 갈래 — AI에게 할 말이 다르다.
-#[derive(PartialEq, Clone, Copy)]
-pub(super) enum Refusal {
-    Over,
-    Unreadable,
-    /// 에이전트 서명이 틀렸다(요청을 누가 고쳤다).
-    Agent,
-    /// 이 AI의 위임장 밖.
-    Mandate,
-}
-
-/// 승인 전 한도 검사를 이미 통과한 요청 id. **요청마다 한 번만** 본다 — 창이 뜬 뒤 다른 결제로 한도가 줄었다고
-/// 사람이 비번을 넣는 중인 창을 치우지 않는다(그 경우는 서명 직전의 `reserve_spend` 가 이유와 함께 막는다).
-pub(super) static PRECHECKED: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-
-/// 🔴 **한도를 넘는 결제는 승인 창을 띄우지 않고 돌려보낸다**.
-///
-/// Kura 는 한도를 비번 뒤 서명 단계에서만 걸었다 — 그러면 50 USDC 를 달라는 프롬프트 주입 결제에도 창이 떠서, 사람이
-/// 실수로 비번을 넣거나(서명 단계가 막긴 한다) 쓸데없이 판단을 강요받는다. 여기서는 요청을 처음 볼 때 한 번 한도와
-/// 대조해, 넘으면 「failed + 이유」 로 끝낸다 — AI는 이유를 읽고, 사람은 창을 보지 않는다. **읽기만 한다**(예약 없음).
-///
-/// 승인 진행 중·이미 결말이 적힌 요청은 건드리지 않는다(`reject_payment` 와 같은 잠금·같은 판정). 요청의 체인이 지금과
-/// 다르면 손대지 않는다 — 장부가 체인별이라 엉뚱한 장부로 판정하게 되고, 그 요청은 승인 단계가 어차피 거부한다.
-pub(super) fn refuse_over_limit() {
-    let Some(req) = live_request() else {
-        return;
-    };
-    if let Ok(done) = PRECHECKED.lock() {
-        if *done == req.id {
-            return;
-        }
-    }
-    let who = crate::agents::who(&req);
-    let agent = who.as_ref().map(|w| w.agent.clone()).unwrap_or_default();
-    let mandate_id = who.as_ref().map(|w| w.mandate_id().to_string()).unwrap_or_default();
-    // 계정도 같아야 판정한다 — 한도·위임장 사용액·«막힘» 기록이 모두 **활성 계정**의 파일을 본다. 다른 계정의 요청이면
-    // 남의 장부로 판정하고 남의 내역에 적게 된다. 그 요청은 승인 단계가 어차피 거부한다(`ensure_request_account`).
-    if req.kind != crate::policy::KIND_X402
-        || ensure_request_chain(&req).is_err()
-        || ensure_request_account(&req).is_err()
-    {
-        return;
-    }
-    let verdict = crate::limits::precheck_usdc(&req.amount)
-        .map(|_| ())
-        .map_err(|v| match v {
-            crate::limits::Precheck::Over { message, code } => (message, code, Refusal::Over),
-            crate::limits::Precheck::Unreadable { message, code } => (message, code, Refusal::Unreadable),
-        })
-        .and_then(|_| match &who {
-            Err(m) => {
-                let code = matches!(crate::agents::verdict(&req), crate::agents::Verdict::BadSig)
-                    .then(|| "reason:precheck.agent.bad_sig".to_string());
-                Err((m.clone(), code, Refusal::Agent))
-            }
-            // 위임장 밖이면 창을 띄우지 않는다 — 대신 알림으로 사람에게 알린다(아래).
-            Ok(w) => w
-                .check_reason(&req.to, crate::job::usdc_units(&req.amount).unwrap_or(u64::MAX))
-                .map_err(|deny| (deny.message(), Some(deny.code()), Refusal::Mandate)),
-        });
-    let Ok(_lock) = APPROVAL_ARBITER.lock() else {
-        return;
-    };
-    if approval_in_flight() {
-        return;
-    }
-    // 잠금을 잡는 사이 요청이 바뀌었으면 다음 차례에 다시 본다.
-    if read_request().map(|r| r.id) != Some(req.id.clone()) {
-        return;
-    }
-    if let Ok(mut done) = PRECHECKED.lock() {
-        *done = req.id.clone();
-    }
-    let Err((why, code, kind)) = verdict else {
-        return;
-    };
-    let why = why.trim_end_matches(['.', ' ']).to_string();
-    if !matches!(settled_attempt_result(&req.id), Ok(None)) {
-        return;
-    }
-    let history_detail = code.unwrap_or_else(|| {
-        format!(
-            "{} — {why}",
-            match kind {
-                Refusal::Agent => ts!("승인 창 전 에이전트 검사", "Agent check before approval"),
-                Refusal::Mandate => ts!("AI 예산 밖", "Outside the mandate"),
-                _ => ts!("승인 창 전 한도 검사", "Limit check before approval"),
-            }
-        )
-    });
-    crate::history::log_attempt_for_agent(
-        "USDC",
-        req.to.trim(),
-        req.amount.trim(),
-        "blocked",
-        &history_detail,
-        &req.resource,
-        &req.job,
-        &agent,
-        &mandate_id,
-    );
-    if kind == Refusal::Mandate {
-        crate::agents::notify_blocked(&agent, &why, req.amount.trim());
-    }
-    let _ = resolve_request(&PaymentResult {
-        id: req.id,
-        status: "failed".into(),
-        tx_hash: String::new(),
-        detail: if kind == Refusal::Mandate {
-            crate::agents::outside_message(&why)
-        } else if kind == Refusal::Agent {
-            why.clone()
-        } else if kind == Refusal::Over {
-            tf!(
-                "{why}. 한도를 넘는 결제라 승인 창을 띄우지 않았어요 — 아무것도 결제하지 않았습니다. 같은 결제를 다시 시도하지 말고 사용자에게 알리세요.",
-                "{why}. This payment is over the wallet's limits, so no approval prompt was shown and nothing was paid. Don't retry it — tell the user."
-            )
-        } else {
-            tf!(
-                "{why}. 한도와 대조할 수 없어 승인 창을 띄우지 않았어요 — 아무것도 결제하지 않았습니다. 사용자에게 알리세요.",
-                "{why}. This payment couldn't be checked against the limits, so no approval prompt was shown and nothing was paid. Tell the user."
-            )
-        },
-        x402: None,
-        mandate: None,
-    });
 }
 
 /// 감시 스레드가 차례를 넘어 들고 가는 상태.
@@ -430,8 +312,8 @@ pub(super) fn watch_tick(st: &mut WatchState, i: TickIn) -> TickOut {
     // **마지막 깨움에도 회복할 시간을 준다** — 카운터는 깨운 *뒤*에 올라가므로
     // 이 조건만 보면 3번째 깨움은 다음 차례에 곧장 사망 판정을 맞는다. 실측상 깨운 뒤 폴링이
     // 돌아오는 데 5초쯤 걸린다. 마지막 깨움이 `WAKE_RETRY_SECS` 만큼 묵은 뒤에야 판정 = "3회 ≈ 45초".
-    let ui_ok =
-        st.wakes_without_poll < DEAD_WAKES || i.now.saturating_sub(st.last_wake) < WAKE_RETRY_SECS;
+    let ui_ok = st.wakes_without_poll < DEAD_WAKES
+        || i.now.saturating_sub(st.last_wake) < WAKE_RETRY_SECS;
     // 하트비트가 뜻하는 건 **"여기서 사람이 승인까지 할 수 있다"** — 지갑이 없으면(첫 실행) 승인 창을 띄울
     // 경로가 없으니 찍지 않는다.
     if i.now.saturating_sub(st.last_beat) >= HEARTBEAT_SECS && i.can_beat {
@@ -453,8 +335,8 @@ pub(super) fn watch_tick(st: &mut WatchState, i: TickIn) -> TickOut {
     let pinned = i.live && i.dismissal == Dismissal::No;
     // Remind 차례는 `appwin::show` 가 창을 띄우고 표식을 지운 뒤 스스로 고정한다. 여기서 고정을 건드리면
     // (`last_pinned == Some(true)` → `set_pinned(false)`) 방금 건 고정을 풀 수 있고, `last_wake` 를 0 으로 지우면
-    // 위에서 적은 값이 사라져 다음 차례에 곧바로 깨우기가 걸린다(사망 카운터가 한 칸 일찍 오른다). 둘 다 건너뛴다
-    //. 다음 차례에 처음부터 다시 맞춘다.
+    // 위에서 적은 값이 사라져 다음 차례에 곧바로 깨우기가 걸린다(사망 카운터가 한 칸 일찍 오른다). 둘 다 건너뛴다.
+    // 다음 차례에 처음부터 다시 맞춘다.
     if i.dismissal == Dismissal::Remind {
         st.last_pinned = None;
         out.resolve_dead = !ui_ok;
