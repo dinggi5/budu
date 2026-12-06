@@ -139,46 +139,20 @@ pub(crate) fn get_connect_status() -> ConnectStatus {
 /// 프로세스를 기다리는 동안 화면이 얼지 않게 블로킹 스레드에서 돈다(Codex 와 같은 모양).
 #[tauri::command]
 pub(crate) async fn connect_claude_code() -> Result<(), ConnectError> {
-    tauri::async_runtime::spawn_blocking(connect_claude_code_blocking)
-        .await
-        .unwrap_or_else(|e| Err(ConnectError { message: e.to_string(), restore_command: None }))
+    register_in_background("claude-code").await
 }
 
 /// codex CLI 에 budu 등록을 대행한다. 실패하면 옛 등록(command 만)을 되살려 둔다.
 /// 프로세스를 기다리는 동안 화면이 얼지 않게 블로킹 스레드에서 돈다.
 #[tauri::command]
 pub(crate) async fn connect_codex() -> Result<(), ConnectError> {
-    tauri::async_runtime::spawn_blocking(connect_codex_blocking)
-        .await
-        .unwrap_or_else(|e| Err(ConnectError { message: e.to_string(), restore_command: None }))
+    register_in_background("codex").await
 }
 
 /// Antigravity 에 budu 를 등록한다 — 설정 파일 하나를 고친다. 이미 떠 있는 Antigravity 는 다시 시작해야 읽는다.
 #[tauri::command]
 pub(crate) fn connect_antigravity() -> Result<(), ConnectError> {
-    let bare = |message: String| ConnectError { message, restore_command: None };
-    let (mcp, _temp) = registerable_mcp_path();
-    let Some(mcp) = mcp else {
-        return Err(bare(
-            ts!(
-                "등록할 경로가 없습니다. Budu 를 응용 프로그램 폴더로 옮겨 실행한 뒤 다시 연결하십시오.",
-                "There's no path to register. Move Budu to Applications, open it from there, and connect again."
-            )
-            .into(),
-        ));
-    };
-    let Some(dir) = antigravity_config_dir().filter(|d| d.is_dir()) else {
-        return Err(bare(ts!("이 맥에서 Antigravity 를 찾지 못했습니다.", "Couldn't find Antigravity on this Mac.").into()));
-    };
-    let path = dir.join("mcp_config.json");
-    let old = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(bare(tf!("mcp_config.json 을 읽지 못했습니다: {e}", "Couldn't read mcp_config.json: {e}"))),
-    };
-    let next = antigravity_config_with_budu(&old, &mcp).map_err(bare)?;
-    crate::agents::ensure_key("antigravity").map_err(bare)?;
-    write_replace(&path, &next).map_err(|e| bare(tf!("mcp_config.json 을 쓰지 못했습니다: {e}", "Couldn't write mcp_config.json: {e}")))
+    register_now("antigravity")
 }
 
 /// 켤 때 한 번 — Claude Code 등록이 이 설치본을 가리키는지 보고, 어긋났으면 조용히 고친다.
@@ -200,6 +174,37 @@ pub(crate) fn spawn_heal() {
 struct AgEntry {
     installed: bool,
     entry: Option<serde_json::Value>,
+}
+
+/// 부두가 연결을 대행하는 AI 하나. 새 AI 를 붙이려면 이 트레이트를 구현한 파일 하나 + `CLIENTS` 한 줄 +
+/// `agent_shared::AGENTS` 한 줄 + 연결 화면 항목(`AgentBoard.tsx`). 앞의 둘이 어긋나면 테스트가 막는다.
+/// 상태 읽기는 여기 없다 — 화면 상태(`ConnectStatus`)의 칸이 AI 마다 달라서 `get_connect_status` 가 직접 채운다.
+pub(crate) trait AiClient: Sync {
+    /// 에이전트 키 이름 — `agent_shared::AGENTS` 의 하나.
+    fn id(&self) -> &'static str;
+    /// 사용자 범위 MCP 등록을 대행한다. 프로세스·파일을 기다리므로 블로킹이다.
+    fn register_blocking(&self) -> Result<(), ConnectError>;
+}
+
+/// 연결을 대행하는 AI 전부 — `AGENTS` 와 같은 순서.
+pub(crate) static CLIENTS: &[&dyn AiClient] = &[&ClaudeCode, &Codex, &Antigravity];
+
+pub(crate) fn client(id: &str) -> Option<&'static dyn AiClient> {
+    CLIENTS.iter().copied().find(|c| c.id() == id)
+}
+
+fn register_now(id: &str) -> Result<(), ConnectError> {
+    match client(id) {
+        Some(c) => c.register_blocking(),
+        None => Err(ConnectError { message: format!("unknown AI: {id}"), restore_command: None }),
+    }
+}
+
+/// 프로세스를 기다리는 동안 화면이 얼지 않게 블로킹 스레드에서 등록한다.
+async fn register_in_background(id: &'static str) -> Result<(), ConnectError> {
+    tauri::async_runtime::spawn_blocking(move || register_now(id))
+        .await
+        .unwrap_or_else(|e| Err(ConnectError { message: e.to_string(), restore_command: None }))
 }
 
 #[cfg(test)]

@@ -346,3 +346,27 @@ fn claude_candidates_include_desktop_bundle_newest_first_and_last() {
     assert_eq!(cli_cmd_head(std::path::Path::new("/opt/homebrew/bin/claude"), "claude"), "claude");
     let _ = std::fs::remove_dir_all(&home);
 }
+
+// 연결 대행하는 AI 목록은 에이전트 키 이름 허용 목록(`AGENTS`)과 같아야 한다 — 한쪽에만 더하면
+// 등록은 되는데 키가 거절되거나, 키는 있는데 연결 버튼이 없다.
+#[test]
+fn clients_match_agent_names() {
+    let ids: Vec<&str> = CLIENTS.iter().map(|c| c.id()).collect();
+    assert_eq!(ids, crate::agent_shared::AGENTS.to_vec());
+}
+
+#[test]
+fn client_ids_are_unique() {
+    let mut ids: Vec<&str> = CLIENTS.iter().map(|c| c.id()).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), CLIENTS.len());
+}
+
+#[test]
+fn client_lookup_by_id() {
+    for id in crate::agent_shared::AGENTS {
+        assert_eq!(client(id).map(|c| c.id()), Some(*id));
+    }
+    assert!(client("gemini-cli").is_none());
+}

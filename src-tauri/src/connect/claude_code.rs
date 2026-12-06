@@ -311,3 +311,14 @@ pub(super) fn heal_cli_registration() -> Option<String> {
         Err(e) => format!("Claude Code 등록 고치기 실패(옛 등록 유지 시도): {}", e.message),
     })
 }
+
+pub(crate) struct ClaudeCode;
+
+impl AiClient for ClaudeCode {
+    fn id(&self) -> &'static str {
+        "claude-code"
+    }
+    fn register_blocking(&self) -> Result<(), ConnectError> {
+        connect_claude_code_blocking()
+    }
+}

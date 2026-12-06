@@ -51,3 +51,41 @@ pub(crate) fn antigravity_config_with_budu(old: &str, mcp: &std::path::Path) -> 
     servers.insert("budu".into(), serde_json::Value::Object(entry));
     serde_json::to_string_pretty(&root).map_err(|e| e.to_string())
 }
+
+/// Antigravity 등록 대행의 몸통 — 설정 파일 하나를 고친다.
+pub(super) fn connect_antigravity_blocking() -> Result<(), ConnectError> {
+    let bare = |message: String| ConnectError { message, restore_command: None };
+    let (mcp, _temp) = registerable_mcp_path();
+    let Some(mcp) = mcp else {
+        return Err(bare(
+            ts!(
+                "등록할 경로가 없습니다. Budu 를 응용 프로그램 폴더로 옮겨 실행한 뒤 다시 연결하십시오.",
+                "There's no path to register. Move Budu to Applications, open it from there, and connect again."
+            )
+            .into(),
+        ));
+    };
+    let Some(dir) = antigravity_config_dir().filter(|d| d.is_dir()) else {
+        return Err(bare(ts!("이 맥에서 Antigravity 를 찾지 못했습니다.", "Couldn't find Antigravity on this Mac.").into()));
+    };
+    let path = dir.join("mcp_config.json");
+    let old = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(bare(tf!("mcp_config.json 을 읽지 못했습니다: {e}", "Couldn't read mcp_config.json: {e}"))),
+    };
+    let next = antigravity_config_with_budu(&old, &mcp).map_err(bare)?;
+    crate::agents::ensure_key("antigravity").map_err(bare)?;
+    write_replace(&path, &next).map_err(|e| bare(tf!("mcp_config.json 을 쓰지 못했습니다: {e}", "Couldn't write mcp_config.json: {e}")))
+}
+
+pub(crate) struct Antigravity;
+
+impl AiClient for Antigravity {
+    fn id(&self) -> &'static str {
+        "antigravity"
+    }
+    fn register_blocking(&self) -> Result<(), ConnectError> {
+        connect_antigravity_blocking()
+    }
+}
