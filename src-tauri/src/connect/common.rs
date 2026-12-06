@@ -162,8 +162,8 @@ pub(super) fn output_within(mut cmd: Command, secs: u64) -> std::io::Result<std:
 }
 
 
-/// 외부 CLI 실행 전 안전성 검사 — 절대 경로·일반 파일·실행 비트·소유자(현재 사용자 또는 root)·
-/// 비-전역쓰기(파일 및 부모 디렉터리) 조건을 모두 만족할 때만 신뢰한다.
+/// 외부 CLI 실행 전 안전성 검사 — 절대 경로·일반 파일·실행 비트·비-전역쓰기(파일 및 부모 디렉터리)
+/// 조건을 모두 만족할 때만 신뢰한다. (다중 관리자 맥의 Homebrew·앱 설치 오탐을 피하기 위해 uid 는 강제하지 않음)
 pub(super) fn is_trusted_executable(p: &std::path::Path) -> bool {
     if !p.is_absolute() {
         return false;
@@ -181,10 +181,6 @@ pub(super) fn is_trusted_executable(p: &std::path::Path) -> bool {
         if mode & 0o111 == 0 || mode & 0o002 != 0 {
             return false;
         }
-        let euid = unsafe { libc::geteuid() };
-        if meta.uid() != euid && meta.uid() != 0 {
-            return false;
-        }
         let parent_ok = |path: &std::path::Path| -> bool {
             let Some(parent) = path.parent() else {
                 return false;
@@ -192,7 +188,7 @@ pub(super) fn is_trusted_executable(p: &std::path::Path) -> bool {
             let Ok(pm) = std::fs::metadata(parent) else {
                 return false;
             };
-            (pm.mode() & 0o002) == 0 && (pm.uid() == euid || pm.uid() == 0)
+            (pm.mode() & 0o002) == 0
         };
         if !parent_ok(p) {
             return false;
