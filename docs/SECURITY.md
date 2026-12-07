@@ -2,7 +2,7 @@
 
 AI에게 지갑을 그대로 맡기면 프롬프트 인젝션이나 설정 변조 한 번으로 큰 금액이 빠져나갈 수 있습니다. 그래서 부두는 AI(`budu-mcp`)나 로컬 설정 파일이 밖에서 조작되더라도 **지갑 키 서명 없이는 개인키가 새거나 임의 명령(`Approve`·`SetAuthority`)이 서명되지 않고, 자율 한도와 Squads v4 금고 상한을 넘을 수 없도록** 구조를 나누고 자동 테스트로 검증했습니다.
 
-아래 내용은 위협 모델과 공격 테스트 **B01–B14**(전체 CI 자동 테스트 **438건 통과**)를 정리한 문서입니다.
+아래 내용은 위협 모델과 공격 테스트 **B01–B14**(전체 CI 자동 테스트 **439건 통과**)를 정리한 문서입니다.
 
 ---
 
@@ -76,7 +76,7 @@ AI 에이전트 ──stdio MCP──▶ budu-mcp (키 없음) ──~/.budu 파
 
 ## 5. 직접 재현하기
 
-저장소 루트에서 아래 명령 한 줄로 타입 검사, 린트(`clippy -D warnings`), 전체 자동 테스트 **438건**을 돌려 볼 수 있습니다.
+저장소 루트에서 아래 명령 한 줄로 타입 검사, 린트(`clippy -D warnings`), 전체 자동 테스트 **439건**을 돌려 볼 수 있습니다.
 
 ```bash
 npm run check
@@ -86,6 +86,6 @@ npm run check
 |---|---:|---|
 | `packages/budu-shared` | 39 | + 1 `#[ignore]` (`write_web_vector` 정답 생성기) |
 | `packages/budu-mcp` | 105 | + 1 `#[ignore]` (실 네트워크) |
-| `src-tauri` | 273 | + 10 `#[ignore]` (실 devnet/RPC 통합 테스트) |
+| `src-tauri` | 274 | + 10 `#[ignore]` (실 devnet/RPC 통합 테스트) |
 | `docs/test/verify.test.mjs` | 21 | Rust `vector.json` 교차 검증 포함 |
-| **합계 (오프라인 CI)** | **438** | **0 failed** |
+| **합계 (오프라인 CI)** | **439** | **0 failed** |
