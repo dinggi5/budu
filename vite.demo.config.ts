@@ -12,7 +12,7 @@ export default defineConfig({
   publicDir: resolve(__dirname, "public"),
   define: {
     "import.meta.env.BUDU_BROWSER_DEMO": "true",
-    "import.meta.env.BUDU_DEMO_APPROVAL_INPUT": JSON.stringify("budu-demo"),
+    "import.meta.env.BUDU_DEMO_APPROVAL_INPUT": JSON.stringify("busan"),
   },
   plugins: [react(), tailwindcss()],
   resolve: {
