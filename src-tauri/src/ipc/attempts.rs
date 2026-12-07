@@ -16,13 +16,19 @@ pub(super) fn settled_attempt_result(id: &str) -> Result<Option<PaymentResult>, 
     if rec.state != crate::policy::ATTEMPT_DONE && rec.state != crate::policy::ATTEMPT_UNKNOWN {
         return Err(());
     }
+    let mandate_id = rec.mandate_id.filter(|s| !s.is_empty()).or_else(|| {
+        rec.mandate
+            .and_then(|v| serde_json::from_value::<crate::agent_shared::SignedNote>(v).ok())
+            .and_then(|n| crate::agent_shared::parse_mandate(&n))
+            .map(|m| m.id)
+    });
     Ok(Some(PaymentResult {
         id: rec.id,
         status: rec.status,
         tx_hash: rec.tx_hash,
         detail: rec.detail,
         x402: rec.x402.and_then(|v| serde_json::from_value(v).ok()),
-        mandate: rec.mandate.and_then(|v| serde_json::from_value(v).ok()),
+        mandate_id,
     }))
 }
 
@@ -44,7 +50,7 @@ pub(super) fn dead_window_result(id: String) -> Option<(PaymentResult, bool)> {
                 )
                 .into(),
                 x402: None,
-                mandate: None,
+                mandate_id: None,
             },
             true,
         )),

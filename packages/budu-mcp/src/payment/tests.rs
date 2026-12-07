@@ -237,6 +237,7 @@ fn write_attempt(dir: &Path, id: &str, state: &str, status: &str, tx: &str) {
         detail: String::new(),
         x402: None,
         mandate: None,
+        mandate_id: None,
     };
     let path = crate::policy::attempt_path(dir, id).unwrap();
     fs::create_dir_all(path.parent().unwrap()).unwrap();

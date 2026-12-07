@@ -199,7 +199,7 @@ async fn paid_retry_repeats_method_headers_and_body() {
         amount: "0.007".into(),
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: url.clone(),
-        mandate: None,
+        mandate_id: String::new(),
         job: String::new(),
         units: "7000".into(),
         cache_key: None,
@@ -249,7 +249,7 @@ async fn paid_retry_does_not_follow_redirects() {
         amount: "0.007".into(),
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: url.clone(),
-        mandate: None,
+        mandate_id: String::new(),
         job: String::new(),
         units: "7000".into(),
         cache_key: None,
@@ -297,7 +297,7 @@ async fn paid_response_cut_short_is_not_plain_success() {
         amount: "0.03".into(),
         pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
         resource: url.clone(),
-        mandate: None,
+        mandate_id: String::new(),
         job: String::new(),
         units: "7000".into(),
         cache_key: None,
@@ -470,4 +470,57 @@ async fn cleartext_http_with_headers_or_body_is_blocked_before_probe() {
         Ok(_) => panic!("평문 HTTP 로 헤더·본문이 나가면 안 된다"),
     };
     assert!(err.contains("http"), "{err}");
+}
+
+/// 🔴 위임장 id 가 있어도 판매자 HTTP 요청에는 `X-Budu-Mandate` 를 보내지 않는다(예산·다른 판매자 목록 노출 차단).
+/// 대신 로컬 조달 영수증 본문에는 위임장 id 가 그대로 남는다.
+#[tokio::test]
+async fn paid_retry_does_not_leak_mandate_header() {
+    let (base, rx) = spawn_mock(vec![http("200 OK", "", r#"{"ok":true}"#)]);
+    let url = format!("{base}/paid");
+    let out = deliver(Delivery {
+        sub: submission(),
+        url: &url,
+        request: &sample_request(),
+        signed: sample_signed(),
+        explorer: ("https://x/tx/", ""),
+        chain_id: 103,
+        network_caip2: "",
+        payer: String::new(),
+        account_index: None,
+        amount: "0.007".into(),
+        pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
+        resource: url.clone(),
+        mandate_id: "mnd-privacy-test".into(),
+        job: "job-1".into(),
+        units: "7000".into(),
+        cache_key: None,
+    })
+    .await
+    .unwrap();
+    assert!(matches!(out, X402Outcome::Paid { ok: true, .. }));
+
+    let retry = rx.recv().unwrap();
+    assert_eq!(retry.header("x-budu-mandate"), None);
+    for (k, v) in &retry.headers {
+        assert!(!k.eq_ignore_ascii_case("x-budu-mandate"), "unexpected header {k}");
+        assert!(!v.contains("mnd-privacy-test"), "mandate leaked in header {k}");
+    }
+
+    let fetched = FetchedBody::text(r#"{"ok":true}"#);
+    let rcpt = receipt_body(
+        103,
+        &sample_signed(),
+        "settle-tx",
+        "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+        "7000",
+        "POST",
+        &url,
+        &fetched,
+        "job-1",
+        "mnd-privacy-test",
+        "claude-code",
+    );
+    let parsed: serde_json::Value = serde_json::from_str(&rcpt).unwrap();
+    assert_eq!(parsed["mandate"], "mnd-privacy-test");
 }

@@ -65,8 +65,9 @@ impl Who {
     pub(crate) fn mandate_id(&self) -> &str {
         self.mandate.as_ref().map(|c| c.body.id.as_str()).unwrap_or("")
     }
-    pub(crate) fn note(&self) -> Option<SignedNote> {
-        self.mandate.as_ref().map(|c| c.note.clone())
+    pub(crate) fn mandate_id_opt(&self) -> Option<String> {
+        let id = self.mandate_id();
+        (!id.is_empty()).then(|| id.to_string())
     }
     /// 위임장이 있으면 이 결제가 그 안인가. 없으면 Ok.
     pub(crate) fn check(&self, to: &str, amount_units: u64) -> Result<(), String> {

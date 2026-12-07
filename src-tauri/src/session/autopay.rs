@@ -176,7 +176,7 @@ pub(super) async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<Payment
                 tx_hash: String::new(),
                 detail: String::new(),
                 x402: Some(payment),
-                mandate: who.note(),
+                mandate_id: who.mandate_id_opt(),
             })
         }
         Err(e) => {
@@ -240,7 +240,7 @@ async fn auto_work(
                 tx_hash: String::new(),
                 detail: String::new(),
                 x402: Some(payment),
-                mandate: who.note(),
+                mandate_id: who.mandate_id_opt(),
             })
         }
         // 🔴 모르는 kind 는 자율로 처리하지 않는다 — 자율 경로는 창이 없어 사람이 볼 기회조차 없다.

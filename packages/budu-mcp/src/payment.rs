@@ -105,12 +105,27 @@ pub struct PaymentResult {
     /// x402 승인일 때 GUI 가 부분 서명해 돌려준 트랜잭션. 그 밖엔 None.
     #[serde(default)]
     pub x402: Option<crate::policy::SvmSigned>,
-    /// 이 결제를 덮은 위임장(지갑 키로 서명). 있으면 결제 재요청에 `X-Budu-Mandate` 로 실어 보내고 영수증에 id 를 적는다.
+    /// 구버전(≤1.4.0) GUI 호환용 읽기 전용 필드 — 판매자 헤더로는 보내지 않고 영수증 id 추출에만 폴백으로 쓴다.
     #[serde(default)]
     pub mandate: Option<crate::agent_shared::SignedNote>,
+    /// 이 결제를 덮은 위임장 id — 새 GUI(1.4.1+)가 원문 대신 id 만 내려준다.
+    #[serde(default)]
+    pub mandate_id: Option<String>,
 }
 
 impl PaymentResult {
+    /// 로컬 조달 영수증에 기록할 위임장 id (`mandate_id` 우선, 구버전 GUI 응답은 `mandate`에서 추출).
+    pub fn resolved_mandate_id(&self) -> String {
+        if let Some(id) = self.mandate_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            return id.to_string();
+        }
+        self.mandate
+            .as_ref()
+            .and_then(crate::agent_shared::parse_mandate)
+            .map(|m| m.id)
+            .unwrap_or_default()
+    }
+
     /// GUI 의 결제 시도 기록에서 결과를 되살린다 — 요청을 거둔 뒤라 결과 파일이 안 온 경우.
     fn from_record(r: crate::policy::AttemptRecord) -> Self {
         PaymentResult {
@@ -120,6 +135,7 @@ impl PaymentResult {
             detail: r.detail,
             x402: r.x402.and_then(|v| serde_json::from_value(v).ok()),
             mandate: r.mandate.and_then(|v| serde_json::from_value(v).ok()),
+            mandate_id: r.mandate_id,
         }
     }
 
@@ -136,6 +152,7 @@ impl PaymentResult {
             .into(),
             x402: None,
             mandate: None,
+            mandate_id: None,
         }
     }
 }
