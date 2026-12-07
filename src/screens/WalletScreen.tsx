@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { motion } from "framer-motion";
 import type { Account, Settings, SpendView, WalletStatus } from "@/lib/types";
-import { chainFromId } from "@/lib/chain";
+import { chainFromId, switchActiveChain } from "@/lib/chain";
 import { useCopy } from "@/lib/useCopy";
 import { Rail, WindowHome } from "@/screens/WindowHome";
 import { BackupFlow } from "@/screens/BackupFlow";
@@ -76,11 +76,13 @@ export function WalletScreen({
   const [showAccounts, setShowAccounts] = useState(false);
 
   // 한도 설정 + 오늘 사용액 (송금 후 갱신).
-  const loadLimits = useCallback(() => {
-    invoke<Settings>("get_settings").then(setSettings).catch(() => {});
-    invoke<boolean>("settings_file_broken").then(setSettingsBroken).catch(() => {});
-    // 장부를 못 읽으면 null — 「오늘 남은 한도」를 꽉 찬 값으로 보이지 않게(결제는 백엔드가 막는다).
-    invoke<SpendView>("get_today_spend").then(setSpend).catch(() => setSpend(null));
+  const loadLimits = useCallback(async () => {
+    await Promise.all([
+      invoke<Settings>("get_settings").then(setSettings).catch(() => {}),
+      invoke<boolean>("settings_file_broken").then(setSettingsBroken).catch(() => {}),
+      // 장부를 못 읽으면 null — 「오늘 남은 한도」를 꽉 찬 값으로 보이지 않게(결제는 백엔드가 막는다).
+      invoke<SpendView>("get_today_spend").then(setSpend).catch(() => setSpend(null)),
+    ]);
   }, []);
 
   const hideBalances = Boolean(settings?.hide_balances);
@@ -97,20 +99,8 @@ export function WalletScreen({
 
   const nav = useWalletNav({ loadLimits, setHistoryPage });
   const {
-    locked,
-    setLocked,
-    lockError,
-    pending,
-    setPending,
-    agent,
-    session,
-    jobView,
-    endedJob,
-    toggleLock,
-    unlockSession,
-    lockSession,
-    endJob,
-    resumeJob,
+    locked, setLocked, lockError, pending, setPending, agent, session,
+    jobView, endedJob, toggleLock, unlockSession, lockSession, endJob, resumeJob,
   } = useWalletPolling({ refreshBalances, loadLimits, loadHistory });
 
   // 활성 체인 — settings.chain_id 로 파생. ChainProvider 로 내려준다.
@@ -301,7 +291,13 @@ export function WalletScreen({
             agent={agent}
             onConnect={() => nav.goPage("connect")}
             onNetwork={() => { nav.setSettingsGroup("network"); nav.goPage("settings"); }}
+            onSwitchChain={async (id) => {
+              if (!settings || settingsBroken || sendBusyRef.current) return;
+              await switchActiveChain(settings, id);
+              await loadLimits(); notifySync();
+            }}
             settings={settings}
+            settingsBroken={settingsBroken}
             spend={spend}
             job={jobHere}
             locked={locked}

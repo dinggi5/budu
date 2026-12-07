@@ -199,5 +199,21 @@ pub(crate) fn save_settings_edit(
     Ok(())
 }
 
+/// 홈 드롭다운의 빠른 네트워크 전환 — 디스크의 현재 설정을 정상으로 읽었을 때만 `chain_id`·`rpc_url` 두 칸만 바꾼다.
+/// 설정 파일이 깨졌으면 기본값으로 덮어쓰지 않고 거절한다(복구는 설정 화면에서 명시적 저장으로만).
+#[tauri::command]
+pub(crate) fn switch_chain(chain_id: u64, rpc_url: String) -> Result<(), String> {
+    let mut cur = read_settings_for_update().ok_or_else(|| {
+        ts!(
+            "설정 파일을 읽을 수 없어 네트워크를 전환하지 못했습니다. 설정 화면에서 확인해 주십시오.",
+            "Couldn't read your settings file to switch networks. Please check Settings."
+        )
+        .to_string()
+    })?;
+    cur.chain_id = chain_id;
+    cur.rpc_url = rpc_url;
+    set_settings(cur)
+}
+
 #[cfg(test)]
 mod tests;

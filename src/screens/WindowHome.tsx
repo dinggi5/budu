@@ -8,7 +8,7 @@
 
 import { ChevronDown, Eye, EyeOff, Landmark, PanelRight, QrCode, RotateCw, Send } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { useChain } from "@/lib/chain";
+import { isCustomRpc, useChain } from "@/lib/chain";
 import { accountName } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { balanceText, limitKind, minusDec, money, ratio } from "@/lib/ledger";
@@ -18,6 +18,7 @@ import { useSmoothSpin } from "@/components/ui";
 import { Gauge, GhostButton, IconButton, Skel, useDelayed } from "@/components/win";
 import type { Account, AgentStatus, Balances, CustomToken, HistoryEntry, JobView, Settings, SpendView } from "@/lib/types";
 import { TokenListSection } from "./home/TokenListSection";
+import { NetworkDropdown } from "./home/NetworkDropdown";
 
 export { Rail, type RailPage } from "./home/Rail";
 
@@ -34,7 +35,9 @@ export function WindowHome({
   agent,
   onConnect,
   onNetwork,
+  onSwitchChain,
   settings,
+  settingsBroken = false,
   spend,
   job,
   onEndJob,
@@ -64,9 +67,12 @@ export function WindowHome({
   onRefresh: () => void;
   agent: AgentStatus;
   onConnect: () => void;
-  /** 네트워크 이름을 누르면 설정의 «네트워크» 묶음으로. */
+  /** 설정의 «네트워크» 묶음으로 이동. */
   onNetwork: () => void;
+  /** 홈 드롭다운에서 네트워크를 바로 전환한다. */
+  onSwitchChain: (chainId: number) => Promise<void>;
   settings: Settings | null;
+  settingsBroken?: boolean;
   spend: SpendView | null;
   job: JobView | null;
   onEndJob: () => void;
@@ -140,18 +146,14 @@ export function WindowHome({
             <span className="truncate">{accountName(account)}</span>
             <ChevronDown size={13} className="shrink-0 opacity-60" aria-hidden />
           </button>
-          <button
-            type="button"
-            onClick={onNetwork}
-            title={t("네트워크 설정", "Network settings")}
-            aria-label={t(`${chain.name} — 네트워크 설정`, `${chain.name} — network settings`)}
-            className={cn(
-              "shrink-0 hover:underline underline-offset-2",
-              !chain.testnet && "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] font-semibold",
-            )}
-          >
-            {chain.name}
-          </button>
+          <NetworkDropdown
+            disabled={settings === null}
+            settingsBroken={settingsBroken}
+            customRpc={isCustomRpc(settings?.rpc_url, chain)}
+            suspended={suspended}
+            onSwitch={onSwitchChain}
+            onOpenSettings={onNetwork}
+          />
           <button
             type="button"
             onClick={onConnect}

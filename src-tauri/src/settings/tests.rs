@@ -458,3 +458,15 @@ fn theme_is_managed_and_defaults_to_system() {
         serde_json::from_str(r#"{"single_usdc":"1","daily_usdc":"5","rpc_url":""}"#).unwrap();
     assert_eq!(old.theme, None);
 }
+
+/// 깨진 설정 파일이 디스크에 있을 때 홈 빠른 네트워크 전환(`switch_chain`)은 파일을 기본값으로 덮어쓰지 않고 거절한다.
+#[test]
+fn switch_chain_refuses_broken_settings_file() {
+    let d = crate::store::test_dir::use_temp("settings-switch-broken");
+    let path = d.0.join("settings.json");
+    let broken = r#"{"single_usdc":"10","daily_usdc":"50","auto_lock_mins":30,"notify_hide_amount":true}"#;
+    std::fs::write(&path, broken).unwrap();
+    assert!(switch_chain(policy::SOLANA_DEVNET_ID, String::new()).is_err());
+    // 기존 깨진 파일이 덮어쓰이지 않고 그대로 남아 있어야 한다.
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+}

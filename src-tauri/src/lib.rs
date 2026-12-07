@@ -253,6 +253,7 @@ pub fn run() {
             settings::get_settings,
             settings::settings_file_broken,
             settings::save_settings_edit,
+            settings::switch_chain,
             limits::get_today_spend,
             limits::limit_room,
             lock::is_locked,
