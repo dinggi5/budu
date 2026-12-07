@@ -84,15 +84,17 @@ pub(crate) fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String>
 /// - `want`: 희망값 (None = 아직 모름 — 이 필드가 없던 시절 설정이거나 첫 실행)
 /// - `os_on`: 지금 OS 로그인 아이템(plist)이 있는지
 ///
-/// 근거는 파일 머리말 참고. 요약하면 **"희망=켬 + 파일 없음" = 패키지 관리자가 지웠다**이다.
+/// 근거는 파일 머리말 참고. 요약하면 **"희망=켬 + 파일 없음" = macOS 패키지 관리자가 지웠다**이다.
+/// Windows 는 작업 관리자 비활성화도 `is_enabled() == false` 로 읽히므로 자동 복구하지 않고 OS 상태를 따른다.
+#[cfg(any(target_os = "macos", test))]
 fn should_restore(want: Option<bool>, os_on: bool) -> bool {
     want == Some(true) && !os_on
 }
 
 /// 시작할 때 한 번 — OS 상태와 희망값을 맞춘다.
 ///
-/// - 희망값 "켬" + OS "꺼짐" → 되살린다 (업데이트·재설치가 지우고 간 경우)
-/// - 그 외 → **OS 가 진실 원천**. 지금 상태를 희망값으로 채택한다
+/// - macOS: 희망값 "켬" + OS "꺼짐" → 되살린다 (Homebrew 업그레이드·재설치가 plist 를 지우고 간 경우)
+/// - 그 외(및 Windows) → **OS 가 진실 원천**. 지금 상태를 희망값으로 채택한다
 ///
 /// 실패는 전부 조용히 넘긴다. 자동 시작 기록 때문에 앱이 안 뜨면 그게 더 큰 손해다.
 pub(crate) fn reconcile(app: &AppHandle) {
@@ -108,7 +110,12 @@ pub(crate) fn reconcile(app: &AppHandle) {
         return;
     };
 
-    if should_restore(s.autostart, cur) {
+    #[cfg(target_os = "macos")]
+    let restore = should_restore(s.autostart, cur);
+    #[cfg(not(target_os = "macos"))]
+    let restore = false;
+
+    if restore {
         // 여기만이 앱이 사용자 대신 OS 설정을 바꾸는 자리다.
         if os_set(app, true).is_err() {
             // 못 켰으면 희망값을 그대로 둔다 → 다음 실행에서 다시 시도.
@@ -125,11 +132,12 @@ pub(crate) fn reconcile(app: &AppHandle) {
     let _ = save_settings(&s);
 }
 
-/// 옛 빌드가 켠 자동 시작의 plist 에 `--autostart` 인자를 싣는다.
+/// 옛 빌드가 켠 자동 시작의 plist 에 `--autostart` 인자를 싣는다(macOS LaunchAgent 전용).
 ///
 /// 인자가 없으면 로그인 때 `launched_by_autostart()` 가 false 라 큰 창이 매번 뜬다. `is_enabled()` 는 파일 유무만 봐서
 /// reconcile 의 다른 갈래로는 고쳐지지 않는다. **plist 가 지금 이 실행 파일을 가리킬 때만** 다시 쓴다 — 아니면 디버그
 /// 빌드를 한 번 켠 것만으로 자동 시작이 그 디버그 바이너리로 바뀐다(`enable()` 은 지금 실행 파일 경로로 쓴다).
+#[cfg(target_os = "macos")]
 fn refresh_launch_args(app: &AppHandle) {
     let (Some(home), Ok(exe)) = (std::env::var_os("HOME"), std::env::current_exe()) else {
         return;
@@ -148,7 +156,11 @@ fn refresh_launch_args(app: &AppHandle) {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+fn refresh_launch_args(_app: &AppHandle) {}
+
 /// plist 를 다시 써야 하나 — 이 실행 파일을 가리키는데 자동 시작 인자가 없다 (순수 — 테스트용).
+#[cfg(any(target_os = "macos", test))]
 fn needs_arg_refresh(plist: &str, exe: &str, arg: &str) -> bool {
     plist.contains(&format!("<string>{exe}</string>")) && !plist.contains(&format!("<string>{arg}</string>"))
 }

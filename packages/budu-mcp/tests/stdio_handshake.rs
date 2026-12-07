@@ -21,7 +21,7 @@ fn exchange(name: &str, lines: &[&str], want: usize) -> Vec<Value> {
     std::fs::create_dir_all(&home).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_budu-mcp"))
         .env("HOME", &home)
-        .env("BUDU_AGENT", "antigravity")
+        .env_remove("BUDU_AGENT")
         .env_remove("BUDU_CHAIN_ID")
         .env_remove("BUDU_LANG")
         .env_remove("BUDU_DOWNLOAD_DIR")
@@ -128,6 +128,7 @@ fn exits_on_bad_input_even_while_stdin_stays_open() {
         std::fs::create_dir_all(&home).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_budu-mcp"))
             .env("HOME", &home)
+            .env_remove("BUDU_AGENT")
             .env_remove("BUDU_CHAIN_ID")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())

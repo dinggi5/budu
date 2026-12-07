@@ -8,6 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod platform;
+
 /// ~/.budu 디렉터리 경로. 이름은 `policy::BUDU_DIR_NAME`(MCP 와 같은 상수).
 pub(crate) fn budu_dir() -> Result<PathBuf, String> {
     #[cfg(test)]
@@ -43,22 +45,7 @@ pub(crate) fn app_lock_held() -> bool {
     let Some((file, path)) = APP_LOCK.get() else {
         return false;
     };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let Ok(held) = file.metadata() else {
-            return false;
-        };
-        let Ok(disk) = fs::symlink_metadata(path) else {
-            return false;
-        };
-        disk.file_type().is_file() && held.dev() == disk.dev() && held.ino() == disk.ino()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (file, path);
-        true
-    }
+    platform::app_lock_identity_ok(file, path)
 }
 
 /// 잠금을 잡는다. 이미 잡혀 있으면 `wait` 동안 다시 해 본다 — 업데이트 재시작은 새 앱을 먼저 띄우고 옛 앱이 곧 끝나서
@@ -109,12 +96,7 @@ pub(crate) fn read_to_string_limited(path: &Path, max_bytes: u64) -> std::io::Re
 
 /// `hold_app_lock` 의 몸통 — 경로를 받는다(테스트가 실지갑 폴더를 안 건드리게). 잡았으면 쥘 파일도 돌려준다.
 fn lock_at(path: &std::path::Path, wait: std::time::Duration) -> (AppLock, Option<std::fs::File>) {
-    let Ok(file) = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)
-    else {
+    let Ok(file) = platform::open_app_lock(path) else {
         return (AppLock::Unavailable, None);
     };
     let until = std::time::Instant::now() + wait;
@@ -168,14 +150,9 @@ pub(crate) fn write_atomic(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
     ))?;
     fs::create_dir_all(dir)
         .map_err(|e| tf!("디렉터리 생성 실패: {e}", "Couldn't create the folder: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        // 파일을 쓰기 전에 디렉터리부터 0700 으로 좁힌다.
-        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
-    }
+    platform::restrict_dir(dir);
     let tmp = unique_tmp(path);
-    write_file_private(&tmp, bytes, false)?;
+    platform::write_file_private(&tmp, bytes, false)?;
     if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}"));
@@ -225,12 +202,7 @@ fn write_durable(path: &PathBuf, bytes: &[u8], replace: bool) -> Result<(), Dura
             "Couldn't create the folder: {e}"
         ))
     })?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        // 디렉터리 생성·0700 은 write_atomic 과 같다.
-        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
-    }
+    platform::restrict_dir(dir);
     #[cfg(test)]
     let fault = fault::take();
     #[cfg(test)]
@@ -239,7 +211,7 @@ fn write_durable(path: &PathBuf, bytes: &[u8], replace: bool) -> Result<(), Dura
     }
     let tmp = unique_tmp(path);
     // create_new(O_EXCL) 로 새 파일만 생성하고 같은 디스크립터에서 쓰기·sync_all 까지 끝낸다(경로 재열기 없음).
-    if let Err(e) = write_file_private(&tmp, bytes, true) {
+    if let Err(e) = platform::write_file_private(&tmp, bytes, true) {
         return Err(not(e));
     }
     if replace {
@@ -262,7 +234,7 @@ fn write_durable(path: &PathBuf, bytes: &[u8], replace: bool) -> Result<(), Dura
     if fault == fault::Fail::NotDurable {
         return Err(DurableError::NotDurable("주입된 실패".into()));
     }
-    fs::File::open(dir).and_then(|d| d.sync_all()).map_err(|e| {
+    budu_shared::sync_dir(dir).map_err(|e| {
         DurableError::NotDurable(tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))
     })
 }
@@ -328,44 +300,6 @@ pub(crate) mod fault {
     pub(super) fn take() -> Fail {
         NEXT.with(|c| c.replace(Fail::None))
     }
-}
-
-/// 임시 파일을 `create_new(O_EXCL)` + 0600 으로 생성해 내용을 쓰고(필요 시 같은 디스크립터에서 fsync) 닫는다.
-/// 쓰기나 동기화에 실패하면 방금 만든 임시 파일을 지우고 Err 를 돌려준다(이미 있던 파일은 절대 건드리지 않는다).
-#[cfg(unix)]
-fn write_file_private(path: &PathBuf, bytes: &[u8], sync: bool) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-        .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))?;
-    let res = f.write_all(bytes).and_then(|()| if sync { f.sync_all() } else { Ok(()) });
-    if let Err(e) = res {
-        drop(f);
-        let _ = fs::remove_file(path);
-        return Err(tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"));
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn write_file_private(path: &PathBuf, bytes: &[u8], sync: bool) -> Result<(), String> {
-    use std::io::Write;
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"))?;
-    let res = f.write_all(bytes).and_then(|()| if sync { f.sync_all() } else { Ok(()) });
-    if let Err(e) = res {
-        drop(f);
-        let _ = fs::remove_file(path);
-        return Err(tf!("파일 저장 실패: {e}", "Couldn't save the file: {e}"));
-    }
-    Ok(())
 }
 
 pub(crate) fn write_json<T: Serialize>(path: PathBuf, value: &T) -> Result<(), String> {

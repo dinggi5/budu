@@ -336,7 +336,7 @@ pub(crate) fn apply_x402_settlements() -> u32 {
     for index in all_indices {
         let Ok(hp) = history_path_for_chain(chain_id, index) else { continue };
         let Some(dir) = hp.parent() else { continue };
-        if fs::File::open(dir).and_then(|d| d.sync_all()).is_err() {
+        if budu_shared::sync_dir(dir).is_err() {
             return applied;
         }
     }

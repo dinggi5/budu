@@ -38,8 +38,6 @@ base64 = "0.22"
 zeroize = "1"
 # 잔액 조회 등에서 여러 RPC 호출을 동시에 (try_join! 매크로) + 일일 한도 장부 직렬화(sync::Mutex)
 tokio = { version = "1.52.3", features = ["macros", "sync"] }
-# statfs 로 볼륨이 읽기 전용(DMG 마운트)인지 판별 (connect)
-libc = "0.2"
 # 솔라나 키·주소·RPC (개발 2). Anza 인터페이스 크레이트는 일부러 안 쓴다(버전이 두 벌로 갈린다).
 # bip39 = 12단어(rust-bitcoin 쪽), ed25519-dalek = 서명·공개키, hmac+sha2 = SLIP-0010·ATA(PDA),
 # curve25519-dalek = PDA 의 「곡선 밖」 판정, bs58 = 주소. reqwest 는 budu-shared 와 같은 0.12.
@@ -50,6 +48,14 @@ hmac = "0.12"
 sha2 = "0.10"
 bs58 = "0.5"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+
+[target.'cfg(unix)'.dependencies]
+# statfs 로 볼륨이 읽기 전용(DMG 마운트)인지 판별 (connect) + O_NOFOLLOW (mandate)
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# Windows 트레이 숨김 뒤 앱 재실행 시 기존 큰 창 복원 (macOS 는 RunEvent::Reopen 사용)
+tauri-plugin-single-instance = "2"
 
 [dev-dependencies]
 tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "time"] }

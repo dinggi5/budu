@@ -11,11 +11,11 @@
     "build": "tsc && vite build",
     "build:demo": "tsc -p tsconfig.demo.json && vite build --config vite.demo.config.ts",
     "preview": "vite preview",
-    "sidecars": "bash scripts/build-sidecars.sh",
+    "sidecars": "node scripts/build-sidecars.mjs",
     "tauri": "tauri",
     "lint": "tsc --noEmit && cd packages/budu-shared && cargo clippy --all-targets -- -D warnings && cd ../budu-mcp && cargo clippy --all-targets -- -D warnings && cd ../../src-tauri && cargo clippy --all-targets -- -D warnings",
     "test": "cd packages/budu-shared && cargo test && cd ../budu-mcp && cargo test && cd ../../src-tauri && cargo test",
-    "check": "bash scripts/check.sh"
+    "check": "node scripts/check.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

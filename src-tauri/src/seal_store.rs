@@ -213,7 +213,7 @@ fn write(phrase: &str, v: &Sealed) -> Result<(), String> {
     match write_atomic_durable(&path, json.as_bytes()) {
         Ok(()) => {}
         Err(DurableError::NotDurable(e)) => {
-            if std::fs::File::open(&dir).and_then(|d| d.sync_all()).is_err() {
+            if budu_shared::sync_dir(&dir).is_err() {
                 return Err(e);
             }
         }
