@@ -19,8 +19,10 @@ export type Send = {
   status: string;
   detail: string;
 };
-export type Rules = { fee_lamports: number; rent_exempt_min: number; ata_rent: number };
-export type Quote = { ata_exists: boolean; sol_need: number; rent_exempt_min: number };
+/** `fee_lamports` = SOL 송금 수수료, `usdc_fee_lamports` = USDC 송금 수수료(받는 쪽 계좌가 있을 때) — 둘 다 우선순위 수수료 포함. */
+export type Rules = { fee_lamports: number; usdc_fee_lamports: number; priority: string; rent_exempt_min: number; ata_rent: number };
+/** `sol_need` = 수수료(`fee_lamports`) + (받는 쪽 계좌가 없으면) 계좌 만들기 값. */
+export type Quote = { ata_exists: boolean; sol_need: number; fee_lamports: number; rent_exempt_min: number };
 export type QuoteState = { to: string; chain: number; q: Quote } | { to: string; chain: number; err: string } | null;
 
 export const DEC: Record<Token, number> = { SOL: 9, USDC: 6 };
@@ -63,6 +65,7 @@ export function SendConfirmStep({
   fromAccount,
   addr,
   fee,
+  priority,
   q,
   testnet,
   pw,
@@ -78,7 +81,10 @@ export function SendConfirmStep({
   token: Token;
   fromAccount: string;
   addr: string;
+  /** 이 송금의 수수료(기본 + 우선순위). */
   fee: bigint;
+  /** 우선순위 수수료가 켜져 있는가 — 수수료 밑에 «포함» 을 적는다. */
+  priority: boolean;
   q: QuoteState;
   testnet: boolean;
   pw: string;
@@ -107,14 +113,13 @@ export function SendConfirmStep({
         <div>
           <dt className={labelClass}>{t("수수료", "Network fee")}</dt>
           <dd className="mt-0.5 num">
-            {token === "USDC" && q && "q" in q
-              ? q.q.ata_exists
-                ? `${fromUnits(fee, 9)} SOL`
-                : t(
-                    `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (USDC 계좌 만들기 포함)`,
-                    `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (incl. opening a USDC account)`,
-                  )
+            {token === "USDC" && q && "q" in q && !q.q.ata_exists
+              ? t(
+                  `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (USDC 계좌 만들기 포함)`,
+                  `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (incl. opening a USDC account)`,
+                )
               : `${fromUnits(fee, 9)} SOL`}
+            {priority && <span className={cn("block", labelClass)}>{t("우선순위 수수료 포함", "Includes the priority fee")}</span>}
           </dd>
         </div>
       </dl>

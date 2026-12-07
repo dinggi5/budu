@@ -73,6 +73,8 @@ export type Settings = {
   limits: Record<string, NetLimits>;
   /** 비번 승인한 x402 받는 주소를 화이트리스트에 저절로 넣을까. 기본 꺼짐. */
   auto_learn_trusted: boolean;
+  /** 우선순위 수수료 단계 — "off"(없음) · "normal"(보통) · "fast"(빠름). 사람이 보내는 송금(SOL·USDC)에만 붙는다. */
+  priority_fee?: string;
 };
 
 /** 자율 결제 세션 상태 (메모리의 잠금 해제 키). */

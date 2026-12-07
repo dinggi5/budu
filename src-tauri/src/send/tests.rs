@@ -1,5 +1,7 @@
 use super::*;
 
+mod priority;
+
 #[test]
 fn only_sure_rpc_errors_mean_not_sent() {
     assert!(surely_rejected(-32002, "Transaction simulation failed: insufficient funds"));
@@ -29,13 +31,13 @@ const R: Rent = Rent { sys: 650_240, ata: 1_488_440 };
 #[test]
 fn amount_rules_follow_runtime() {
     let one = 1_000_000_000;
-    assert!(check_amounts(one, one, true, &R).is_err(), "수수료 모자람");
-    assert!(check_amounts(one, one - FEE_LAMPORTS, true, &R).is_ok(), "전부 보내기(0 남김)");
-    assert!(check_amounts(one, one - FEE_LAMPORTS - 1, true, &R).is_err(), "1 lamport 남김 = rent 미달");
-    assert!(check_amounts(one, one - FEE_LAMPORTS - R.sys, true, &R).is_ok());
-    assert!(check_amounts(one, R.sys - 1, false, &R).is_err(), "새 계정에 최소 미만");
-    assert!(check_amounts(one, R.sys, false, &R).is_ok());
-    assert!(check_amounts(one, 1, true, &R).is_ok(), "있는 계정엔 1 lamport 도 된다");
+    assert!(check_amounts(one, one, true, &R, FEE_LAMPORTS).is_err(), "수수료 모자람");
+    assert!(check_amounts(one, one - FEE_LAMPORTS, true, &R, FEE_LAMPORTS).is_ok(), "전부 보내기(0 남김)");
+    assert!(check_amounts(one, one - FEE_LAMPORTS - 1, true, &R, FEE_LAMPORTS).is_err(), "1 lamport 남김 = rent 미달");
+    assert!(check_amounts(one, one - FEE_LAMPORTS - R.sys, true, &R, FEE_LAMPORTS).is_ok());
+    assert!(check_amounts(one, R.sys - 1, false, &R, FEE_LAMPORTS).is_err(), "새 계정에 최소 미만");
+    assert!(check_amounts(one, R.sys, false, &R, FEE_LAMPORTS).is_ok());
+    assert!(check_amounts(one, 1, true, &R, FEE_LAMPORTS).is_ok(), "있는 계정엔 1 lamport 도 된다");
 }
 
 fn kp() -> SolKeypair {
@@ -77,7 +79,7 @@ fn refuses_self_system_and_zero() {
 fn signed_tx_verifies_with_our_key() {
     let k = kp();
     let to = parse_pubkey("2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4").unwrap();
-    let (tx, sig) = sign_transfer(&k, &to, 5, &[1; 32]).unwrap();
+    let (tx, sig) = sign_transfer(&k, &to, 5, &[1; 32], Priority::Off).unwrap();
     assert_eq!(tx[0], 1);
     assert_eq!(&tx[1..65], &sig);
     assert!(k.verify(&tx[65..], &sig));
@@ -164,14 +166,14 @@ fn parse_usdc_six_decimals() {
 #[test]
 fn usdc_amount_rules() {
     let sol = 10_000_000; // 0.01 SOL
-    assert!(check_usdc_amounts(sol, 1_000_000, 1_000_000, true, 6, &R).is_ok());
-    assert!(check_usdc_amounts(sol, 999_999, 1_000_000, true, 6, &R).is_err(), "USDC 모자람");
-    assert!(check_usdc_amounts(FEE_LAMPORTS - 1, 1, 1, true, 6, &R).is_err(), "수수료 모자람");
-    assert!(check_usdc_amounts(FEE_LAMPORTS, 1, 1, true, 6, &R).is_ok(), "수수료만큼 있으면 0 남김");
-    assert!(check_usdc_amounts(FEE_LAMPORTS + R.ata - 1, 1, 1, false, 6, &R).is_err(), "새 계좌 렌트 모자람");
-    assert!(check_usdc_amounts(FEE_LAMPORTS + R.ata, 1, 1, false, 6, &R).is_ok());
-    assert!(check_usdc_amounts(FEE_LAMPORTS + 1, 1, 1, true, 6, &R).is_err(), "1 lamport 남김 = rent 미달");
-    let e = check_usdc_amounts(0, 1, 1, false, 6, &R).unwrap_err();
+    assert!(check_usdc_amounts(sol, 1_000_000, 1_000_000, true, 6, &R, FEE_LAMPORTS).is_ok());
+    assert!(check_usdc_amounts(sol, 999_999, 1_000_000, true, 6, &R, FEE_LAMPORTS).is_err(), "USDC 모자람");
+    assert!(check_usdc_amounts(FEE_LAMPORTS - 1, 1, 1, true, 6, &R, FEE_LAMPORTS).is_err(), "수수료 모자람");
+    assert!(check_usdc_amounts(FEE_LAMPORTS, 1, 1, true, 6, &R, FEE_LAMPORTS).is_ok(), "수수료만큼 있으면 0 남김");
+    assert!(check_usdc_amounts(FEE_LAMPORTS + R.ata - 1, 1, 1, false, 6, &R, FEE_LAMPORTS).is_err(), "새 계좌 렌트 모자람");
+    assert!(check_usdc_amounts(FEE_LAMPORTS + R.ata, 1, 1, false, 6, &R, FEE_LAMPORTS).is_ok());
+    assert!(check_usdc_amounts(FEE_LAMPORTS + 1, 1, 1, true, 6, &R, FEE_LAMPORTS).is_err(), "1 lamport 남김 = rent 미달");
+    let e = check_usdc_amounts(0, 1, 1, false, 6, &R, FEE_LAMPORTS).unwrap_err();
     assert!(e.contains("0.001493440"), "{e}");
 }
 
@@ -296,7 +298,7 @@ async fn live_usdc_send_devnet_simulation() {
     let post = v.pointer("/value/postBalances/0").and_then(Value::as_u64).unwrap();
     let rent = fetch_rent(&c, rpc).await;
     assert_ne!(rent, RENT_FALLBACK, "실측 rent 를 못 읽음");
-    assert_eq!(pre - post, usdc_sol_need(false, &rent), "{v}");
+    assert_eq!(pre - post, usdc_sol_need(FEE_LAMPORTS, false, &rent), "{v}");
 }
 
 // 라이브 — 데브넷 RPC 에 손 직렬화한 송금을 시뮬레이션시킨다. `cargo test -- --ignored live_sol_send` 로만.
@@ -324,7 +326,7 @@ async fn live_sol_send_devnet_simulation() {
     // ② 우리 키 서명 — 검사 켬. 그 키의 계정 상태 때문에 실행은 다른 이유로 멈출 수 있지만(실측: InvalidAccountForFee),
     //    서명·메시지 바이트가 틀리면 그보다 먼저 «SignatureFailure»/서명 검사 오류로 거절된다 — 그것만 없으면 된다.
     let k = kp();
-    let (tx2, _) = sign_transfer(&k, &to, RENT_FALLBACK.sys, &latest.blockhash).unwrap();
+    let (tx2, _) = sign_transfer(&k, &to, RENT_FALLBACK.sys, &latest.blockhash, Priority::Off).unwrap();
     let v2 = rpc_call(&c, rpc, "simulateTransaction", json!([B64.encode(&tx2), {"encoding": "base64", "sigVerify": true, "commitment": "confirmed"}]))
         .await;
     eprintln!("② {v2:?}");
