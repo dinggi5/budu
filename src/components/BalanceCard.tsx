@@ -86,7 +86,7 @@ export function BalanceCard({
         </span>
         <span className="text-md text-[var(--color-ink-500)]">USDC</span>
       </div>
-      <FiatNote symbol="USDC" amount={balanceError ? undefined : balances?.usdc} reserve className="mt-2 text-md" />
+      <FiatNote symbol="USDC" amount={balanceError ? undefined : balances?.usdc} reserve showStatus className="mt-2 text-md" />
 
       <p className="mt-2 flex items-center gap-1.5 text-md text-[var(--color-ink-500)] num">
         <Fuel size={12} className="text-[var(--color-ink-300)]" />

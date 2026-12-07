@@ -215,8 +215,8 @@ export function WindowHome({
             </span>
           </button>
         </div>
-        {/* 표시 통화 어림값 — 메인넷에서만 한 줄. 시세를 기다리는 동안에도 자리를 잡아 둔다. */}
-        <FiatNote symbol="USDC" amount={balances?.usdc} reserve className="mt-2 text-lg" />
+        {/* 표시 통화 어림값 — 메인넷에서 켜져 있을 때만 한 줄. 시세 로딩·확인 불가 상태도 같은 자리에 안내한다. */}
+        <FiatNote symbol="USDC" amount={balanceError ? undefined : balances?.usdc} reserve showStatus className="mt-2 text-lg" />
         <p className="mt-4 text-md text-[var(--color-ink-500)] num">
           {balanceError ? (
             <span className="text-[var(--color-danger)]">{t("잔액을 읽지 못했습니다 — ", "Couldn't read the balance — ")}{balanceError}</span>

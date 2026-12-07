@@ -1,9 +1,9 @@
-// 표시 통화(KRW · USD)와 시세 — 홈의 «≈ ₩…» 보조 표시 전용.
+// 표시 통화(끄기 · KRW · USD)와 시세 — 홈의 «≈ ₩…» 보조 표시 전용.
 //
-// 결제·한도·서명은 이 값을 읽지 않는다. 시세를 못 받으면 화면이 그 한 줄만 숨기고 지갑은 그대로 돈다.
+// 결제·한도·서명은 이 값을 읽지 않는다. «끄기» 이거나 테스트넷이면 시세 서버에 요청하지 않는다.
 // 밖으로 나가는 것은 주소·잔액이 없는 고정 URL 요청 하나다(PRIVACY.md «외부로 나가는 정보»).
-// 테스트넷 토큰은 값이 없으므로 메인넷에서만 묻는다.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
@@ -30,6 +30,7 @@ const MAX_BODY: usize = 16 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Currency {
+    Off,
     Krw,
     Usd,
 }
@@ -37,6 +38,7 @@ pub(crate) enum Currency {
 impl Currency {
     pub(crate) fn code(self) -> &'static str {
         match self {
+            Currency::Off => "OFF",
             Currency::Krw => "KRW",
             Currency::Usd => "USD",
         }
@@ -44,6 +46,7 @@ impl Currency {
 
     fn parse(code: &str) -> Option<Currency> {
         match code {
+            "OFF" => Some(Currency::Off),
             "KRW" => Some(Currency::Krw),
             "USD" => Some(Currency::Usd),
             _ => None,
@@ -101,14 +104,29 @@ static CACHE: tokio::sync::Mutex<Cache> = tokio::sync::Mutex::const_new(Cache {
     last: None,
     failed_at: None,
 });
+/// OFF 저장과 새 시세 요청 시작을 직렬화한다(await 너머로 쥐지 않는다).
+static CURRENCY_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// OFF 로 바뀔 때마다 올라가는 세대 + 알림 — 진행 중인 시세 요청도 즉시 취소한다.
+static OFF_GEN: AtomicU64 = AtomicU64::new(0);
+static OFF_NOTIFY: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
-/// 지금 쓸 수 있는 값(`STALE` 안)과 새로 물어야 하는지. 시계가 뒤로 갔으면(나이를 못 잼) 낡은 것으로 친다.
-fn plan(c: &Cache, now: SystemTime) -> (Option<Rates>, bool) {
+/// 지금 쓸 수 있는 값(`STALE` 안)과 그 수신 시각, 그리고 새로 물어야 하는지.
+fn plan(c: &Cache, now: SystemTime) -> (Option<(SystemTime, Rates)>, bool) {
     let within = |at: SystemTime, limit: Duration| now.duration_since(at).is_ok_and(|age| age < limit);
-    let usable = c.last.filter(|(at, _)| within(*at, STALE)).map(|(_, r)| r);
+    let usable = c.last.filter(|(at, _)| within(*at, STALE));
     let fresh = c.last.is_some_and(|(at, _)| within(at, FRESH));
     let backing_off = c.failed_at.is_some_and(|at| within(at, RETRY));
     (usable, !fresh && !backing_off)
+}
+
+async fn wait_for_off(gen: u64) {
+    loop {
+        let notified = OFF_NOTIFY.notified();
+        if OFF_GEN.load(Ordering::Acquire) != gen {
+            return;
+        }
+        notified.await;
+    }
 }
 
 async fn fetch() -> Option<Rates> {
@@ -130,7 +148,7 @@ async fn fetch() -> Option<Rates> {
     parse(&serde_json::from_slice(&body).ok()?)
 }
 
-async fn rates() -> Option<Rates> {
+async fn rates() -> Option<(SystemTime, Rates)> {
     let mut c = CACHE.lock().await;
     let now = SystemTime::now();
     // 시계가 뒤로 갔으면 «미래에 받은» 기록은 지운다 — 남겨 두면 시계가 따라잡는 순간 낡은 값이 방금 받은 값이 된다.
@@ -145,63 +163,125 @@ async fn rates() -> Option<Rates> {
     if !ask {
         return usable;
     }
-    match fetch().await {
-        Some(r) => {
-            c.last = Some((SystemTime::now(), r));
-            c.failed_at = None;
-            Some(r)
+    // OFF 저장과 겹쳐 새 HTTP 요청이 시작되지 않게 저장 직렬화 잠금 안에서 다시 확인한다.
+    let gen = {
+        let _g = CURRENCY_GATE.lock().unwrap_or_else(|e| e.into_inner());
+        if currency_of(&read_settings(), crate::i18n::lang()) == Currency::Off
+            || active_chain().chain_id != policy::SOLANA_MAINNET_ID
+        {
+            return None;
         }
-        None => {
+        OFF_GEN.load(Ordering::Acquire)
+    };
+    let fetched = tokio::select! {
+        r = fetch() => Some(r),
+        () = wait_for_off(gen) => None,
+    };
+    match fetched {
+        None => None,
+        Some(Some(r)) => {
+            let at = SystemTime::now();
+            c.last = Some((at, r));
+            c.failed_at = None;
+            Some((at, r))
+        }
+        Some(None) => {
             c.failed_at = Some(SystemTime::now());
             usable
         }
     }
 }
 
-/// 화면에 넘기는 값 — 고른 통화와, 그 통화로 본 토큰 1개의 값. 값이 없으면(테스트넷·시세 실패) `None`.
-/// `retry` = 메인넷인데 시세를 못 받았다 — 화면이 다음 5분 주기를 기다리지 않고 조금 뒤 한 번 더 묻는다.
+/// 시세 표시 상태 — 화면이 «꺼짐 · 테스트넷 · 정상 · 확인 불가» 를 구분해 안내할 수 있게 명시한다.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FiatStatus {
+    Off,
+    Testnet,
+    Ok,
+    Unavailable,
+}
+
+/// 화면에 넘기는 값 — 고른 통화·상태와, 그 통화로 본 토큰 1개의 값, 마지막 수신 경과 초(`age_secs`).
+/// `retry` = 메인넷에서 표시 통화가 켜져 있는데 시세를 못 받았다 — 화면이 조금 뒤 다시 묻는다.
 #[derive(Serialize)]
 pub(crate) struct FiatView {
     currency: &'static str,
+    status: FiatStatus,
     usdc: Option<f64>,
     sol: Option<f64>,
+    age_secs: Option<u64>,
     retry: bool,
 }
 
-fn view(currency: Currency, r: Option<Rates>, on_mainnet: bool) -> FiatView {
+fn view(currency: Currency, r: Option<(SystemTime, Rates)>, on_mainnet: bool, now: SystemTime) -> FiatView {
+    if currency == Currency::Off {
+        return FiatView { currency: currency.code(), status: FiatStatus::Off, usdc: None, sol: None, age_secs: None, retry: false };
+    }
+    if !on_mainnet {
+        return FiatView { currency: currency.code(), status: FiatStatus::Testnet, usdc: None, sol: None, age_secs: None, retry: false };
+    }
     let pick = |usd: f64, krw: f64| match currency {
         Currency::Krw => krw,
         Currency::Usd => usd,
+        Currency::Off => unreachable!(),
     };
-    FiatView {
-        currency: currency.code(),
-        usdc: r.map(|r| pick(r.usdc_usd, r.usdc_krw)),
-        sol: r.map(|r| pick(r.sol_usd, r.sol_krw)),
-        retry: on_mainnet && r.is_none(),
+    let fresh = r.and_then(|(at, rates)| {
+        let age = now.duration_since(at).ok()?;
+        (age < STALE).then_some((age.as_secs(), rates))
+    });
+    match fresh {
+        Some((age_secs, r)) => FiatView {
+            currency: currency.code(),
+            status: FiatStatus::Ok,
+            usdc: Some(pick(r.usdc_usd, r.usdc_krw)),
+            sol: Some(pick(r.sol_usd, r.sol_krw)),
+            age_secs: Some(age_secs),
+            retry: false,
+        },
+        None => FiatView {
+            currency: currency.code(),
+            status: FiatStatus::Unavailable,
+            usdc: None,
+            sol: None,
+            age_secs: None,
+            retry: true,
+        },
     }
 }
 
-/// 지금 표시 통화("KRW" · "USD"). 시세를 기다리지 않는다 — 설정 줄이 네트워크 때문에 늦게 뜨지 않게 따로 둔다.
+/// 지금 표시 통화("OFF" · "KRW" · "USD"). 시세를 기다리지 않는다 — 설정 줄이 네트워크 때문에 늦게 뜨지 않게 따로 둔다.
 #[tauri::command]
 pub(crate) fn get_display_currency() -> &'static str {
     currency_of(&read_settings(), crate::i18n::lang()).code()
 }
 
-/// 표시 통화와 시세. 실패가 없는 명령이다 — 시세를 못 받으면 값만 비워 돌려준다.
+/// 표시 통화와 시세. 실패가 없는 명령이다 — 끄기·테스트넷이면 시세 서버에 묻지 않는다.
 #[tauri::command]
 pub(crate) async fn get_fiat() -> FiatView {
     let on_mainnet = active_chain().chain_id == policy::SOLANA_MAINNET_ID;
-    let r = if on_mainnet { rates().await } else { None };
-    // 통화는 시세를 기다린 뒤에 읽는다 — 기다리는 사이 바꾼 통화가 옛 값으로 돌아가지 않게.
-    let currency = currency_of(&read_settings(), crate::i18n::lang());
-    view(currency, r, on_mainnet)
+    let before = currency_of(&read_settings(), crate::i18n::lang());
+    if before == Currency::Off || !on_mainnet {
+        return view(before, None, on_mainnet, SystemTime::now());
+    }
+    let r = rates().await;
+    // 기다리는 사이 통화나 네트워크가 바뀌었을 수 있어 다시 읽는다.
+    let after_mainnet = active_chain().chain_id == policy::SOLANA_MAINNET_ID;
+    let after = currency_of(&read_settings(), crate::i18n::lang());
+    view(
+        after,
+        if after_mainnet && after != Currency::Off { r } else { None },
+        after_mainnet,
+        SystemTime::now(),
+    )
 }
 
-/// 표시 통화를 고른다("KRW" · "USD"). 앱 관리 칸이라 «저장하기» 와 무관하게 바로 저장된다.
+/// 표시 통화를 고른다("OFF" · "KRW" · "USD"). 앱 관리 칸이라 «저장하기» 와 무관하게 바로 저장된다.
 #[tauri::command]
 pub(crate) fn set_display_currency(currency: String) -> Result<(), String> {
     let c = Currency::parse(&currency)
         .ok_or_else(|| ts!("알 수 없는 통화입니다", "Unknown currency").to_string())?;
+    let _g = CURRENCY_GATE.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = read_settings_for_update().ok_or_else(|| {
         ts!(
             "설정 파일을 읽지 못해서 저장하지 않았습니다",
@@ -210,125 +290,13 @@ pub(crate) fn set_display_currency(currency: String) -> Result<(), String> {
         .to_string()
     })?;
     s.display_currency = Some(c.code().to_string());
-    save_settings(&s)
+    save_settings(&s)?;
+    if c == Currency::Off {
+        OFF_GEN.fetch_add(1, Ordering::Release);
+        OFF_NOTIFY.notify_waiters();
+    }
+    Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample() -> Rates {
-        Rates { usdc_usd: 1.0, usdc_krw: 1400.0, sol_usd: 150.0, sol_krw: 210_000.0 }
-    }
-
-    #[test]
-    fn currency_follows_language_until_chosen() {
-        let mut s = Settings::default();
-        assert_eq!(currency_of(&s, Lang::Ko), Currency::Krw);
-        assert_eq!(currency_of(&s, Lang::En), Currency::Usd);
-        s.display_currency = Some("USD".into());
-        assert_eq!(currency_of(&s, Lang::Ko), Currency::Usd);
-        s.display_currency = Some("KRW".into());
-        assert_eq!(currency_of(&s, Lang::En), Currency::Krw);
-        // 모르는 값은 고르지 않은 것과 같다.
-        s.display_currency = Some("JPY".into());
-        assert_eq!(currency_of(&s, Lang::En), Currency::Usd);
-    }
-
-    #[test]
-    fn display_currency_is_an_optional_managed_field() {
-        // 옛 파일(칸 없음)도 읽히고, 고르지 않았으면 파일에 칸을 만들지 않는다.
-        let old: Settings =
-            serde_json::from_str(r#"{"single_usdc":"1","daily_usdc":"5","rpc_url":""}"#).unwrap();
-        assert_eq!(old.display_currency, None);
-        let text = serde_json::to_string(&Settings::default()).unwrap();
-        assert!(!text.contains("display_currency"));
-    }
-
-    #[test]
-    fn parse_reads_the_four_prices() {
-        let v = serde_json::json!({
-            "usd-coin": { "usd": 0.999791, "krw": 1312.66 },
-            "solana": { "krw": 79919, "usd": 60.87 }
-        });
-        let r = parse(&v).unwrap();
-        assert_eq!(r.usdc_krw, 1312.66);
-        assert_eq!(r.sol_krw, 79919.0);
-        assert_eq!(r.sol_usd, 60.87);
-    }
-
-    #[test]
-    fn parse_rejects_missing_or_implausible_values() {
-        let ok = serde_json::json!({
-            "usd-coin": { "usd": 1.0, "krw": 1400.0 },
-            "solana": { "usd": 150.0, "krw": 210000.0 }
-        });
-        assert!(parse(&ok).is_some());
-        for (coin, cur, bad) in [
-            ("solana", "krw", serde_json::json!(null)),
-            ("solana", "usd", serde_json::json!("150")),
-            ("usd-coin", "krw", serde_json::json!(0)),
-            ("usd-coin", "krw", serde_json::json!(-1400.0)),
-            // USDC 가 1달러 근처가 아니면 응답 전체를 믿지 않는다.
-            ("usd-coin", "usd", serde_json::json!(1400.0)),
-            ("usd-coin", "usd", serde_json::json!(0.01)),
-            // 두 토큰이 말하는 원/달러 환율이 어긋나면(한쪽 원화 값만 틀림) 믿지 않는다.
-            ("usd-coin", "krw", serde_json::json!(14000.0)),
-            ("solana", "krw", serde_json::json!(21000.0)),
-        ] {
-            let mut v = ok.clone();
-            v[coin][cur] = bad;
-            assert!(parse(&v).is_none(), "{coin}.{cur}");
-        }
-        let mut v = ok.clone();
-        v.as_object_mut().unwrap().remove("solana");
-        assert!(parse(&v).is_none());
-        assert!(parse(&serde_json::json!({ "status": { "error_code": 429 } })).is_none());
-    }
-
-    #[test]
-    fn plan_reuses_fresh_backs_off_and_expires() {
-        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        let at = |secs: u64| t0 + Duration::from_secs(secs);
-        let r = sample();
-        // 처음 — 값이 없으니 묻는다.
-        assert_eq!(plan(&Cache { last: None, failed_at: None }, t0), (None, true));
-        let got = Cache { last: Some((t0, r)), failed_at: None };
-        // 4분 30초 안 — 그대로 쓰고 안 묻는다.
-        assert_eq!(plan(&got, at(269)), (Some(r), false));
-        // 화면이 5분 뒤에 물으면 — 다시 받되, 못 받으면 쓸 이전 값이 있다.
-        assert_eq!(plan(&got, at(300)), (Some(r), true));
-        // 30분 뒤 — 이전 값은 버린다.
-        assert_eq!(plan(&got, at(1801)), (None, true));
-        // 방금 실패 — 1분은 다시 안 묻는다(이전 값이 있으면 그걸 쓴다).
-        let failed = Cache { last: Some((t0, r)), failed_at: Some(at(400)) };
-        assert_eq!(plan(&failed, at(430)), (Some(r), false));
-        assert_eq!(plan(&failed, at(461)), (Some(r), true));
-        let never = Cache { last: None, failed_at: Some(t0) };
-        assert_eq!(plan(&never, at(30)), (None, false));
-        // 시계가 뒤로 갔다 — 받은 시각이 미래면 믿지 않고 다시 묻는다.
-        let future = Cache { last: Some((at(600), r)), failed_at: Some(at(600)) };
-        assert_eq!(plan(&future, t0), (None, true));
-    }
-
-    /// 실제 시세 서버에 한 번 묻는다 — 평소엔 돌리지 않는다(`cargo test live_rates -- --ignored`).
-    #[tokio::test]
-    #[ignore]
-    async fn live_rates_fetch() {
-        let r = fetch().await.expect("시세 응답을 읽지 못했다");
-        eprintln!("{r:?}");
-        assert!(r.usdc_krw > r.usdc_usd && r.sol_krw > r.sol_usd);
-    }
-
-    #[test]
-    fn view_picks_the_chosen_currency_and_hides_when_unknown() {
-        let v = view(Currency::Krw, Some(sample()), true);
-        assert_eq!((v.currency, v.usdc, v.sol, v.retry), ("KRW", Some(1400.0), Some(210_000.0), false));
-        let v = view(Currency::Usd, Some(sample()), true);
-        assert_eq!((v.currency, v.usdc, v.sol, v.retry), ("USD", Some(1.0), Some(150.0), false));
-        // 메인넷에서 못 받았으면 곧 다시 묻게 하고, 테스트넷은 원래 값이 없으니 다시 묻지 않는다.
-        let v = view(Currency::Usd, None, true);
-        assert_eq!((v.currency, v.usdc, v.sol, v.retry), ("USD", None, None, true));
-        assert!(!view(Currency::Usd, None, false).retry);
-    }
-}
+mod tests;
