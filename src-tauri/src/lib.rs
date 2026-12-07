@@ -61,6 +61,7 @@ mod seal_store;
 mod session;
 mod settings;
 mod send;
+mod similar;
 /// 에이전트 키·위임장·영수증 — MCP(budu-mcp)와 같은 `budu-shared` 크레이트.
 pub(crate) use budu_shared::agent_shared;
 /// 솔라나 주소·ATA·잔액 RPC — MCP(budu-mcp)와 같은 `budu-shared` 크레이트.
@@ -294,6 +295,7 @@ pub fn run() {
             contacts::set_contact_auto,
             contacts::remove_contact,
             contacts::rename_contact_company,
+            similar::check_similar_address,
             raise_main_window,
             release_main_window,
             hide_main_window,

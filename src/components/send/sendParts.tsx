@@ -6,7 +6,9 @@ import { shortenAddress } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { when } from "@/lib/ledger";
 import { primaryBtn, PwInput, secondaryBtn } from "@/components/ui";
+import { SimilarAddressAlert } from "@/components/SimilarAddressAlert";
 import { Tag } from "@/components/win";
+import type { SimilarMatch } from "@/lib/types";
 
 export type Token = "USDC" | "SOL";
 export type Send = {
@@ -64,6 +66,7 @@ export function SendConfirmStep({
   token,
   fromAccount,
   addr,
+  similarMatches = [],
   fee,
   priority,
   q,
@@ -81,6 +84,7 @@ export function SendConfirmStep({
   token: Token;
   fromAccount: string;
   addr: string;
+  similarMatches?: SimilarMatch[];
   /** 이 송금의 수수료(기본 + 우선순위). */
   fee: bigint;
   /** 우선순위 수수료가 켜져 있는가 — 수수료 밑에 «포함» 을 적는다. */
@@ -123,6 +127,9 @@ export function SendConfirmStep({
           </dd>
         </div>
       </dl>
+      {similarMatches.length > 0 && (
+        <SimilarAddressAlert input={addr} matches={similarMatches} inputLabel={t("받는 주소", "Recipient")} className="mt-4" />
+      )}
       {!testnet && (
         <p className="mt-4 text-sm text-[var(--color-danger)]">
           {t(`메인넷 — 실제 ${token} 가 나갑니다. 보낸 뒤엔 되돌릴 수 없습니다.`, `Mainnet — real ${token}. This can't be undone.`)}
@@ -214,5 +221,36 @@ export function RecentSendsList({
         })}
       </ul>
     </div>
+  );
+}
+
+export function makeSendIntentId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `send-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function SendFeeNote({
+  token,
+  fee,
+  q,
+  rulesReady,
+}: {
+  token: Token;
+  fee: bigint;
+  q: QuoteState;
+  rulesReady: boolean;
+}) {
+  return (
+    <p className={cn("text-sm leading-relaxed text-[var(--color-ink-500)]", !rulesReady && "invisible")}>
+      {token === "SOL"
+        ? t(`수수료 ${fromUnits(fee, 9)} SOL이 발생합니다.`, `A ${fromUnits(fee, 9)} SOL network fee applies.`)
+        : q && "q" in q && !q.q.ata_exists
+          ? t(
+              `받는 쪽에 아직 USDC 계좌가 없어 만들어 줍니다 — 수수료 ${fromUnits(fee, 9)} SOL 에 계좌 값 ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL 이 더 듭니다.`,
+              `The recipient has no USDC account yet, so this opens one — ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL on top of the ${fromUnits(fee, 9)} SOL fee.`,
+            )
+          : t(`수수료 ${fromUnits(fee, 9)} SOL이 발생합니다.`, `A ${fromUnits(fee, 9)} SOL network fee applies.`)}
+    </p>
   );
 }

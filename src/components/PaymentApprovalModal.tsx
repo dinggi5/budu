@@ -11,11 +11,12 @@ import type { Account, Balances, PaymentRequest } from "@/lib/types";
 import type { BalanceScope } from "@/lib/useBalances";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/components/ui";
+import { SimilarAddressAlert } from "@/components/SimilarAddressAlert";
 import { holdLangReload, t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
 import { agentName, toBaseUnits, useApprovalData } from "./approval/useApprovalData";
 import { ApprovalFacts, ApprovalWarnings } from "./approval/ApprovalFacts";
-import { JobBudgetPicker } from "./approval/JobBudgetPicker";
+import { JobBudgetPicker, useJobBudget } from "./approval/JobBudgetPicker";
 import { RiskWarnings } from "./approval/RiskWarnings";
 
 export function PaymentApprovalModal({
@@ -63,7 +64,11 @@ export function PaymentApprovalModal({
   // 승인 처리 중엔 다시 읽지 않는다 — 방금 예약한 금액이 장부에 들어가 한 번 더 더해져 «한도 초과» 가 잠깐 뜬다.
   const busyRef = useRef(false);
 
-  const { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob, risks } = useApprovalData(request, busyRef);
+  const { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob, risks, similar } = useApprovalData(request, busyRef);
+  const [similarConfirmed, setSimilarConfirmed] = useState(false);
+  useEffect(() => {
+    setSimilarConfirmed(false);
+  }, [request.id]);
 
   // x402 = 서명만. 온체인 제출·가스는 페이실리테이터 몫 → 우리 잔액에서 가스가 안 나간다.
   // 부두가 받는 결제는 이것뿐이고(백엔드가 다른 kind 를 거절한다), 화면도 그 갈래만 그린다.
@@ -99,53 +104,14 @@ export function PaymentApprovalModal({
   // 작업 예산 — 작업 이름표가 있는 결제만 «이 작업 전체를 N USDC 까지» 를 고를 수 있다. 예산은 사람만 연다.
   const job = (request.job ?? "").trim();
   const jobNames = useJobNames();
-  const [budgetMode, setBudgetMode] = useState<"once" | "job">("once");
-  // 열린 같은 예산이 없을 때의 기본값 — 이 결제보다 크면 이 결제 금액, 아니면 0.20.
-  const freshBudget = () => {
-    const need = toBaseUnits(request.amount, 6);
-    return need != null && need > 200_000n ? request.amount : "0.20";
-  };
-  const [budget, setBudget] = useState(freshBudget);
-  const budgetUnits = toBaseUnits(budget, 6);
-  // 사람이 예산 칸을 손댔나 — 손대기 전에만 열린 작업에 맞춘 기본값으로 바꾼다.
-  const budgetTouched = useRef(false);
-  // 🔴 같은 작업에 다시 «이 작업 전체» 를 고르면 예산은 **총액으로 덮어써진다**(job.rs — 이미 쓴 돈은 그대로 남는다).
-  // 그래서 이미 쓴 돈 + 이 결제가 최소이고, 기본값도 «지금 예산과 그 최소 중 큰 쪽» — 0.18 을 쓴 뒤 0.20 기본값으로 승인해
-  // 남는 예산이 0.02 가 되는 일을 막는다.
-  const spentUnits = openJob ? toBaseUnits(openJob.spent, 6) ?? 0n : 0n;
-  const minBudget = needUnits != null ? needUnits + spentUnits : null;
-  const base = openJob ? openJob.spent : null;
-  const baseAtEdit = useRef<string | null>(null);
-  const prevJobSig = useRef<string | null>(null);
-  const [budgetReset, setBudgetReset] = useState(false);
-
-  // 열린 예산이 끝나거나(non-null → null), 늦게 도착해 이미 편집한 기준과 달라지거나(null → non-null),
-  // 사용액·총액이 바뀌면 편집 기준과 비밀번호를 초기화하고 새 기본값으로 맞춘다.
-  const openJobSig = openJob ? `${openJob.job}|${openJob.chain_id}|${openJob.from}|${openJob.agent_key ?? ""}|${openJob.spent}|${openJob.budget}` : null;
-  useEffect(() => {
-    const prev = prevJobSig.current;
-    prevJobSig.current = openJobSig;
-    if (prev === openJobSig) return;
-    if (prev !== null || budgetTouched.current || budgetMode === "job") {
-      budgetTouched.current = false;
-      baseAtEdit.current = null;
-      setPw("");
-      if (budgetMode === "job") setBudgetReset(true);
-      if (openJob === null) {
-        setBudget(freshBudget());
-        return;
-      }
-    }
-    if (openJob && !budgetTouched.current && minBudget != null) {
-      const cur = toBaseUnits(openJob.budget, 6) ?? 0n;
-      const want = cur > minBudget ? cur : minBudget;
-      const s = want.toString().padStart(7, "0");
-      setBudget(`${s.slice(0, -6)}.${s.slice(-6)}`.replace(/\.?0+$/, "") || "0");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openJobSig, minBudget]);
-
-  const budgetBad = budgetMode === "job" && (budgetUnits == null || minBudget == null || budgetUnits < minBudget || budgetUnits === 0n);
+  const { budgetMode, setBudgetMode, budget, budgetUnits, budgetBad, budgetReset, jobBase, onBudgetChange } = useJobBudget(
+    request.amount,
+    needUnits,
+    openJob,
+    () => setPw(""),
+  );
+  const similarPending = similar === null;
+  const similarUnconfirmed = (similar?.matches.length ?? 0) > 0 && !similarConfirmed;
   const blocked =
     !tokenOk ||
     locked ||
@@ -155,7 +121,9 @@ export function PaymentApprovalModal({
     insufficient ||
     roomError != null ||
     memoHidden ||
-    budgetBad;
+    budgetBad ||
+    similarPending ||
+    similarUnconfirmed;
 
   async function approve() {
     if (!pw || busyRef.current || blocked) return;
@@ -172,7 +140,7 @@ export function PaymentApprovalModal({
         // 창이 그린 요청 그대로 — 백엔드가 파일과 대조해 다르면 서명하지 않는다.
         seen: request,
         // 예산을 고를 때 본 «이미 쓴 돈»(열린 같은 예산이 없었으면 null) — 그 사이 바뀌었으면 백엔드가 거절한다.
-        jobBase: budgetTouched.current ? baseAtEdit.current : base,
+        jobBase,
       });
       onResolved(); // 성공 → 팝업 닫고 잔액/내역 갱신
     } catch (e) {
@@ -309,6 +277,20 @@ export function PaymentApprovalModal({
         {/* 안전장치 경고 — «상세 보기» 안이 아니라 늘 보이는 자리에. */}
         <RiskWarnings risks={risks} />
 
+        {/* 유사 주소 경고 — 접히는 상세 밖에 고정 배치, 확인 체크 전까지 승인 버튼 비활성화. */}
+        {similar && (
+          <SimilarAddressAlert
+            input={request.to}
+            matches={similar.matches}
+            unreadable={similar.unreadable}
+            showUnreadable
+            inputLabel={t("요청 주소", "Requested")}
+            confirmed={similarConfirmed}
+            onConfirmedChange={setSimilarConfirmed}
+            className="mt-4"
+          />
+        )}
+
         {/* 알아 둘 것·막는 것 — 한곳에. */}
         <ApprovalWarnings
           openJob={openJob}
@@ -339,12 +321,7 @@ export function PaymentApprovalModal({
             budgetReset={budgetReset}
             openJob={openJob}
             busy={busy}
-            onBudgetChange={(v) => {
-              if (!budgetTouched.current) baseAtEdit.current = base;
-              budgetTouched.current = true;
-              setBudgetReset(false);
-              setBudget(v);
-            }}
+            onBudgetChange={onBudgetChange}
           />
         )}
 

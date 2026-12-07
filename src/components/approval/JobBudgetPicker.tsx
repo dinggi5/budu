@@ -1,8 +1,70 @@
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { inputBase } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import { money } from "@/lib/ledger";
 import type { JobView } from "@/lib/types";
+import { toBaseUnits } from "./useApprovalData";
+
+/** 프로젝트 예산 입력 상태 — 열린 예산이 바뀌면 편집 기준과 비밀번호를 초기화하고 기본값을 다시 맞춘다. */
+export function useJobBudget(
+  requestAmount: string,
+  needUnits: bigint | null,
+  openJob: JobView | null,
+  onResetPassword: () => void,
+) {
+  const [budgetMode, setBudgetMode] = useState<"once" | "job">("once");
+  const freshBudget = () => {
+    const need = toBaseUnits(requestAmount, 6);
+    return need != null && need > 200_000n ? requestAmount : "0.20";
+  };
+  const [budget, setBudget] = useState(freshBudget);
+  const budgetUnits = toBaseUnits(budget, 6);
+  const budgetTouched = useRef(false);
+  const spentUnits = openJob ? toBaseUnits(openJob.spent, 6) ?? 0n : 0n;
+  const minBudget = needUnits != null ? needUnits + spentUnits : null;
+  const base = openJob ? openJob.spent : null;
+  const baseAtEdit = useRef<string | null>(null);
+  const prevJobSig = useRef<string | null>(null);
+  const [budgetReset, setBudgetReset] = useState(false);
+
+  const openJobSig = openJob
+    ? `${openJob.job}|${openJob.chain_id}|${openJob.from}|${openJob.agent_key ?? ""}|${openJob.spent}|${openJob.budget}`
+    : null;
+  useEffect(() => {
+    const prev = prevJobSig.current;
+    prevJobSig.current = openJobSig;
+    if (prev === openJobSig) return;
+    if (prev !== null || budgetTouched.current || budgetMode === "job") {
+      budgetTouched.current = false;
+      baseAtEdit.current = null;
+      onResetPassword();
+      if (budgetMode === "job") setBudgetReset(true);
+      if (openJob === null) {
+        setBudget(freshBudget());
+        return;
+      }
+    }
+    if (openJob && !budgetTouched.current && minBudget != null) {
+      const cur = toBaseUnits(openJob.budget, 6) ?? 0n;
+      const want = cur > minBudget ? cur : minBudget;
+      const s = want.toString().padStart(7, "0");
+      setBudget(`${s.slice(0, -6)}.${s.slice(-6)}`.replace(/\.?0+$/, "") || "0");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openJobSig, minBudget]);
+
+  const budgetBad =
+    budgetMode === "job" && (budgetUnits == null || minBudget == null || budgetUnits < minBudget || budgetUnits === 0n);
+  const jobBase = budgetTouched.current ? baseAtEdit.current : base;
+  const onBudgetChange = (v: string) => {
+    if (!budgetTouched.current) baseAtEdit.current = base;
+    budgetTouched.current = true;
+    setBudgetReset(false);
+    setBudget(v);
+  };
+  return { budgetMode, setBudgetMode, budget, budgetUnits, budgetBad, budgetReset, jobBase, onBudgetChange };
+}
 
 export function JobBudgetPicker({
   budgetMode,

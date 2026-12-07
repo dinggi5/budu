@@ -31,8 +31,8 @@ pub(crate) use mandate::{mandate_usage, recent_for_agent, UsageError};
 #[cfg(test)]
 use mandate::{damage_touches, damaged_detail, sum_mandate};
 pub(crate) use repeat::{
-    autopay_needs_human_for_repeat, autopay_needs_human_for_repeat_of, recent_same_payment,
-    REPEAT_WINDOW_SECS,
+    autopay_needs_human_for_repeat, autopay_needs_human_for_repeat_of, counts_as_paid,
+    recent_same_payment, REPEAT_WINDOW_SECS,
 };
 use repeat::{forget_recent, recent_in_memory, remember_recent, set_aside_recently};
 #[cfg(test)]
@@ -353,6 +353,45 @@ pub(crate) fn get_history(limit: Option<usize>) -> Vec<HistoryEntry> {
 #[tauri::command]
 pub(crate) fn recent_same_payment_secs(token: String, to: String, amount: String) -> Option<u64> {
     recent_same_payment(&token, &to, &amount)
+}
+
+/// 특정 체인·계정의 과거 실제 결제(송금·서명·정산) 받는 주소와 판매자 URL 목록 — 유사 주소 코퍼스용.
+/// 본 파일과 보관 파일 전체를 `history_guard` 아래에서 함께 읽어, 보관 이동 경합이나 256KiB 절단으로
+/// 오래된 주소가 누락되지 않게 한다. 일부 파일·줄이 손상돼도 읽을 수 있는 주소는 그대로 돌려주고
+/// 두 번째 값(`unreadable`)을 `true` 로 알린다.
+pub(crate) fn paid_addresses_for(
+    chain_id: u64,
+    account_index: u32,
+    owner: &str,
+) -> (Vec<(String, String)>, bool) {
+    let _g = history_guard();
+    let Ok(hot) = history_path_for_chain(chain_id, account_index) else {
+        return (Vec::new(), true);
+    };
+    let mut unreadable = history_unreadable(&hot);
+    let mut entries = if unreadable {
+        Vec::new()
+    } else {
+        read_history_at(&hot)
+    };
+    match read_archive_rows(&crate::policy::history_archive_path(&hot)) {
+        Ok(rows) => {
+            for (_, parsed) in rows {
+                match parsed {
+                    Some(e) => entries.push(e),
+                    None => unreadable = true,
+                }
+            }
+        }
+        Err(_) => unreadable = true,
+    }
+    let out = entries
+        .into_iter()
+        .filter(|e| crate::policy::history_owned_by(e, owner))
+        .filter(|e| counts_as_paid(&e.status))
+        .map(|e| (e.to, e.resource))
+        .collect();
+    (out, unreadable)
 }
 
 #[cfg(test)]

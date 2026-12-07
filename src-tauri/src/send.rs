@@ -48,6 +48,7 @@ pub(crate) use chain::{client, fetch_rent_strict, signature_status, surely_rejec
 use execute::*;
 pub(crate) use priority::*;
 use record::*;
+pub(crate) use record::sent_addresses_for;
 
 pub(crate) const SYSTEM_PROGRAM: &str = "11111111111111111111111111111111";
 const SOL_DECIMALS: u32 = 9;
