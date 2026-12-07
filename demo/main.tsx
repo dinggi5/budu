@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { RotateCcw } from "lucide-react";
+import { HelpCircle, RotateCcw, X } from "lucide-react";
 import App from "@/App";
 import { t } from "@/lib/i18n";
 import { listen } from "./bridge";
@@ -33,6 +33,7 @@ function reset() {
 function Demo() {
   const [notice, setNotice] = useState(getNotice);
   const [copied, setCopied] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   useEffect(() => {
     const off = listen("demo-notice", () => setNotice(getNotice()));
     const explorerOff = listen("demo-explorer", () =>
@@ -57,6 +58,15 @@ function Demo() {
       <header className="demo-bar">
         <div className="demo-heading">
           <strong>{t("부두 앱 체험", "Budu app demo")}</strong>
+          <button
+            type="button"
+            className="demo-help-btn"
+            aria-label={t("체험 안내 보기", "About this demo")}
+            aria-expanded={helpOpen}
+            onClick={() => setHelpOpen((v) => !v)}
+          >
+            <HelpCircle size={15} />
+          </button>
           <button type="button" className="demo-pw-badge" onClick={copyPassword} title={t("클릭해서 복사", "Click to copy")}>
             <span>{t("체험 비밀번호", "Demo password")}</span>
             <code>{DEMO_PASSWORD}</code>
@@ -75,6 +85,19 @@ function Demo() {
             {t("데모 초기화", "Reset demo")}
           </button>
         </div>
+        {helpOpen && (
+          <div className="demo-help-box" role="region" aria-label={t("체험 안내", "Demo guide")}>
+            <div>
+              {t(
+                "설치 없이 브라우저에서 부두(Budu) 앱을 그대로 눌러볼 수 있는 모의 체험 환경입니다. 실제 코인은 이동하지 않으며, 상단 버튼으로 AI 결제 승인 창과 한도 초과 차단을 바로 체험할 수 있습니다. (체험 비밀번호: busan)",
+                "An interactive browser simulation of the Budu wallet. No real funds move. Use the buttons above to try the AI payment approval modal and daily limit enforcement. (Demo password: busan)",
+              )}
+            </div>
+            <button type="button" className="demo-help-close" aria-label={t("닫기", "Close")} onClick={() => setHelpOpen(false)}>
+              <X size={14} />
+            </button>
+          </div>
+        )}
         <div role="status" className="demo-status">
           {notice.text}
           {notice.proof && (

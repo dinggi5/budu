@@ -27,6 +27,55 @@
   font-size: var(--text-lg);
   font-weight: 600;
 }
+.demo-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #cfe3f8;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.demo-help-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+.demo-help-box {
+  flex-basis: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #eef5fc;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.demo-help-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #deebfa;
+  cursor: pointer;
+}
+.demo-help-close:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
 .demo-pw-badge {
   display: inline-flex;
   align-items: center;
@@ -102,9 +151,7 @@
 }
 .demo-status {
   flex-basis: 100%;
-  margin: 2px 0 0;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  margin: 0;
   font-size: var(--text-sm);
   color: #deebfa;
 }
