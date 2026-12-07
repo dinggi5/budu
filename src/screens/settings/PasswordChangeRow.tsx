@@ -71,19 +71,11 @@ export function PasswordChangeRow() {
   }
 
   return (
-    <div className="mt-6 pt-5 border-t border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)]">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
-            {t("비밀번호 변경", "Change password")}
-          </p>
-          <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-ink-500)]">
-            {t(
-              "복구 단어로 다시 복원하지 않고도 지갑 비밀번호를 바로 바꿀 수 있습니다.",
-              "Update your wallet password without restoring from your recovery phrase.",
-            )}
-          </p>
-        </div>
+    <div className="mt-4 py-3">
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
+          {t("비밀번호 변경", "Change password")}
+        </p>
         {!open && (
           <button
             type="button"

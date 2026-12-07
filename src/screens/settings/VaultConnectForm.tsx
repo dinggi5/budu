@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Loader2, Plus, Search } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Check, Copy, ExternalLink, Loader2, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { fmtExact, shortenAddress } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { MASK, usePrivacy } from "@/lib/privacy";
+import { useCopy } from "@/lib/useCopy";
 import { inputBase, PwInput } from "@/components/ui";
 import {
   periodLabel,
@@ -25,7 +26,6 @@ export function VaultConnectForm({
   onConnected: (view: VaultStatusView | null, expectedChainId: number) => void;
 }) {
   const chain = useChain();
-  const { hideBalances } = usePrivacy();
   const [multisig, setMultisig] = useState("");
   const [spendingLimit, setSpendingLimit] = useState("");
   const [label, setLabel] = useState("");
@@ -36,12 +36,13 @@ export function VaultConnectForm({
 
   // 데브넷 테스트 금고 즉시 생성
   const [creating, setCreating] = useState(false);
-  const [devLimit, setDevLimit] = useState("10");
+  const [devLimit, setDevLimit] = useState("");
   const [devLabel, setDevLabel] = useState("");
   const [devPw, setDevPw] = useState("");
   const [devBusy, setDevBusy] = useState(false);
   const [devError, setDevError] = useState("");
   const [devNote, setDevNote] = useState("");
+  const [copied, copy, copiedText] = useCopy();
 
   const discoverSeq = useRef(0);
   const scopeRef = useRef({ chainId: chain.id, address });
@@ -149,11 +150,64 @@ export function VaultConnectForm({
   }
 
   const pill =
-    "h-9 px-4 rounded-full text-md font-semibold shrink-0 inline-flex items-center gap-1.5 shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] disabled:opacity-50";
+    "h-8 px-3.5 rounded-full text-sm shrink-0 inline-flex items-center gap-1.5 shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] disabled:opacity-50";
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
+    <div className="space-y-5">
+      <div className="rounded-xl bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-800)] px-4 py-3.5 space-y-2 text-sm">
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
+            {t("Squads 금고 만드는 법", "How to set up a Squads vault")}
+          </p>
+          <button
+            type="button"
+            onClick={() => void openUrl("https://app.squads.so")}
+            className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--color-ok)] hover:underline shrink-0"
+          >
+            {t("Squads 앱 열기", "Open Squads")}
+            <ExternalLink size={12} />
+          </button>
+        </div>
+        <ol className="list-decimal list-inside space-y-1 text-[var(--color-ink-500)] leading-relaxed">
+          <li>
+            {t(
+              "Squads 앱(app.squads.so)에서 회사 멀티시그 금고를 만들고 USDC 를 입금합니다.",
+              "Create a multisig vault in Squads (app.squads.so) and deposit USDC.",
+            )}
+          </li>
+          <li>
+            {t(
+              "Squads 의 Spending Limits 메뉴에서 USDC 한도를 추가하고, 서명자(Member)에 아래 부두 지갑 주소를 넣습니다.",
+              "Add a USDC Spending Limit in Squads with this Budu wallet address as the Member.",
+            )}
+          </li>
+          <li>
+            {t(
+              "Squads 설정의 멀티시그 주소를 아래에 붙여 넣고 «한도 찾기» 를 누르면 바로 연결됩니다.",
+              "Paste the Squads Multisig address below and click Find limits.",
+            )}
+          </li>
+        </ol>
+        {address && (
+          <div className="pt-1 flex items-center justify-between gap-2">
+            <span className="text-[var(--color-ink-500)]">{t("내 부두 지갑 주소", "This Budu wallet")}</span>
+            <button
+              type="button"
+              onClick={() => void copy(address)}
+              className="inline-flex items-center gap-1.5 font-mono text-sm text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)] hover:underline"
+            >
+              <span>{shortenAddress(address)}</span>
+              {copied && copiedText === address ? (
+                <Check size={12} className="text-[var(--color-ok)]" />
+              ) : (
+                <Copy size={12} />
+              )}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-2.5">
         <div className="flex items-center gap-2">
           <input
             value={multisig}
@@ -167,10 +221,10 @@ export function VaultConnectForm({
             aria-label={t("Squads 멀티시그 주소", "Squads multisig address")}
             spellCheck={false}
             autoCapitalize="off"
-            className={cn(inputBase, "text-md font-mono")}
+            className={cn(inputBase, "h-9 text-sm font-mono")}
           />
           <button type="button" onClick={() => void discover()} disabled={discovering || busy} className={pill}>
-            {discovering ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+            {discovering ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
             {t("한도 찾기", "Find limits")}
           </button>
         </div>
@@ -214,8 +268,7 @@ export function VaultConnectForm({
                     </div>
                     {item.mint_matches_usdc && (
                       <p className="mt-1 text-sm text-[var(--color-ink-500)] num">
-                        {hideBalances ? MASK : fmtExact(item.remaining_usdc)} /{" "}
-                        {hideBalances ? MASK : fmtExact(item.limit_usdc)} USDC · {periodLabel(item.period)}
+                        {fmtExact(item.remaining_usdc)} / {fmtExact(item.limit_usdc)} USDC · {periodLabel(item.period)}
                       </p>
                     )}
                   </button>
@@ -232,7 +285,7 @@ export function VaultConnectForm({
           aria-label={t("지출 한도 주소", "Spending limit address")}
           spellCheck={false}
           autoCapitalize="off"
-          className={cn(inputBase, "text-md font-mono")}
+          className={cn(inputBase, "h-9 text-sm font-mono")}
         />
         <input
           value={label}
@@ -240,16 +293,16 @@ export function VaultConnectForm({
           placeholder={t("금고 이름 (선택, 예: 부산항 운영 금고)", "Vault label (optional, e.g. Ops treasury)")}
           aria-label={t("금고 이름", "Vault label")}
           maxLength={48}
-          className={cn(inputBase, "text-md")}
+          className={cn(inputBase, "h-9 text-sm")}
         />
         {error && <p className="text-sm text-[var(--color-danger)] break-words">{error}</p>}
         <button
           type="button"
           onClick={() => void connect()}
           disabled={busy || !SOL_ADDR_RE.test(multisig.trim()) || !SOL_ADDR_RE.test(spendingLimit.trim())}
-          className="h-9 px-5 rounded-xl text-md font-semibold bg-[var(--color-ok)] text-[var(--color-ok-fg)] disabled:opacity-50 inline-flex items-center gap-1.5"
+          className="h-8 px-4 rounded-full text-sm font-semibold bg-[var(--color-ok)] text-[var(--color-ok-fg)] disabled:opacity-50 inline-flex items-center gap-1.5"
         >
-          {busy && <Loader2 size={14} className="animate-spin" />}
+          {busy && <Loader2 size={13} className="animate-spin" />}
           {t("금고 연결", "Connect vault")}
         </button>
       </div>
@@ -261,14 +314,14 @@ export function VaultConnectForm({
               <p className="text-md font-semibold">{t("데브넷 테스트 금고 만들기", "Create a Devnet test vault")}</p>
               <p className="mt-0.5 text-sm text-[var(--color-ink-500)]">
                 {t(
-                  "Squads v4 금고와 일일 USDC 지출 한도를 데브넷에 바로 생성합니다 (데브넷 SOL 약 0.003 필요).",
-                  "Deploys a real Squads v4 vault + daily USDC spending limit on Devnet (~0.003 Devnet SOL needed).",
+                  "금고와 일일 USDC 지출 한도를 데브넷에 바로 생성합니다 (테스트용 1/1 서명 · 실제 다중 멀티시그는 Squads 앱에서 설정 · 데브넷 SOL 약 0.003 필요).",
+                  "Deploys a vault + daily USDC spending limit on Devnet (1/1 test signer — configure multi-signer policies in the Squads app · ~0.003 Devnet SOL needed).",
                 )}
               </p>
             </div>
             {!creating && (
               <button type="button" onClick={() => setCreating(true)} className={pill}>
-                <Plus size={14} />
+                <Plus size={13} />
                 {t("만들기", "Create")}
               </button>
             )}
@@ -282,7 +335,7 @@ export function VaultConnectForm({
                 inputMode="decimal"
                 placeholder={t("하루 충전 한도 (USDC, 예: 10)", "Daily top-up limit (USDC, e.g. 10)")}
                 aria-label={t("하루 충전 한도", "Daily top-up limit")}
-                className={cn(inputBase, "text-md num")}
+                className={cn(inputBase, "h-9 text-sm num")}
               />
               <input
                 value={devLabel}
@@ -290,7 +343,7 @@ export function VaultConnectForm({
                 placeholder={t("금고 이름 (선택)", "Vault label (optional)")}
                 aria-label={t("테스트 금고 이름", "Test vault label")}
                 maxLength={48}
-                className={cn(inputBase, "text-md")}
+                className={cn(inputBase, "h-9 text-sm")}
               />
               <PwInput
                 value={devPw}
@@ -318,9 +371,9 @@ export function VaultConnectForm({
                   type="button"
                   disabled={devBusy || !devPw || !devLimit.trim()}
                   onClick={() => void createDevnet()}
-                  className="h-9 px-5 rounded-full text-md font-semibold bg-[var(--color-ok)] text-[var(--color-ok-fg)] disabled:opacity-50 inline-flex items-center gap-1.5"
+                  className="h-8 px-4 rounded-full text-sm font-semibold bg-[var(--color-ok)] text-[var(--color-ok-fg)] disabled:opacity-50 inline-flex items-center gap-1.5"
                 >
-                  {devBusy && <Loader2 size={14} className="animate-spin" />}
+                  {devBusy && <Loader2 size={13} className="animate-spin" />}
                   {t("데브넷 금고 생성", "Create on Devnet")}
                 </button>
               </div>

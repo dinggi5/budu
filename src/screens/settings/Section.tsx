@@ -16,6 +16,7 @@ export function Section({
   icon,
   title,
   group,
+  help,
   delay = 0,
   children,
 }: {
@@ -23,17 +24,27 @@ export function Section({
   title: string;
   /** 큰 창 왼쪽 목록에서 이 섹션이 속한 묶음 — 없으면 제목. 한 묶음에 섹션 둘을 둘 때(«비즈니스 모드» 안의 «회사 신원») 쓴다. */
   group?: string;
+  /** 제목 옆에 붙는 `?` 간편 도움말. */
+  help?: ReactNode;
   delay?: number;
   children: ReactNode;
 }) {
   const sel = useContext(NavCtx);
+  const heading = help ? (
+    <span className="inline-flex items-center gap-1.5">
+      <span>{title}</span>
+      {help}
+    </span>
+  ) : (
+    title
+  );
   // 큰 창 — 카드 없이 제목과 여백만. 왼쪽 목록에서 고른 묶음만 그린다.
   if (isWindow) {
     if (sel && sel !== (group ?? title)) return null;
     return (
       // 넓으면 fieldset 이 두 단으로 흐른다 — 묶음 하나가 두 단에 걸쳐 쪼개지지 않게.
       <motion.section {...enter} transition={{ ...enter.transition, delay: 0 }} className="w-full mb-8">
-        <PageTitle title={title} />
+        <PageTitle title={heading} />
         <div className="pt-5">{children}</div>
       </motion.section>
     );
@@ -47,6 +58,7 @@ export function Section({
       <div className="flex items-center gap-1.5">
         {icon}
         <span className="text-md">{title}</span>
+        {help}
       </div>
       <div className="mt-3">{children}</div>
     </motion.section>

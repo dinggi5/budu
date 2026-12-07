@@ -235,9 +235,9 @@ export function WindowHome({
                       ? "—"
                       : t(`${hideBalances ? MASK : minusDec(daily, spent)} 남음`, `${hideBalances ? MASK : minusDec(daily, spent)} left`)
             }
-            fill={dailyKind === "set" && spent != null ? ratio(minusDec(daily, spent), daily) : 0}
+            fill={!hideBalances && dailyKind === "set" && spent != null ? ratio(minusDec(daily, spent), daily) : 0}
             warn={dailyKind === "unknown"}
-            track={dailyKind === "set" && spent != null}
+            track={!hideBalances && dailyKind === "set" && spent != null}
           />
           <Gauge
             title={t("프로젝트 예산", "Project budget")}
@@ -249,8 +249,9 @@ export function WindowHome({
                   ? t(`${hideBalances ? MASK : money(job.left)} 남음`, `${hideBalances ? MASK : money(job.left)} left`)
                   : t("진행 중인 프로젝트 없음", "No project in progress")
             }
-            fill={job && !locked ? ratio(job.left, job.budget) : 0}
+            fill={!hideBalances && job && !locked ? ratio(job.left, job.budget) : 0}
             muted={!job || locked}
+            track={!hideBalances && !!job && !locked}
           />
         </div>
 

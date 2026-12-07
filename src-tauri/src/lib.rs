@@ -324,6 +324,7 @@ pub fn run() {
             vault::discover_vault_spending_limits,
             vault::connect_vault,
             vault::disconnect_vault,
+            vault::rename_vault,
             vault::topup_from_vault,
             vault::create_devnet_vault,
             vault::get_vault_topups,

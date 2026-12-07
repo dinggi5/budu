@@ -11,15 +11,17 @@ import { Rail, WindowHome } from "@/screens/WindowHome";
 import { BackupFlow } from "@/screens/BackupFlow";
 import { ConnectScreen } from "@/screens/ConnectScreen";
 import { HelpScreen } from "@/screens/HelpScreen";
+import { VaultPage } from "@/screens/VaultPage";
 import { LedgerPage } from "@/screens/ledger/LedgerPage";
 import { SellersPage } from "@/screens/ledger/SellersPage";
 import { usePref } from "@/components/win";
 import { SettingsScreen } from "@/screens/SettingsScreen";
 import { isApprover, isWindow } from "@/lib/win";
 import { PrivacyCtx } from "@/lib/privacy";
+import { HelpProvider } from "@/components/HelpTip";
 import { notifySync } from "@/lib/sync";
 import { useBalances } from "@/lib/useBalances";
-import { useVaultConfig } from "@/lib/vault";
+import { useBusinessMode, useVaultConfig } from "@/lib/vault";
 import { HISTORY_PAGE, useHistory } from "@/lib/useHistory";
 import { useWalletPolling } from "./wallet/useWalletPolling";
 import { useWalletNav } from "./wallet/useWalletNav";
@@ -64,6 +66,7 @@ export function WalletScreen({
   // 설정 파일이 있는데 못 읽는 중인가 — 그때 위 settings 는 기본값이고, 그 사실을 배너로 알린다.
   const [settingsBroken, setSettingsBroken] = useState(false);
   const { vaultConfig, reloadVault } = useVaultConfig(settings?.chain_id, address);
+  const businessOn = useBusinessMode(!!vaultConfig);
   const [spend, setSpend] = useState<SpendView | null>(null);
   const { history, historyChainId, setHistory, historyLimit, historyMore, loadHistory, setHistoryPage } = useHistory(settings?.chain_id, address);
   const sendBusyRef = useRef(false);
@@ -164,7 +167,9 @@ export function WalletScreen({
       }}
     >
       <PrivacyCtx.Provider value={{ hideBalances, toggleHideBalances }}>
-        {node}
+        <HelpProvider openHelp={isWindow ? (topic) => { if (sendBusyRef.current) return; setMode("balance"); nav.openHelp(topic); } : undefined}>
+          {node}
+        </HelpProvider>
       </PrivacyCtx.Provider>
     </WalletModalHost>
   );
@@ -175,7 +180,7 @@ export function WalletScreen({
   const framed = (node: React.ReactNode) =>
     isWindow ? (
       <div className="flex h-screen">
-        <Rail page={nav.railPage} onPage={nav.goPage} locked={locked} onToggleLock={toggleLock} backedUp={backedUp} />
+        <Rail page={nav.railPage} onPage={nav.goPage} locked={locked} onToggleLock={toggleLock} backedUp={backedUp} hasVault={businessOn} />
         {/* 사이드바로 페이지를 바꿀 때만 다시 그린다(같은 페이지 안의 갱신은 페이드 없이). 짧고 작게 — 0.14s, 4px. */}
         <motion.div
           key={nav.railPage}
@@ -186,14 +191,7 @@ export function WalletScreen({
         >
           {node}
         </motion.div>
-        <UnsavedLeaveDialog
-          leaveTo={nav.leaveTo}
-          onCancel={() => nav.setLeaveTo(null)}
-          onDiscard={(p) => {
-            nav.setLeaveTo(null);
-            nav.leavePage(p);
-          }}
-        />
+        <UnsavedLeaveDialog leaveTo={nav.leaveTo} onCancel={() => nav.setLeaveTo(null)} onDiscard={(p) => { nav.setLeaveTo(null); nav.leavePage(p); }} />
       </div>
     ) : (
       node
@@ -222,19 +220,14 @@ export function WalletScreen({
       framed(
         <SettingsScreen
           current={settings}
-          address={address}
           accounts={accounts}
-          suspended={topBlockingModal}
           initialGroup={nav.settingsGroup}
           onGuard={nav.onSettingsGuard}
-          onSaved={() => {
-            loadLimits();
-            reloadVault();
-            notifySync();
-          }}
+          onOpenBusiness={() => nav.goPage("vault")}
+          onSaved={() => { loadLimits(); reloadVault(); notifySync(); }}
           onClose={() => {
             nav.setShowSettings(false);
-            nav.setSettingsGroup(undefined); // 정한 묶음(언어 바꿔 돌아옴·홈의 네트워크)으로는 한 번만 연다.
+            nav.setSettingsGroup(undefined);
             loadLimits();
             reloadVault();
             notifySync();
@@ -267,11 +260,25 @@ export function WalletScreen({
       ),
     );
   }
+  if (nav.showVault) {
+    return withModal(
+      framed(
+        <VaultPage
+          address={address}
+          sol={balances?.sol}
+          usdc={balances?.usdc}
+          suspended={topBlockingModal}
+          onVaultChanged={reloadVault}
+          onTopupDone={() => void refreshBalances()}
+        />,
+      ),
+    );
+  }
   if (nav.showSellers) {
     return withModal(framed(<SellersPage entries={history} job={jobHere} partial={partial} address={address} />));
   }
   if (nav.showHelp) {
-    return withModal(framed(<HelpScreen />));
+    return withModal(framed(<HelpScreen initialTopic={nav.helpTopic} />));
   }
   if (nav.showConnect) {
     return withModal(framed(<ConnectScreen />));
@@ -292,10 +299,7 @@ export function WalletScreen({
             onRefresh={() => void refreshBalances()}
             agent={agent}
             onConnect={() => nav.goPage("connect")}
-            onNetwork={() => {
-              nav.setSettingsGroup("network");
-              nav.goPage("settings");
-            }}
+            onNetwork={() => { nav.setSettingsGroup("network"); nav.goPage("settings"); }}
             settings={settings}
             spend={spend}
             job={jobHere}
@@ -338,10 +342,9 @@ export function WalletScreen({
           address={address}
           balances={balances}
           topBlockingModal={topBlockingModal}
-          onSendBusyChange={(b) => {
-            sendBusyRef.current = b;
-          }}
+          onSendBusyChange={(b) => { sendBusyRef.current = b; }}
           onRefreshBalances={() => void refreshBalances()}
+          onOpenVaultSettings={() => { setMode("balance"); nav.goPage("vault"); }}
           showUnlock={showUnlock}
           setShowUnlock={setShowUnlock}
           session={session}
@@ -354,10 +357,7 @@ export function WalletScreen({
           showAddToken={showAddToken}
           setShowAddToken={setShowAddToken}
           customTokens={customTokens}
-          onTokenAdded={() => {
-            void refreshTokens();
-            notifySync();
-          }}
+          onTokenAdded={() => { void refreshTokens(); notifySync(); }}
         />
       </>,
     );

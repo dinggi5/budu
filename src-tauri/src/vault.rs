@@ -36,35 +36,25 @@ use store::*;
 #[derive(Serialize)]
 pub(crate) struct VaultStatusView {
     pub(crate) config: VaultConfig,
-    /// 멀티시그 서명 임계값 / 전체 멤버 수.
+    /// 멀티시그 서명 임계값 · 전체 멤버 수 · 서명자 공개키 목록.
     pub(crate) threshold: u16,
     pub(crate) member_count: usize,
-    /// 금고 USDC 잔액 (표시용 문자열 · 최소 단위 문자열).
+    pub(crate) members: Vec<String>,
     pub(crate) vault_usdc: String,
     pub(crate) vault_usdc_units: String,
     pub(crate) vault_sol: String,
-    /// 온체인 지출 한도(주기당 전체 · 실효 잔여).
     pub(crate) limit_usdc: String,
     pub(crate) limit_units: String,
     pub(crate) remaining_usdc: String,
     pub(crate) remaining_units: String,
-    /// "one_time" · "day" · "week" · "month"
     pub(crate) period: String,
-    /// 마지막 초기화 시각 (Unix 초).
     pub(crate) last_reset: i64,
-    /// 현재 활성 부두 계정이 이 지출 한도의 서명자로 등록돼 있나.
     pub(crate) member_authorized: bool,
-    /// 이 지출 한도가 현재 활성 부두 계정으로의 충전을 허용하나.
     pub(crate) destination_allowed: bool,
-    /// 이 지출 한도의 민트가 활성 체인의 USDC 인가.
     pub(crate) mint_matches_usdc: bool,
-    /// 부두 지갑에 USDC ATA 가 이미 있나 (없으면 첫 충전 시 SOL 렌트 추가).
     pub(crate) budu_ata_exists: bool,
-    /// 충전에 필요한 예상 SOL (lamports).
     pub(crate) sol_need_lamports: u64,
-    /// 실행 후 남겨야 할 최소 SOL (lamports).
     pub(crate) rent_exempt_min: u64,
-    /// 이 상태를 계산한 활성 부두 지갑 주소.
     pub(crate) active_wallet: String,
 }
 
@@ -150,6 +140,7 @@ pub(super) async fn fetch_status_for(
         config: cfg.clone(),
         threshold: ms.threshold,
         member_count: ms.members.len(),
+        members: ms.members.iter().map(|m| encode_pubkey(&m.key)).collect(),
         vault_usdc: solana::format_units(vault_bal.usdc_units, chain.usdc_decimals),
         vault_usdc_units: vault_bal.usdc_units.to_string(),
         vault_sol: solana::format_units(vault_bal.lamports, 9),
@@ -327,12 +318,33 @@ pub(crate) async fn disconnect_vault(
     if active_chain().chain_id != expected_chain_id {
         return Err(ts!("네트워크가 바뀌었습니다. 다시 확인해 주십시오.", "The network changed. Please refresh.").into());
     }
-    if let Some(cfg) = read_config() {
-        if cfg.multisig != expected_multisig.trim() || cfg.spending_limit != expected_spending_limit.trim() {
-            return Err(ts!("연결된 금고가 이미 바뀌었습니다. 다시 확인해 주십시오.", "The connected vault has changed. Please refresh.").into());
+    with_pinned_chain(expected_chain_id, async move {
+        if let Some(cfg) = read_config() {
+            if cfg.multisig != expected_multisig.trim() || cfg.spending_limit != expected_spending_limit.trim() {
+                return Err(ts!("연결된 금고가 이미 바뀌었습니다. 다시 확인해 주십시오.", "The connected vault has changed. Please refresh.").into());
+            }
         }
+        remove_config()
+    })
+    .await
+}
+
+/// 활성 체인의 금고 표시 이름을 수정한다.
+#[tauri::command]
+pub(crate) async fn rename_vault(
+    label: String,
+    expected_chain_id: u64,
+    expected_multisig: String,
+    expected_spending_limit: String,
+) -> Result<VaultConfig, String> {
+    let _guard = exec::VAULT_LOCK.lock().await;
+    if active_chain().chain_id != expected_chain_id {
+        return Err(ts!("네트워크가 바뀌었습니다. 다시 확인해 주십시오.", "The network changed. Please refresh.").into());
     }
-    remove_config()
+    with_pinned_chain(expected_chain_id, async move {
+        rename_config(&label, expected_chain_id, &expected_multisig, &expected_spending_limit)
+    })
+    .await
 }
 
 /// 최근 금고 충전 기록을 읽는다.

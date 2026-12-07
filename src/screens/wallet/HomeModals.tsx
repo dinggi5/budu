@@ -166,6 +166,7 @@ export function HomeModals({
   topBlockingModal,
   onSendBusyChange,
   onRefreshBalances,
+  onOpenVaultSettings,
   showUnlock,
   setShowUnlock,
   session,
@@ -187,6 +188,7 @@ export function HomeModals({
   topBlockingModal: boolean;
   onSendBusyChange: (b: boolean) => void;
   onRefreshBalances: () => void;
+  onOpenVaultSettings: () => void;
   showUnlock: boolean;
   setShowUnlock: (v: boolean) => void;
   session: SessionStatus;
@@ -236,8 +238,10 @@ export function HomeModals({
           key="vault-topup"
           address={address}
           sol={balances?.sol}
+          usdc={balances?.usdc}
           suspended={topBlockingModal}
           onBusyChange={onSendBusyChange}
+          onOpenVaultSettings={onOpenVaultSettings}
           onClose={() => setMode("balance")}
           onDone={onRefreshBalances}
         />

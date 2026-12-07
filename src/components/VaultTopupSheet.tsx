@@ -4,30 +4,35 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { motion } from "framer-motion";
-import { Landmark, Loader2 } from "lucide-react";
+import { Landmark } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { fmtExact } from "@/lib/format";
 import { holdLangReload, t } from "@/lib/i18n";
-import { MASK, usePrivacy } from "@/lib/privacy";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { cardBase, CloseButton, inputBase, modalOverlay, primaryBtn, secondaryBtn } from "@/components/ui";
+import { Skel } from "@/components/win";
+import { VaultHelpTip } from "@/components/HelpTip";
 import {
   decimalToUnits,
+  getCachedVaultView,
+  getVaultCacheEpoch,
   maxTopupUnits,
-  periodLabel,
+  setCachedVaultView,
   unitsToDecimal,
   type VaultStatusView,
   type VaultTopupResult,
 } from "@/lib/vault";
-import { VaultTopupConfirm, VaultTopupDone, type DoneReceipt } from "./vault/topupParts";
+import { VaultTopupConfirm, VaultTopupDone, VaultTopupSummary, type DoneReceipt } from "./vault/topupParts";
 
 export function VaultTopupSheet({
   address,
   sol,
+  usdc,
   initialView,
   suspended = false,
   onBusyChange,
+  onOpenVaultSettings,
   onClose,
   onDone,
 }: {
@@ -35,21 +40,24 @@ export function VaultTopupSheet({
   address: string;
   /** 부두 지갑의 현재 SOL 잔액 문자열(수수료 사전 안내용). */
   sol?: string;
+  /** 부두 지갑의 현재 USDC 잔액 문자열(충전 금액 판단 참고용). */
+  usdc?: string;
   initialView?: VaultStatusView | null;
   suspended?: boolean;
   onBusyChange?: (busy: boolean) => void;
+  /** 홈에서 열었을 때 설정 → 비즈니스 모드로 바로 이동. */
+  onOpenVaultSettings?: () => void;
   onClose: () => void;
   onDone: () => void;
 }) {
   const chain = useChain();
-  const { hideBalances } = usePrivacy();
   const dialogRef = useRef<HTMLElement>(null);
   const busyRef = useRef(false);
   const viewSeq = useRef(0);
   const matchingInitial =
-    initialView && initialView.config.chain_id === chain.id && initialView.active_wallet === address
+    (initialView && initialView.config.chain_id === chain.id && initialView.active_wallet === address
       ? initialView
-      : null;
+      : null) ?? getCachedVaultView(chain.id, address);
   const [view, setView] = useState<VaultStatusView | null>(matchingInitial);
   const [loading, setLoading] = useState(!matchingInitial);
   const [loadErr, setLoadErr] = useState<string | null>(null);
@@ -96,6 +104,7 @@ export function VaultTopupSheet({
 
   useEffect(() => {
     const seq = ++viewSeq.current;
+    const epoch = getVaultCacheEpoch();
     const cid = chain.id;
     const targetAddr = address;
     setView((prev) => (prev && prev.config.chain_id === cid && prev.active_wallet === targetAddr ? prev : null));
@@ -104,7 +113,9 @@ export function VaultTopupSheet({
     invoke<VaultStatusView | null>("get_vault_status")
       .then((v) => {
         if (viewSeq.current !== seq) return;
-        setView(v && v.config.chain_id === cid && v.active_wallet === targetAddr ? v : null);
+        const ok = v && v.config.chain_id === cid && v.active_wallet === targetAddr ? v : null;
+        if (ok) setCachedVaultView(ok, epoch);
+        setView(ok);
         setLoading(false);
       })
       .catch((e) => {
@@ -112,6 +123,9 @@ export function VaultTopupSheet({
         setLoadErr(String(e));
         setLoading(false);
       });
+    return () => {
+      viewSeq.current += 1;
+    };
   }, [chain.id, address]);
 
   useEffect(() => {
@@ -240,14 +254,29 @@ export function VaultTopupSheet({
         <div className="flex items-center gap-2 text-lg font-semibold">
           <Landmark size={18} className="text-[var(--color-ok)] shrink-0" />
           <span>{t("금고에서 충전", "Top up from vault")}</span>
+          {!busy && <VaultHelpTip align="center" />}
         </div>
 
         {step === "done" && result ? (
           <VaultTopupDone receipt={result} onClose={onClose} />
         ) : loading && !scopedView ? (
-          <div className="py-10 flex flex-col items-center gap-2 text-md text-[var(--color-ink-500)]">
-            <Loader2 size={20} className="animate-spin text-[var(--color-ok)]" />
-            <span>{t("금고 온체인 상태 확인 중…", "Checking on-chain vault state…")}</span>
+          <div className="mt-4 space-y-4">
+            <div className="rounded-xl bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-900)] px-4 py-3.5 space-y-2.5">
+              <div className="flex justify-between gap-2">
+                <Skel className="h-4 w-24" />
+                <Skel className="h-4 w-28" />
+              </div>
+              <div className="flex justify-between gap-2">
+                <Skel className="h-4 w-20" />
+                <Skel className="h-4 w-24" />
+              </div>
+              <div className="flex justify-between gap-2">
+                <Skel className="h-4 w-24" />
+                <Skel className="h-4 w-32" />
+              </div>
+            </div>
+            <Skel className="h-11 w-full rounded-xl" />
+            <Skel className="h-10 w-full rounded-xl" />
           </div>
         ) : loadErr ? (
           <div className="mt-4 space-y-4">
@@ -261,6 +290,11 @@ export function VaultTopupSheet({
             <p className="text-md text-[var(--color-ink-500)]">
               {t("이 네트워크에 연결된 회사 금고가 없습니다.", "No company vault is connected on this network.")}
             </p>
+            {onOpenVaultSettings && (
+              <button type="button" onClick={onOpenVaultSettings} className={primaryBtn}>
+                {t("금고 설정 바로가기", "Open vault settings")}
+              </button>
+            )}
             <button type="button" onClick={onClose} className={cn(secondaryBtn, "w-full")}>
               {t("닫기", "Close")}
             </button>
@@ -283,20 +317,12 @@ export function VaultTopupSheet({
           />
         ) : (
           <div className="mt-4 space-y-4">
-            <div className="rounded-xl bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-900)] px-4 py-3.5 space-y-1.5 text-sm">
-              <div className="flex justify-between gap-2">
-                <span className="text-[var(--color-ink-500)]">{t("금고 USDC 잔액", "Vault USDC")}</span>
-                <span className="font-semibold num">{hideBalances ? MASK : fmtExact(scopedView.vault_usdc)} USDC</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-[var(--color-ink-500)]">{t("남은 지출 한도", "Remaining limit")}</span>
-                <span className="num">
-                  {hideBalances ? MASK : fmtExact(scopedView.remaining_usdc)} /{" "}
-                  {hideBalances ? MASK : fmtExact(scopedView.limit_usdc)} USDC
-                </span>
-              </div>
-              <p className="text-sm text-[var(--color-ink-500)]">{periodLabel(scopedView.period)}</p>
-            </div>
+            <VaultTopupSummary
+              view={scopedView}
+              chain={chain}
+              usdc={usdc}
+              onOpenVaultSettings={onOpenVaultSettings}
+            />
 
             {!canUse && (
               <p className="text-sm text-[var(--color-danger)]">
@@ -319,7 +345,7 @@ export function VaultTopupSheet({
                     onClick={() => setAmount(unitsToDecimal(maxUnits, 6))}
                     className="text-sm font-semibold text-[var(--color-ok)] hover:underline"
                   >
-                    {t("최대", "Max")} {hideBalances ? MASK : fmtExact(unitsToDecimal(maxUnits, 6))}
+                    {t("최대", "Max")} {fmtExact(unitsToDecimal(maxUnits, 6))}
                   </button>
                 )}
               </div>

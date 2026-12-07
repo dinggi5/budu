@@ -150,6 +150,14 @@ body {
   background: transparent;
 }
 
+/* 스크롤바 숨김 — 트랙패드·휠 스크롤은 그대로 두고 창 경계를 자르는 회색 막대만 감춘다. */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
+
 /* 큰 창은 투명 창이 아니다 — 창 바닥색을 셸과 같게 칠해 둬야 크기를 키우는 순간(웹뷰가 따라오기 전
    한 프레임)이나 스크롤 고무줄에서 흰 판이 비치지 않는다. */
 [data-win="window"] body {

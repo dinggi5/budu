@@ -98,6 +98,34 @@ pub(super) fn remove_config() -> Result<(), String> {
     }
 }
 
+pub(super) fn rename_config(
+    label: &str,
+    expected_chain_id: u64,
+    expected_multisig: &str,
+    expected_spending_limit: &str,
+) -> Result<VaultConfig, String> {
+    if active_chain().chain_id != expected_chain_id {
+        return Err(crate::i18n::ts!(
+            "네트워크가 바뀌었습니다. 다시 확인해 주십시오.",
+            "The network changed. Please refresh."
+        )
+        .into());
+    }
+    let Some(mut cfg) = read_config() else {
+        return Err(crate::i18n::ts!("연결된 회사 금고가 없습니다", "No company vault is connected").into());
+    };
+    if cfg.multisig != expected_multisig.trim() || cfg.spending_limit != expected_spending_limit.trim() {
+        return Err(crate::i18n::ts!(
+            "연결된 금고가 이미 바뀌었습니다. 다시 확인해 주십시오.",
+            "The connected vault has changed. Please refresh."
+        )
+        .into());
+    }
+    cfg.label = super::clean_label(label);
+    write_config(&cfg)?;
+    Ok(cfg)
+}
+
 fn topups_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join(account_file_name(
         &chain_file("vault_topups"),

@@ -1,7 +1,7 @@
 // 도움말 화면 — 큰 창 전용(팝오버엔 들어오는 길이 없다), 주제 목록 + 본문 2단.
 // 콘텐츠는 helpContent.tsx 한 곳에 있다.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/cn";
 import { HELP_SECTIONS } from "@/lib/helpContent";
@@ -9,11 +9,14 @@ import { Eyebrow, PageTitle, Selectable, ink, inkSoft, sunken, useWidth } from "
 import { t } from "@/lib/i18n";
 
 /** 왼쪽 단 = 주제 목록(고르면 회색 둥근 면), 오른쪽 = 고른 주제 하나(장부와 같은 2단). 본문 14px. */
-export function HelpScreen() {
+export function HelpScreen({ initialTopic }: { initialTopic?: string }) {
   // 창 폭이 아니라 실제 자리(레일 뺀 것) — 장부와 같은 기준.
   const [page, pageW] = useWidth<HTMLDivElement>();
   const wide = pageW >= 690;
-  const [id, setId] = useState(HELP_SECTIONS[0]?.id);
+  const [id, setId] = useState(() => initialTopic || HELP_SECTIONS[0]?.id);
+  useEffect(() => {
+    if (initialTopic) setId(initialTopic);
+  }, [initialTopic]);
   const sec = HELP_SECTIONS.find((s) => s.id === id) ?? HELP_SECTIONS[0];
   const list = (
     <ul className="flex flex-col gap-0.5">

@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Globe } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { inputBase } from "@/components/ui";
+import { HelpTip } from "@/components/HelpTip";
 import { t } from "@/lib/i18n";
 import { useCopy } from "@/lib/useCopy";
 import { Section } from "./Section";
@@ -93,11 +94,26 @@ export function IdentitySection({ group }: { group?: string }) {
     })[c.state] ?? c.state;
 
   return (
-    <Section icon={<Globe size={13} className="text-[var(--color-ok)]" />} title={t("회사 신원", "Company identity")} group={group} delay={0.18}>
-      <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
+    <Section
+      icon={<Globe size={13} className="text-[var(--color-ok)]" />}
+      title={t("회사 신원", "Company identity")}
+      group={group}
+      help={
+        <HelpTip label={t("회사 신원 (도메인 인증)", "Company identity")} topic="identity">
+          <p>
+            {t(
+              "부두에 회사 이름만 적으면 누구나 사칭할 수 있습니다. 회사 도메인에 인증 파일(budu.json)을 올려 두어야 실제 그 회사 지갑임이 증명됩니다.",
+              "Anyone could type a company name in Budu. Hosting budu.json on your company domain proves the wallet actually belongs to that company.",
+            )}
+          </p>
+        </HelpTip>
+      }
+      delay={0.18}
+    >
+      <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
         {t(
-          "회사 도메인에 아래 파일을 올리면, 웹 검증 페이지가 이 지갑의 결제를 그 도메인이 확인한 결제로 보여 줍니다.",
-          "Put the file below on your company domain, and the web verifier shows this wallet's payments as confirmed by that domain.",
+          "회사 도메인과 이름을 저장하면 인증 파일이 만들어집니다. 파일을 회사 홈페이지 서버에 올려 두면, 누구나 해당 지갑의 결제가 회사에서 보낸 결제임을 확인할 수 있게 결제 검증 페이지에 회사 이름과 도메인이 표시됩니다.",
+          "Save your company domain and name to generate a verification file. Host it on your company website so the payment verifier shows your company name and domain to confirm payments came from your company.",
         )}
       </p>
       <div className="mt-4 flex flex-col gap-2">
@@ -108,7 +124,7 @@ export function IdentitySection({ group }: { group?: string }) {
           aria-label={t("회사 도메인", "Company domain")}
           spellCheck={false}
           autoCapitalize="off"
-          className={cn(inputBase, "text-md")}
+          className={cn(inputBase, "h-9 text-sm")}
         />
         <input
           value={name}
@@ -116,7 +132,7 @@ export function IdentitySection({ group }: { group?: string }) {
           placeholder={t("회사 이름", "Company name")}
           aria-label={t("회사 이름", "Company name")}
           maxLength={64}
-          className={cn(inputBase, "text-md")}
+          className={cn(inputBase, "h-9 text-sm")}
         />
       </div>
       {view?.other && (
@@ -133,7 +149,7 @@ export function IdentitySection({ group }: { group?: string }) {
           type="button"
           onClick={save}
           disabled={busy || !dirty}
-          className="h-9 px-5 rounded-xl text-md font-semibold bg-[var(--color-ok)] text-[var(--color-ok-fg)] disabled:opacity-50"
+          className="h-8 px-4 rounded-full text-sm font-semibold bg-[var(--color-ok)] text-[var(--color-ok-fg)] disabled:opacity-50"
         >
           {t("저장하기", "Save")}
         </button>
@@ -150,7 +166,7 @@ export function IdentitySection({ group }: { group?: string }) {
             <button
               type="button"
               onClick={() => copy(view.json)}
-              className="h-9 px-4 rounded-full text-md font-semibold shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)]"
+              className="h-8 px-3.5 rounded-full text-sm shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)]"
             >
               {copied ? t("복사됨", "Copied") : t("내용 복사", "Copy")}
             </button>
@@ -158,7 +174,7 @@ export function IdentitySection({ group }: { group?: string }) {
               type="button"
               onClick={verify}
               disabled={busy || dirty}
-              className="h-9 px-4 rounded-full text-md font-semibold shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] disabled:opacity-50"
+              className="h-8 px-3.5 rounded-full text-sm shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] disabled:opacity-50"
             >
               {t("올렸는지 확인", "Check")}
             </button>
