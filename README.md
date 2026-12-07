@@ -28,7 +28,7 @@
 | **설치 없이 결제 검증** | [**부두 웹 검증기 (7항목 devnet 실결제 예시)**](https://dinggi5.github.io/budu/) — 별도 서버 없이 브라우저가 솔라나 RPC·회사 도메인을 직접 조회합니다 |
 | **devnet x402 실결제** | [`5uBETEMX…GdPW`](https://explorer.solana.com/tx/5uBETEMXneBiEx5Qj29Cg8zoR7cMpVg7WAK3Lag3aApygmCrsV7dGmMWWnwxZirp6jVUKcikt21j3Z2qTSNKGdPW?cluster=devnet) (0.06 USDC · 위임장 메모 포함) · [실행 기록과 `curl` 확인](docs/DEVNET-PROOF.md) |
 | **devnet Squads v4 금고** | [`2AeZpThy…PRop`](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) (금고 생성 · 한도 등록) · [PDA·로그 보기](docs/DEVNET-PROOF.md#2-squads-v4-비즈니스-금고--온체인-spendinglimit-등록) |
-| **보안 모델과 공격 테스트** | [**공격 시나리오 B01–B16 차단 기록**](docs/SECURITY.md) — 위협 모델과 남아 있는 한계를 함께 정리했습니다 |
+| **보안 모델과 공격 테스트** | [**공격 시나리오 B01–B18 차단 기록**](docs/SECURITY.md) — 위협 모델과 남아 있는 한계를 함께 정리했습니다 |
 | **자동 검사** | 자동 테스트 **497건 통과**(CI) · Apple 공증 macOS 앱(`v1.4.2`) · 기상청·부산항 실데이터 연동 |
 
 <br />
@@ -77,13 +77,16 @@
 
 | 공격 시나리오 | 막는 방식 | 상세 |
 | :--- | :--- | :--- |
-| 블라인드 서명이나 `Approve`·`SetAuthority` 같은 임의 명령 주입 | v0 메시지를 직접 조립하고 서명 전 역파싱으로 다시 확인합니다 | [B01 · `svm_x402.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b16) |
-| 앱 밖에서 한도·화이트리스트·AI 키 설정을 몰래 풀어 놓기 | 계정 0 서명(`seal.json`)과 `wallet.enc` v4 인증 데이터로 변조를 잡습니다 | [B02 · `seal.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b16) |
-| 한도 초과, 오버플로, 중복 환불, 날짜 조작으로 한도 넘기기 | 승인 창 전에 먼저 막고, 서명 순간 한도를 잡으며 환불은 1회만 허용합니다 | [B03 · `limits`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b16) |
-| 부두 지갑이 털렸을 때 회사 본체 자금까지 빼 가려는 시도 | 본체 자금은 Squads v4 금고에 두고, 온체인 `SpendingLimit` 안에서만 충전합니다 | [B04 · `vault`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b16) |
-| 악성 판매자가 302 리다이렉트로 결제 헤더를 가로채려는 시도 | 결제 재요청 때는 리다이렉트를 따라가지 않으며, 평문 HTTP도 막습니다 | [B10 · `budu-mcp`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b16) |
-| 승인 창을 띄운 뒤 요청을 바꿔치기하거나 미등록 AI를 사칭하기 | 승인 시점 원문과 다시 대조하고, AI별 Ed25519 키 서명을 확인합니다 | [B05 · B07](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b16) |
+| 블라인드 서명이나 `Approve`·`SetAuthority` 같은 임의 명령 주입 | v0 메시지를 직접 조립하고 서명 전 역파싱으로 다시 확인합니다 | [B01 · `svm_x402.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
+| 앱 밖에서 한도·화이트리스트·AI 키 설정을 몰래 풀어 놓기 | 계정 0 서명(`seal.json`)과 `wallet.enc` v4 인증 데이터로 변조를 잡습니다 | [B02 · `seal.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
+| 한도 초과, 오버플로, 중복 환불, 날짜 조작으로 한도 넘기기 | 승인 창 전에 먼저 막고, 서명 순간 한도를 잡으며 환불은 1회만 허용합니다 | [B03 · `limits`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
+| 부두 지갑이 털렸을 때 회사 본체 자금까지 빼 가려는 시도 | 본체 자금은 Squads v4 금고에 두고, 온체인 `SpendingLimit` 안에서만 충전합니다 | [B04 · `vault`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
+| 악성 판매자가 302 리다이렉트로 결제 헤더를 가로채려는 시도 | 결제 재요청 때는 리다이렉트를 따라가지 않으며, 평문 HTTP도 막습니다 | [B10 · `budu-mcp`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
+| 승인 창을 띄운 뒤 요청을 바꿔치기하거나 미등록 AI를 사칭하기 | 승인 시점 원문과 다시 대조하고, AI별 Ed25519 키 서명을 확인합니다 | [B05 · B07](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
 | 판매자에게 회사 총예산·다른 거래처 목록이 노출되는 문제 | 결제 재요청에서 위임장 전문 헤더를 제거하고, 사후에는 온체인 메모 해시 또는 서명된 영수증으로 검증합니다 | [이슈 #61](https://github.com/dinggi5/budu/issues/61) · [PR #63](https://github.com/dinggi5/budu/pull/63) |
+| 금액을 조금씩 바꿔 연달아 결제하거나 침해된 판매자 도메인이 받는 주소를 바꿔치기 | 10분 내 금액 변경 반복·4회 초과 연속 결제·판매자 주소 변경을 감지하면 자율 결제를 멈추고 승인 창에 경고합니다 | [B15 · B16](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
+| 앞뒤 글자만 같은 가짜 주소(주소 오염)로 송금·주소록 등록·결제 승인 유도 | 로컬 주소 코퍼스(계정·서명 화이트리스트·결제/송금 내역)와 대조해 다른 글자를 빨간색으로 강조하고 확인 체크 전 승인을 막습니다 | [B17 · `similar.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
+| 외부 응답·웹 본문의 간접 프롬프트 인젝션으로 다른 사이트·주소 연쇄 결제 유도 | `budu-mcp`가 응답·리다이렉트의 다른 출처 URL·주소를 15분간 추적해 서명에 싣고, 자율·예산·자동 학습을 막은 뒤 승인 창에 경고합니다 | [B18 · `taint.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
 
 세부 사항 및 한계는 [docs/SECURITY.md](docs/SECURITY.md)에 정리해 두었습니다.
 
