@@ -1,16 +1,8 @@
 // x402 솔라나 `exact` 결제 코어 — v0 메시지 조립 · 자체 검증 · 부분 서명.
-//
-// 순서 «승인 → 블록해시 → 조립 → 자체 검증 → 서명» 중 뒤 넷이 여기 있다(승인은 ipc/session, 정책은 x402.rs).
-// Anza 크레이트를 쓰지 않고 손으로 직렬화한다.
-// 손 직렬화가 맞는지는 **정답지**로 고정한다: x402 공식 클라이언트(`@x402/svm` ExactSvmScheme)가 같은 입력으로 만든
-// 트랜잭션 바이트(`svm_x402_golden.json`, `budu-port/golden.mjs` 로 생성)와 서명까지 한 바이트도 다르지 않아야 한다.
-//
-// 만드는 트랜잭션 (Path 1 표준 지갑, 버전 0, 주소 조회 테이블 없음):
-//   0  ComputeBudget SetComputeUnitLimit  [2, u32 LE]
-//   1  ComputeBudget SetComputeUnitPrice  [3, u64 LE]  (마이크로램포트/CU)
-//   2  SPL Token TransferChecked          [12, u64 LE 금액, u8 decimals]  계정: 내 ATA · 민트 · ATA(payTo) · 나(서명)
-//   3  SPL Memo                           판매자 memo 또는 16바이트 난수 hex
-// 서명자는 [수수료 지불자(페이실리테이터), 나] 정확히 둘. 0번 자리는 비워 두고(0 64바이트) 우리는 1번만 서명한다.
+// 순서 «승인 → 블록해시 → 조립 → 자체 검증 → 서명» 중 뒤 넷. Anza 크레이트 없이 손으로 직렬화하며
+// 공식 클라이언트(`@x402/svm` ExactSvmScheme) 정답지(`svm_x402_golden.json`)와 바이트 단위로 대조한다.
+// Path 1 v0 4명령: SetComputeUnitLimit · SetComputeUnitPrice · TransferChecked · Memo.
+// 서명자는 [feePayer(0번 비움), 나(1번 서명)] 정확히 둘.
 
 use std::cmp::Ordering;
 
@@ -20,10 +12,26 @@ use crate::solana::{self, encode_pubkey, parse_pubkey};
 pub(crate) const COMPUTE_BUDGET_PROGRAM: &str = "ComputeBudget111111111111111111111111111111";
 pub(crate) const MEMO_PROGRAM: &str = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 
-/// 공식 클라이언트와 같은 값(정답지가 이 값으로 떠졌다). 2만 CU 면 TransferChecked + Memo 에 넉넉하다.
+/// 기본 CU 한도(`@x402/svm` 기본값 · 32B 이하 ASCII 실측 ~13,180 CU) 및 상한(`DEFAULT_MAX_COMPUTE_UNITS`).
 pub(crate) const CU_LIMIT: u32 = 20_000;
-/// 1 마이크로램포트/CU — 페이실리테이터 상한(Path 1 기본 5,000,000)보다 한참 낮게. 수수료는 어차피 feePayer 가 낸다.
+pub(crate) const MAX_CU_LIMIT: u32 = 400_000;
+/// 1 마이크로램포트/CU — 페이실리테이터 상한(5,000,000)보다 한참 낮게. 수수료는 feePayer 가 낸다.
 pub(crate) const CU_PRICE_MICROLAMPORTS: u64 = 1;
+
+/// 메모 길이·UTF-8 구성에 맞춘 CU 한도(70B `budu:` 위임장 메모 실측 26,812 CU).
+/// 32B 이하 ASCII는 공식 기본값(20,000) 유지, 상한(400,000) 안에서 실행 불가한 과대 UTF-8 메모는 서명 전에 거절한다.
+pub(crate) fn cu_limit_for_memo(memo: &[u8]) -> Result<u32, String> {
+    if memo.len() <= 32 && memo.is_ascii() {
+        return Ok(CU_LIMIT);
+    }
+    let ascii = memo.iter().filter(|b| b.is_ascii()).count() as u32;
+    let non_ascii = (memo.len() as u32).saturating_sub(ascii);
+    let est = 6_000u32.saturating_add(ascii.saturating_mul(450)).saturating_add(non_ascii.saturating_mul(5_000));
+    if est > MAX_CU_LIMIT {
+        return Err("memo 의 온체인 실행 비용(CU)이 허용 상한을 넘음".into());
+    }
+    Ok(est.max(CU_LIMIT))
+}
 /// 레거시·v0 트랜잭션 크기 상한 (스펙 §1.5).
 const MAX_TX_BYTES: usize = 1232;
 /// `extra.memo` 상한 (스펙 — 256바이트).
@@ -124,6 +132,10 @@ fn program(id: &str) -> [u8; 32] {
 /// 공식 클라이언트는 겹친 계정을 합쳐 버리지만, 그건 자체 검증 규칙(«서명자 정확히 둘 · feePayer 는 어떤 명령에도 없음»)을
 /// 흐리게 하고 데모 범위의 정상 결제엔 일어나지 않는다(닫힌 쪽).
 pub(crate) fn build_message(t: &PayTerms) -> Result<Vec<u8>, String> {
+    build_message_with_cu(t, cu_limit_for_memo(&t.memo)?)
+}
+
+fn build_message_with_cu(t: &PayTerms, cu_limit: u32) -> Result<Vec<u8>, String> {
     if t.amount == 0 {
         return Err("금액이 0".into());
     }
@@ -164,7 +176,7 @@ pub(crate) fn build_message(t: &PayTerms) -> Result<Vec<u8>, String> {
 
     let mut ixs: Vec<(u8, Vec<u8>, Vec<u8>)> = Vec::with_capacity(4);
     let mut d = vec![IX_SET_CU_LIMIT];
-    d.extend_from_slice(&CU_LIMIT.to_le_bytes());
+    d.extend_from_slice(&cu_limit.to_le_bytes());
     ixs.push((idx(&cb), vec![], d));
     let mut d = vec![IX_SET_CU_PRICE];
     d.extend_from_slice(&CU_PRICE_MICROLAMPORTS.to_le_bytes());
@@ -262,6 +274,10 @@ fn decode_message(b: &[u8]) -> Result<Message, String> {
 /// 🔴 **자체 검증** — 서명할 바이트가 사람이 승인한 조건(`t`)과 같은 결제인지, 서명 직전에 바이트를 다시 풀어 본다.
 /// 승인 창에 보인 조건과 서명할 결제를 대조하는 자리. 하나라도 어긋나면 서명하지 않는다.
 pub(crate) fn verify_message(msg: &[u8], t: &PayTerms) -> Result<(), String> {
+    verify_message_with_cu(msg, t, cu_limit_for_memo(&t.memo)?)
+}
+
+fn verify_message_with_cu(msg: &[u8], t: &PayTerms, cu_limit: u32) -> Result<(), String> {
     let m = decode_message(msg)?;
     let [n_sig, ro_signed, ro_unsigned] = m.header.map(|x| x as usize);
     let n = m.keys.len();
@@ -303,7 +319,7 @@ pub(crate) fn verify_message(msg: &[u8], t: &PayTerms) -> Result<(), String> {
         return Err("1번 명령이 SetComputeUnitLimit 이 아님".into());
     }
     let limit = u32::from_le_bytes(ix.data[1..5].try_into().expect("4"));
-    if limit != CU_LIMIT {
+    if limit != cu_limit {
         return Err("CU 한도가 지갑이 정한 값과 다름".into());
     }
     // 1: SetComputeUnitPrice
@@ -352,22 +368,25 @@ pub(crate) fn verify_message(msg: &[u8], t: &PayTerms) -> Result<(), String> {
 // ── 서명 ─────────────────────────────────────────────────────────────────────────────────
 
 /// 조립 → 자체 검증 → 서명 → 트랜잭션 바이트. 반환 = (트랜잭션 전체, 우리 서명 64바이트).
-/// 서명자 키가 `t.owner` 와 다르면 서명하지 않는다(파일 주소 ↔ 파생 키 대조는 wallet 이 이미 했지만, 마지막 문에서 한 번 더).
 pub(crate) fn sign_payment(kp: &SolKeypair, t: &PayTerms) -> Result<(Vec<u8>, [u8; 64]), String> {
     if kp.public_key() != t.owner {
         return Err("서명 키가 결제 계정과 다름".into());
     }
     let msg = build_message(t)?;
     verify_message(&msg, t)?;
-    let sig = kp.sign(&msg);
-    if !kp.verify(&msg, &sig) {
+    finish_signed_tx(kp, &msg)
+}
+
+fn finish_signed_tx(kp: &SolKeypair, msg: &[u8]) -> Result<(Vec<u8>, [u8; 64]), String> {
+    let sig = kp.sign(msg);
+    if !kp.verify(msg, &sig) {
         return Err("서명 확인 실패".into());
     }
     let mut tx = Vec::with_capacity(1 + 128 + msg.len());
     push_compact_u16(&mut tx, 2);
     tx.extend_from_slice(&[0u8; 64]); // feePayer 자리 — 페이실리테이터가 채운다
     tx.extend_from_slice(&sig);
-    tx.extend_from_slice(&msg);
+    tx.extend_from_slice(msg);
     if tx.len() > MAX_TX_BYTES {
         return Err("트랜잭션이 1232바이트를 넘음(memo 가 너무 김)".into());
     }
