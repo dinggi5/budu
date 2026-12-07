@@ -267,7 +267,7 @@ export function HomeModals({
       {showAddToken && (
         <AddTokenSheet
           key="add-token"
-          existingMints={new Set(customTokens.map((tok) => tok.mint))}
+          customTokens={customTokens}
           suspended={topBlockingModal}
           onAdded={onTokenAdded}
           onClose={() => setShowAddToken(false)}

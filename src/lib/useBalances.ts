@@ -115,10 +115,10 @@ export function useBalances(address: string, chainId?: number) {
   }, [address, chainId, refreshTokens]);
 
   const removeCustomToken = useCallback(
-    async (mint: string) => {
+    async (mint: string, expectedChainId?: number) => {
       const myScope = scopeRef.current;
       try {
-        const next = await invoke<CustomToken[]>("remove_custom_token", { mint });
+        const next = await invoke<CustomToken[]>("remove_custom_token", { mint, expectedChainId });
         if (scopeRef.current !== myScope) {
           // 삭제 도중 체인·계정이 바뀌었으면 옛 체인 목록을 덮지 않고 새 체인을 다시 읽는다.
           void refreshTokens();

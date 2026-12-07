@@ -135,12 +135,22 @@ pub(crate) async fn add_custom_token(
     mint: String,
     symbol: String,
     name: String,
+    expected_chain_id: Option<u64>,
 ) -> Result<Vec<CustomToken>, String> {
     let chain_id = active_chain().chain_id;
+    if let Some(exp) = expected_chain_id {
+        if exp != chain_id {
+            return Err(ts!(
+                "네트워크가 바뀌었습니다. 목록을 다시 확인해 주십시오.",
+                "The network changed. Please check the token list again."
+            )
+            .into());
+        }
+    }
     with_pinned_chain(chain_id, async move {
         let chain = active_chain();
         let rpc = effective_rpc();
-        let path = tokens_path()?;
+        let path = budu_dir()?.join(crate::policy::chain_file_name(chain_id, "tokens.json"));
         let existing = read_tokens_at(&path);
         let (mint, sym, final_name) =
             validate_add_input(&mint, &symbol, &name, chain.usdc_mint, &existing)?;
@@ -193,10 +203,23 @@ pub(crate) async fn add_custom_token(
     .await
 }
 
-/// 활성 체인 목록에서 토큰을 뺀다.
+/// 활성 체인 목록에서 토큰을 뺀다. 기대 체인이 전달되면 현재 활성 체인과 일치할 때만 수정한다.
 #[tauri::command]
-pub(crate) fn remove_custom_token(mint: String) -> Result<Vec<CustomToken>, String> {
-    let path = tokens_path()?;
+pub(crate) fn remove_custom_token(
+    mint: String,
+    expected_chain_id: Option<u64>,
+) -> Result<Vec<CustomToken>, String> {
+    let chain_id = active_chain().chain_id;
+    if let Some(exp) = expected_chain_id {
+        if exp != chain_id {
+            return Err(ts!(
+                "네트워크가 바뀌었습니다. 목록을 다시 확인해 주십시오.",
+                "The network changed. Please check the token list again."
+            )
+            .into());
+        }
+    }
+    let path = budu_dir()?.join(crate::policy::chain_file_name(chain_id, "tokens.json"));
     let target = mint.trim();
     let mut list = read_tokens_at(&path);
     list.retain(|t| t.mint != target);
