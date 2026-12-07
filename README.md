@@ -34,7 +34,7 @@
 
 ### 화면 미리보기
 
-| 홈 · 한도 · 프로젝트 예산 | AI 결제 승인 창 |
+| 홈 | AI 결제 승인 창 |
 | :---: | :---: |
 | ![홈 화면](docs/screenshots/01-home.png) | ![AI 결제 승인 창](docs/screenshots/02-approval.png) |
 
@@ -141,14 +141,9 @@
 
 ### 아키텍처
 
-```mermaid
-flowchart LR
-    AI["AI 에이전트"] -->|MCP| MCP["<b>budu-mcp</b><br/>HTTP · 402 해석<br/>(키 없음)"]
-    MCP -->|결제 요청| APP["<b>Budu.app</b><br/>키 보관 · 한도 · seal 보호<br/>승인 · 자체 검증 · 서명"]
-    APP -->|서명 결과| MCP
-    APP <-->|SpendingLimit 충전| VAULT["<b>Squads v4 금고</b><br/>온체인 자금 보관"]
-    MCP <-->|x402 결제 · 데이터| SELLER["<b>판매 서버</b><br/>budu-port 등"]
-```
+<p align="center">
+  <img src=".github/readme/architecture.svg" width="100%" alt="부두 아키텍처" />
+</p>
 
 ```text
 budu/

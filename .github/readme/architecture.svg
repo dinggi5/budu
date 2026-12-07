@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 228" width="860" height="228" role="img" aria-label="부두 아키텍처">
+  <title>부두 아키텍처</title>
+  <defs>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#004B95" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#8FA1B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Segoe UI", sans-serif; }
+      .title { font-size: 14px; font-weight: 700; fill: #0F172A; }
+      .title-white { font-size: 14.5px; font-weight: 700; fill: #FFFFFF; }
+      .sub { font-size: 11.5px; font-weight: 400; fill: #64748B; }
+      .sub-white { font-size: 11.5px; font-weight: 400; fill: #D6E6F7; }
+      .label { font-size: 11px; font-weight: 500; fill: #64748B; }
+      .label-blue { font-size: 11px; font-weight: 600; fill: #004B95; }
+    </style>
+  </defs>
+
+  <!-- Clean white canvas so it stays crisp on both GitHub light & dark modes -->
+  <rect x="0" y="0" width="860" height="228" rx="14" fill="#FFFFFF"/>
+
+  <!-- Node 1: AI Agent -->
+  <rect x="20" y="28" width="132" height="68" rx="12" fill="#FFFFFF" stroke="#D8E2EE" stroke-width="1.4"/>
+  <text x="86" y="57" text-anchor="middle" class="font title">AI 에이전트</text>
+  <text x="86" y="77" text-anchor="middle" class="font sub">Claude · Codex 등</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="152" y1="62" x2="210" y2="62" stroke="#8FA1B5" stroke-width="1.5" marker-end="url(#arrow-muted)"/>
+  <text x="181" y="52" text-anchor="middle" class="font label">MCP</text>
+
+  <!-- Node 2: budu-mcp -->
+  <rect x="214" y="28" width="150" height="68" rx="12" fill="#FFFFFF" stroke="#D8E2EE" stroke-width="1.4"/>
+  <text x="289" y="57" text-anchor="middle" class="font title">budu-mcp</text>
+  <text x="289" y="77" text-anchor="middle" class="font sub">402 해석 · 키 없음</text>
+
+  <!-- Arrow 2 <-> 3 -->
+  <line x1="368" y1="62" x2="444" y2="62" stroke="#004B95" stroke-width="1.7" marker-start="url(#arrow-blue)" marker-end="url(#arrow-blue)"/>
+  <text x="406" y="51" text-anchor="middle" class="font label-blue">요청 · 서명</text>
+
+  <!-- Node 3: Budu.app (Primary Brand Blue) -->
+  <rect x="448" y="24" width="186" height="76" rx="14" fill="#004B95"/>
+  <text x="541" y="55" text-anchor="middle" class="font title-white">Budu.app</text>
+  <text x="541" y="76" text-anchor="middle" class="font sub-white">키 보관 · 한도 · 승인 · 서명</text>
+
+  <!-- Arrow 4 -> 3 -->
+  <line x1="704" y1="62" x2="638" y2="62" stroke="#004B95" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+  <text x="671" y="51" text-anchor="middle" class="font label-blue">한도 충전</text>
+
+  <!-- Node 4: Squads v4 -->
+  <rect x="708" y="28" width="132" height="68" rx="12" fill="#F4F8FC" stroke="#BFD4EA" stroke-width="1.4"/>
+  <text x="774" y="57" text-anchor="middle" class="font title">Squads v4</text>
+  <text x="774" y="77" text-anchor="middle" class="font sub">회사 온체인 금고</text>
+
+  <!-- Arrow 2 <-> 5 (Vertical straight) -->
+  <line x1="289" y1="100" x2="289" y2="144" stroke="#8FA1B5" stroke-width="1.5" marker-start="url(#arrow-muted)" marker-end="url(#arrow-muted)"/>
+  <text x="301" y="126" text-anchor="start" class="font label">x402 결제 · 데이터</text>
+
+  <!-- Node 5: Seller Server -->
+  <rect x="214" y="148" width="150" height="58" rx="12" fill="#FFFFFF" stroke="#D8E2EE" stroke-width="1.4"/>
+  <text x="289" y="173" text-anchor="middle" class="font title">판매 서버</text>
+  <text x="289" y="191" text-anchor="middle" class="font sub">budu-port 등</text>
+</svg>
