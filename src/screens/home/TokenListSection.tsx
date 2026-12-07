@@ -1,17 +1,20 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { fmtExact, shortenAddress } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { isOfficialPresetMint, isOfficialSymbol, isZeroBalance, useHideZeroTokens } from "@/lib/tokens";
+import { isOfficialPresetMint, isOfficialSymbol, isZeroBalance, MAINNET_STABLE_PRESETS, useHideZeroTokens } from "@/lib/tokens";
 import { MASK, usePrivacy } from "@/lib/privacy";
+import { useEmptyTokenAccounts, type EmptyAccountsScope } from "@/lib/reclaim";
+import { ReclaimSheet } from "@/components/ReclaimSheet";
 import { RemoveTokenDialog } from "@/components/RemoveTokenDialog";
 import { TokenIcon } from "@/components/TokenIcon";
 import { ink, muted, usePref } from "@/components/win";
 import type { CustomToken } from "@/lib/types";
 
 export function TokenListSection({
+  address,
   sol,
   usdc,
   tokens,
@@ -19,7 +22,11 @@ export function TokenListSection({
   suspended = false,
   onAdd,
   onRemove,
+  onReclaimed,
+  onReclaimBusyChange,
 }: {
+  /** 지금 보고 있는 계정 주소 — 빈 토큰 계정을 이 주소로 찾는다. */
+  address: string;
   sol: string | undefined;
   usdc: string | undefined;
   tokens: CustomToken[];
@@ -27,6 +34,10 @@ export function TokenListSection({
   suspended?: boolean;
   onAdd: () => void;
   onRemove: (mint: string, expectedChainId: number) => void;
+  /** 빈 토큰 계정을 닫은 뒤 — 잔액을 다시 읽게 한다. */
+  onReclaimed: () => void;
+  /** 빈 토큰 계정을 닫는 서명이 나가는 동안 true — 그 사이 네트워크 전환을 막게 한다. */
+  onReclaimBusyChange?: (busy: boolean) => void;
 }) {
   const chain = useChain();
   const [openPref, setOpenPref] = usePref<"0" | "1">("tokensOpen", "0");
@@ -37,6 +48,24 @@ export function TokenListSection({
     opener: HTMLElement | null;
   } | null>(null);
   const open = openPref === "1";
+  // 닫으면 SOL 을 돌려받는 빈 토큰 계정 — 목록을 펼쳤을 때만 찾고, 있을 때만 안내를 보인다.
+  const [empties, reloadEmpties] = useEmptyTokenAccounts(address, chain.id, open);
+  const [reclaim, setReclaim] = useState<EmptyAccountsScope | null>(null);
+  const reclaimBusy = useRef(false);
+  // 방금 닫기를 요청한 계정 — 체인에 반영되기 전 목록에 다시 떠 같은 계정을 두 번 닫으려 하지 않게 잠시 가린다.
+  const [closing, setClosing] = useState<Record<string, number>>({});
+  const closable =
+    empties && empties.chainId === chain.id && empties.address === address
+      ? { ...empties, accounts: empties.accounts.filter((a) => (closing[a.account] ?? 0) <= Date.now()) }
+      : null;
+  const emptyCount = closable?.accounts.length ?? 0;
+  const onReclaimBusy = useCallback(
+    (busy: boolean) => {
+      reclaimBusy.current = busy;
+      onReclaimBusyChange?.(busy);
+    },
+    [onReclaimBusyChange],
+  );
 
   // 확인창이 열린 사이 체인이 바뀌면 즉시 닫아 다른 체인의 토큰이 지워지지 않게 한다.
   useEffect(() => {
@@ -44,6 +73,18 @@ export function TokenListSection({
       setConfirmRemove(null);
     }
   }, [chain.id, confirmRemove]);
+  // 닫기 시트가 열린 사이 네트워크·계정이 바뀌면 닫는다 — 본 목록과 다른 곳에서 서명하지 않게(백엔드도 다시 대조한다).
+  // 서명해 보내는 중엔 닫지 않는다 — 결과를 잃지 않게.
+  useEffect(() => {
+    if (reclaim && !reclaimBusy.current && (reclaim.chainId !== chain.id || reclaim.address !== address)) {
+      setReclaim(null);
+    }
+  }, [chain.id, address, reclaim]);
+
+  const labelOfMint = (mint: string) =>
+    tokens.find((tok) => tok.mint === mint)?.symbol ??
+    (chain.id === 101 ? MAINNET_STABLE_PRESETS.find((p) => p.mint === mint)?.symbol : undefined) ??
+    shortenAddress(mint);
 
   // 잔액을 아직 못 읽은 토큰(undefined)은 0 으로 오인해 숨기지 않는다.
   const visibleCustom = hideZero
@@ -100,7 +141,41 @@ export function TokenListSection({
               />
             );
           })}
+          {emptyCount > 0 && closable && (
+            <button
+              type="button"
+              onClick={() => setReclaim(closable)}
+              className="mt-1 self-start text-sm text-[var(--color-ok)] hover:underline"
+            >
+              {t(
+                `빈 토큰 계정 ${emptyCount}개 닫고 SOL 돌려받기`,
+                `Close ${emptyCount} empty token account${emptyCount === 1 ? "" : "s"} and get SOL back`,
+              )}
+            </button>
+          )}
         </div>
+      )}
+
+      {reclaim && (
+        <ReclaimSheet
+          found={reclaim}
+          labelOf={labelOfMint}
+          suspended={suspended}
+          onBusyChange={onReclaimBusy}
+          onClose={() => {
+            setReclaim(null);
+            // 닫을 때마다 다시 읽는다 — «계정 상태가 바뀌었다» 로 거절된 뒤 같은 옛 목록을 다시 열지 않게.
+            reloadEmpties();
+          }}
+          onClosed={(status, accounts) => {
+            if (status !== "failed") {
+              const until = Date.now() + 120_000;
+              setClosing((prev) => ({ ...prev, ...Object.fromEntries(accounts.map((a) => [a, until])) }));
+            }
+            reloadEmpties();
+            onReclaimed();
+          }}
+        />
       )}
 
       {confirmRemove && (

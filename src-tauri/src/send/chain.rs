@@ -4,7 +4,7 @@ use super::*;
 
 // ── 체인 ─────────────────────────────────────────────────────────────────────────────────
 
-pub(super) fn client() -> Result<reqwest::Client, String> {
+pub(crate) fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .build()
@@ -12,7 +12,7 @@ pub(super) fn client() -> Result<reqwest::Client, String> {
 }
 
 /// 실측 rent (엄격 — 견적·송금용). RPC 오류나 비정상 값은 폴백하지 않고 실패로 돌린다.
-pub(super) async fn fetch_rent_strict(c: &reqwest::Client, rpc: &str) -> Result<Rent, String> {
+pub(crate) async fn fetch_rent_strict(c: &reqwest::Client, rpc: &str) -> Result<Rent, String> {
     let q = |n: u64| {
         rpc_call(
             c,
@@ -99,7 +99,7 @@ pub(super) fn wallet_account_exists(info: &Value) -> Result<bool, String> {
 /// 노드가 트랜잭션을 **받지 않았다** 가 확실한 JSON-RPC 오류 코드.
 /// -32002 사전 시뮬레이션 실패 · -32003 서명 검증 실패 · -32602 잘못된 인자 · -32600 잘못된 요청.
 /// 메시지가 비어 있거나 «이미 처리됨» 이면 확실한 거절로 보지 않는다.
-pub(super) fn surely_rejected(code: i64, message: &str) -> bool {
+pub(crate) fn surely_rejected(code: i64, message: &str) -> bool {
     let m = message.trim().to_ascii_lowercase();
     if m.is_empty()
         || m.contains("alreadyprocessed")
@@ -112,7 +112,7 @@ pub(super) fn surely_rejected(code: i64, message: &str) -> bool {
 
 /// `getSignatureStatuses` 한 건의 판정 결과 — 없음·진행 중·잠정 성공·최종 성공·최종 실패·형식 오류를 갈라 본다.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum SigStatus {
+pub(crate) enum SigStatus {
     /// `/value/0` 이 명시적 `null` — RPC 에 아직/전혀 없다.
     Absent,
     /// 체인에서 관측됐지만 종결 전(processed, 또는 confirmed 실패 등). 만료로 오판하면 안 된다.
@@ -171,7 +171,7 @@ pub(super) fn status_with_slot(v: &Value) -> (SigStatus, Option<u64>) {
     (st, ctx_slot)
 }
 
-pub(super) async fn signature_status(
+pub(crate) async fn signature_status(
     c: &reqwest::Client,
     rpc: &str,
     sig: &str,
