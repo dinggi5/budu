@@ -324,7 +324,7 @@ pub(super) fn clean_sellers(list: &[String]) -> Result<Vec<String>, String> {
             out.push(s.to_string());
         }
     }
-    // 위임장은 결제 재요청 헤더(`X-Budu-Mandate`)로 판매자에게도 간다 — 목록이 길면 헤더가 커져 거절당할 수 있다.
+    // 검증 링크(# 프래그먼트)와 서명된 위임장 크기를 적정선으로 유지하기 위해 목록 상한을 둔다.
     if out.len() > MAX_SELLERS {
         return Err(tf!("허용 판매자는 {MAX_SELLERS}곳까지입니다", "Up to {MAX_SELLERS} allowed sellers"));
     }

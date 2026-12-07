@@ -60,10 +60,6 @@ pub(super) fn seller_settlement_link(
     }
 }
 
-/// 위임장을 판매자에게 실어 보내는 헤더 — base64(JSON). 판매자는 무시해도 되고, 원하면 «사람이 서명한 범위 안의
-/// 결제» 를 RPC 없이 검증한다(`agent_shared::parse_mandate`). 결제 프로토콜 헤더는 건드리지 않는다.
-pub const MANDATE_HEADER: &str = "X-Budu-Mandate";
-
 /// 판매자 설명을 기본 메모로 쓸 때의 상한(글자). 판매자가 쓴 글이라 길이를 믿지 않는다 — 길면 승인 창을 덮고,
 /// 요청 전체가 에이전트 키 서명 형식 한도를 넘어 «메모를 줄이라» 는 엉뚱한 거절이 났다(AI 는 메모를 준 적이 없다).
 pub(super) const SELLER_MEMO_CHARS: usize = 200;
@@ -80,7 +76,7 @@ pub(super) fn clip_seller_memo(d: &str) -> String {
 
 /// 조달 영수증 본문 — 내용을 끝까지 받은 결제만. 서명은 에이전트 키(`agent::sign_note`).
 #[allow(clippy::too_many_arguments)]
-fn receipt_body(
+pub(super) fn receipt_body(
     chain_id: u64,
     signed: &crate::policy::SvmSigned,
     settle_tx: &str,
@@ -90,13 +86,9 @@ fn receipt_body(
     url: &str,
     body: &fetch::FetchedBody,
     job: &str,
-    mandate: Option<&crate::agent_shared::SignedNote>,
+    mandate_id: &str,
     agent: &str,
 ) -> String {
-    let mandate_id = mandate
-        .and_then(crate::agent_shared::parse_mandate)
-        .map(|m| m.id)
-        .unwrap_or_default();
     let r = crate::agent_shared::ReceiptBody {
         v: 1,
         kind: crate::agent_shared::RECEIPT_KIND.into(),
@@ -112,7 +104,7 @@ fn receipt_body(
         bytes: body.bytes as u64,
         content_type: body.content_type.clone(),
         job: job.into(),
-        mandate: mandate_id,
+        mandate: mandate_id.into(),
         agent: agent.into(),
     };
     serde_json::to_string(&r).unwrap_or_default()
@@ -133,7 +125,7 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         amount,
         pay_to,
         resource,
-        mandate,
+        mandate_id,
         job,
         units,
         cache_key,
@@ -147,12 +139,8 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
     if let Some(alt) = sub.alt_header {
         builder = builder.header(alt, &sub.value); // 같은 값 — 헤더 이름만 다르게 읽는 서버 대비
     }
-    if let Some(m) = &mandate {
-        use base64::{engine::general_purpose::STANDARD as B64, Engine};
-        if let Ok(json) = serde_json::to_string(m) {
-            builder = builder.header(MANDATE_HEADER, B64.encode(json));
-        }
-    }
+    // 위임장 원문은 판매자 HTTP 헤더로 보내지 않는다 — 총 예산·하루 한도·다른 허용 판매자 목록 노출을 막는다.
+    // 사후 감사는 온체인 SPL Memo(budu:<해시>:<난수>)와 로컬 조달 영수증·검증 링크로 연결한다.
     let paid_resp = match builder.send().await {
         Ok(r) => r,
         Err(e) => {
@@ -233,7 +221,7 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
                             &safe_url,
                             &body,
                             &job,
-                            mandate.as_ref(),
+                            &mandate_id,
                             &agent,
                         ))
                     })

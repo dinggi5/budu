@@ -438,6 +438,7 @@ fn attempt_retry_and_timeout_rules() {
         detail: String::new(),
         x402: None,
         mandate: None,
+        mandate_id: None,
     };
     assert!(attempt_allows_retry(None));
     assert!(attempt_allows_retry(Some(&mk(ATTEMPT_FAILED))));

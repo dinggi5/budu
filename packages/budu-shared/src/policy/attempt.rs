@@ -125,9 +125,12 @@ pub struct AttemptRecord {
     /// x402 서명 결과(서명 갈래에서만). 크레이트마다 타입이 달라 값 그대로 싣는다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x402: Option<serde_json::Value>,
-    /// 결제를 덮은 위임장(`agent_shared::SignedNote`) — 결과 파일이 없을 때도 MCP 가 결제 헤더에 실을 수 있게.
+    /// 구버전(≤1.4.0) 기록 호환용 읽기 전용 필드 — 새 GUI 는 원문 대신 `mandate_id` 만 쓴다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mandate: Option<serde_json::Value>,
+    /// 결제를 덮은 위임장 id — MCP 가 로컬 조달 영수증에 id 만 적을 수 있게(원문은 IPC 로 내보내지 않는다).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mandate_id: Option<String>,
 }
 
 /// 결제 시도 기록을 읽는다 — **없음과 못 읽음을 가른다**. 없으면 Ok(None), 있는데 못 읽거나

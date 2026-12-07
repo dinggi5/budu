@@ -252,7 +252,7 @@ async fn approve_kind(
                     tx_hash: String::new(),
                     detail: String::new(),
                     x402: Some(payment),
-                    mandate: who.note(),
+                    mandate_id: who.mandate_id_opt(),
                 },
                 phrase,
             ))
@@ -328,7 +328,7 @@ pub(crate) fn reject_payment(id: String, reason: Option<String>) -> Result<(), S
         detail: reason
             .unwrap_or_else(|| ts!("사용자가 거부했습니다", "Rejected by the user").into()),
         x402: None,
-        mandate: None,
+        mandate_id: None,
     })
 }
 

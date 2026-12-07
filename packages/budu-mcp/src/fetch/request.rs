@@ -17,7 +17,7 @@ const RESERVED_HEADERS: &[&str] = &[
     "payment-required",
     "payment-response",
     "x-payment-response",
-    // 위임장 헤더(`flow.rs MANDATE_HEADER`)도 지갑이 붙인다 — 호출자가 넣으면 판매자가 받는 위임장이 두 장이 된다.
+    // 위임장 헤더는 예약 이름으로 막아 호출자가 임의로 위임장 정보를 실어 보내지 못하게 한다.
     "x-budu-mandate",
     "host",
     "content-length",

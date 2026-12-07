@@ -273,7 +273,7 @@ pub async fn run_x402(
         });
     }
     // 5) 서명으로 제출물을 만든다 — 전송 전에 트랜잭션이 이번 요청의 계정·조건·서명과 일치하는지 검증한다.
-    let mandate = result.mandate.clone();
+    let mandate_id = result.resolved_mandate_id();
     let payment = result.x402.ok_or(ts!(
         "승인됐지만 서명 페이로드가 비어 있어요",
         "Approved, but the signature payload is empty"
@@ -328,7 +328,7 @@ pub async fn run_x402(
         amount: amount_usdc,
         pay_to: req.pay_to,
         resource: display_safe_url(&resource),
-        mandate,
+        mandate_id,
         job: crate::policy::clip_job(job.unwrap_or_default()),
         units: req.terms.amount.clone(),
         cache_key,
@@ -358,8 +358,8 @@ struct Delivery<'a> {
     amount: String,
     pay_to: String,
     resource: String,
-    /// 이 결제를 덮은 위임장(GUI 가 결과에 실어 줌) — `X-Budu-Mandate` 헤더로 판매자에게 같이 보낸다.
-    mandate: Option<crate::agent_shared::SignedNote>,
+    /// 이 결제를 덮은 위임장 id — 판매자에게는 보내지 않고 로컬 조달 영수증에 id 만 적는다.
+    mandate_id: String,
     job: String,
     /// 결제 금액 base unit(영수증용).
     units: String,

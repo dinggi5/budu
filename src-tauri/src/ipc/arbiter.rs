@@ -107,6 +107,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
         detail: String::new(),
         x402: None,
         mandate: None,
+        mandate_id: None,
     })?; // 기록을 못 남기면 시작하지 않는다 — MCP 가 시간 초과 뒤 이 승인을 못 보게 된다.
     // 임대가 끊긴 요청은 「없는 요청」과 같다 — 기다리는 AI가 없다. 파일에서 다시 읽은 값으로 본다.
     let pending = read_request().filter(|r| !lease_lapsed(r)).map(|r| r.id);
@@ -158,6 +159,7 @@ pub(crate) fn finish_approval(
         detail: String::new(),
         x402: None,
         mandate: None,
+        mandate_id: None,
     };
     match outcome {
         Ok(r) => {
@@ -171,7 +173,7 @@ pub(crate) fn finish_approval(
             rec.tx_hash = r.tx_hash.clone();
             rec.detail = r.detail.clone();
             rec.x402 = r.x402.as_ref().and_then(|p| serde_json::to_value(p).ok());
-            rec.mandate = r.mandate.as_ref().and_then(|m| serde_json::to_value(m).ok());
+            rec.mandate_id = r.mandate_id.clone();
             let _ = write_attempt(&rec);
             // 결과 파일만 못 썼어도 결제는 끝났다 — 오류로 돌리면 화면이 「실패」로 보인다.
             // MCP 는 결과가 안 오면 시간 초과 뒤 위 기록을 읽고, 남은 요청의 거부·감시 실패는 `settled_attempt_result` 가 막는다.
@@ -199,7 +201,7 @@ pub(crate) fn finish_approval(
                     tx_hash: String::new(),
                     detail: e.clone(),
                     x402: None,
-                    mandate: None,
+                    mandate_id: None,
                 });
             }
             Err(e)
@@ -250,7 +252,7 @@ pub(super) fn refuse_outside_mandate(
         tx_hash: String::new(),
         detail: msg.clone(),
         x402: None,
-        mandate: None,
+        mandate_id: None,
     });
     msg
 }

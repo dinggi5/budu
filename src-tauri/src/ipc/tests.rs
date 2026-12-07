@@ -160,7 +160,7 @@ fn rec(id: &str, state: &str, status: &str, tx: &str) -> crate::policy::AttemptR
         status: status.into(),
         tx_hash: tx.into(),
         detail: String::new(),
-        x402: None, mandate: None,
+        x402: None, mandate: None, mandate_id: None,
     }
 }
 
@@ -523,7 +523,7 @@ fn payment_result_roundtrip() {
         tx_hash: "0xdeadbeef".into(),
         detail: String::new(),
         x402: None,
-        mandate: None,
+        mandate_id: None,
     };
     let json = serde_json::to_string(&r).unwrap();
     let back: PaymentResult = serde_json::from_str(&json).unwrap();
@@ -548,15 +548,19 @@ fn x402_payment_result_roundtrip() {
             blockhash: "EZ3rST5dvHmbanh75jc4PuLfV96vp9fEYBVeNk4FfM1k".into(),
             last_valid_block_height: 291_470_237,
         }),
-        mandate: None,
+        mandate_id: Some("mnd-141".into()),
     };
     let json = serde_json::to_string(&r).unwrap();
     assert!(json.contains("\"x402\""));
+    assert!(json.contains("\"mandate_id\":\"mnd-141\""));
+    // 구버전(≤1.4.0) MCP 가 실행 중이어도 위임장 전문을 읽어 판매자에게 보낼 수 없도록 `mandate` 키는 절대 직렬화하지 않는다.
+    assert!(!json.contains("\"mandate\""));
     let back: PaymentResult = serde_json::from_str(&json).unwrap();
     let p = back.x402.expect("x402 페이로드");
     assert_eq!(p.signature, "5sig");
     assert_eq!(p.transaction, "AQID");
     assert_eq!(p.last_valid_block_height, 291_470_237);
+    assert_eq!(back.mandate_id.as_deref(), Some("mnd-141"));
 }
 
 // MCP 하트비트 파싱 — client 필드 있/없 둘 다 (옛 형식 호환).

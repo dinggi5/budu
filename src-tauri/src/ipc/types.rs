@@ -144,9 +144,9 @@ pub(crate) struct PaymentResult {
     /// x402 승인일 때 부분 서명한 트랜잭션(MCP 가 PAYMENT-SIGNATURE 헤더로 조립). 그 밖엔 None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) x402: Option<SvmSigned>,
-    /// 이 결제를 덮은 위임장 — MCP 가 결제 재요청에 실어 보낸다(`X-Budu-Mandate`).
+    /// 이 결제를 덮은 위임장 id — MCP 가 로컬 조달 영수증에 id 만 적는 데 쓴다(위임장 원문은 IPC 로도 내보내지 않는다).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) mandate: Option<crate::agent_shared::SignedNote>,
+    pub(crate) mandate_id: Option<String>,
 }
 
 /// GUI 생존 표시(하트비트). MCP는 이게 신선해야만 요청을 띄운다(앱 꺼져 있으면 5분 안 기다림).
