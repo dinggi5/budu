@@ -8,3 +8,7 @@ pub mod policy;
 pub mod agent_shared;
 /// 솔라나 주소·ATA·잔액 RPC.
 pub mod solana;
+/// OS 별 공통 저수준 헬퍼(디렉터리 동기화·로케일).
+pub mod platform;
+
+pub use platform::sync_dir;

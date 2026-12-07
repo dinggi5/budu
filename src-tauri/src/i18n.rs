@@ -58,11 +58,33 @@ pub(crate) fn code(l: Lang) -> &'static str {
     }
 }
 
-/// macOS 시스템 언어. 설정에 언어가 **아직 없을 때만**(=한 번도 안 고른 사용자) 쓴다.
+/// OS 로케일 태그(예: `"ko-KR"`, `"en-US"`, `"ja-JP"`)를 화면 언어로 바꾼다.
+/// 못 읽거나 비어 있으면 한국어(기존 동작 보존), 한국어 외 언어는 영어로 맞춘다.
+fn lang_from_system_tag(tag: &str) -> Lang {
+    let lower = tag.trim().to_ascii_lowercase();
+    if lower.is_empty()
+        || lower == "c"
+        || lower == "posix"
+        || lower.starts_with("c.")
+        || lower.starts_with("posix.")
+        || lower == "ko"
+        || lower.starts_with("ko-")
+        || lower.starts_with("ko_")
+        || lower.starts_with("ko.")
+    {
+        Lang::Ko
+    } else {
+        Lang::En
+    }
+}
+
+/// OS 시스템 언어. 설정에 언어가 **아직 없을 때만**(=한 번도 안 고른 사용자) 쓴다.
 ///
-/// `AppleLocale`(ko_KR) 이 아니라 `AppleLanguages`(선호 언어 **순서**)를 본다 — 지역은
+/// macOS 는 지역(`AppleLocale`)이 아니라 선호 언어 순서(`AppleLanguages`),
+/// Windows 는 사용자 선호 UI 언어(`GetUserPreferredUILanguages`)를 본다 — 지역은
 /// 한국인데 언어는 영어로 쓰는 사람이 있고, 그 사람이 원하는 건 영어다.
 /// 못 읽으면 한국어 — 이 앱의 기존 사용자가 전부 한국어라, 모를 때의 안전한 쪽이다.
+#[cfg(target_os = "macos")]
 fn detect_system() -> Lang {
     let out = std::process::Command::new("defaults")
         .args(["read", "-g", "AppleLanguages"])
@@ -71,14 +93,33 @@ fn detect_system() -> Lang {
         Ok(o) if o.status.success() => {
             let text = String::from_utf8_lossy(&o.stdout);
             // 출력은 plist 배열: (\n    "en-US",\n    "ko-KR"\n)
-            match text.split('"').nth(1) {
-                Some(first) if first.to_ascii_lowercase().starts_with("ko") => Lang::Ko,
-                Some(_) => Lang::En,
-                None => Lang::Ko,
-            }
+            text.split('"')
+                .nth(1)
+                .map(lang_from_system_tag)
+                .unwrap_or(Lang::Ko)
         }
         _ => Lang::Ko,
     }
+}
+
+#[cfg(target_os = "windows")]
+fn detect_system() -> Lang {
+    budu_shared::platform::windows_preferred_locale()
+        .as_deref()
+        .map(lang_from_system_tag)
+        .unwrap_or(Lang::Ko)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn detect_system() -> Lang {
+    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(v) = std::env::var(key) {
+            if !v.trim().is_empty() {
+                return lang_from_system_tag(&v);
+            }
+        }
+    }
+    Lang::Ko
 }
 
 /// 시작할 때 한 번 — 언어를 정하고, 아직 고른 적이 없으면 **정한 값을 설정에 못박는다**.
@@ -183,5 +224,17 @@ mod tests {
     #[test]
     fn default_is_korean() {
         assert_eq!(lang(), Lang::Ko);
+    }
+
+    #[test]
+    fn system_locale_tags_map_korean_vs_other() {
+        assert_eq!(lang_from_system_tag("ko"), Lang::Ko);
+        assert_eq!(lang_from_system_tag("ko-KR"), Lang::Ko);
+        assert_eq!(lang_from_system_tag("ko_KR.UTF-8"), Lang::Ko);
+        assert_eq!(lang_from_system_tag("en-US"), Lang::En);
+        assert_eq!(lang_from_system_tag("ja-JP"), Lang::En);
+        assert_eq!(lang_from_system_tag("kok-IN"), Lang::En);
+        assert_eq!(lang_from_system_tag(""), Lang::Ko);
+        assert_eq!(lang_from_system_tag("C.UTF-8"), Lang::Ko);
     }
 }

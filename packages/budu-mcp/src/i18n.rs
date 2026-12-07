@@ -50,7 +50,7 @@ fn resolve() -> Lang {
     // 그래서 경로만 여기서 직접 만든다 — 이름은 `policy::budu_dir_in`(정본)에서 온다.
     // 그건 순수 경로 결합이라 i18n 을 안 부른다(재진입 없음) — 리터럴을 두면 디렉터리 이름을
     // 바꿀 때 여기만 옛 경로에 남아 **언어·지갑 유무만 딴 폴더에서** 판정한다.
-    let Some(dir) = dirs::home_dir().map(|h| crate::policy::budu_dir_in(&h)) else {
+    let Some(dir) = crate::wallet::home_dir().map(|h| crate::policy::budu_dir_in(&h)) else {
         return Lang::Ko;
     };
     let chosen = std::fs::read_to_string(dir.join("settings.json"))
@@ -72,7 +72,27 @@ fn resolve() -> Lang {
     }
 }
 
-/// macOS 선호 언어. 못 읽으면 한국어(기존 사용자 전원이 한국어라, 모를 때의 안전한 쪽).
+/// OS 로케일 태그를 화면 언어로 바꾼다 — GUI(`src-tauri/src/i18n.rs`)와 같은 규칙.
+fn lang_from_system_tag(tag: &str) -> Lang {
+    let lower = tag.trim().to_ascii_lowercase();
+    if lower.is_empty()
+        || lower == "c"
+        || lower == "posix"
+        || lower.starts_with("c.")
+        || lower.starts_with("posix.")
+        || lower == "ko"
+        || lower.starts_with("ko-")
+        || lower.starts_with("ko_")
+        || lower.starts_with("ko.")
+    {
+        Lang::Ko
+    } else {
+        Lang::En
+    }
+}
+
+/// OS 선호 언어. 못 읽으면 한국어(기존 사용자 전원이 한국어라, 모를 때의 안전한 쪽).
+#[cfg(target_os = "macos")]
 fn detect_system() -> Lang {
     let out = std::process::Command::new("defaults")
         .args(["read", "-g", "AppleLanguages"])
@@ -80,13 +100,33 @@ fn detect_system() -> Lang {
     match out {
         Ok(o) if o.status.success() => {
             let text = String::from_utf8_lossy(&o.stdout);
-            match text.split('"').nth(1) {
-                Some(first) if !first.to_ascii_lowercase().starts_with("ko") => Lang::En,
-                _ => Lang::Ko,
-            }
+            text.split('"')
+                .nth(1)
+                .map(lang_from_system_tag)
+                .unwrap_or(Lang::Ko)
         }
         _ => Lang::Ko,
     }
+}
+
+#[cfg(target_os = "windows")]
+fn detect_system() -> Lang {
+    budu_shared::platform::windows_preferred_locale()
+        .as_deref()
+        .map(lang_from_system_tag)
+        .unwrap_or(Lang::Ko)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn detect_system() -> Lang {
+    for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(v) = std::env::var(key) {
+            if !v.trim().is_empty() {
+                return lang_from_system_tag(&v);
+            }
+        }
+    }
+    Lang::Ko
 }
 
 /// 현재 언어의 문구 (포맷 인자 없음).
@@ -130,5 +170,15 @@ mod tests {
         assert_eq!(parse("ko-KR"), Lang::Ko);
         assert_eq!(parse(""), Lang::Ko);
         assert_eq!(parse("ja"), Lang::Ko);
+    }
+
+    #[test]
+    fn system_locale_tags_map_korean_vs_other() {
+        assert_eq!(lang_from_system_tag("ko-KR"), Lang::Ko);
+        assert_eq!(lang_from_system_tag("en-US"), Lang::En);
+        assert_eq!(lang_from_system_tag("ja-JP"), Lang::En);
+        assert_eq!(lang_from_system_tag("kok-IN"), Lang::En);
+        assert_eq!(lang_from_system_tag(""), Lang::Ko);
+        assert_eq!(lang_from_system_tag("POSIX"), Lang::Ko);
     }
 }

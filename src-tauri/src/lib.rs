@@ -49,6 +49,7 @@ mod keys;
 mod limits;
 mod lock;
 mod notify;
+mod platform;
 mod rates;
 /// ~/.budu 파일 해석 규칙의 정본 — MCP(budu-mcp)와 같은 `budu-shared` 크레이트.
 use budu_shared::policy;
@@ -89,8 +90,9 @@ const BLUR_LOCK_DELAY_MS: u64 = 300;
 /// 안 뜬다 — 항상 위(always-on-top)로 고정해 두고, 승인이 끝나면 release_main_window로 푼다.
 ///
 /// 승인 창 = 큰 창(appwin.rs). 프론트의 승인 모달은 큰 창에서만 돌므로 이 커맨드도 큰 창만 부른다.
+/// Windows 에서 동기 커맨드 안의 `WebviewWindowBuilder::build()` 는 WebView2 교착을 일으키므로 `async` 로 둔다.
 #[tauri::command]
-fn raise_main_window(app: tauri::AppHandle) {
+async fn raise_main_window(app: tauri::AppHandle) {
     // 이미 처리된 요청에 대한 늦은 호출이면 아무것도 하지 않는다(항상-위가 켜진 채 남지 않게).
     let Some(req) = ipc::live_request() else {
         return;
@@ -146,17 +148,10 @@ fn launched_by_autostart() -> bool {
 pub fn run() {
     // 같은 데이터 폴더를 쓰는 앱은 하나만 — 트레이·창을 만들기 전에 정한다.
     // 못 쥔 채(Unavailable — 권한 등) 뜨면 화면·잔액은 보이되 결제는 `limits::reserve_spend` 가 막는다.
-    match store::hold_app_lock(std::time::Duration::from_secs(8)) {
-        store::AppLock::Busy => {
-            eprintln!("[budu] 같은 지갑 폴더를 쓰는 Budu 가 이미 떠 있습니다 — 이 실행은 끝냅니다");
-            return;
-        }
-        store::AppLock::Unavailable => {
-            eprintln!("[budu] 지갑 폴더 잠금을 못 잡았습니다 — 결제는 막힌 채로 뜹니다");
-        }
-        store::AppLock::Held => {}
+    if !platform::acquire_app_lock_early() {
+        return;
     }
-    tauri::Builder::default()
+    platform::attach_single_instance(tauri::Builder::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -166,6 +161,7 @@ pub fn run() {
         .manage(tray::PopoverState::default())
         .manage(appwin::ApprovalState::default())
         .setup(|app| {
+            platform::acquire_app_lock_in_setup(app.handle());
             let _ = APP.set(app.handle().clone());
             // 언어를 제일 먼저 정한다 — 트레이 메뉴부터 이미 사람이 읽는 글자다.
             i18n::init();
@@ -349,10 +345,6 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
-            // 숨겨진 창을 Dock 아이콘 클릭으로 복원 (macOS applicationShouldHandleReopen).
-            // 큰 창이 본 창이자 승인 창 — 독을 누르면 언제나 그 창.
-            if let tauri::RunEvent::Reopen { .. } = event {
-                appwin::show(app);
-            }
+            platform::on_run_event(app, &event);
         });
 }

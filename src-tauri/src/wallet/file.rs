@@ -28,7 +28,7 @@ pub(super) fn write_encrypted(w: &EncryptedWallet) -> Result<(), String> {
             let again = enc_path()
                 .ok()
                 .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-                .map(|d| fs::File::open(d).and_then(|f| f.sync_all()).is_ok())
+                .map(|d| budu_shared::sync_dir(&d).is_ok())
                 .unwrap_or(false);
             if !again {
                 eprintln!("[wallet] wallet.enc 디렉터리 동기화 실패(파일은 제자리): {e}");
@@ -57,7 +57,7 @@ pub(super) fn create_encrypted(w: &EncryptedWallet) -> Result<(), String> {
             let again = enc_path()
                 .ok()
                 .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-                .map(|d| fs::File::open(d).and_then(|f| f.sync_all()).is_ok())
+                .map(|d| budu_shared::sync_dir(&d).is_ok())
                 .unwrap_or(false);
             if !again {
                 eprintln!("[wallet] 새 wallet.enc 디렉터리 동기화 실패(파일은 제자리): {e}");

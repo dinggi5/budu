@@ -81,8 +81,7 @@ fn write_atomic_inner(path: &PathBuf, bytes: &[u8], durable: bool) -> Result<(),
     }
     if durable {
         if let Some(dir) = dir {
-            fs::File::open(dir)
-                .and_then(|d| d.sync_all())
+            budu_shared::sync_dir(dir)
                 .map_err(|e| tf!("디렉터리 동기화 실패: {e}", "Couldn't sync the folder: {e}"))?;
         }
     }

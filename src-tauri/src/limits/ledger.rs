@@ -202,7 +202,7 @@ pub(super) fn write_spend_durable(path: &PathBuf, spend: &Spend) -> bool {
             // 고수위도 디스크의 실제 값과 맞춘다(어긋나면 남은 프로세스 내내 장부가 막힌다).
             let synced = path
                 .parent()
-                .map(|d| fs::File::open(d).and_then(|f| f.sync_all()).is_ok())
+                .map(|d| budu_shared::sync_dir(d).is_ok())
                 .unwrap_or(false);
             high_water_record(path, spend.day, spent_of(spend, "USDC"));
             synced

@@ -136,16 +136,18 @@ pub(crate) fn show<R: Runtime>(app: &AppHandle<R>) {
         let _ = w.show();
         let _ = w.set_focus();
     } else {
-        let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
+        let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
             .title("Budu")
             .inner_size(OPEN_W, OPEN_H)
             .min_inner_size(MIN_W, MIN_H)
             .resizable(true)
-            .center()
+            .center();
+        #[cfg(target_os = "macos")]
+        let builder = builder
             // 신호등만 남기고 제목 막대는 내용과 한 판으로 — 프론트가 맨 위 띠를 끌기 영역으로 둔다.
             .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .hidden_title(true)
-            .build();
+            .hidden_title(true);
+        let built = builder.build();
         match built {
             Ok(w) => {
                 let _ = w.set_focus();
@@ -192,8 +194,9 @@ pub(crate) fn any_focused<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 /// 팝오버의 「창으로 열기」·메뉴의 「Budu 열기」.
+/// Windows 에서 동기 커맨드 안의 첫 창 생성(`WebviewWindowBuilder::build()`) 교착을 피하려고 `async` 로 둔다.
 #[tauri::command]
-pub(crate) fn open_app_window(app: AppHandle) {
+pub(crate) async fn open_app_window(app: AppHandle) {
     show(&app);
 }
 
@@ -203,7 +206,7 @@ pub(crate) fn open_app_window(app: AppHandle) {
 /// 였고, 이 버튼은 사람이 「이제 띄워」라고 누른 것이다. 띄우면 `show` 가 표식을 지운다.
 /// 팝오버는 치운다 — 승인 창이 그 아래에 깔리지 않게.
 #[tauri::command]
-pub(crate) fn show_approval(app: AppHandle) {
+pub(crate) async fn show_approval(app: AppHandle) {
     if crate::ipc::live_request().is_none() {
         return;
     }

@@ -17,8 +17,18 @@ use crate::chain::{active_chain, chain_file};
 use crate::policy::{self, SettingsFile};
 use crate::solana::{self, BalanceError, BalanceQuery};
 
+/// 홈 디렉터리 — Windows 디버그 빌드(통합 테스트 `stdio_handshake` 등)에서는 `HOME` 환경변수로
+/// 임시 폴더 격리를 허용해 테스트가 실제 `%USERPROFILE%\.budu` 를 건드리지 않게 한다.
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(h) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        return Some(PathBuf::from(h));
+    }
+    dirs::home_dir()
+}
+
 pub fn budu_dir() -> Result<PathBuf, String> {
-    let home = dirs::home_dir().ok_or(ts!(
+    let home = home_dir().ok_or(ts!(
         "홈 디렉터리를 찾을 수 없습니다",
         "Couldn't find the home folder"
     ))?;

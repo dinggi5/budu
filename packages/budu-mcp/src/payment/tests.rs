@@ -426,3 +426,30 @@ fn touch_only_refreshes_my_existing_request() {
     assert!(m(&path) > old + Duration::from_secs(500));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn bundle_of_detects_macos_app_bundle() {
+    assert_eq!(
+        heartbeat::bundle_of(Path::new("/Applications/Budu.app/Contents/MacOS/budu-mcp")),
+        Some(PathBuf::from("/Applications/Budu.app"))
+    );
+    assert_eq!(
+        heartbeat::bundle_of(Path::new("/tmp/target/debug/budu-mcp")),
+        None
+    );
+}
+
+#[test]
+fn windows_app_exe_finds_sibling_app_only() {
+    let dir = tmp_dir("win-sibling");
+    let mcp = dir.join("budu-mcp.exe");
+    fs::write(&mcp, b"").unwrap();
+    assert_eq!(heartbeat::windows_app_exe(&mcp), None);
+
+    let app = dir.join("budu.exe");
+    fs::write(&app, b"").unwrap();
+    assert_eq!(heartbeat::windows_app_exe(&mcp), Some(app.clone()));
+    // 자기 자신은 깨우기 대상에서 제외한다.
+    assert_eq!(heartbeat::windows_app_exe(&app), None);
+    let _ = fs::remove_dir_all(&dir);
+}
