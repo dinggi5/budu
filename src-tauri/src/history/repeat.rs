@@ -67,7 +67,12 @@ pub(super) fn set_aside_recently(hot: &std::path::Path, now: u64, window: u64) -
     })
 }
 
-pub(super) fn norm_resource_key(raw: &str) -> String {
+/// «같은 결제 대상» 열쇠 — http(s) URL 이면 출처 + 경로(`guard::target_of`, 끝의 점·기본 포트·끝 슬래시를 접는다),
+/// 아니면 사용자 정보·쿼리·프래그먼트만 뗀 값.
+fn norm_resource_key(raw: &str) -> String {
+    if let Some(k) = super::guard::target_of(raw) {
+        return k;
+    }
     let clipped = crate::policy::clip_resource(raw);
     match reqwest::Url::parse(&clipped) {
         Ok(mut u) => {

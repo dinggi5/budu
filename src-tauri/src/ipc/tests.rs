@@ -324,7 +324,7 @@ fn resolve_only_touches_its_own_request() {
 /// 승인 카운터는 프로세스 전역이다 — 그걸 보는 테스트끼리는 한 줄로 선다.
 static GLOBALS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn globals() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn globals() -> std::sync::MutexGuard<'static, ()> {
     GLOBALS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -651,4 +651,23 @@ fn standing_guards_hold_the_no_password_paths() {
     let shown = payment_risks("1".into());
     assert!(shown.iter().any(|r| matches!(r, Risk::AmountChanged { .. })), "{shown:?}");
     assert!(serde_json::to_string(&shown).unwrap().contains("\"kind\":\"amount_changed\""));
+    // 요청이 다른 네트워크의 것이면 판정하지 않는다(그 요청은 승인되지 않고, 이 체인의 내역으로 보면 틀린 경고다).
+    let mut elsewhere = req(other, "0.5", "/wave");
+    elsewhere.chain_id = crate::chain::active_chain().chain_id + 1;
+    write_json(request_path().unwrap(), &elsewhere).unwrap();
+    assert!(payment_risks("1".into()).is_empty());
+    // 내역을 읽을 수 없으면 «처음 보는 판매자» 가 아니라 «모름» — 두 길 모두 사람에게.
+    std::fs::write(crate::history::history_path().unwrap(), "{깨짐").unwrap();
+    let risks = assess(&req("RiskFreshAddr3333333333333333333333333333333", "0.01", "/fresh"));
+    assert_eq!(risks, vec![Risk::Unverified { what: "history" }]);
+    assert!(holds_autopay(&risks) && holds_job(&risks));
+}
+
+/// 테스트용 — 대기 요청을 놓는다 / 그 요청의 결제 시도 기록이 있는지(승인이 시작됐는지) 본다.
+pub(crate) fn put_pending(req: &PaymentRequest) {
+    write_json(request_path().unwrap(), req).unwrap();
+}
+
+pub(crate) fn attempt_started(id: &str) -> bool {
+    read_attempt(id).unwrap().is_some()
 }

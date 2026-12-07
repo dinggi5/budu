@@ -40,3 +40,32 @@ fn auto_futures_stay_small() {
     let n = std::mem::size_of_val(&job_work(&req));
     assert!(n < 16 * 1024, "job_work future = {n} bytes");
 }
+
+/// 🔴 상시 안전장치가 프로젝트 예산 길에 **실제로 걸려 있는가** — 판정(`ipc::assess`)이 맞아도 이 길이 안 부르면 소용없다.
+/// 걸린 결제는 승인을 시작하기 전에 멈추고(결제 시도 기록 없음), 걸리지 않은 결제는 승인이 시작된다(기록이 남는다).
+#[test]
+fn job_path_stops_before_approval_on_standing_guard() {
+    let _g = crate::ipc::tests::globals();
+    let _d = crate::store::test_dir::use_temp("job-guard");
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let site = "https://job-guard.example";
+    let req = |id: &str, to: &str, path: &str| {
+        let mut r = crate::ipc::tests::req_created(now_secs());
+        r.id = id.into();
+        r.to = to.into();
+        r.amount = "0.02".into();
+        r.resource = format!("{site}{path}");
+        r
+    };
+    // 대조군 — 처음 보는 판매자: 문을 지나 승인이 시작된다(이 테스트엔 예산이 없어 서명 없이 끝난다).
+    let first = req("jobguard1", "JobGuardAddr1111111111111111111111111111111", "/a");
+    crate::ipc::tests::put_pending(&first);
+    assert_eq!(rt.block_on(job_approve(first.clone())).err().as_deref(), Some(NEEDS_PASSWORD));
+    assert!(crate::ipc::tests::attempt_started("jobguard1"), "걸리는 것이 없으면 승인이 시작된다");
+    // 이 판매자에 결제한 적이 있는데 받는 주소가 다르다 — 승인을 시작하기 전에 멈춘다.
+    crate::history::log_attempt_for_agent("USDC", &first.to, "0.02", "settled", "", &first.resource, "", "", "");
+    let moved = req("jobguard2", "JobGuardAddr2222222222222222222222222222222", "/b");
+    crate::ipc::tests::put_pending(&moved);
+    assert_eq!(rt.block_on(job_approve(moved)).err().as_deref(), Some(NEEDS_PASSWORD));
+    assert!(!crate::ipc::tests::attempt_started("jobguard2"), "판매자 주소 고정이 예산 길을 세운다");
+}

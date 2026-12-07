@@ -20,7 +20,8 @@ pub(crate) struct PaymentRequest {
     /// 요청 종류 — 지금은 "x402"(오프체인 서명) 하나다. 없거나 모르는 값이면 승인하지 않는다.
     #[serde(default)]
     pub(crate) kind: String,
-    /// x402일 때 결제 대상 리소스 URL (팝업 표시용). transfer면 빈 문자열.
+    /// x402일 때 결제 대상 리소스 URL — 402 를 낸 최종 URL(리다이렉트 뒤, 쿼리 제외). 승인 창에 보이고
+    /// 상시 안전장치(`ipc/risk.rs`)가 판매자 출처·결제 대상을 가르는 데 쓴다. transfer면 빈 문자열.
     #[serde(default)]
     pub(crate) resource: String,
     /// 요청이 만들어진 시점의 체인 ID (MCP가 활성 체인으로 각인). 승인 시 현재 활성 체인과 다르면
