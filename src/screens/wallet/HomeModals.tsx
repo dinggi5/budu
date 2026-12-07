@@ -140,7 +140,7 @@ export function UnsavedLeaveDialog({
             </p>
             <div className="mt-5 grid grid-cols-2 gap-2">
               <button type="button" autoFocus className={secondaryBtn} onClick={onCancel}>
-                {t("계속 편집", "Keep editing")}
+                {t("돌아가기", "Go back")}
               </button>
               <button
                 type="button"
@@ -148,7 +148,7 @@ export function UnsavedLeaveDialog({
                 className={cn(secondaryBtn, "text-[var(--color-danger)]")}
                 onClick={() => onDiscard(leaveTo)}
               >
-                {t("버리고 이동", "Discard")}
+                {t("저장하지 않기", "Don't save")}
               </button>
             </div>
           </div>

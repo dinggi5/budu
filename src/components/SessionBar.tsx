@@ -86,16 +86,7 @@ export function SessionBar({
     >
       <Zap size={16} className="shrink-0 text-[var(--color-ink-300)]" />
       <p className="flex-1 min-w-0 text-sm leading-snug text-[var(--color-ink-500)] dark:text-[var(--color-night-ink-soft)]">
-        {t(
-          <>
-            자율 결제 잠김 — 해제하면 <span className="num">{limit}</span> USDC까지 AI가 비번 없이
-            결제합니다.
-          </>,
-          <>
-            Autopay is locked — unlock it and AI can pay up to <span className="num">{limit}</span>{" "}
-            USDC without your password.
-          </>,
-        )}
+        {t("자율 결제 잠김", "Autopay locked")}
       </p>
       <button
         type="button"

@@ -221,6 +221,7 @@ export function WalletScreen({
         <SettingsScreen
           current={settings}
           accounts={accounts}
+          businessOn={businessOn}
           initialGroup={nav.settingsGroup}
           onGuard={nav.onSettingsGuard}
           onOpenBusiness={() => nav.goPage("vault")}

@@ -300,8 +300,8 @@ export function SettingsFormSections({
         <div className="mt-1.5">
           <p className="text-md leading-relaxed text-[var(--color-ink-500)]">
             {t(
-              "메인넷이나 프라이버시가 중요하면 본인 엔드포인트(Helius·QuickNode 등)를 넣으십시오.",
-              "On mainnet, or if privacy matters, use your own endpoint (Helius, QuickNode and so on).",
+              "메인넷을 쓰거나 프라이버시가 중요하면 개인 전용(프라이빗) RPC 주소(Helius·QuickNode 등)를 입력해 주세요.",
+              "On mainnet or if privacy matters, enter a private RPC URL (such as Helius or QuickNode).",
             )}
           </p>
           <div className="relative mt-4">

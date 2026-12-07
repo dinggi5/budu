@@ -107,7 +107,7 @@ export function LedgerPage({
           <LibraryItem
             on={scope === "nojob"}
             onPick={() => onScope("nojob")}
-            name={t("프로젝트 없음", "No project")}
+            name={t("미분류", "Uncategorized")}
             meta={t(`${noJob.length}건 · ${amt(fromUnits(paidNoJob))} USDC`, `${noJob.length} · ${amt(fromUnits(paidNoJob))} USDC`)}
           />
         )}
@@ -140,7 +140,7 @@ export function LedgerPage({
             {names.label(g.job)}
           </option>
         ))}
-        {noJob.length > 0 && <option value="nojob">{t("프로젝트 없음", "No project")}</option>}
+        {noJob.length > 0 && <option value="nojob">{t("미분류", "Uncategorized")}</option>}
       </select>
     </div>
   );
@@ -159,13 +159,15 @@ export function LedgerPage({
               `중복 ${savings.count}건 · ${amt(fromUnits(savings.saved))} USDC 절약 (체인 전체)`,
               `${savings.count} repeats · ${amt(fromUnits(savings.saved))} USDC saved (chain-wide)`,
             )
-          : t("중복 없음", "no repeats");
+          : null;
     head = (
       <PageTitle
         title={t("전체 결제 내역", "All payments")}
         sub={
           <span className="num">
-            {t(`오늘 결제 ${paidLabel}건 · ${savingsText}`, `Today: ${paidLabel} paid · ${savingsText}`)}
+            {savingsText
+              ? t(`오늘 결제 ${paidLabel}건 · ${savingsText}`, `Today: ${paidLabel} paid · ${savingsText}`)
+              : t(`오늘 결제 ${paidLabel}건`, `Today: ${paidLabel} paid`)}
           </span>
         }
       />
@@ -173,8 +175,8 @@ export function LedgerPage({
   } else if (scope === "nojob") {
     head = (
       <PageTitle
-        title={t("프로젝트 없음", "No project")}
-        sub={t("AI가 프로젝트 이름표를 붙이지 않은 결제입니다.", "Payments the AI didn't tag with a project.")}
+        title={t("미분류", "Uncategorized")}
+        sub={t("프로젝트가 지정되지 않은 결제입니다.", "Payments not assigned to a project.")}
       />
     );
   } else {
