@@ -20,7 +20,7 @@
 
 ### 한눈에 보기
 
-부두는 AI 에이전트가 부산항 데이터를 `x402`로 건당 결제할 수 있게 돕는 솔라나 지갑입니다. 다만 AI에게 지갑을 통째로 맡기면 사고가 나기 쉬워, AI(`budu-mcp`)나 로컬 설정 파일이 밖에서 조작되더라도 **지갑 키 서명 없이는 개인키가 새거나 임의 명령이 서명되지 않고, 한도와 Squads v4 금고 상한을 넘을 수 없도록** 만들었습니다.
+'부두'는 부산항 업무를 하는 AI 에이전트 전용 솔라나 블록체인 지갑입니다. AI 에이전트가 '부두'의 `x402` 결제 기능을 통해 USDC 등 스테이블 코인을 지불하여 부산항 무역에 필요한 데이터를 호출할 수 있습니다. 이때 AI에게 지갑을 통째로 맡기면 사고가 나기 쉬워, AI(`budu-mcp`)나 설정 파일이 외부에서 조작되더라도 **지갑(`Budu.app`) 서명 없이는 개인키가 새지 않도록 하고, 한도 설정 기능을 넣어 한도 상한을 넘는 결제는 거부**하도록 만들었습니다.
 
 | 항목 | 바로 확인 |
 | :--- | :--- |
@@ -38,11 +38,9 @@
 | :---: | :---: |
 | ![홈 화면](docs/screenshots/01-home.png) | ![AI 결제 승인 창](docs/screenshots/02-approval.png) |
 
-| AI 연결 · 위임장 예산 | 결제 내역 · 중복 절약 · 차단 |
+| AI 에이전트 연결 | 결제 내역 |
 | :---: | :---: |
 | ![AI 연결과 예산](docs/screenshots/03-ai-budget.png) | ![결제 내역과 절약](docs/screenshots/04-history-savings.png) |
-
-추가 화면: [데이터 구매처 집계](docs/screenshots/05-sellers.png) · [macOS 메뉴바 팝오버](docs/screenshots/06-menubar.png)
 
 <br />
 
@@ -67,7 +65,7 @@
 `AI 예산(위임장)` `설정 보호(seal.rs)` `Squads v4 SpendingLimit` `긴급 잠금`
 
 **3. 누구나 검증하는 온체인 기록**<br />
-모든 결제가 솔라나 온체인에 남고, 결제 메모의 위임장 해시·조달 영수증(응답 SHA-256)·회사 도메인(`/.well-known/budu.json`)을 서버 없는 [웹 검증 페이지](https://dinggi5.github.io/budu)에서 누구나 7항목으로 검증할 수 있습니다.<br />
+모든 결제가 솔라나 온체인에 투명하게 기록됩니다. 결제 메모를 통해 위임장 해시·조달 영수증·회사 도메인을 [웹 검증 페이지](https://dinggi5.github.io/budu)에서 누구나 검증하여 결제 신뢰성을 확보할 수 있도록 하였습니다.<br />
 `메모 해시` `조달 영수증` `회사 도메인 증명` `프로젝트별 CSV`
 
 <br />
@@ -85,7 +83,7 @@
 | 악성 판매자가 302 리다이렉트로 결제 헤더를 가로채려는 시도 | 결제 재요청 때는 리다이렉트를 따라가지 않으며, 평문 HTTP도 막습니다 | [B10 · `budu-mcp`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b14) |
 | 승인 창을 띄운 뒤 요청을 바꿔치기하거나 미등록 AI를 사칭하기 | 승인 시점 원문과 다시 대조하고, AI별 Ed25519 키 서명을 확인합니다 | [B05 · B07](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b14) |
 
-주체별 위협 모델과 공격 테스트 **B01–B14**, 아직 남아 있는 한계는 [docs/SECURITY.md](docs/SECURITY.md)에 정리해 두었습니다.
+세부 사항 및 한계는 [docs/SECURITY.md](docs/SECURITY.md)에 정리해 두었습니다.
 
 <br />
 
@@ -94,9 +92,9 @@
 0. 이용자가 부두 앱의 «AI 연결»에서 Claude Code, Codex, Antigravity 등을 연결하고 AI 예산(위임장)을 서명합니다.
 1. AI가 판매 서버에 데이터를 요청하면, 판매 서버가 `402 Payment Required`로 결제를 요구합니다.
 2. `budu-mcp`가 결제 조건을 지갑에 넘기고, `Budu.app`이 한도·위임장·설정을 재대조한 뒤 승인 창을 띄웁니다.
-3. 이용자가 승인(또는 열린 예산 안 자동 승인)하면 지갑이 v0 트랜잭션을 조립·검증·서명해 결제하고 데이터를 받습니다.
+3. 이용자가 승인하면 지갑이 트랜잭션을 조립·검증·서명해 결제하고 데이터를 받습니다.
 
-이때 결제 서명은 사용자 기기 안 `Budu.app`에서만 일어나며, AI 에이전트와 `budu-mcp`는 개인키·비밀번호를 본 적이 없습니다.
+이때 트랜잭션 서명은 사용자 기기 안 `Budu.app`에서만 일어나며, AI 에이전트와 `budu-mcp`는 개인키·비밀번호를 보지 못합니다.
 
 <br />
 
@@ -114,7 +112,7 @@
 **현재 범위의 한계**
 - 결제는 **x402 V2 · Solana · USDC `exact`** 단일 규격을 지원하며, 앱은 현재 **macOS (Apple Silicon)** 전용입니다(Windows 개발 중).
 - AI별 위임장과 일일 한도는 로컬 앱에서 강제하고(온체인 검증은 메모 해시·서명으로 수행), 온체인 자금 상한 강제는 **Squads v4 `SpendingLimit`** 계층이 담당합니다.
-- `seal.json` 되감기(앱 재시작 간)와 동일 OS 사용자 권한 파일 경계는 [docs/SECURITY.md §4](docs/SECURITY.md#4-남아-있는-한계)에 상세히 적어 두었습니다.
+- 그 외 세부 사항 및 한계는 [docs/SECURITY.md §4](docs/SECURITY.md#4-남아-있는-한계)에 정리해 두었습니다.
 
 <br />
 
@@ -143,11 +141,13 @@
 
 ### 아키텍처
 
-```text
- AI 에이전트 ── MCP ──▶  budu-mcp          ~/.budu          Budu.app
-                         HTTP · 402 해석  ── 결제 요청 ──▶   키 보관 · 한도 · seal 보호 · 승인 창
-                         키 없음          ◀── 결과 ────────  조립 → 자체 검증 → 서명
-                                                             정산 확인 · 내역 · Squads v4 금고
+```mermaid
+flowchart LR
+    AI["AI 에이전트"] -->|MCP| MCP["<b>budu-mcp</b><br/>HTTP · 402 해석<br/>(키 없음)"]
+    MCP -->|결제 요청| APP["<b>Budu.app</b><br/>키 보관 · 한도 · seal 보호<br/>승인 · 자체 검증 · 서명"]
+    APP -->|서명 결과| MCP
+    APP <-->|SpendingLimit 충전| VAULT["<b>Squads v4 금고</b><br/>온체인 자금 보관"]
+    MCP <-->|x402 결제 · 데이터| SELLER["<b>판매 서버</b><br/>budu-port 등"]
 ```
 
 ```text
@@ -174,7 +174,7 @@ npm run tauri dev
 ```
 
 ```bash
-npm run check   # 디자인 규칙 · tsc · clippy(-D warnings) · 자동 테스트 436건
+npm run check
 ```
 
 <br />
