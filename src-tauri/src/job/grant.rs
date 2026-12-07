@@ -145,6 +145,8 @@ fn matches(x: &Grant, req: &crate::ipc::PaymentRequest) -> Result<u64, ()> {
         && req.chain_id == x.chain_id
         && !req.from.is_empty()
         && req.from.trim() == x.from
+        // 외부 응답 본문에서 이어진 교차 출처 연쇄 결제 및 출처 미검증 구버전 요청은 프로젝트 예산 자동 승인을 막는다.
+        && req.taint_clear()
         && x.sellers.iter().any(|s| s == req.to.trim())
         // 예산을 연 에이전트 키로 서명한 요청만(키 없이 연 예산은 키 없는 요청만). 등록 안 된 키·틀린 서명은 어떤 예산도 못 쓴다.
         && crate::agents::grant_key(req).is_ok_and(|k| k == x.agent_key);

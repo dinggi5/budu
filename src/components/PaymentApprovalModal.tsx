@@ -99,17 +99,29 @@ export function PaymentApprovalModal({
   // 달라진다. MCP 가 이미 거절하지만, 여기 왔다면 경고하고 승인을 막는다.
   const chainMemo = request.svm?.memo ?? "";
   const memoHidden = /[\p{C}]/u.test(chainMemo);
+  // 외부 응답 본문에서 추출된 교차 출처 연쇄 결제 출처 — 제어문자만 있는 경우에도 경고는 감추지 않는다.
+  const taintedRaw = request.tainted_from ?? "";
+  const taintedFrom = taintedRaw.replace(/[\p{C}]/gu, "").trim();
+  const isTainted = taintedRaw.length > 0;
+  const sigUnverified = !request.agent || who?.state === "keyless" || who?.state === "unregistered" || who?.state === "bad";
+  const taintUnverified = !isTainted && (!request.taint_checked || sigUnverified);
   // AI가 적은 사유 — 화면 표시용(트랜잭션엔 안 들어간다). 방향·서식 문자로 금액·받는 곳을 꾸며 보이지 않게 빼고 그린다.
   const reason = (request.memo ?? "").replace(/[\p{C}]/gu, "").trim();
-  // 작업 예산 — 작업 이름표가 있는 결제만 «이 작업 전체를 N USDC 까지» 를 고를 수 있다. 예산은 사람만 연다.
+  // 작업 예산 — 작업 이름표가 있고 출처 검증을 통과한 일반 결제만 «이 작업 전체를 N USDC 까지» 를 고를 수 있다.
   const job = (request.job ?? "").trim();
+  const allowJobBudget = Boolean(job) && !isTainted && request.taint_checked === true && who?.state === "registered";
   const jobNames = useJobNames();
-  const { budgetMode, setBudgetMode, budget, budgetUnits, budgetBad, budgetReset, jobBase, onBudgetChange } = useJobBudget(
-    request.amount,
-    needUnits,
-    openJob,
-    () => setPw(""),
-  );
+  const {
+    budgetMode,
+    setBudgetMode,
+    budget,
+    budgetUnits,
+    budgetBad: rawBudgetBad,
+    budgetReset,
+    jobBase,
+    onBudgetChange,
+  } = useJobBudget(request.amount, needUnits, openJob, () => setPw(""));
+  const budgetBad = allowJobBudget && rawBudgetBad;
   const similarPending = similar === null;
   const similarUnconfirmed = (similar?.matches.length ?? 0) > 0 && !similarConfirmed;
   const blocked =
@@ -136,7 +148,7 @@ export function PaymentApprovalModal({
       await invoke("approve_payment", {
         id: request.id,
         password: pass,
-        jobBudget: job && budgetMode === "job" ? budget.trim() : null,
+        jobBudget: allowJobBudget && budgetMode === "job" ? budget.trim() : null,
         // 창이 그린 요청 그대로 — 백엔드가 파일과 대조해 다르면 서명하지 않는다.
         seen: request,
         // 예산을 고를 때 본 «이미 쓴 돈»(열린 같은 예산이 없었으면 null) — 그 사이 바뀌었으면 백엔드가 거절한다.
@@ -296,6 +308,9 @@ export function PaymentApprovalModal({
           openJob={openJob}
           repeatSecs={repeatSecs}
           sealHeld={sealHeld}
+          tainted={isTainted}
+          taintedFrom={taintedFrom}
+          taintUnverified={taintUnverified}
           locked={locked}
           chainLoading={chainLoading}
           chainMismatch={chainMismatch}
@@ -310,8 +325,8 @@ export function PaymentApprovalModal({
           isX402Sign={isX402Sign}
         />
 
-        {/* 작업 예산 고르기 — «이 결제만» 이 기본. 고르면 같은 작업·이 판매자·예산 안의 다음 결제는 비번 없이 나간다(자동 잠금 시간 동안 안 쓰면 닫힘). */}
-        {job && (
+        {/* 작업 예산 고르기 — 출처 검증을 통과한 일반 요청에서만 표시(출처 경고·미검증 요청은 1회 승인 전용). */}
+        {allowJobBudget && (
           <JobBudgetPicker
             budgetMode={budgetMode}
             onBudgetMode={setBudgetMode}

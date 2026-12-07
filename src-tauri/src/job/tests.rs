@@ -19,8 +19,30 @@ fn req(job: &str, to: &str, amount: &str) -> crate::ipc::PaymentRequest {
         from: ME.into(),
         lease: true,
         svm: None,
-        job: job.into(), agent: None,
+        job: job.into(),
+        tainted_from: String::new(),
+        taint_checked: true,
+        agent: None,
     }
+}
+
+#[test]
+fn tainted_or_legacy_request_never_uses_project_budget() {
+    let _l = test_lock();
+    let _d = crate::store::test_dir::use_temp("job-tainted");
+    clear();
+    open("0.20");
+    let clean = req("오슬로호", SELLER, "0.01");
+    assert!(covers(&clean));
+    let mut tainted = clean.clone();
+    tainted.tainted_from = "https://port-a.example".into();
+    assert!(!covers(&tainted));
+    assert!(claim(&tainted).is_none());
+    let mut legacy = clean;
+    legacy.taint_checked = false;
+    assert!(!covers(&legacy), "출처 검증 없는 구버전 요청은 프로젝트 예산을 못 쓴다");
+    assert!(claim(&legacy).is_none());
+    clear();
 }
 
 fn open(budget: &str) {

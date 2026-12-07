@@ -83,8 +83,10 @@ pub async fn run_x402(
         let chain_id = active_chain().chain_id;
         if let Some(c) = crate::saving::lookup(chain_id, key) {
             crate::saving::record_saving(chain_id, &c, job.unwrap_or_default());
+            let cached_body = c.body();
+            crate::taint::record_response(&parsed_url, &cached_body);
             return Ok(X402Outcome::Cached {
-                body: c.body(),
+                body: cached_body,
                 saved: c.amount.clone(),
                 pay_to: c.pay_to.clone(),
                 cached_at: c.stored_at,
@@ -92,12 +94,13 @@ pub async fn run_x402(
             });
         }
     }
-    // 인자 없는 GET 만 예전처럼 리다이렉트를 따라간다(위 `http_client` 주석).
+    // 인자 없는 GET 만 예전처럼 리다이렉트를 따라간다(위 `http_client_tracking_redirects` 주석).
     let follow = request.is_plain_get();
-    let client = if follow {
-        http_client()?
+    let (client, redirect_hops) = if follow {
+        let (c, h) = http_client_tracking_redirects()?;
+        (c, Some(h))
     } else {
-        http_client_no_redirect()?
+        (http_client_no_redirect()?, None)
     };
 
     // 1) 먼저 그냥 보내 본다. 402가 아니면 결제 불필요 → 본문 그대로 반환.
@@ -106,6 +109,9 @@ pub async fn run_x402(
         .send()
         .await
         .map_err(|e| tf!("요청 실패: {e}", "The request failed: {e}"))?;
+    let hops: Vec<reqwest::Url> = redirect_hops
+        .and_then(|h| h.lock().ok().map(|g| g.clone()))
+        .unwrap_or_default();
     let http_status = resp.status().as_u16();
     if !follow && matches!(http_status, 301 | 302 | 303 | 307 | 308) {
         // 상대 경로면 요청한 주소 기준으로 풀어서 알려 준다.
@@ -120,13 +126,19 @@ pub async fn run_x402(
                     .unwrap_or_else(|_| l.to_string())
             })
             .unwrap_or_else(|| "?".to_string());
+        crate::taint::record_redirect(resp.url(), &location);
         return Err(tf!(
             "서버가 다른 주소로 가라고 했어요(HTTP {http_status} → {location}). 그 주소로 다시 요청하세요. 아무것도 결제하지 않았어요.",
             "The server redirected this request (HTTP {http_status} → {location}). Send it to that address instead. Nothing was paid.",
         ));
     }
+    if !hops.is_empty() {
+        crate::taint::record_redirect_chain(&hops);
+    }
     if http_status != 402 {
+        let resp_url = resp.url().clone();
         let body = fetch::read_response(resp).await;
+        crate::taint::record_response(&resp_url, &body);
         return Ok(X402Outcome::NotPaid { http_status, body });
     }
 
@@ -171,7 +183,9 @@ pub async fn run_x402(
     })?;
     // 체인을 **한 번** 읽어 고르기·대조·요청 각인을 모두 그 값으로 한다.
     let picked = active_chain();
-    let req = x402::pick_requirement_for(&required, &picked)?;
+    let req = x402::pick_requirement_for(&required, &picked).inspect_err(|e| {
+        crate::taint::record_response(&final_url, &fetch::FetchedBody::text(e));
+    })?;
     // 🔴 **요구를 고른 그 순간의 체인을 붙잡는다**. 고른 뒤 사용자가 네트워크를
     // 바꾸면 요청 작성기가 **바뀐 체인**을 각인하고 GUI 는 그 각인과 현재가 같으니 그대로 승인한다.
     // 그래서 고른 체인을 요청에 각인하고, GUI 는 승인할 때 현재 체인과 다시 대조한다.
@@ -214,6 +228,9 @@ pub async fn run_x402(
         )
         .into());
     }
+    let tainted_from =
+        crate::taint::check_payment(&parsed_url, &final_url, &hops, req.pay_to.trim())
+            .unwrap_or_default();
     let written = payment::write_x402_request(
         req.pay_to.trim(),
         &amount_usdc,
@@ -222,6 +239,7 @@ pub async fn run_x402(
         picked_chain,
         req.terms.clone(),
         job.unwrap_or_default(),
+        &tainted_from,
     )?;
     // 캐시 저장 열쇠는 실제로 요청에 각인된 계정과 인증된 에이전트에 정확히 묶는다.
     let cache_key = cache_key.map(|mut k| {
@@ -315,7 +333,7 @@ pub async fn run_x402(
         });
     }
     let sub = required.build_submission(&req, &payment)?;
-    deliver(Delivery {
+    let outcome = deliver(Delivery {
         sub,
         url: final_url.as_str(),
         request,
@@ -333,7 +351,11 @@ pub async fn run_x402(
         units: req.terms.amount.clone(),
         cache_key,
     })
-    .await
+    .await?;
+    if let X402Outcome::Paid { body, .. } = &outcome {
+        crate::taint::record_response(&final_url, body);
+    }
+    Ok(outcome)
 }
 
 /// 결제 제출물 하나를 보낼 때 필요한 것 — `deliver` 의 인자.

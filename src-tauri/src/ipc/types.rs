@@ -50,12 +50,25 @@ pub(crate) struct PaymentRequest {
     /// 이름표일 뿐 권한이 아니다 — 작업 예산은 사람이 승인 창에서만 연다(`job.rs`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) job: String,
+    /// 외부 응답 본문(또는 교차 출처 리다이렉트)에서 추출된 다른 출처 URL·주소 연쇄 결제의 원인 출처.
+    /// 빈 값이 아니면 자율 결제·프로젝트 예산을 막고 승인 창에 출처 경고를 표시한다(에이전트 서명 포함).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) tainted_from: String,
+    /// 1.4.2+ MCP 가 출처 추적 검사를 거쳤음을 나타내는 서명된 플래그(구버전 요청과 구분).
+    #[serde(default)]
+    pub(crate) taint_checked: bool,
     /// 에이전트 키 서명(`agent_shared::AgentSig`). 없으면 키 없는 연결 — 늘 사람에게 묻는다(`agents.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) agent: Option<crate::agent_shared::AgentSig>,
 }
 
 impl PaymentRequest {
+    /// 출처 추적 검사를 거쳤고 연쇄 결제 위험이 없는 요청인가 — 1.4.2+ MCP 의 서명된
+    /// `taint_checked == true` 및 빈 `tainted_from` 일 때만 true.
+    pub(crate) fn taint_clear(&self) -> bool {
+        self.taint_checked && self.tainted_from.is_empty()
+    }
+
     /// 에이전트 서명이 덮는 칸 — budu-mcp `PaymentRequest::agent_fields` 와 같은 순서·같은 값.
     pub(crate) fn agent_fields(&self) -> crate::agent_shared::ReqFields<'_> {
         crate::agent_shared::ReqFields {
@@ -72,6 +85,8 @@ impl PaymentRequest {
             from: &self.from,
             job: &self.job,
             svm: self.svm.as_ref(),
+            tainted_from: &self.tainted_from,
+            taint_checked: self.taint_checked,
         }
     }
 }

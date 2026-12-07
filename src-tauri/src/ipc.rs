@@ -130,6 +130,20 @@ pub(crate) async fn approve_payment(
         )
         .into());
     }
+    if job_budget.is_some() && !req.taint_clear() {
+        return Err(if !req.tainted_from.is_empty() {
+            ts!(
+                "외부 응답에서 이어진 결제 요청에서는 프로젝트 예산을 열거나 확대할 수 없습니다. «이 결제만» 으로 승인하십시오.",
+                "A project budget can't be opened or expanded from a payment chained from an external response. Approve «Just this one» instead."
+            )
+        } else {
+            ts!(
+                "출처 검증 정보가 없는 구버전 요청에서는 프로젝트 예산을 열 수 없습니다. «이 결제만» 으로 승인하십시오.",
+                "A project budget can't be opened from a legacy request without origin-tracking verification. Approve «Just this one» instead."
+            )
+        }
+        .into());
+    }
     // 작업 예산은 **서명 전에** 검사한다 — 틀린 예산이면 아무것도 서명하지 않는다.
     let budget = job_budget
         .as_deref()
@@ -250,6 +264,7 @@ async fn approve_kind(
                 req.resource.clone(),
                 req.job.clone(),
                 keep_key,
+                req.taint_clear() && !who.agent.is_empty(),
                 who.clone(),
             )
             .await?;

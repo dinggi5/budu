@@ -420,7 +420,10 @@ async fn account_flow_in_temp_home() {
         from: "AqynRZwvVqUPRwRJXvm6odUb3t93fDjnWe3p6BeuUFxD".into(),
         lease: false,
         svm: None,
-        job: String::new(), agent: None,
+        job: String::new(),
+        tainted_from: String::new(),
+        taint_checked: true,
+        agent: None,
     };
     assert!(crate::ipc::ensure_request_account(&req).is_err());
     switch_account(1).unwrap();

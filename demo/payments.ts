@@ -101,6 +101,7 @@ export function requestPayment(overLimit: boolean) {
     chain_id: state.settings.chain_id,
     account: state.active,
     from: address(),
+    taint_checked: true,
     agent: { id: "claude-code", pubkey: "6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD", sig: "demo-request" },
     memo: "입항 브리핑에 필요한 부산항 파고와 바람 정보를 조회합니다.",
     svm: {

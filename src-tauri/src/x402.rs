@@ -45,6 +45,7 @@ pub(crate) async fn sign_x402_payment(
     resource: String,
     job: String,
     keep_key: bool,
+    allow_auto_learn: bool,
     who: crate::agents::Who,
 ) -> Result<(SvmSigned, Option<Zeroizing<String>>), String> {
     let password = Zeroizing::new(password);
@@ -61,8 +62,9 @@ pub(crate) async fn sign_x402_payment(
             };
             let to_addr = to.clone();
             let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, &who).await?;
-            // 자동 학습은 사용자가 켰을 때만(기본 꺼짐) — 화이트리스트는 직접 넣은 주소가 기본이다.
-            if crate::settings::read_settings().auto_learn_trusted {
+            // 자동 학습은 사용자가 켰고 출처 검증을 통과한 일반 결제일 때만 — 외부 응답 연쇄 결제 주소는
+            // 한 번 승인해도 화이트리스트에 자동으로 굳히지 않는다.
+            if allow_auto_learn && crate::settings::read_settings().auto_learn_trusted {
                 record_trusted(&to_addr, phrase.clone());
             }
             Ok((signed, keep_key.then_some(phrase)))

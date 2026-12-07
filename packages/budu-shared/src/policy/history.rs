@@ -117,6 +117,33 @@ pub fn clip_job(s: &str) -> String {
     folded.chars().take(MAX_JOB_CHARS).collect()
 }
 
+/// 외부 응답 출처(`tainted_from`) 최대 길이(글자).
+pub const MAX_TAINT_CHARS: usize = 256;
+
+/// 외부 응답 출처(`tainted_from`) 정리 — 제어·방향·서식 문자를 버리고 공백을 정리해 상한에서 자른다.
+pub fn clip_tainted_from(s: &str) -> String {
+    let clean: String = s
+        .chars()
+        .filter(|c| {
+            !(c.is_control()
+                || matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{180E}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2060}'..='\u{206F}'
+                        | '\u{FEFF}'
+                        | '\u{FFF9}'..='\u{FFFB}'
+                        | '\u{E0000}'..='\u{E007F}'
+                        | '\u{E000}'..='\u{F8FF}'
+                ))
+        })
+        .collect();
+    clean.trim().chars().take(MAX_TAINT_CHARS).collect()
+}
+
 /// 내역에 담는 결제 대상 URL 의 최대 길이(바이트) — 넘치면 문자 경계에서 자르고 `…` 를 붙인다.
 pub const MAX_HISTORY_RESOURCE: usize = 300;
 

@@ -13,7 +13,7 @@ pub fn mime_of(content_type: &str) -> String {
 }
 
 /// 글자로 보여 줄 mime 인가.
-pub(super) fn is_textual(mime: &str) -> bool {
+pub fn is_textual(mime: &str) -> bool {
     mime.starts_with("text/")
         || mime == "application/json"
         || mime.ends_with("+json")

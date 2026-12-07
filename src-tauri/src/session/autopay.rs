@@ -12,6 +12,12 @@ pub(super) async fn auto_approve_pinned(
     req: crate::ipc::PaymentRequest,
     session: tauri::State<'_, SessionKey>,
 ) -> Result<PaymentResult, String> {
+    // 🔴 **외부 응답 출처 추적(연쇄 결제 차단)** — 다른 출처의 외부 응답·교차 출처 리다이렉트에서
+    // 이어졌거나, 출처 추적 서명(`taint_checked`)이 없는 구버전 MCP 요청은 전역 자율 한도와
+    // 프로젝트 예산 모두 막고 사람 승인 창으로 돌린다.
+    if !req.taint_clear() {
+        return Err(NEEDS_PASSWORD.into());
+    }
     // 사람이 연 작업 예산이 이 요청을 덮으면 그 길로 간다 — 전역 자율 한도보다 먼저. 못 덮으면 아래 예전 규칙.
     if crate::job::covers(&req) {
         return job_approve(req).await;
@@ -133,6 +139,9 @@ pub(super) fn job_held(req: &crate::ipc::PaymentRequest) -> bool {
 /// 앞의 같은 결제가 «정산됨 + 내용 받음» 이면 새로 사는 것으로 보고 통과 — `history::last_same_payment`),
 /// 상시 안전장치(연타 차단 · 판매자 주소 고정), 승인 진행 중 표식, 요청 재확인, `do_sign_x402`(잠금·한도·내역), 결말 기록, 사후 알림.
 pub(super) async fn job_approve(req: crate::ipc::PaymentRequest) -> Result<PaymentResult, String> {
+    if !req.taint_clear() {
+        return Err(NEEDS_PASSWORD.into());
+    }
     if crate::similar::autopay_needs_human(&req.to) {
         return Err(NEEDS_PASSWORD.into());
     }
