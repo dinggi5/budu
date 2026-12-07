@@ -24,9 +24,9 @@ use archive::*;
 pub(crate) use confirm::{apply_chain_verdicts, chain_candidates, clear_refund_due, needs_chain_check, refunds_due};
 #[cfg(test)]
 use confirm::apply_verdict;
-pub(crate) use guard::{known_pay_tos, origin_of, paid_everywhere, recent_burst, RAPID_MAX};
+pub(crate) use guard::{origin_of, paid_everywhere, pay_tos_of, recent_burst, Paid, RAPID_MAX};
 #[cfg(test)]
-use guard::{burst_in, paid_in_all, pay_tos_of, target_of, Burst, Paid};
+use guard::{burst_in, known_pay_tos, paid_in_all, target_of, Burst};
 pub(crate) use mandate::{mandate_usage, recent_for_agent, UsageError};
 #[cfg(test)]
 use mandate::{damage_touches, damaged_detail, sum_mandate};

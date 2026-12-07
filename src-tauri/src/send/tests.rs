@@ -332,3 +332,38 @@ async fn live_sol_send_devnet_simulation() {
     assert!(v2.is_ok(), "{text}");
     assert!(!text.contains("SignatureFailure") && !text.to_lowercase().contains("signature verification"), "서명 검사에서 걸림: {text}");
 }
+
+/// 유사 주소 경고의 «보낸 주소» 모음 — 나갔거나 나갔을 수 있는 송금의 받는 주소만, 겹침 없이. 실패·만료는 뺀다.
+#[test]
+fn sent_tos_lists_recipients_that_may_have_been_paid() {
+    let _d = crate::store::test_dir::use_temp("sol-sends-tos");
+    assert!(sent_tos().is_empty());
+    let row = |sig: &str, to: &str, status: &str| SolSend {
+        ts: 1,
+        to: to.into(),
+        token: "USDC".into(),
+        units: 2,
+        signature: sig.into(),
+        status: status.into(),
+        detail: String::new(),
+        valid_until: 9,
+        slot: None,
+        intent_id: String::new(),
+        finalized: false,
+        from: String::new(),
+        chain_id: 0,
+        units_str: String::new(),
+    };
+    let rows = vec![
+        row("s1", "SentA", "confirmed"),
+        row("s2", " SentB ", "unknown"),
+        row("s3", "SentC", "failed"),
+        row("s4", "SentD", "expired"),
+        row("s5", "SentA", "sending"),
+    ];
+    fs::write(path().unwrap(), serde_json::to_string(&rows).unwrap()).unwrap();
+    assert_eq!(sent_tos(), vec!["SentA".to_string(), "SentB".to_string()]);
+    // 못 읽는 파일은 빈 모음(경고는 읽힌 것만으로 낸다).
+    fs::write(path().unwrap(), "{broken").unwrap();
+    assert!(sent_tos().is_empty());
+}

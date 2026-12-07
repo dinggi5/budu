@@ -31,7 +31,7 @@ use arbiter::{in_flight_message, refuse_outside_mandate, APPROVAL_ARBITER};
 use arbiter::ApprovalGuard;
 use attempts::*;
 use precheck::refuse_over_limit;
-pub(crate) use risk::{assess, holds_autopay, holds_job, Risk};
+pub(crate) use risk::{address_warned, assess, holds_autopay, holds_job, Risk};
 pub(crate) use types::{
     ensure_request_account, ensure_request_chain, lease_dead, live_request, read_request,
     request_account_index, resolve_request, same_request, secs_left, AgentStatus, PaymentRequest,

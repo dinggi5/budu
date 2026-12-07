@@ -9,8 +9,10 @@ use serde::Serialize;
 
 /// 한쪽만 맞아도 닮은 것으로 보는 글자 수(앞 또는 뒤).
 const EDGE: usize = 4;
-/// 앞뒤가 함께 맞을 때 닮은 것으로 보는 글자 수(앞 그리고 뒤).
-const EDGE_BOTH: usize = 3;
+/// 앞뒤가 함께 맞을 때 — 양쪽 다 이만큼은 맞고(`EACH`) 합쳐서 이만큼(`BOTH`) 맞으면 닮은 것으로 본다.
+/// 화면이 주소를 앞 4자…뒤 4자로 줄여 보이므로 여덟 글자 중 다섯이 같으면 눈에는 같은 주소로 읽힌다.
+const EACH: usize = 2;
+const BOTH: usize = 5;
 
 /// 닮은 «아는 주소» 하나 — `source` = "own"(내 계정) | "trusted"(화이트리스트) | "sent"(보낸 적 있음) | "paid"(결제한 적 있음).
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -25,8 +27,8 @@ fn same_run<'a>(a: impl Iterator<Item = &'a u8>, b: impl Iterator<Item = &'a u8>
 
 /// 두 주소가 **다른 주소인데 닮았으면** 닮은 정도(앞뒤로 같은 글자 수의 합). 같은 주소거나 안 닮았으면 None.
 /// 대소문자는 접어서 본다 — 솔라나 주소는 대소문자가 다르면 다른 주소인데 눈에는 같은 글자로 읽힌다.
-/// 기준: 앞 4자 이상 또는 뒤 4자 이상이 같거나, 앞뒤가 3자씩 같다. 한쪽 3자만으로는 우연히도 흔해서 뺀다
-/// (아는 주소가 수백 개면 처음 보는 주소 백에 하나꼴로 걸린다).
+/// 기준: 앞 4자 이상 또는 뒤 4자 이상이 같거나, 앞뒤가 각각 2자 이상이면서 합쳐 5자 이상 같다(앞 3 + 뒤 2 등).
+/// 한쪽 3자만으로는 우연히도 흔해서 뺀다(아는 주소가 수백 개면 처음 보는 주소 백에 하나꼴로 걸린다).
 pub(crate) fn resemblance(a: &str, b: &str) -> Option<usize> {
     let (a, b) = (a.trim().as_bytes(), b.trim().as_bytes());
     if a == b || a.is_empty() || b.is_empty() {
@@ -36,7 +38,7 @@ pub(crate) fn resemblance(a: &str, b: &str) -> Option<usize> {
     // 뒤에서 세는 글자는 앞에서 센 글자와 겹치지 않게(대소문자만 다른 주소는 앞에서 끝까지 센다).
     let rest = a.len().min(b.len()) - head;
     let tail = same_run(a.iter().rev(), b.iter().rev()).min(rest);
-    (head >= EDGE || tail >= EDGE || (head >= EDGE_BOTH && tail >= EDGE_BOTH)).then_some(head + tail)
+    (head >= EDGE || tail >= EDGE || (head >= EACH && tail >= EACH && head + tail >= BOTH)).then_some(head + tail)
 }
 
 /// `known`(주소, 출처) 가운데 `addr` 와 가장 닮은 것 — 순수 함수(테스트용). `addr` 가 그 안에 **그대로** 있으면 아는 주소라 None.
@@ -56,29 +58,35 @@ pub(crate) fn closest(addr: &str, known: &[(String, &'static str)]) -> Option<Lo
         .map(|(_, k, source)| Lookalike { known: k.trim().to_string(), source })
 }
 
-/// 이 체인에서 이 지갑이 아는 주소 모음. 못 읽는 것은 건너뛴다 — 경고는 읽힌 것만으로 낸다
-/// (결제 내역을 못 읽는 경우는 `ipc/risk.rs` 가 따로 사람에게 넘긴다).
-fn known_addrs() -> Vec<(String, &'static str)> {
+/// 이 체인에서 이 지갑이 아는 주소 모음 — 내 계정 · 연결한 금고 · 화이트리스트 · 보낸 주소 · 결제한 주소(`paid`).
+/// 못 읽는 것은 건너뛴다 — 경고는 읽힌 것만으로 낸다(결제 내역을 못 읽는 경우는 `ipc/risk.rs` 가 따로 사람에게 넘긴다).
+fn known_addrs(paid: &[crate::history::Paid]) -> Vec<(String, &'static str)> {
     let mut out: Vec<(String, &'static str)> = Vec::new();
     if let Ok(w) = crate::wallet::read_encrypted() {
         out.extend(w.accounts().into_iter().map(|a| (a.address, "own")));
     }
+    out.extend(crate::vault::get_vault_config().map(|c| (c.vault, "own")));
     let chain = crate::chain::active_chain().chain_id;
     out.extend(crate::trusted::read_trusted_for(chain).unwrap_or_default().into_iter().map(|a| (a, "trusted")));
     out.extend(crate::send::sent_tos().into_iter().map(|a| (a, "sent")));
-    if let Ok(paid) = crate::history::paid_everywhere() {
-        out.extend(paid.into_iter().map(|p| (p.to, "paid")));
-    }
+    out.extend(paid.iter().map(|p| (p.to.clone(), "paid")));
     out
 }
 
 /// `addr` 가 아는 주소와 닮은 다른 주소면 그 아는 주소. 아는 주소 그대로거나 닮은 것이 없으면 None.
-pub(crate) fn lookalike_of(addr: &str) -> Option<Lookalike> {
-    closest(addr, &known_addrs())
+/// `paid` = 이미 읽어 둔 결제 내역(`history::paid_everywhere`) — 판정 한 번에 내역을 두 번 읽지 않게.
+pub(crate) fn lookalike_among(addr: &str, paid: &[crate::history::Paid]) -> Option<Lookalike> {
+    closest(addr, &known_addrs(paid))
 }
 
-/// 화면용 — 보내기 시트와 화이트리스트 등록이 주소를 적는 동안 묻는다. 주소(공개 정보)만 오간다.
-#[tauri::command]
+/// 위와 같되 결제 내역도 여기서 읽는다(못 읽으면 나머지 모음만으로).
+pub(crate) fn lookalike_of(addr: &str) -> Option<Lookalike> {
+    lookalike_among(addr, &crate::history::paid_everywhere().unwrap_or_default())
+}
+
+/// 화면용 — 보내기 확인 단계와 화이트리스트 등록이 묻는다. 주소(공개 정보)만 오간다.
+/// 내역 파일을 통째로 읽으므로 화면 스레드가 아닌 곳에서 돈다(`async`).
+#[tauri::command(async)]
 pub(crate) fn check_lookalike(to: String) -> Option<Lookalike> {
     lookalike_of(&to)
 }
@@ -89,15 +97,20 @@ mod tests {
 
     const MINE: &str = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 
-    /// 닮음 기준 — 앞 4자 / 뒤 4자 / 앞뒤 3자씩. 같은 주소·한쪽 3자·전혀 다른 주소는 아니다. 대소문자만 다른 주소는 닮은 주소다.
+    /// 닮음 기준 — 앞 4자 / 뒤 4자 / 앞뒤 각 2자 이상에 합쳐 5자. 같은 주소·한쪽 3자·전혀 다른 주소는 아니다.
+    /// 대소문자만 다른 주소는 닮은 주소다.
     #[test]
-    fn resemblance_needs_four_on_one_side_or_three_on_both() {
+    fn resemblance_needs_four_on_one_side_or_five_across_both() {
         let r = |b: &str| resemblance(MINE, b);
         assert_eq!(r(MINE), None, "같은 주소");
         assert_eq!(r(&format!("  {MINE} ")), None, "앞뒤 공백만 다른 것은 같은 주소");
         assert_eq!(r("7xKXQq9vN1mYcR4sPz8LwE2hGdFa6TbUoJiV3nMkHyBx"), Some(4), "앞 4자");
         assert_eq!(r("9bQmVn3LrT8cYxW2sPdF6hGjKaE4uZoN1iMBtRgAsU"), Some(4), "뒤 4자(길이가 달라도)");
         assert_eq!(r("7xKQq9vN1mYcR4sPz8LwE2hGdFa6TbUoJiV3nMkHyAsU"), Some(6), "앞 3자 + 뒤 3자");
+        assert_eq!(r("7xKQq9vN1mYcR4sPz8LwE2hGdFa6TbUoJiV3nMkHyBsU"), Some(5), "앞 3자 + 뒤 2자");
+        assert_eq!(r("7xQq9vN1mYcR4sPz8LwE2hGdFa6TbUoJiV3nMkHyBAsU"), Some(5), "앞 2자 + 뒤 3자");
+        assert_eq!(r("7xQq9vN1mYcR4sPz8LwE2hGdFa6TbUoJiV3nMkHyBxsU"), None, "앞 2자 + 뒤 2자");
+        assert_eq!(r("7Qq9vN1mYcR4sPz8LwE2hGdFa6TbUoJiV3nMkHyBxAsU"), None, "앞 1자 + 뒤 3자");
         assert_eq!(r("7xKQq9vN1mYcR4sPz8LwE2hGdFa6TbUoJiV3nMkHyBxW"), None, "앞 3자만");
         assert_eq!(r("9bQmVn3LrT8cYxW2sPdF6hGjKaE4uZoN1iMBtRgHyAsU"), None, "뒤 3자만");
         assert_eq!(r("4vMsoUT2BWatFweudnQM1xedRLfJgJ7hswhcpz4xgBTy"), None, "전혀 다른 주소");

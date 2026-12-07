@@ -119,7 +119,7 @@ export function SendConfirmStep({
           </dd>
         </div>
       </dl>
-      <LookalikeNotice addr={addr} className="mt-4" />
+      <LookalikeNotice addr={addr} immediate className="mt-4" />
       {!testnet && (
         <p className="mt-4 text-sm text-[var(--color-danger)]">
           {t(`메인넷 — 실제 ${token} 가 나갑니다. 보낸 뒤엔 되돌릴 수 없습니다.`, `Mainnet — real ${token}. This can't be undone.`)}

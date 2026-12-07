@@ -1,7 +1,7 @@
 // 상시 안전장치(연타 차단 · 판매자 주소 고정 · 유사 주소 경고) — 비밀번호 없이 나가는 결제(자율 한도 · 프로젝트 예산)를
 // 사람 앞으로 돌리는 이유와, 승인 창이 보일 경고.
 //
-// 켜고 끄는 설정이 없다(늘 켜져 있다). 판정은 요청과 결제 내역만 본다. 이유가 하나라도 있으면 그 길을 막고(`holds_*`),
+// 켜고 끄는 설정이 없다(늘 켜져 있다). 판정은 요청과 이 PC 의 기록(결제 내역 · 화이트리스트 · 보낸 기록 · 내 계정 주소)만 본다. 이유가 하나라도 있으면 그 길을 막고(`holds_*`),
 // 승인 창은 같은 판정을 `payment_risks` 로 받아 기본 영역에 경고로 보인다 — 막기만 하고 이유를 안 보이면 사람은
 // 왜 창이 떴는지 모른 채 비밀번호를 넣는다. 새 안전장치는 `Risk` 에 갈래를 더하고 `assess` 에서 채운다.
 
@@ -55,8 +55,10 @@ pub(crate) fn assess(req: &PaymentRequest) -> Vec<Risk> {
         }
         Err(()) => unread(&mut risks, "history"),
     }
+    // 이 지갑이 결제한 곳 전부 — 주소 고정과 유사 주소 경고가 같이 쓴다(내역을 한 번만 읽는다).
+    let paid = crate::history::paid_everywhere();
     if let Some(origin) = &origin {
-        match crate::history::known_pay_tos(origin) {
+        match paid.as_ref().map(|p| crate::history::pay_tos_of(p, origin)) {
             Ok(known) if !known.is_empty() && !known.iter().any(|k| k == req.to.trim()) => {
                 let host = origin.split_once("://").map_or(origin.as_str(), |(_, h)| h).to_string();
                 let more = known.len().saturating_sub(KNOWN_SHOWN);
@@ -67,14 +69,27 @@ pub(crate) fn assess(req: &PaymentRequest) -> Vec<Risk> {
                 });
             }
             Ok(_) => {}
-            Err(()) => unread(&mut risks, "history"),
+            Err(_) => unread(&mut risks, "history"),
         }
     }
     // 유사 주소 — 아는 주소(화이트리스트·결제·송금한 주소·내 계정)와 앞뒤 글자만 닮은 다른 주소(`lookalike.rs`).
-    if let Some(l) = crate::lookalike::lookalike_of(&req.to) {
+    if let Some(l) = crate::lookalike::lookalike_among(&req.to, paid.as_deref().unwrap_or_default()) {
         risks.push(Risk::Lookalike { to: req.to.trim().to_string(), known: l.known, source: l.source });
     }
     risks
+}
+
+/// 이 받는 주소에 **주소에 대한 경고**(닮은 주소 · 판매자가 전과 다르게 내민 주소)가 걸려 있는가.
+/// 사람이 승인해 결제하더라도 이런 주소는 화이트리스트에 저절로 넣지 않는다(`x402.rs` 의 자동 학습) —
+/// 실수로 한 번 승인한 것이 그 뒤의 비밀번호 없는 결제 허용으로 굳지 않게. 넣으려면 설정에서 직접 넣는다.
+/// 서명 **전에** 물어야 한다 — 결제한 뒤에는 그 주소가 «아는 주소» 가 된다.
+pub(crate) fn address_warned(to: &str, resource: &str) -> bool {
+    let paid = crate::history::paid_everywhere().unwrap_or_default();
+    let moved = crate::history::origin_of(resource).is_some_and(|o| {
+        let known = crate::history::pay_tos_of(&paid, &o);
+        !known.is_empty() && !known.iter().any(|k| k == to.trim())
+    });
+    moved || crate::lookalike::lookalike_among(to, &paid).is_some()
 }
 
 /// 자율 한도 결제를 막는가 — 이유가 하나라도 있으면.

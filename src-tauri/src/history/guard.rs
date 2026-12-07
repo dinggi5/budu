@@ -172,7 +172,7 @@ pub(super) fn paid_in_all(files: &[(PathBuf, String)], own: &PathBuf) -> Result<
 }
 
 /// `paid` 중 이 출처로 결제한 받는 주소들(겹침 없이, 처음 본 순서) — 순수 함수(테스트용).
-pub(super) fn pay_tos_of(paid: &[Paid], origin: &str) -> Vec<String> {
+pub(crate) fn pay_tos_of(paid: &[Paid], origin: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in paid.iter().filter(|p| p.origin.as_deref() == Some(origin)) {
         if !out.contains(&p.to) {
@@ -184,6 +184,7 @@ pub(super) fn pay_tos_of(paid: &[Paid], origin: &str) -> Vec<String> {
 
 /// 이 출처(판매자)에 전에 결제한 받는 주소들. 빈 목록 = 처음 결제하는 판매자. 내역을 못 읽으면 Err(사람에게).
 /// 사람이 바뀐 주소를 승인해 결제하면 그 주소도 여기에 든다 — 그다음부터는 두 주소 모두 아는 주소다.
-pub(crate) fn known_pay_tos(origin: &str) -> Result<Vec<String>, ()> {
+#[cfg(test)]
+pub(super) fn known_pay_tos(origin: &str) -> Result<Vec<String>, ()> {
     Ok(pay_tos_of(&paid_everywhere()?, origin))
 }

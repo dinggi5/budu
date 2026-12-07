@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ShieldAlert } from "lucide-react";
+import { useChain } from "@/lib/chain";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { Lookalike, LookalikeSource } from "@/lib/types";
@@ -40,12 +41,16 @@ function AddrLine({ label, addr, other }: { label: string; addr: string; other: 
   return (
     <div>
       <p className="text-[var(--color-ink-500)]">{label}</p>
-      <p className="font-mono break-all text-[var(--color-ink-500)]" aria-label={addr}>
-        {[...addr].map((c, i) => (
-          <span key={i} aria-hidden className={marks[i] ? "font-semibold text-[var(--color-danger)]" : undefined}>
-            {c}
-          </span>
-        ))}
+      {/* 화면 낭독기에는 주소를 한 덩어리로 읽어 준다 — 글자마다 나뉜 표시는 눈으로 보는 용도다. */}
+      <p className="font-mono break-all text-[var(--color-ink-500)]">
+        <span className="sr-only">{addr}</span>
+        <span aria-hidden>
+          {[...addr].map((c, i) => (
+            <span key={i} className={marks[i] ? "font-semibold text-[var(--color-danger)]" : undefined}>
+              {c}
+            </span>
+          ))}
+        </span>
       </p>
     </div>
   );
@@ -80,24 +85,44 @@ export function LookalikeBanner({
   );
 }
 
-/** 주소를 적는 곳에 붙이는 경고 — 닮은 아는 주소가 있을 때만 보인다. `scope` 가 바뀌면(네트워크 등) 다시 묻는다. */
-export function LookalikeNotice({ addr, scope, className }: { addr: string; scope?: string | number; className?: string }) {
+/** 주소를 적는 곳에 붙이는 경고 — 닮은 아는 주소가 있을 때만 보인다. 아는 주소는 네트워크마다 달라 네트워크가 바뀌면 다시 묻는다.
+ *  `immediate` = 주소가 이미 정해진 화면(보내기 확인 단계) — 기다리지 않고 바로 묻는다(적는 중에는 잠깐 기다렸다 묻는다). */
+export function LookalikeNotice({ addr, immediate = false, className }: { addr: string; immediate?: boolean; className?: string }) {
+  const chain = useChain();
   const a = addr.trim();
-  const [hit, setHit] = useState<{ addr: string; found: Lookalike } | null>(null);
+  const [hit, setHit] = useState<{ addr: string; chain: number; found: Lookalike } | null>(null);
   useEffect(() => {
     // 주소 모양이 될 때부터 묻는다(솔라나 주소는 32~44자).
     if (a.length < 32) return;
     let live = true;
-    const id = setTimeout(() => {
-      invoke<Lookalike | null>("check_lookalike", { to: a })
-        .then((found) => live && setHit(found ? { addr: a, found } : null))
-        .catch(() => {});
-    }, 250);
+    const id = setTimeout(
+      () => {
+        invoke<Lookalike | null>("check_lookalike", { to: a })
+          .then((found) => live && setHit(found ? { addr: a, chain: chain.id, found } : null))
+          .catch(() => {});
+      },
+      immediate ? 0 : 250,
+    );
     return () => {
       live = false;
       clearTimeout(id);
     };
-  }, [a, scope]);
-  if (!hit || hit.addr !== a) return null;
+  }, [a, chain.id, immediate]);
+  if (!hit || hit.addr !== a || hit.chain !== chain.id) return null;
   return <LookalikeBanner addr={a} known={hit.found.known} source={hit.found.source} className={className} />;
+}
+
+/** 등록 직전에 거는 문 — 닮은 주소면 처음 한 번은 멈춰 세우고(false), 같은 주소로 다시 시도하면 지나간다(true).
+ *  경고는 적은 뒤 잠깐 있다가 뜨므로, 붙여 넣고 곧바로 «추가» 를 누르면 경고를 보기 전에 등록이 끝날 수 있다 — 그걸 막는다.
+ *  판정을 못 받으면(명령 실패) 막지 않는다. */
+export function useLookalikeGate(): (addr: string) => Promise<boolean> {
+  const [stopped, setStopped] = useState<string | null>(null);
+  return async (addr: string) => {
+    const a = addr.trim();
+    if (stopped === a) return true;
+    const found = await invoke<Lookalike | null>("check_lookalike", { to: a }).catch(() => null);
+    if (!found) return true;
+    setStopped(a);
+    return false;
+  };
 }

@@ -5,7 +5,7 @@ import { ChevronDown, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { shortenAddress } from "@/lib/format";
 import { inputBase, Switch } from "@/components/ui";
-import { LookalikeNotice } from "@/components/LookalikeNotice";
+import { LookalikeNotice, useLookalikeGate } from "@/components/LookalikeNotice";
 import { Addr } from "@/components/win";
 import { t } from "@/lib/i18n";
 import { RowGroup } from "./Section";
@@ -40,9 +40,17 @@ export function TrustedList({
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
+  const lookalikeChecked = useLookalikeGate();
+
   async function add() {
     if (!draft.trim() || adding) return;
     setAdding(true);
+    // 아는 주소와 닮은 다른 주소면 한 번 멈춘다 — 아래 비교를 보고 다시 눌러야 들어간다.
+    if (!(await lookalikeChecked(draft))) {
+      setAdding(false);
+      setErr(t("아래 비교를 확인하십시오. 맞는 주소면 «추가» 를 한 번 더 누르십시오.", "Check the comparison below. If the address is right, press Add again."));
+      return;
+    }
     const e = await onAdd(draft);
     setAdding(false);
     setErr(e);

@@ -690,6 +690,11 @@ fn lookalike_pay_to_holds_both_paths() {
     // 아는 주소 그대로, 닮지 않은 새 주소 — 걸리지 않는다.
     assert!(!assess(&req(seller, "lookalike-shop.example")).iter().any(|r| matches!(r, Risk::Lookalike { .. })));
     assert!(assess(&req("Bx1QmVn3LrT8cYxW2sPdF6hGjKaE4uZoN9iMBtRgUe5K", "lookalike-fresh.example")).is_empty());
+    // 주소 경고가 걸린 주소는 승인해도 화이트리스트에 자동 학습하지 않는다(`x402.rs` 가 서명 전에 묻는다).
+    assert!(address_warned(fake, "https://lookalike-other.example/item"), "닮은 주소");
+    assert!(address_warned("Bx1QmVn3LrT8cYxW2sPdF6hGjKaE4uZoN9iMBtRgUe5K", "https://lookalike-shop.example/item"), "판매자가 전과 다르게 내민 주소");
+    assert!(!address_warned(seller, "https://lookalike-shop.example/item"), "전에 결제한 그 주소");
+    assert!(!address_warned("Bx1QmVn3LrT8cYxW2sPdF6hGjKaE4uZoN9iMBtRgUe5K", "https://lookalike-fresh.example/item"), "처음 보는 판매자의 닮지 않은 주소");
 }
 
 /// 테스트용 — 대기 요청을 놓는다 / 그 요청의 결제 시도 기록이 있는지(승인이 시작됐는지) 본다.
