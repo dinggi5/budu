@@ -317,7 +317,8 @@ export function WalletScreen({
             customTokens={customTokens}
             tokenBalances={tokenBalances}
             onAddToken={() => setShowAddToken(true)}
-            onRemoveToken={(mint) => void removeCustomToken(mint)}
+            onRemoveToken={(mint, expectedChainId) => void removeCustomToken(mint, expectedChainId)}
+            suspended={topBlockingModal}
             panelOpen={homePanel === "open"}
             onPanel={(o) => setHomePanel(o ? "open" : "closed")}
             notices={
