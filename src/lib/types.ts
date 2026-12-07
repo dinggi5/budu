@@ -165,7 +165,7 @@ export type RequestAgentView = {
 export type PaymentRisk =
   | { kind: "amount_changed"; secs: number; amount: string }
   | { kind: "rapid"; count: number; mins: number }
-  | { kind: "pay_to_changed"; host: string; known: string[] }
+  | { kind: "pay_to_changed"; host: string; known: string[]; more: number }
   | { kind: "unverified"; what: "resource" | "history" };
 
 /** 열린 작업 예산(백엔드 `job::JobView`) — 사람이 승인 창에서 연 것. */

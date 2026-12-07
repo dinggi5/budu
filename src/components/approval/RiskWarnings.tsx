@@ -18,8 +18,8 @@ function RiskLine({ risk }: { risk: PaymentRisk }) {
           <AlertTriangle size={12} className="shrink-0 mt-px" />
           <span>
             {t(
-              `${mins}분 전에 같은 대상에 다른 금액(${fmtExact(risk.amount)} USDC)으로 결제했습니다. 금액만 바꾼 반복 요청일 수 있으니 확인하십시오.`,
-              `${mins} min ago the same item was paid at a different amount (${fmtExact(risk.amount)} USDC). This may be a repeated request with only the amount changed — check before approving.`,
+              `${mins}분 전에 같은 대상에 다른 금액(${fmtExact(risk.amount)} USDC)의 결제가 있었습니다. 금액만 바꾼 반복 요청일 수 있으니 확인하십시오.`,
+              `${mins} min ago there was a payment for the same item at a different amount (${fmtExact(risk.amount)} USDC). This may be a repeated request with only the amount changed — check before approving.`,
             )}
           </span>
         </p>
@@ -31,8 +31,8 @@ function RiskLine({ risk }: { risk: PaymentRisk }) {
           <AlertTriangle size={12} className="shrink-0 mt-px" />
           <span>
             {t(
-              `이 판매자에게 ${risk.mins}분 안에 ${risk.count}번 결제했습니다. 이어지는 결제가 맞는지 확인하십시오.`,
-              `${risk.count} payments went to this seller within ${risk.mins} min. Check that another one is expected.`,
+              `같은 판매자(같은 사이트 또는 같은 받는 주소)에게 ${risk.mins}분 안에 결제가 ${risk.count}번 있었습니다. 이어지는 결제가 맞는지 확인하십시오.`,
+              `There were ${risk.count} payments to this seller (same site or same pay-to address) within ${risk.mins} min. Check that another one is expected.`,
             )}
           </span>
         </p>
@@ -44,8 +44,8 @@ function RiskLine({ risk }: { risk: PaymentRisk }) {
           <div className="min-w-0">
             <p>
               {t(
-                `${risk.host} 의 받는 주소가 바뀌었습니다. 판매자에게 확인한 뒤 승인하십시오.`,
-                `The pay-to address for ${risk.host} has changed. Check with the seller before approving.`,
+                `${risk.host} 에 전에 결제한 주소와 다른 받는 주소입니다. 판매자에게 확인한 뒤 승인하십시오.`,
+                `This pay-to address differs from the ones paid before at ${risk.host}. Check with the seller before approving.`,
               )}
             </p>
             <p className="mt-0.5 text-[var(--color-ink-500)]">{t("전에 결제한 주소", "Paid before to")}</p>
@@ -54,6 +54,9 @@ function RiskLine({ risk }: { risk: PaymentRisk }) {
                 {a}
               </p>
             ))}
+            {risk.more > 0 && (
+              <p className="text-[var(--color-ink-500)]">{t(`외 ${risk.more}개`, `and ${risk.more} more`)}</p>
+            )}
           </div>
         </div>
       );

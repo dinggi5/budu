@@ -70,12 +70,9 @@ pub(super) async fn auto_approve_pinned(
     // 같은 토큰·받는 곳·금액이 10분 안에 나갔으면
     // (나갔을 수 있는 「불명」 포함) 자율로 처리하지 않는다 — 막는 게 아니라 사람이 승인 창에서 그 사실을 보고 정한다.
     // 내역을 못 읽어 모르는 것도 사람에게.
-    if crate::history::autopay_needs_human_for_repeat(&req.token, &req.to, &req.amount) {
-        return Err(NEEDS_PASSWORD.into());
-    }
-    // 🔴 **상시 안전장치**(연타 차단 · 판매자 주소 고정 — `ipc/risk.rs`). 금액만 바꾼 반복, 같은 판매자에게 연달아 나간 결제,
-    // 전에 결제한 판매자의 받는 주소가 바뀐 결제는 자율로 처리하지 않는다 — 승인 창이 같은 판정을 경고로 보인다.
-    if crate::ipc::holds_autopay(&crate::ipc::assess(&req)) {
+    // 🔴 **상시 안전장치**(연타 차단 · 판매자 주소 고정 — `ipc/risk.rs`)도 같은 자리에서 본다. 금액만 바꾼 반복, 같은 판매자에게
+    // 연달아 나간 결제, 전에 결제한 판매자의 받는 주소가 바뀐 결제는 자율로 처리하지 않는다 — 승인 창이 같은 판정을 경고로 보인다.
+    if autopay_held(&req) {
         return Err(NEEDS_PASSWORD.into());
     }
 
@@ -111,21 +108,25 @@ pub(super) async fn auto_approve_pinned(
     Ok(result)
 }
 
+/// 자율 한도 길의 서명 전 문 — 10분 안의 같은 결제(받는 곳·금액)이거나 상시 안전장치에 걸리면 사람에게.
+pub(super) fn autopay_held(req: &crate::ipc::PaymentRequest) -> bool {
+    crate::history::autopay_needs_human_for_repeat(&req.token, &req.to, &req.amount)
+        || crate::ipc::holds_autopay(&crate::ipc::assess(req))
+}
+
+/// 프로젝트 예산 길의 서명 전 문 — 10분 안의 같은 결제(결제 대상 URL 까지 같을 때)이거나, 예산이 덮는 결제라도
+/// 금액만 바꾼 반복·받는 주소가 바뀐 판매자면 사람에게(`ipc::holds_job` — 건수 상한은 예산이 맡으므로 뺀다).
+pub(super) fn job_held(req: &crate::ipc::PaymentRequest) -> bool {
+    crate::history::autopay_needs_human_for_repeat_of(&req.token, &req.to, &req.amount, Some(&req.resource))
+        || crate::ipc::holds_job(&crate::ipc::assess(req))
+}
+
 /// 작업 예산으로 처리한다 — 비번 없이 나가는 두 번째 길이라 자율 경로와 같은 문을 다 거친다:
 /// 같은 결제 10분 재요청 검사(결제 대상 URL 까지 같을 때만 — 한 작업이 같은 판매자에게 같은 값의 다른 데이터를 사는 게 정상이다.
 /// 앞의 같은 결제가 «정산됨 + 내용 받음» 이면 새로 사는 것으로 보고 통과 — `history::last_same_payment`),
 /// 상시 안전장치(연타 차단 · 판매자 주소 고정), 승인 진행 중 표식, 요청 재확인, `do_sign_x402`(잠금·한도·내역), 결말 기록, 사후 알림.
 pub(super) async fn job_approve(req: crate::ipc::PaymentRequest) -> Result<PaymentResult, String> {
-    if crate::history::autopay_needs_human_for_repeat_of(
-        &req.token,
-        &req.to,
-        &req.amount,
-        Some(&req.resource),
-    ) {
-        return Err(NEEDS_PASSWORD.into());
-    }
-    // 상시 안전장치 — 예산이 덮는 결제라도 금액만 바꾼 반복·받는 주소가 바뀐 판매자는 사람이 본다(`ipc::holds_job`).
-    if crate::ipc::holds_job(&crate::ipc::assess(&req)) {
+    if job_held(&req) {
         return Err(NEEDS_PASSWORD.into());
     }
     let settings = read_settings();
