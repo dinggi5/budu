@@ -19,6 +19,7 @@ import { isApprover, isWindow } from "@/lib/win";
 import { PrivacyCtx } from "@/lib/privacy";
 import { notifySync } from "@/lib/sync";
 import { useBalances } from "@/lib/useBalances";
+import { useVaultConfig } from "@/lib/vault";
 import { HISTORY_PAGE, useHistory } from "@/lib/useHistory";
 import { useWalletPolling } from "./wallet/useWalletPolling";
 import { useWalletNav } from "./wallet/useWalletNav";
@@ -26,7 +27,7 @@ import { useWalletSync } from "./wallet/useWalletSync";
 import { PopoverView } from "./wallet/PopoverView";
 import { HomeModals, UnsavedLeaveDialog, WalletModalHost, WalletNotices } from "./wallet/HomeModals";
 
-type Mode = "balance" | "receive" | "send";
+type Mode = "balance" | "receive" | "send" | "vault";
 
 export function WalletScreen({
   address,
@@ -49,20 +50,9 @@ export function WalletScreen({
   const [copied, copy, copiedText] = useCopy();
   const [settings, setSettings] = useState<Settings | null>(null);
   const {
-    balances,
-    balanceScope,
-    setBalances,
-    customTokens,
-    setCustomTokens,
-    tokenBalances,
-    setTokenBalances,
-    balanceError,
-    setBalanceError,
-    refreshing,
-    refreshTokens,
-    refreshBalances,
-    refreshBalancesSilent,
-    removeCustomToken,
+    balances, balanceScope, setBalances, customTokens, setCustomTokens, tokenBalances,
+    setTokenBalances, balanceError, setBalanceError, refreshing, refreshTokens,
+    refreshBalances, refreshBalancesSilent, removeCustomToken,
   } = useBalances(address, settings?.chain_id);
   const [showAddToken, setShowAddToken] = useState(false);
   const [backedUp, setBackedUp] = useState(initialBackedUp);
@@ -73,6 +63,7 @@ export function WalletScreen({
   }, [initialBackedUp]);
   // 설정 파일이 있는데 못 읽는 중인가 — 그때 위 settings 는 기본값이고, 그 사실을 배너로 알린다.
   const [settingsBroken, setSettingsBroken] = useState(false);
+  const { vaultConfig, reloadVault } = useVaultConfig(settings?.chain_id, address);
   const [spend, setSpend] = useState<SpendView | null>(null);
   const { history, historyChainId, setHistory, historyLimit, historyMore, loadHistory, setHistoryPage } = useHistory(settings?.chain_id, address);
   const sendBusyRef = useRef(false);
@@ -231,17 +222,21 @@ export function WalletScreen({
       framed(
         <SettingsScreen
           current={settings}
+          address={address}
           accounts={accounts}
+          suspended={topBlockingModal}
           initialGroup={nav.settingsGroup}
           onGuard={nav.onSettingsGuard}
           onSaved={() => {
             loadLimits();
+            reloadVault();
             notifySync();
           }}
           onClose={() => {
             nav.setShowSettings(false);
             nav.setSettingsGroup(undefined); // 정한 묶음(언어 바꿔 돌아옴·홈의 네트워크)으로는 한 번만 연다.
             loadLimits();
+            reloadVault();
             notifySync();
           }}
         />,
@@ -312,6 +307,8 @@ export function WalletScreen({
             onOpenJob={nav.openJob}
             onReceive={() => setMode("receive")}
             onSend={() => setMode("send")}
+            hasVault={!!vaultConfig}
+            onVaultTopup={() => setMode("vault")}
             customTokens={customTokens}
             tokenBalances={tokenBalances}
             onAddToken={() => setShowAddToken(true)}

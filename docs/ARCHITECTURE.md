@@ -91,6 +91,16 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
   방향은 «도메인 → 지갑» 하나라 위임장 형식은 그대로다(도메인은 서명 밖 힌트). 브라우저가 읽으므로 그 도메인이 CORS 를 열어야 하고, 설정 «회사 신원»(«비즈니스 모드» 로 한 번 전환하면 열린다, 되돌리기 없음)의 확인 버튼이 그것까지 본다.
   국세청·LEI 등록부 배지는 예선 뒤.
 
+### 1.9. 솔라나 스마트 계정 — Squads 비즈니스 금고 (1.4)
+
+`src-tauri/src/vault/` (`protocol.rs` · `msg.rs` · `build.rs` · `rpc.rs` · `store.rs` · `exec.rs` · `create.rs`).
+
+- **왜 «금고 → 부두 지갑 충전» 구조인가 (페이실리테이터 실측)**:
+  메인넷 기본 페이실리테이터(`facilitator.payai.network/supported`)는 Path 1(최상위 `TransferChecked` 만 허용)만 지원하고 `smartWalletSupported` 를 열지 않는다(`x402.org/facilitator` 만 데브넷 한정 Path 2 지원). Squads 금고에서 바로 x402 를 쏘면 송금이 Squads CPI 안쪽이라 메인넷 페이실리테이터에서 거절된다.
+  따라서 회사 자금은 **Squads v4 금고 PDA(Vault PDA — 설정 «금고 입금 주소»)** 의 USDC 계좌에 보관하고(멀티시그 PDA 자체가 아님), 부두 지갑을 **온체인 지출 한도(SpendingLimit) 서명자**로 등록해 정해진 주기·한도 안에서만 부두 지갑으로 USDC 를 충전한다. x402 결제는 부두 지갑이 기존 Path 1 그대로 처리한다.
+- **손 직렬화 · 자체 검증**: 결제·송금 코어와 마찬가지로 Anza SDK 없이 `SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf` 의 PDA·Borsh 계정(`ProgramConfig`·`Multisig`·`SpendingLimit`)과 명령(`spending_limit_use`, 데브넷 전용 `multisig_create_v2`+`multisig_add_spending_limit`)을 직접 직렬화하고, 독립 역파서로 자체 검증한 뒤 서명한다.
+- **저장·안전장치**: 연결 정보는 체인별 `~/.budu/vault(-체인번호).json`, 충전 기록은 계정·체인별 `vault_topups` 에 `write_atomic_durable` 로 선기록한다. 긴급 잠금·잠금 세대·중복 충전 방지·네트워크/계정 대조를 송금 코어와 동일하게 적용하며, 테스트 금고 즉시 생성은 데브넷으로만 제한한다.
+
 ### 1¾. 절약 — 응답 캐시 · 판매자별 빈도 한도 (1.2)
 
 `budu-mcp/src/saving.rs`. 돈의 경계(한도·예산·승인)는 그대로 GUI 가 건다 — 이건 같은 데이터를 두 번 사지 않게 하는 쪽이다.

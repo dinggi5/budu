@@ -65,6 +65,7 @@ mod svm_x402;
 mod tokens;
 mod tray;
 mod trusted;
+mod vault;
 mod wallet;
 mod x402;
 
@@ -317,7 +318,16 @@ pub fn run() {
             identity::get_identity,
             identity::set_identity,
             identity::check_identity,
-            identity::verify_link
+            identity::verify_link,
+            vault::get_vault_config,
+            vault::get_vault_status,
+            vault::discover_vault_spending_limits,
+            vault::connect_vault,
+            vault::disconnect_vault,
+            vault::topup_from_vault,
+            vault::create_devnet_vault,
+            vault::get_vault_topups,
+            vault::check_vault_topups
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
