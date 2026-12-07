@@ -50,6 +50,7 @@ export function WindowHome({
   tokenBalances,
   onAddToken,
   onRemoveToken,
+  suspended = false,
   panelOpen,
   onPanel,
   notices,
@@ -83,7 +84,9 @@ export function WindowHome({
   /** 추가 토큰의 민트별 잔액 문자열(미조회·실패 시 undefined → "—"). */
   tokenBalances: Record<string, string>;
   onAddToken: () => void;
-  onRemoveToken: (mint: string) => void;
+  onRemoveToken: (mint: string, expectedChainId: number) => void;
+  /** 결제 승인 등 최상위 모달이 열려 있으면 홈 내부 확인창의 Escape·포커스 트랩을 양보한다. */
+  suspended?: boolean;
   /** 오른쪽 작업 패널 — 홈에만 있고, 오른쪽 위 단추로 닫고 연다. */
   panelOpen: boolean;
   onPanel: (open: boolean) => void;
@@ -281,6 +284,7 @@ export function WindowHome({
               usdc={balances?.usdc}
               tokens={customTokens}
               balancesByMint={tokenBalances}
+              suspended={suspended}
               onAdd={onAddToken}
               onRemove={onRemoveToken}
             />

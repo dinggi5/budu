@@ -2,6 +2,7 @@ import { ChevronDown, CreditCard, Network, Power, ShieldCheck } from "lucide-rea
 import { cn } from "@/lib/cn";
 import { CHAINS, type ChainConfig } from "@/lib/chain";
 import { usePrivacy } from "@/lib/privacy";
+import { useHideZeroTokens } from "@/lib/tokens";
 import { useHelp } from "@/components/HelpTip";
 import type { Account, NetLimits, Settings } from "@/lib/types";
 import { inputBase } from "@/components/ui";
@@ -114,6 +115,7 @@ export function SettingsFormSections({
   selectChain: (id: number) => void;
 }) {
   const { hideBalances, toggleHideBalances } = usePrivacy();
+  const [hideZeroTokens, toggleHideZeroTokens] = useHideZeroTokens();
   const { showTips, toggleShowTips } = useHelp();
   return (
     <>
@@ -141,6 +143,12 @@ export function SettingsFormSections({
             desc={t("화면의 도움말 버튼으로 설명 가이드를 볼 수 있습니다.", "Use the help buttons on screen to view short guides.")}
             checked={showTips}
             onToggle={toggleShowTips}
+          />
+          <ToggleRow
+            title={t("잔액 0 토큰 숨기기", "Hide zero-balance tokens")}
+            desc={t("홈 토큰 목록에서 잔액이 0인 추가 토큰을 숨깁니다.", "Hides added tokens with a zero balance on Home.")}
+            checked={hideZeroTokens}
+            onToggle={toggleHideZeroTokens}
           />
           <ThemeRow />
           <LanguageRow dirty={dirty} />
