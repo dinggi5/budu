@@ -251,4 +251,111 @@ export const HELP_SECTIONS: HelpSection[] = [
       </div>,
     ),
   },
+  {
+    id: "vault",
+    title: t("회사 금고와 비즈니스 모드", "Company vault & Business mode"),
+    body: t(
+      <div className="space-y-3">
+        <p>
+          회사 자금을 <b className={em}>Squads 스마트 계정 금고</b>(멀티시그)에 보관하고, 정해진 지출 한도 안에서만 이 부두 지갑으로
+          USDC를 충전해 AI 결제에 쓰는 기능입니다.
+        </p>
+        <div className="space-y-1.5">
+          <p className={em}><b>Tangem · Solflare · Trezor 같은 지갑은 어떻게 쓰나요?</b></p>
+          <p>
+            Tangem이나 Solflare 같은 기존 지갑 자체가 회사 금고가 되는 것이 아니라, <b className={em}>금고를 여는 열쇠(서명자)</b>가
+            됩니다.
+          </p>
+          <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
+            <li><b className={em}>Tangem 등 모바일 지갑</b> — Squads 앱(app.squads.so)에서 <b className={em}>WalletConnect</b>를 고르고 QR을 스캔해 연결합니다.</li>
+            <li><b className={em}>Trezor · Ledger</b> — 하드웨어 지갑 메뉴로 연결합니다.</li>
+            <li><b className={em}>Solflare · Phantom</b> — 브라우저 확장으로 바로 연결합니다.</li>
+          </ul>
+          <p>
+            Squads에서 새 금고를 만들 때 담당자 지갑들을 서명자로 넣고 승인 조건(예: <b className={em}>3명 중 2명 승인</b>)을 정하면
+            솔라나 체인 위에 <b className={em}>별도의 금고 입금 주소</b>가 새로 생깁니다. 회사 USDC는 개인 지갑이 아니라 이 새 금고 주소에
+            보관합니다.
+          </p>
+        </div>
+        <div className="space-y-1.5">
+          <p className={em}><b>부두 지갑 연결 순서</b></p>
+          <ol className="space-y-1 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
+            <li>Squads 앱에서 회사 멀티시그 금고를 만들고, 금고 입금 주소로 USDC를 넣습니다.</li>
+            <li>Squads의 <b className={em}>Spending Limits(지출 한도)</b> 메뉴에서 USDC 한도를 만들고, 서명자(Member)에 이 부두 지갑 주소를 등록합니다.</li>
+            <li>부두 «설정 → 비즈니스 모드»를 켠 뒤 왼쪽 메뉴의 <b className={em}>비즈니스</b> 화면에 Squads 멀티시그 주소를 붙여 넣고 «한도 찾기» → «금고 연결»을 누릅니다.</li>
+          </ol>
+        </div>
+        <p>
+          연결이 끝나면 홈이나 설정에서 <b className={em}>금고 충전</b>으로 한도 안에서 바로 USDC를 옮길 수 있고, 큰돈 이동이나 서명자
+          변경은 Squads 앱에서 다중 승인을 거쳐 안전하게 관리합니다. (충전 트랜잭션 수수료로 부두 지갑에 소량의 SOL이 필요합니다.)
+        </p>
+      </div>,
+      <div className="space-y-3">
+        <p>
+          Keep company funds in a <b className={em}>Squads smart account vault</b> (multisig) and top up this Budu wallet with USDC within an
+          on-chain spending limit for AI payments.
+        </p>
+        <div className="space-y-1.5">
+          <p className={em}><b>How do wallets like Tangem, Solflare, or Trezor fit in?</b></p>
+          <p>
+            Your existing wallet isn't the vault itself — it acts as a <b className={em}>signer key</b> that approves vault actions.
+          </p>
+          <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
+            <li><b className={em}>Tangem &amp; mobile wallets</b> — pick <b className={em}>WalletConnect</b> on app.squads.so and scan the QR code.</li>
+            <li><b className={em}>Trezor · Ledger</b> — connect via the hardware wallet option.</li>
+            <li><b className={em}>Solflare · Phantom</b> — connect directly via browser extension.</li>
+          </ul>
+          <p>
+            When you create a vault in Squads with team signers and a threshold (e.g. <b className={em}>2 of 3</b>), Solana creates a{" "}
+            <b className={em}>separate vault deposit address</b>. Deposit company USDC into that vault address, not your personal signer wallet.
+          </p>
+        </div>
+        <div className="space-y-1.5">
+          <p className={em}><b>Connecting to Budu</b></p>
+          <ol className="space-y-1 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
+            <li>Create a multisig vault in Squads and deposit USDC to its Vault address.</li>
+            <li>In Squads <b className={em}>Spending Limits</b>, add a USDC limit with this Budu wallet address as Member.</li>
+            <li>Enable Business mode in Settings, then paste the Squads Multisig address in the left-rail <b className={em}>Business</b> tab, click Find limits, and connect.</li>
+          </ol>
+        </div>
+        <p>
+          Once connected, top up USDC anytime within the limit (the Budu wallet needs a tiny amount of SOL for the top-up transaction fee).
+        </p>
+      </div>,
+    ),
+  },
+  {
+    id: "identity",
+    title: t("회사 신원 (도메인 인증)", "Company identity (domain verification)"),
+    body: t(
+      <div className="space-y-2.5">
+        <p>
+          블록체인 지갑 주소는 원래 숫자·영문 문자열이라, 겉보기만으로는 어느 회사 지갑인지 알 수 없습니다.
+        </p>
+        <p>
+          그렇다고 부두 앱 안에 회사 이름만 적어 두면 누구나 남의 회사 이름을 사칭할 수 있기 때문에, <b className={em}>회사 도메인 소유권을
+          증명하는 방식</b>을 씁니다.
+        </p>
+        <ol className="space-y-1 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
+          <li>왼쪽 메뉴 <b className={em}>비즈니스 → 회사 신원</b>에 회사 도메인(예: <b className={em}>haeun.co.kr</b>)과 회사 이름을 입력하고 저장합니다.</li>
+          <li>저장하면 아래에 짧은 인증 파일(<b className={em}>budu.json</b>)과 올릴 주소(<b className={em}>/.well-known/budu.json</b>)가 자동으로 만들어집니다.</li>
+          <li>이 파일을 실제 회사 홈페이지 서버에 올려 두면, 영수증 검증 페이지가 도메인을 직접 확인해 «이 회사가 확인한 결제»로 표시합니다.</li>
+        </ol>
+      </div>,
+      <div className="space-y-2.5">
+        <p>
+          A blockchain address is just a string of characters, so outsiders can't tell which company owns it.
+        </p>
+        <p>
+          Simply typing a company name in Budu wouldn't prevent impersonation, so Budu verifies ownership via your{" "}
+          <b className={em}>company domain</b>.
+        </p>
+        <ol className="space-y-1 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
+          <li>Enter your company domain (e.g. <b className={em}>haeun.co.kr</b>) and name in the left-rail <b className={em}>Business → Company identity</b> section and save.</li>
+          <li>Budu generates a small verification file (<b className={em}>budu.json</b>) and the exact path (<b className={em}>/.well-known/budu.json</b>) to host it at.</li>
+          <li>Once uploaded to your company web server, the receipt verifier checks that file and displays your verified company identity.</li>
+        </ol>
+      </div>,
+    ),
+  },
 ];

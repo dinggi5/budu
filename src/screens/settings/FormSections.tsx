@@ -2,6 +2,7 @@ import { ChevronDown, CreditCard, Network, Power, ShieldCheck } from "lucide-rea
 import { cn } from "@/lib/cn";
 import { CHAINS, type ChainConfig } from "@/lib/chain";
 import { usePrivacy } from "@/lib/privacy";
+import { useHelp } from "@/components/HelpTip";
 import type { Account, NetLimits, Settings } from "@/lib/types";
 import { inputBase } from "@/components/ui";
 import { t } from "@/lib/i18n";
@@ -113,6 +114,7 @@ export function SettingsFormSections({
   selectChain: (id: number) => void;
 }) {
   const { hideBalances, toggleHideBalances } = usePrivacy();
+  const { showTips, toggleShowTips } = useHelp();
   return (
     <>
       {/* 앱 — 상시 구동: 창을 닫아도 백그라운드에서 결제 요청을 받는다 */}
@@ -133,6 +135,12 @@ export function SettingsFormSections({
             desc={menubarError ? t("현재 상태를 확인하거나 저장하지 못했습니다.", "Couldn't read or save this setting.") : undefined}
             checked={menubar ?? true}
             onToggle={toggleMenubar}
+          />
+          <ToggleRow
+            title={t("간편 도움말 표시", "Show quick help tips")}
+            desc={t("화면의 도움말 버튼으로 설명 가이드를 볼 수 있습니다.", "Use the help buttons on screen to view short guides.")}
+            checked={showTips}
+            onToggle={toggleShowTips}
           />
           <ThemeRow />
           <LanguageRow dirty={dirty} />
@@ -261,8 +269,8 @@ export function SettingsFormSections({
           <ToggleRow
             title={t("잔액 · 금액 가리기", "Hide balances & amounts")}
             desc={t(
-              "홈 잔액과 결제 내역 금액을 •••• 로 가립니다. 홈 잔액 옆 눈 아이콘으로도 바로 켜고 끌 수 있습니다.",
-              "Masks home balances and payment amounts as ••••. Also synced with the eye icon on Home.",
+              "홈 잔액과 결제 내역 금액을 가립니다.",
+              "Hides home balances and payment amounts.",
             )}
             checked={hideBalances}
             onToggle={toggleHideBalances}

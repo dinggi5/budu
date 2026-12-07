@@ -68,23 +68,6 @@ export function NotifySection({
           checked={s.notify_hide_amount}
           onToggle={() => onToggle("notify_hide_amount")}
         />
-        {/* 보안 경고는 항상 켜짐 — 설정 변조·화면 응답 없음 등은 끌 수 없다. */}
-        <div className="flex items-start justify-between gap-4 opacity-70">
-          <div className="min-w-0">
-            <p className="text-md text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
-              {t("보안 경고", "Security alerts")}
-            </p>
-            <p className="mt-0.5 text-sm leading-relaxed text-[var(--color-ink-500)]">
-              {t(
-                "설정 변조 위험이나 화면 오류 경고는 항상 켜져 있습니다.",
-                "Settings tampering and window error alerts stay always on.",
-              )}
-            </p>
-          </div>
-          <span className="shrink-0 text-sm font-semibold text-[var(--color-ok)] pt-0.5">
-            {t("항상 켜짐", "Always on")}
-          </span>
-        </div>
       </RowGroup>
 
       {/* 고급 옵션: 계정별 / AI 에이전트별 알림 필터 */}
@@ -108,7 +91,7 @@ export function NotifySection({
           <div className="mt-4 flex flex-col gap-4">
             <div>
               <p className="text-sm text-[var(--color-ink-500)]">
-                {t("계정별 알림 (끄면 해당 계정 알림만 숨깁니다)", "Accounts (turn off to mute that account)")}
+                {t("계정별 알림", "Accounts")}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {accounts.map((acc) => {

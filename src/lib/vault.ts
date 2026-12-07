@@ -18,6 +18,7 @@ export interface VaultStatusView {
   config: VaultConfig;
   threshold: number;
   member_count: number;
+  members?: string[];
   vault_usdc: string;
   vault_usdc_units: string;
   vault_sol: string;
@@ -139,6 +140,92 @@ export function topupStatusLabel(status: string): string {
     default:
       return status;
   }
+}
+
+/** 메모리 SWR 캐시 — 탭을 오가거나 충전 시트를 다시 열 때 스피너 없이 마지막 상태를 바로 그린다. */
+const vaultViewCache = new Map<string, VaultStatusView>();
+let vaultCacheEpoch = 0;
+const cacheKey = (chainId: number, addr: string) => `${chainId}:${addr.trim()}`;
+
+export function getVaultCacheEpoch(): number {
+  return vaultCacheEpoch;
+}
+
+export function getCachedVaultView(chainId: number, addr: string): VaultStatusView | null {
+  return vaultViewCache.get(cacheKey(chainId, addr)) ?? null;
+}
+
+export function setCachedVaultView(v: VaultStatusView, epoch?: number) {
+  if (epoch !== undefined && epoch !== vaultCacheEpoch) return;
+  vaultViewCache.set(cacheKey(v.config.chain_id, v.active_wallet), v);
+}
+
+export function clearCachedVaultView(chainId?: number) {
+  vaultCacheEpoch += 1;
+  if (chainId === undefined) {
+    vaultViewCache.clear();
+    return;
+  }
+  const prefix = `${chainId}:`;
+  for (const k of vaultViewCache.keys()) {
+    if (k.startsWith(prefix)) vaultViewCache.delete(k);
+  }
+}
+
+const BIZ_KEY = "budu.businessMode";
+const BIZ_EVT = "budu:businessMode";
+
+export function enableBusinessMode() {
+  try {
+    localStorage.setItem(BIZ_KEY, "on");
+  } catch {
+    /* ignore */
+  }
+  window.dispatchEvent(new Event(BIZ_EVT));
+}
+
+/** 비즈니스 모드 활성 여부 — 한 번 켜면 유지되며, 기존 금고·회사 신원이 있으면 자동으로 켜진다. */
+export function useBusinessMode(hasVault: boolean): boolean {
+  const read = () => {
+    try {
+      return localStorage.getItem(BIZ_KEY) === "on";
+    } catch {
+      return false;
+    }
+  };
+  const [on, setOn] = useState<boolean>(read);
+
+  useEffect(() => {
+    const sync = () => setOn(read());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === BIZ_KEY) sync();
+    };
+    window.addEventListener(BIZ_EVT, sync);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(BIZ_EVT, sync);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (hasVault && !on) enableBusinessMode();
+  }, [hasVault, on]);
+
+  useEffect(() => {
+    if (on) return;
+    let alive = true;
+    invoke<{ domain?: string }>("get_identity")
+      .then((v) => {
+        if (alive && v?.domain) enableBusinessMode();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [on]);
+
+  return on || hasVault;
 }
 
 /** 활성 체인에 연결된 회사 금고 설정을 읽는다(홈 «금고 충전» 노출 판정용). */

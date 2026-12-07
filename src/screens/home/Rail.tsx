@@ -4,6 +4,7 @@ import {
   History,
   Home,
   KeyRound,
+  Landmark,
   Plug,
   Settings as SettingsIcon,
   ShieldAlert,
@@ -12,7 +13,7 @@ import {
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 
-export type RailPage = "home" | "history" | "sellers" | "connect" | "backup" | "settings" | "help";
+export type RailPage = "home" | "vault" | "history" | "sellers" | "connect" | "backup" | "settings" | "help";
 
 /** 큰 창의 왼쪽 레일. 위 = 보는 곳, 아래(빈자리 뒤) = 지갑을 지키는 것(잠금·백업·도움말·설정). */
 export function Rail({
@@ -21,12 +22,14 @@ export function Rail({
   locked,
   onToggleLock,
   backedUp,
+  hasVault = false,
 }: {
   page: RailPage;
   onPage: (p: RailPage) => void;
   locked: boolean;
   onToggleLock: () => void;
   backedUp: boolean;
+  hasVault?: boolean;
 }) {
   return (
     // 위 60px = 신호등 자리. 끌기 띠(App 의 DragStrip, h-8)는 그 안에만 걸친다.
@@ -36,6 +39,11 @@ export function Rail({
       <RailButton on={page === "home"} onClick={() => onPage("home")} label={t("홈", "Home")}>
         <Home size={18} />
       </RailButton>
+      {hasVault && (
+        <RailButton on={page === "vault"} onClick={() => onPage("vault")} label={t("비즈니스", "Business")}>
+          <Landmark size={18} />
+        </RailButton>
+      )}
       <RailButton on={page === "history"} onClick={() => onPage("history")} label={t("결제 내역", "Payments")}>
         <History size={18} />
       </RailButton>

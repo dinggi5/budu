@@ -272,6 +272,13 @@ fn config_and_topup_store_roundtrip() {
     assert!(read_config().is_none());
     write_config(&cfg).unwrap();
 
+    // 금고 표시 이름 수정 검증(다른 금고·체인 불일치는 거부)
+    let renamed = rename_config("새 운영 금고", chain_id, &cfg.multisig, &cfg.spending_limit).unwrap();
+    assert_eq!(renamed.label, "새 운영 금고");
+    assert_eq!(read_config().unwrap().label, "새 운영 금고");
+    assert!(rename_config("x", chain_id + 1, &cfg.multisig, &cfg.spending_limit).is_err());
+    assert!(rename_config("x", chain_id, "wrong", &cfg.spending_limit).is_err());
+
     prepend_topup(VaultTopupRecord {
         ts: 100,
         vault: cfg.vault.clone(),

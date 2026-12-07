@@ -24,14 +24,16 @@ export function useWalletNav({
   // 설정에서 언어를 바꿔 창을 다시 읽었으면 설정으로 돌아온다(큰 창에서만 — 팝오버엔 설정이 없다).
   const [showSettings, setShowSettings] = useState(() => returnToSettings());
   // 언어를 «앱» 묶음에서 바꿨으면 그 묶음으로 돌아간다.
-  const [settingsGroup, setSettingsGroup] = useState<"app" | "network" | undefined>(() =>
+  const [settingsGroup, setSettingsGroup] = useState<"app" | "network" | "business" | undefined>(() =>
     pendingReturn === "settings:app" ? "app" : undefined,
   );
   useEffect(() => {
     pendingReturn = null;
   }, []);
+  const [showVault, setShowVault] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [helpTopic, setHelpTopic] = useState<string | undefined>(undefined);
   const [showConnect, setShowConnect] = useState(false);
   // 큰 창의 판매자 페이지. 작업은 내역(장부)의 왼쪽 단에서 고른다.
   const [ledgerScope, setLedgerScope] = useState<Scope>("all");
@@ -42,15 +44,17 @@ export function useWalletNav({
     ? "backup"
     : showSettings
       ? "settings"
-      : showHistory
-        ? "history"
-        : showHelp
-          ? "help"
-          : showConnect
-            ? "connect"
-            : showSellers
-              ? "sellers"
-              : "home";
+      : showVault
+        ? "vault"
+        : showHistory
+          ? "history"
+          : showHelp
+            ? "help"
+            : showConnect
+              ? "connect"
+              : showSellers
+                ? "sellers"
+                : "home";
 
   // 설정 화면이 저장 중이거나 저장 안 한 변경이 있으면 레일로 그냥 떠나지 않는다 —
   // 저장 중에 떠나면 SettingsScreen 이 언마운트돼 저장 뒤의 다시 읽기(onClose)가 안 불리고, 변경은 말없이 버려진다.
@@ -83,6 +87,7 @@ export function useWalletNav({
     }
     setShowBackup(p === "backup");
     setShowSettings(p === "settings");
+    setShowVault(p === "vault");
     setShowHelp(p === "help");
     setShowConnect(p === "connect");
     setShowSellers(p === "sellers");
@@ -110,6 +115,11 @@ export function useWalletNav({
     goPage("history");
   };
 
+  const openHelp = (topic?: string) => {
+    setHelpTopic(topic);
+    goPage("help");
+  };
+
   return {
     showBackup,
     setShowBackup,
@@ -117,8 +127,11 @@ export function useWalletNav({
     setShowSettings,
     settingsGroup,
     setSettingsGroup,
+    showVault,
     showHistory,
     showHelp,
+    helpTopic,
+    openHelp,
     showConnect,
     showSellers,
     ledgerScope,

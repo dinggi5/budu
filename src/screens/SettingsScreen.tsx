@@ -30,28 +30,28 @@ const G_APP = 0;
 const G_NETWORK = 1;
 const G_PAY = 2;
 const G_SECURITY = 4;
+const G_BUSINESS = 5;
 
 export function SettingsScreen({
   current,
-  address = "",
   accounts = [],
-  suspended = false,
   onClose,
   onSaved,
   onGuard,
+  onOpenBusiness,
   initialGroup,
 }: {
   current: Settings | null;
-  address?: string;
   accounts?: Account[];
-  suspended?: boolean;
   onClose: () => void;
   /** 저장이 끝났다 — 부모가 설정·한도를 다시 읽는다(화면은 설정에 머문다). */
   onSaved: () => void;
   /** 큰 창의 레일이 떠나도 되는지 묻는 데 쓴다 — 저장 중(busy)·저장 안 한 변경(dirty). */
   onGuard?: (g: { busy: boolean; dirty: boolean }) => void;
-  /** 처음 열 묶음 — "app" = «앱»(언어를 바꿔 돌아올 때), "network" = «네트워크»(홈의 네트워크 이름을 누를 때). */
-  initialGroup?: "app" | "network";
+  /** 비즈니스 모드 화면(왼쪽 레일 «비즈니스»)으로 바로 이동. */
+  onOpenBusiness?: () => void;
+  /** 처음 열 묶음 — "app" = «앱», "network" = «네트워크», "business" = «비즈니스 모드». */
+  initialGroup?: "app" | "network" | "business";
 }) {
   const [s, setS] = useState<Settings | null>(current);
   // 폼을 채운 원본 — 저장할 때 「이 창에서 바꾼 칸」만 골라내는 기준.
@@ -270,7 +270,9 @@ export function SettingsScreen({
   // 큰 창 — 왼쪽 묶음 목록에서 고른 묶음 하나만 오른쪽에. 값은 폼 하나라 묶음을 옮겨도 그대로다.
   // 순서가 곧 왼쪽 목록 순서다. 저장 단추는 마지막 둘(비즈니스 모드·정보)에서 숨는다 — 둘 다 폼 밖이라.
   const groups = [t("앱", "App"), t("네트워크", "Network"), t("결제", "Payments"), t("알림", "Notifications"), t("보안", "Security"), t("비즈니스 모드", "Business mode"), t("정보", "About")];
-  const [navSel, setNavSel] = useState(() => (initialGroup === "network" ? G_NETWORK : G_APP));
+  const [navSel, setNavSel] = useState(() =>
+    initialGroup === "network" ? G_NETWORK : initialGroup === "business" ? G_BUSINESS : G_APP,
+  );
   const body = (
     <>
       {!s ? (
@@ -342,7 +344,7 @@ export function SettingsScreen({
 
       {/* 비즈니스 모드·정보 — 각자 따로 저장하거나(회사 신원) 읽기 전용이라 fieldset(저장 중 잠금) 밖, 설정 로드가 실패해도
           보이게 조건 분기 바깥에 둔다. 버전·소스 링크는 설정이 안 열리는 상황일수록 더 필요하다. */}
-      <BusinessSection address={address} suspended={suspended} onChanged={onSaved} />
+      <BusinessSection onOpenBusiness={onOpenBusiness} />
       <AboutSection />
     </>
   );
