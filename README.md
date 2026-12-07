@@ -18,17 +18,17 @@
 
 <br />
 
-### 30초 요약
+### 한눈에 보기
 
-> **한 문장:** AI 에이전트가 `x402`로 부산항 데이터를 건당 USDC 결제하되, **AI(`budu-mcp`)나 로컬 설정 파일이 오염돼도 지갑 키 서명 없이는 개인키 열람·임의 명령 주입·한도 우회·Squads v4 회사 금고 상한 초과가 불가능하다.**
+부두는 AI 에이전트가 부산항 데이터를 `x402`로 건당 결제할 수 있게 돕는 솔라나 지갑입니다. 다만 AI에게 지갑을 통째로 맡기면 사고가 나기 쉬워, AI(`budu-mcp`)나 로컬 설정 파일이 밖에서 조작되더라도 **지갑 키 서명 없이는 개인키가 새거나 임의 명령이 서명되지 않고, 한도와 Squads v4 금고 상한을 넘을 수 없도록** 만들었습니다.
 
 | 항목 | 바로 확인 |
-|---|---|
-| **설치 없이 결제 검증** | [**부두 웹 검증기 (devnet 실결제 1클릭 확인)**](https://dinggi5.github.io/budu/#tx=7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs&net=devnet) — 서버 없이 브라우저가 Solana RPC 직접 조회 |
-| **devnet x402 실결제** | [`7sBRWTYe…gffs`](https://explorer.solana.com/tx/7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs?cluster=devnet) (`0.01 USDC` `TransferChecked` + `Memo`) · [실행 기록 & `curl` 확인](docs/DEVNET-PROOF.md) |
-| **devnet Squads v4 금고** | [`2AeZpThy…PRop`](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) (`MultisigCreateV2` + `MultisigAddSpendingLimit`) · [PDA·로그 보기](docs/DEVNET-PROOF.md#2-squads-v4-비즈니스-금고--온체인-spendinglimit-등록) |
-| **보안 위협 모델 · 공격 테스트** | [**공격 시나리오 B01–B14 차단 증명**](docs/SECURITY.md) — 주체별 최대 피해 표 · 알려진 한계 공개 |
-| **구현 규모** | 자동 테스트 **436건 통과**(CI) · Apple 공증 macOS 앱(`v1.4.0`) · 기상청·부산항 실데이터 게이트웨이 |
+| :--- | :--- |
+| **설치 없이 결제 검증** | [**부두 웹 검증기 (devnet 실결제 바로 보기)**](https://dinggi5.github.io/budu/#tx=7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs&net=devnet) — 별도 서버 없이 브라우저가 솔라나 RPC를 직접 조회합니다 |
+| **devnet x402 실결제** | [`7sBRWTYe…gffs`](https://explorer.solana.com/tx/7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs?cluster=devnet) (0.01 USDC) · [실행 기록과 `curl` 확인](docs/DEVNET-PROOF.md) |
+| **devnet Squads v4 금고** | [`2AeZpThy…PRop`](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) (금고 생성 · 한도 등록) · [PDA·로그 보기](docs/DEVNET-PROOF.md#2-squads-v4-비즈니스-금고--온체인-spendinglimit-등록) |
+| **보안 모델과 공격 테스트** | [**공격 시나리오 B01–B14 차단 기록**](docs/SECURITY.md) — 위협 모델과 남아 있는 한계를 함께 정리했습니다 |
+| **자동 검사** | 자동 테스트 **436건 통과**(CI) · Apple 공증 macOS 앱(`v1.4.0`) · 기상청·부산항 실데이터 연동 |
 
 <br />
 
@@ -72,20 +72,20 @@
 
 <br />
 
-### 보안 요약 — 공격 시나리오 vs 차단 증명
+### 보안과 차단 테스트
 
-세 프로세스(`AI 에이전트` ↔ `budu-mcp` ↔ `Budu.app`)를 신뢰 경계로 분리하고, 모든 핵심 방어 장치를 자동 테스트로 고정했습니다.
+판매자와 통신하는 프로세스(`budu-mcp`)와 키를 보관하는 앱(`Budu.app`)을 나누고, 예상되는 공격 경로마다 자동 테스트를 붙여 막아 두었습니다.
 
-| 공격 시나리오 | 부두의 차단 장치 | 검증 근거 |
-|---|---|---|
-| 블라인드 서명 / `Approve`·`SetAuthority` 임의 명령 주입 | 닫힌 v0 메시지 직접 조립 + 바이트 역파싱 자체 검증 (`svm_x402.rs`) | **B01** (`verify_rejects_any_tampering`, 공식 바이트 100% 일치) |
-| 앱 외부에서 설정 파일(한도·화이트리스트·AI 키) 몰래 완화 | 계정 0 서명 `seal.json` + `wallet.enc` v4 AES-GCM AAD 바인딩 | **B02 · B06** (`danger_regardless_of_autopay`, `protected_mark_survives_version_edits`) |
-| 한도 초과 · 정수 오버플로 · 중복 환불 · 미래 날짜 조작 | 승인 전 선차단, 서명 시점 한도 선예약, 기록당 환불 1회 제한 | **B03** (`enforce_caps_rejects_over_daily`, `refund_once_per_record`) |
-| 부두 지갑 탈취 시 회사 본체 자금 유출 시도 | 본체 자금은 **Squads v4 Vault PDA** 격리, 온체인 `SpendingLimit` 상한만 충전 | **B04** (`spending_limit_use_build_verify_and_tamper_detection`) |
-| 악성 판매자 302 리다이렉트로 `PAYMENT-SIGNATURE` 헤더 탈취 | 결제 재요청 리다이렉트 전면 금지 · 비암호화 평문 HTTP 차단 | **B10** (`paid_retry_does_not_follow_redirects`, `payment_only_over_https_or_loopback`) |
-| 승인 창 띄운 뒤 요청 바꿔치기(TOCTOU) · 미등록 AI 사칭 | 승인 원문 스냅샷 대조 · 에이전트 Ed25519 요청 서명 4분류 검증 | **B05 · B07** (`approval_refuses_a_request_swapped_under_the_same_id`) |
+| 공격 시나리오 | 막는 방식 | 상세 |
+| :--- | :--- | :--- |
+| 블라인드 서명이나 `Approve`·`SetAuthority` 같은 임의 명령 주입 | v0 메시지를 직접 조립하고 서명 전 역파싱으로 다시 확인합니다 | [B01 · `svm_x402.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b14) |
+| 앱 밖에서 한도·화이트리스트·AI 키 설정을 몰래 풀어 놓기 | 계정 0 서명(`seal.json`)과 `wallet.enc` v4 인증 데이터로 변조를 잡습니다 | [B02 · `seal.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b14) |
+| 한도 초과, 오버플로, 중복 환불, 날짜 조작으로 한도 넘기기 | 승인 창 전에 먼저 막고, 서명 순간 한도를 잡으며 환불은 1회만 허용합니다 | [B03 · `limits`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b14) |
+| 부두 지갑이 털렸을 때 회사 본체 자금까지 빼 가려는 시도 | 본체 자금은 Squads v4 금고에 두고, 온체인 `SpendingLimit` 안에서만 충전합니다 | [B04 · `vault`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b14) |
+| 악성 판매자가 302 리다이렉트로 결제 헤더를 가로채려는 시도 | 결제 재요청 때는 리다이렉트를 따라가지 않으며, 평문 HTTP도 막습니다 | [B10 · `budu-mcp`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b14) |
+| 승인 창을 띄운 뒤 요청을 바꿔치기하거나 미등록 AI를 사칭하기 | 승인 시점 원문과 다시 대조하고, AI별 Ed25519 키 서명을 확인합니다 | [B05 · B07](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b14) |
 
-전체 주체별 위협 모델, 공격 테스트 **B01–B14**, 알려진 한계(남은 틈)는 **[docs/SECURITY.md](docs/SECURITY.md)** 에 정리되어 있습니다.
+주체별 위협 모델과 공격 테스트 **B01–B14**, 아직 남아 있는 한계는 [docs/SECURITY.md](docs/SECURITY.md)에 정리해 두었습니다.
 
 <br />
 
@@ -114,7 +114,7 @@
 **현재 범위의 한계**
 - 결제는 **x402 V2 · Solana · USDC `exact`** 단일 규격을 지원하며, 앱은 현재 **macOS (Apple Silicon)** 전용입니다(Windows 개발 중).
 - AI별 위임장과 일일 한도는 로컬 앱에서 강제하고(온체인 검증은 메모 해시·서명으로 수행), 온체인 자금 상한 강제는 **Squads v4 `SpendingLimit`** 계층이 담당합니다.
-- `seal.json` 되감기(앱 재시작 간)와 동일 OS 사용자 권한 파일 경계는 [docs/SECURITY.md §4](docs/SECURITY.md#4-알려진-한계-남은-틈--정직하게-공개)에 상세히 공개합니다.
+- `seal.json` 되감기(앱 재시작 간)와 동일 OS 사용자 권한 파일 경계는 [docs/SECURITY.md §4](docs/SECURITY.md#4-남아-있는-한계)에 상세히 적어 두었습니다.
 
 <br />
 
