@@ -301,6 +301,7 @@ async function run(input) {
 }
 
 const SAMPLE_DEVNET_TX = "7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs";
+const SAMPLE_DEVNET_P = "eyJvIjoiZGluZ2dpNS5naXRodWIuaW8vYnVkdSJ9";
 
 $("f").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -308,11 +309,11 @@ $("f").addEventListener("submit", (e) => {
 });
 
 $("sample").addEventListener("click", () => {
-  const hash = `#tx=${SAMPLE_DEVNET_TX}&net=devnet`;
+  const hash = `#tx=${SAMPLE_DEVNET_TX}&net=devnet&p=${SAMPLE_DEVNET_P}`;
   $("net").value = "devnet";
   $("rpc").placeholder = rpcDefault();
-  $("q").value = SAMPLE_DEVNET_TX;
   history.replaceState(null, "", hash);
+  $("q").value = location.href;
   run(hash);
 });
 

@@ -11,7 +11,7 @@ AI 에이전트(`claude-code`)가 부산항 파고 데이터(`/wave`)를 요청�
 | 항목 | 값 |
 |---|---|
 | **정산 TX** | [`7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs`](https://explorer.solana.com/tx/7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs?cluster=devnet) |
-| **원클릭 웹 검증** | [**부두 웹 검증기에서 바로 확인 →**](https://dinggi5.github.io/budu/#tx=7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs&net=devnet) |
+| **원클릭 웹 검증** | [**부두 웹 검증기에서 바로 확인 →**](https://dinggi5.github.io/budu/#tx=7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs&net=devnet&p=eyJvIjoiZGluZ2dpNS5naXRodWIuaW8vYnVkdSJ9) |
 | **지갑 주소 (서명자)** | `7cPEkoicB4Ads1PqZzJ9xUWnJZczUPC6JqNrsNcECoP1` |
 | **수신자 (판매자)** | `Fu3EW25qJEQPpmCt97UqjBuEYdkkkfmxqVN8RXJxq6ei` |
 | **금액 / 민트** | `0.01 USDC` (`10,000` base units) · Circle devnet USDC (`4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`) |
