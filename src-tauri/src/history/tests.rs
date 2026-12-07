@@ -938,3 +938,189 @@ fn damaged_line_detail_is_read_only_when_whole() {
     assert_eq!(damaged_detail(r#"{"ts":1,"detail":"","mandate":"m-1""#), None);
     assert_eq!(damaged_detail(r#"{"ts":1,"token":"USDC""#), None);
 }
+
+/// 판매자 출처 — 호스트 대소문자·기본 포트·끝의 점·사용자 정보·쿼리가 달라도 같은 출처, 포트·서브도메인·스킴이 다르면 다른 출처.
+/// http(s) 가 아니거나 못 읽는 값은 출처가 없다(부르는 쪽이 사람에게 넘긴다).
+#[test]
+fn origin_is_normalized_and_closed() {
+    let o = |s: &str| origin_of(s);
+    let base = Some("https://port.example".to_string());
+    assert_eq!(o("https://port.example/wave"), base);
+    assert_eq!(o("HTTPS://Port.Example:443/tide?date=1#x"), base);
+    assert_eq!(o("https://port.example./wave"), base, "끝의 점은 같은 서버다");
+    assert_eq!(o("https://user:pw@port.example/wave"), base);
+    assert_eq!(o("  https://port.example/wave  "), base);
+    assert_ne!(o("https://port.example:8443/wave"), base, "포트가 다르면 다른 출처");
+    assert_ne!(o("https://api.port.example/wave"), base, "서브도메인이 다르면 다른 출처");
+    assert_ne!(o("http://port.example/wave"), base, "스킴이 다르면 다른 출처");
+    assert_eq!(o("http://localhost:4021/wave"), Some("http://localhost:4021".into()));
+    // 잘린 내역 URL(끝에 …)도 출처는 읽힌다.
+    assert_eq!(o("https://port.example/very/long/path…"), base);
+    for bad in ["", "port.example/wave", "ftp://port.example/x", "javascript:alert(1)", "https://", "file:///etc/passwd"] {
+        assert_eq!(o(bad), None, "{bad}");
+    }
+}
+
+/// 🔴 연타 차단 — 금액만 바꾼 반복(0.09 → 0.08 → 0.07)은 두 번째부터 걸리고, budu-port 의 정상 멀티콜
+/// (/wave · /tide · /congestion · /busan-arrival-brief — 경로가 다르다)은 넷을 다 사도 걸리지 않는다.
+#[test]
+fn amount_only_changes_trip_but_normal_multicall_passes() {
+    let parse = |a: &str| crate::limits::parse_usdc_nonneg(a, 6).ok();
+    let now = 10_000;
+    let rec = |ago: u64, status: &str, to: &str, amount: &str, resource: &str| HistoryEntry {
+        ts: now - ago,
+        token: "USDC".into(),
+        to: to.into(),
+        amount: amount.into(),
+        status: status.into(),
+        resource: resource.into(),
+        ..Default::default()
+    };
+    let port = "http://localhost:4021";
+    let burst = |list: &[HistoryEntry], amount: &str, path: &str| {
+        burst_in(list, "USDC", "SELLER", amount, &format!("{port}{path}"), now, 600, parse)
+    };
+
+    // 정상 멀티콜 — 경로가 달라 «금액만 바꾼 반복» 이 아니고, 건수는 상한(4) 아래.
+    let mut list = vec![rec(50, "settled", "SELLER", "0.01", &format!("{port}/wave"))];
+    assert_eq!(burst(&list, "0.01", "/tide"), Burst { other_amount: None, count: 1 });
+    list.push(rec(40, "settled", "SELLER", "0.01", &format!("{port}/tide?date=2026-12-08")));
+    assert_eq!(burst(&list, "0.05", "/congestion"), Burst { other_amount: None, count: 2 });
+    list.push(rec(30, "signed", "SELLER", "0.05", &format!("{port}/congestion")));
+    let b = burst(&list, "0.06", "/busan-arrival-brief");
+    assert_eq!(b, Burst { other_amount: None, count: 3 });
+    assert!(b.count < RAPID_MAX, "넷째 결제까지 이 장치에 걸리지 않는다");
+    list.push(rec(20, "signed", "SELLER", "0.06", &format!("{port}/busan-arrival-brief")));
+    assert_eq!(burst(&list, "0.02", "/another").count, RAPID_MAX, "다섯째부터는 사람에게");
+
+    // 금액만 바꾼 반복 — 같은 경로(쿼리만 다른 것 포함)에 다른 금액. 가장 최근 것을 돌려준다.
+    let list = vec![
+        rec(120, "settled", "SELLER", "0.09", &format!("{port}/report")),
+        rec(60, "signed", "SELLER", "0.08", &format!("{port}/report?try=2")),
+    ];
+    assert_eq!(burst(&list, "0.07", "/report?try=3").other_amount, Some((60, "0.08".into())));
+    // 같은 대상을 다르게 적어도(호스트 대소문자·끝의 점·기본 포트·끝 슬래시·사용자 정보) 같은 대상이다.
+    let plain = vec![rec(60, "settled", "SELLER", "0.09", "https://seller.example/report")];
+    for alias in [
+        "https://seller.example./report",
+        "https://SELLER.example:443/report/",
+        "https://u:p@seller.example/report?x=1#y",
+    ] {
+        let b = burst_in(&plain, "USDC", "SELLER", "0.08", alias, now, 600, parse);
+        assert_eq!(b.other_amount, Some((60, "0.09".into())), "{alias}");
+        assert_eq!(target_of(alias).as_deref(), Some("https://seller.example/report"), "{alias}");
+    }
+    assert_ne!(target_of("https://seller.example/Report"), target_of("https://seller.example/report"), "경로 대소문자는 다른 대상");
+    assert_eq!(target_of("ftp://seller.example/report"), None);
+    // 돈이 나갔을 수 있는 상태(전송됨·불명·정산 실패)는 모두 센다.
+    for status in ["sent", "unknown", "settle_failed", "signed", "settled"] {
+        let one = vec![rec(60, status, "SELLER", "0.09", &format!("{port}/report"))];
+        assert_eq!(burst(&one, "0.08", "/report"), Burst { other_amount: Some((60, "0.09".into())), count: 1 }, "{status}");
+    }
+    // 받는 주소를 같이 바꿔도 같은 대상이면 걸린다(주소가 바뀐 것은 주소 고정이 따로 잡는다).
+    let moved = vec![rec(60, "settled", "OTHER", "0.09", &format!("{port}/report"))];
+    assert_eq!(burst(&moved, "0.08", "/report").other_amount, Some((60, "0.09".into())));
+    // 금액이 같으면(표기만 다름) 이 장치가 아니라 10분 중복 검사의 몫.
+    assert_eq!(burst(&list[..1], "0.090", "/report").other_amount, None);
+    // 기록의 금액을 못 읽으면 다른 금액으로 본다(모르면 사람에게).
+    let broken = vec![rec(60, "settled", "SELLER", "깨짐", &format!("{port}/report"))];
+    assert!(burst(&broken, "0.09", "/report").other_amount.is_some());
+
+    // 세지 않는 것 — 막힘·실패·만료 기록, 창 밖, 다른 토큰, 다른 판매자.
+    let none = vec![
+        rec(10, "blocked", "SELLER", "0.09", &format!("{port}/report")),
+        rec(10, "failed", "SELLER", "0.09", &format!("{port}/report")),
+        rec(10, "expired", "SELLER", "0.09", &format!("{port}/report")),
+        rec(601, "settled", "SELLER", "0.09", &format!("{port}/report")),
+        HistoryEntry { token: "SOL".into(), ..rec(10, "sent", "SELLER", "0.09", &format!("{port}/report")) },
+        rec(10, "settled", "ELSE", "0.09", "https://other.example/report"),
+    ];
+    assert_eq!(burst(&none, "0.08", "/report"), Burst::default());
+    // 정확히 창 길이 전은 아직 창 안(10분 중복 검사와 같은 경계).
+    assert_eq!(burst(&[rec(600, "settled", "SELLER", "0.09", &format!("{port}/report"))], "0.08", "/report").count, 1);
+
+    // 건수는 받는 주소가 같거나 출처가 같으면 센다 — 주소를 돌려 가며 받아도, 경로를 바꿔 가며 불러도 묶인다.
+    let spread = vec![
+        rec(50, "settled", "A", "0.01", &format!("{port}/a")),
+        rec(40, "settled", "B", "0.02", &format!("{port}/b")),
+        rec(30, "settled", "SELLER", "0.03", "https://mirror.example/c"),
+        rec(20, "settled", "SELLER", "0.04", ""),
+    ];
+    assert_eq!(burst(&spread, "0.05", "/d").count, 4);
+    // 출처를 못 읽는 요청은 «같은 대상» 을 말하지 않는다(받는 주소로만 센다) — 그 요청은 `ipc::assess` 가 따로 사람에게 넘긴다.
+    let b = burst_in(&spread, "USDC", "SELLER", "0.05", "주소 아님", now, 600, parse);
+    assert_eq!(b, Burst { other_amount: None, count: 2 });
+}
+
+/// 🔴 판매자 주소 고정 — 출처별로 «전에 결제한 받는 주소» 를 내역에서 읽는다. 돈이 나갔거나 나갔을 수 있는 기록만 세고
+/// (막힘·만료는 아니다), 사람이 바뀐 주소로 결제한 뒤에는 두 주소 모두 아는 주소다. 보관 파일로 밀려난 옛 결제도 본다.
+#[test]
+fn pay_to_pin_reads_past_payments_per_origin() {
+    let paid = |origin: &str, to: &str| Paid { origin: Some(origin.into()), to: to.into() };
+    let list = vec![
+        paid("https://pin-a.example", "ADDR1"),
+        paid("https://pin-b.example", "ADDR9"),
+        paid("https://pin-a.example", "ADDR1"),
+        Paid { origin: None, to: "ADDR7".into() }, // 송금 — 판매자 출처 없음
+        paid("https://pin-a.example", "ADDR2"),
+    ];
+    assert_eq!(pay_tos_of(&list, "https://pin-a.example"), vec!["ADDR1", "ADDR2"]);
+    assert_eq!(pay_tos_of(&list, "https://pin-b.example"), vec!["ADDR9"]);
+    assert!(pay_tos_of(&list, "https://pin-new.example").is_empty(), "처음 결제하는 판매자");
+
+    let _d = crate::store::test_dir::use_temp("history-pin");
+    let hot = history_path().unwrap();
+    let row = |status: &str, to: &str, resource: &str| HistoryEntry {
+        ts: 1,
+        token: "USDC".into(),
+        to: to.into(),
+        amount: "0.01".into(),
+        status: status.into(),
+        resource: resource.into(),
+        ..Default::default()
+    };
+    write_json(
+        hot.clone(),
+        &vec![
+            row("settled", "ADDR1", "https://pin-file.example/wave"),
+            row("blocked", "ADDR3", "https://pin-file.example/wave"),
+            row("expired", "ADDR4", "https://pin-file.example/wave"),
+            row("signed", "ADDR9", "https://pin-other.example/wave"),
+        ],
+    )
+    .unwrap();
+    // 보관 파일 — 오래전 결제 한 줄과 덧붙이다 끊긴 줄 하나.
+    let old = serde_json::to_string(&row("settled", "ADDR0", "https://PIN-FILE.example:443/tide?x=1")).unwrap();
+    fs::write(crate::policy::history_archive_path(&hot), format!("{old}\n{{\"ts\":1,\"tok")).unwrap();
+    assert_eq!(known_pay_tos("https://pin-file.example"), Ok(vec!["ADDR1".to_string(), "ADDR0".to_string()]));
+    assert_eq!(known_pay_tos("https://pin-never.example"), Ok(Vec::new()));
+    // 본 파일이 깨져 있으면 «처음 보는 판매자» 가 아니라 «모름» — 사람에게.
+    fs::write(&hot, "{깨짐").unwrap();
+    assert_eq!(known_pay_tos("https://pin-file.example"), Err(()));
+}
+
+/// 다른 계정의 깨진 내역 파일은 그 계정만 근거에서 빼고, 지금 계정의 파일이 깨졌으면 «모름»(사람에게).
+/// 주인이 적힌 기록은 그 파일의 주인 것만 읽는다(다른 지갑이 남긴 파일을 근거로 쓰지 않는다).
+#[test]
+fn other_accounts_broken_history_does_not_stall_the_pin() {
+    let _d = crate::store::test_dir::use_temp("history-pin-accounts");
+    let dir = history_path().unwrap().parent().unwrap().to_path_buf();
+    let row = |from: &str, to: &str| HistoryEntry {
+        ts: 1,
+        token: "USDC".into(),
+        from: from.into(),
+        to: to.into(),
+        amount: "0.01".into(),
+        status: "settled".into(),
+        resource: "https://pin-multi.example/wave".into(),
+        ..Default::default()
+    };
+    let (own, other, third) = (dir.join("pin-own.json"), dir.join("pin-other.json"), dir.join("pin-third.json"));
+    write_json(own.clone(), &vec![row("OWNER0", "ADDR1"), row("STRANGER", "ADDR8")]).unwrap();
+    write_json(third.clone(), &vec![row("OWNER2", "ADDR2")]).unwrap();
+    fs::write(&other, "{깨짐").unwrap();
+    let files = vec![(own.clone(), "OWNER0".to_string()), (other.clone(), "OWNER1".to_string()), (third, "OWNER2".to_string())];
+    let paid = paid_in_all(&files, &own).expect("다른 계정의 깨진 파일은 건너뛴다");
+    assert_eq!(pay_tos_of(&paid, "https://pin-multi.example"), vec!["ADDR1", "ADDR2"]);
+    assert_eq!(paid_in_all(&files, &other), Err(()), "지금 계정의 파일이 깨졌으면 모름");
+}

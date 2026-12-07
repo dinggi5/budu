@@ -15,6 +15,7 @@ use crate::wallet::{account_file, account_file_name};
 
 mod archive;
 mod confirm;
+mod guard;
 mod mandate;
 mod repeat;
 mod settle;
@@ -23,11 +24,15 @@ use archive::*;
 pub(crate) use confirm::{apply_chain_verdicts, chain_candidates, clear_refund_due, needs_chain_check, refunds_due};
 #[cfg(test)]
 use confirm::apply_verdict;
+pub(crate) use guard::{known_pay_tos, origin_of, recent_burst, RAPID_MAX};
+#[cfg(test)]
+use guard::{burst_in, paid_in_all, pay_tos_of, target_of, Burst, Paid};
 pub(crate) use mandate::{mandate_usage, recent_for_agent, UsageError};
 #[cfg(test)]
 use mandate::{damage_touches, damaged_detail, sum_mandate};
 pub(crate) use repeat::{
     autopay_needs_human_for_repeat, autopay_needs_human_for_repeat_of, recent_same_payment,
+    REPEAT_WINDOW_SECS,
 };
 use repeat::{forget_recent, recent_in_memory, remember_recent, set_aside_recently};
 #[cfg(test)]
@@ -52,7 +57,7 @@ const HISTORY_CAP: usize = crate::policy::HISTORY_HOT_CAP;
 
 /// 활성 계정(작업이 고정했으면 그 계정)의 내역 파일 (체인별 + 계정별).
 /// 내역은 주소의 것이다 — 계정 2 의 화면에 계정 1 의 송금이 보이면 안 된다.
-fn history_path() -> Result<PathBuf, String> {
+pub(crate) fn history_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join(account_file("history")))
 }
 
