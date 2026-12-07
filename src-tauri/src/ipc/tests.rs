@@ -593,3 +593,62 @@ fn approval_refuses_a_request_swapped_under_the_same_id() {
     assert!(e.contains("바뀌었") || e.contains("changed"), "{e}");
     assert!(read_attempt("41").unwrap().is_none(), "기록을 쓰기 전에 멈춘다");
 }
+
+/// 🔴 상시 안전장치(연타 차단 · 판매자 주소 고정)의 판정 — 자율 결제 경로와 승인 창이 같이 쓰는 `assess`.
+/// 정상 멀티콜은 걸리지 않고, 금액만 바꾼 반복·바뀐 받는 주소·읽을 수 없는 URL 은 두 길(자율 한도 · 프로젝트 예산)을 모두 막으며,
+/// 건수 상한은 자율 한도 길만 막는다.
+#[test]
+fn standing_guards_hold_the_no_password_paths() {
+    let _g = globals();
+    let _d = crate::store::test_dir::use_temp("risk");
+    let site = "https://risk-guard.example";
+    let (seller, other) = ("RiskSellerAddr1111111111111111111111111111", "RiskOtherAddr22222222222222222222222222222");
+    let paid = |to: &str, amount: &str, path: &str| {
+        crate::history::log_attempt_for_agent("USDC", to, amount, "settled", "", &format!("{site}{path}"), "", "", "")
+    };
+    let req = |to: &str, amount: &str, path: &str| {
+        let mut r = req_created(now_secs());
+        r.kind = crate::policy::KIND_X402.into();
+        r.to = to.into();
+        r.amount = amount.into();
+        r.resource = format!("{site}{path}");
+        r
+    };
+    // 처음 결제하는 판매자 — 걸리는 것 없음.
+    assert!(assess(&req(seller, "0.01", "/wave")).is_empty());
+    // 정상 멀티콜 — 경로가 다른 결제 넷은 걸리지 않는다.
+    for (amount, path, next_amount, next) in
+        [("0.01", "/wave", "0.01", "/tide"), ("0.01", "/tide", "0.05", "/congestion"), ("0.05", "/congestion", "0.06", "/brief")]
+    {
+        paid(seller, amount, path);
+        assert_eq!(assess(&req(seller, next_amount, next)), Vec::new(), "{next}");
+    }
+    // 금액만 바꾼 반복 — 두 길 모두 막는다.
+    let risks = assess(&req(seller, "0.04", "/congestion?retry=1"));
+    assert!(matches!(risks.as_slice(), [Risk::AmountChanged { amount, .. }] if amount == "0.05"), "{risks:?}");
+    assert!(holds_autopay(&risks) && holds_job(&risks));
+    // 받는 주소가 바뀐 판매자 — 두 길 모두 막고, 전에 결제한 주소를 실어 보낸다.
+    let risks = assess(&req(other, "0.07", "/new"));
+    assert_eq!(risks, vec![Risk::PayToChanged { host: "risk-guard.example".into(), known: vec![seller.into()] }]);
+    assert!(holds_autopay(&risks) && holds_job(&risks));
+    // 다섯째 결제 — 건수 상한. 자율 한도 길만 막는다(프로젝트 예산은 총액이 상한이다).
+    paid(seller, "0.06", "/brief");
+    let risks = assess(&req(seller, "0.02", "/fifth"));
+    assert_eq!(risks, vec![Risk::Rapid { count: 4, mins: 10 }]);
+    assert!(holds_autopay(&risks) && !holds_job(&risks));
+    // 사람이 바뀐 주소로 결제한 뒤에는 그 주소도 아는 주소다.
+    paid(other, "0.07", "/new");
+    assert!(!assess(&req(other, "0.03", "/again")).iter().any(|r| matches!(r, Risk::PayToChanged { .. })));
+    // 판매자를 가를 수 없는 URL — 조용히 통과시키지 않는다.
+    let mut odd = req("RiskFreshAddr3333333333333333333333333333333", "0.01", "/x");
+    odd.resource = "판매자 주소 아님".into();
+    let risks = assess(&odd);
+    assert_eq!(risks, vec![Risk::Unverified { what: "resource" }]);
+    assert!(holds_autopay(&risks) && holds_job(&risks));
+    // 승인 창용 명령 — 대기 중인 그 요청만 판정한다.
+    write_json(request_path().unwrap(), &req(other, "0.5", "/wave")).unwrap();
+    assert!(payment_risks("다른-id".into()).is_empty());
+    let shown = payment_risks("1".into());
+    assert!(shown.iter().any(|r| matches!(r, Risk::AmountChanged { .. })), "{shown:?}");
+    assert!(serde_json::to_string(&shown).unwrap().contains("\"kind\":\"amount_changed\""));
+}

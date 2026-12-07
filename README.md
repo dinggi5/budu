@@ -28,7 +28,7 @@
 | **설치 없이 결제 검증** | [**부두 웹 검증기 (devnet 실결제 바로 보기)**](https://dinggi5.github.io/budu/#tx=7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs&net=devnet) — 별도 서버 없이 브라우저가 솔라나 RPC를 직접 조회합니다 |
 | **devnet x402 실결제** | [`7sBRWTYe…gffs`](https://explorer.solana.com/tx/7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs?cluster=devnet) (0.01 USDC) · [실행 기록과 `curl` 확인](docs/DEVNET-PROOF.md) |
 | **devnet Squads v4 금고** | [`2AeZpThy…PRop`](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) (금고 생성 · 한도 등록) · [PDA·로그 보기](docs/DEVNET-PROOF.md#2-squads-v4-비즈니스-금고--온체인-spendinglimit-등록) |
-| **보안 모델과 공격 테스트** | [**공격 시나리오 B01–B14 차단 기록**](docs/SECURITY.md) — 위협 모델과 남아 있는 한계를 함께 정리했습니다 |
+| **보안 모델과 공격 테스트** | [**공격 시나리오 B01–B16 차단 기록**](docs/SECURITY.md) — 위협 모델과 남아 있는 한계를 함께 정리했습니다 |
 | **자동 검사** | 자동 테스트 **436건 통과**(CI) · Apple 공증 macOS 앱(`v1.4.0`) · 기상청·부산항 실데이터 연동 |
 
 <br />

@@ -261,6 +261,7 @@ pub fn run() {
             history::get_history,
             history::recent_same_payment_secs,
             ipc::get_pending_request,
+            ipc::payment_risks,
             ipc::approve_payment,
             ipc::reject_payment,
             ipc::get_agent_status,
