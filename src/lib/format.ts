@@ -22,8 +22,8 @@ export function accountName(a: { index: number; label: string }): string {
 }
 
 export function shortenAddress(addr: string): string {
-  if (!addr || addr.length < 12) return addr;
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+  if (!addr || addr.length < 10) return addr;
+  return `${addr.slice(0, 4)}…${addr.slice(-4)}`;
 }
 
 /** 십진수 문자열을 보기 좋게. 값 없으면 "—". */

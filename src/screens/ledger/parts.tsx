@@ -103,10 +103,9 @@ export function PartialNote({ n, onMore }: { n?: number; onMore?: () => void }) 
   );
 }
 
-export function groupMeta(g: Pick<Group, "rows" | "first" | "last" | "pending">): string {
-  const days = dayLabel(g.first) === dayLabel(g.last) ? dayLabel(g.last) : `${dayLabel(g.first)} – ${dayLabel(g.last)}`;
+export function groupMeta(g: Pick<Group, "rows" | "pending">): string {
   const pending = g.pending > 0 ? t(`, 대기 ${g.pending}건`, `, ${g.pending} pending`) : "";
-  return t(`${g.rows.length}건 ${days}${pending}`, `${g.rows.length} on ${days}${pending}`);
+  return t(`${g.rows.length}건${pending}`, `${g.rows.length}${pending}`);
 }
 
 /** 결제 목록 — 줄을 누르면 그 아래로 세부가 펼쳐진다(한 번에 하나, 다시 누르거나 Esc 로 접힘). */

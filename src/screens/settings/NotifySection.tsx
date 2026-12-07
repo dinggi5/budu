@@ -63,8 +63,7 @@ export function NotifySection({
           onToggle={() => onToggle("notify_limit")}
         />
         <ToggleRow
-          title={t("알림에 금액 숨기기", "Hide amounts in notifications")}
-          desc={t("알림 제목과 본문에 금액이 보이지 않게 합니다.", "Hides amounts in macOS notifications.")}
+          title={t("알림에 금액 표시 숨기기", "Hide amounts in notifications")}
           checked={s.notify_hide_amount}
           onToggle={() => onToggle("notify_hide_amount")}
         />

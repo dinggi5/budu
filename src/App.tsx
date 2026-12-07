@@ -64,8 +64,31 @@ function AppView() {
       e.preventDefault();
       void invoke("hide_main_window");
     };
+    // WKWebView 기본 우클릭 메뉴(Reload 등) 차단 — 텍스트 입력칸·실제 선택 영역 위 우클릭만 기본 편집 메뉴 유지.
+    const onContextMenu = (e: MouseEvent) => {
+      const el =
+        e.target instanceof Element
+          ? e.target
+          : (e.target as Node | null)?.parentElement ?? null;
+      const editable = el?.closest(
+        'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="range"]):not([type="color"]):not([type="file"])',
+      );
+      if (editable) return;
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && sel.toString().trim().length > 0) {
+        const rectHit = Array.from(sel.getRangeAt(0).getClientRects()).some(
+          (r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom,
+        );
+        if (rectHit) return;
+      }
+      e.preventDefault();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("contextmenu", onContextMenu);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("contextmenu", onContextMenu);
+    };
   }, []);
 
   useEffect(() => {

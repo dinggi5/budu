@@ -25,16 +25,13 @@ import {
   type LimitKey,
 } from "@/screens/settings/FormSections";
 
-/** 큰 창 왼쪽 목록의 자리 — 아래 `groups` 순서와 맞춘다. */
-const G_APP = 0;
-const G_NETWORK = 1;
-const G_PAY = 2;
-const G_SECURITY = 4;
-const G_BUSINESS = 5;
+/** 큰 창 왼쪽 목록의 묶음 식별자. */
+type GroupId = "app" | "network" | "pay" | "notify" | "security" | "business" | "about";
 
 export function SettingsScreen({
   current,
   accounts = [],
+  businessOn = false,
   onClose,
   onSaved,
   onGuard,
@@ -43,6 +40,8 @@ export function SettingsScreen({
 }: {
   current: Settings | null;
   accounts?: Account[];
+  /** 비즈니스 모드 활성화 여부 — 켜지면 설정 «비즈니스 모드» 메뉴를 숨기고 왼쪽 레일 «비즈니스» 화면으로 일원화한다. */
+  businessOn?: boolean;
   onClose: () => void;
   /** 저장이 끝났다 — 부모가 설정·한도를 다시 읽는다(화면은 설정에 머문다). */
   onSaved: () => void;
@@ -248,14 +247,14 @@ export function SettingsScreen({
       setError(msg);
       // 큰 창은 한 묶음만 보인다 — 오류가 가리키는 칸이 숨은 묶음에 있으면 그 묶음으로 옮긴다.
       if (isWindow) {
-        const g = /RPC|자동 잠금|auto-lock/i.test(msg)
-          ? G_SECURITY
+        const g: GroupId | null = /RPC|자동 잠금|auto-lock/i.test(msg)
+          ? "security"
           : /자율 결제|autopay|한도|limit/i.test(msg)
-            ? G_PAY
+            ? "pay"
             : /네트워크|network|체인|chain/i.test(msg)
-              ? G_NETWORK
-              : -1;
-        if (g >= 0) setNavSel(g);
+              ? "network"
+              : null;
+        if (g) setNavId(g);
       }
       setBusy(false);
     }
@@ -268,11 +267,21 @@ export function SettingsScreen({
   }
 
   // 큰 창 — 왼쪽 묶음 목록에서 고른 묶음 하나만 오른쪽에. 값은 폼 하나라 묶음을 옮겨도 그대로다.
-  // 순서가 곧 왼쪽 목록 순서다. 저장 단추는 마지막 둘(비즈니스 모드·정보)에서 숨는다 — 둘 다 폼 밖이라.
-  const groups = [t("앱", "App"), t("네트워크", "Network"), t("결제", "Payments"), t("알림", "Notifications"), t("보안", "Security"), t("비즈니스 모드", "Business mode"), t("정보", "About")];
-  const [navSel, setNavSel] = useState(() =>
-    initialGroup === "network" ? G_NETWORK : initialGroup === "business" ? G_BUSINESS : G_APP,
+  // 비즈니스 모드가 이미 활성화돼 있으면 전환 메뉴를 숨기고 왼쪽 레일 «비즈니스» 화면으로 일원화한다.
+  const groups: { id: GroupId; label: string }[] = [
+    { id: "app", label: t("앱", "App") },
+    { id: "network", label: t("네트워크", "Network") },
+    { id: "pay", label: t("결제", "Payments") },
+    { id: "notify", label: t("알림", "Notifications") },
+    { id: "security", label: t("보안", "Security") },
+    ...(!businessOn ? [{ id: "business" as const, label: t("비즈니스 모드", "Business mode") }] : []),
+    { id: "about", label: t("정보", "About") },
+  ];
+  const [navId, setNavId] = useState<GroupId>(() =>
+    initialGroup === "network" ? "network" : initialGroup === "business" && !businessOn ? "business" : "app",
   );
+  const activeId: GroupId = businessOn && navId === "business" ? "app" : navId;
+  const activeGroup = groups.find((g) => g.id === activeId) ?? groups[0];
   const body = (
     <>
       {!s ? (
@@ -319,7 +328,7 @@ export function SettingsScreen({
 
           {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
 
-          <div className={cn("mt-2 flex items-center gap-3", isWindow && navSel >= groups.length - 2 && "hidden")}>
+          <div className={cn("mt-2 flex items-center gap-3", isWindow && (activeId === "business" || activeId === "about") && "hidden")}>
             <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "h-9 px-5 rounded-xl font-semibold win:w-auto")}>
               {busy && <Loader2 size={15} className="animate-spin" />}
               {t("저장하기", "Save")}
@@ -342,24 +351,23 @@ export function SettingsScreen({
         </fieldset>
       )}
 
-      {/* 비즈니스 모드·정보 — 각자 따로 저장하거나(회사 신원) 읽기 전용이라 fieldset(저장 중 잠금) 밖, 설정 로드가 실패해도
-          보이게 조건 분기 바깥에 둔다. 버전·소스 링크는 설정이 안 열리는 상황일수록 더 필요하다. */}
-      <BusinessSection onOpenBusiness={onOpenBusiness} />
+      {/* 비즈니스 모드(미활성 시)·정보 — 폼 밖이라 fieldset 바깥에 둔다. */}
+      {!businessOn && <BusinessSection onOpenBusiness={onOpenBusiness} />}
       <AboutSection />
     </>
   );
   // 큰 창 — 도움말과 같은 틀: 왼쪽 끝까지 깔린 회색 단(묶음 목록, 늘 열림) / 오른쪽 고른 묶음 하나.
   if (isWindow) {
     return (
-      <NavCtx.Provider value={groups[navSel]}>
+      <NavCtx.Provider value={activeGroup.label}>
         <RailPage
           title={t("설정", "Settings")}
           nav={
             <ul className="flex flex-col gap-0.5" aria-label={t("설정 묶음", "Settings groups")}>
-              {groups.map((g, i) => (
-                <li key={g}>
-                  <Selectable on={navSel === i} onClick={() => setNavSel(i)} className="px-3 py-2">
-                    <span className={cn("text-md", navSel === i ? cn(ink, "font-semibold") : inkSoft)}>{g}</span>
+              {groups.map((g) => (
+                <li key={g.id}>
+                  <Selectable on={activeId === g.id} onClick={() => setNavId(g.id)} className="px-3 py-2">
+                    <span className={cn("text-md", activeId === g.id ? cn(ink, "font-semibold") : inkSoft)}>{g.label}</span>
                   </Selectable>
                 </li>
               ))}

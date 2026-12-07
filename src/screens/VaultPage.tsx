@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "framer-motion";
-import { Landmark, PanelRight } from "lucide-react";
+import { PanelRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
@@ -188,7 +188,6 @@ export function VaultPage({
             <PageTitle
               title={
                 <span className="inline-flex items-center gap-2">
-                  <Landmark size={18} className="text-[var(--color-ok)] shrink-0" />
                   <span>{t("회사 금고", "Company vault")}</span>
                   <VaultHelpTip />
                 </span>

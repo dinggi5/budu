@@ -117,7 +117,7 @@ export function SellersPage({
           <Eyebrow className="mb-1">{t("구매처", "Source")}</Eyebrow>
           <PageTitle
             title={s.host || shortenAddress(s.key)}
-            sub={t(`${s.count}건, 나간 돈 ${fromUnits(s.paid)} USDC`, `${s.count} payments, ${fromUnits(s.paid)} USDC paid`)}
+            sub={t(`${s.count}건 · 총 결제 금액 ${fromUnits(s.paid)} USDC`, `${s.count} payments · Total paid ${fromUnits(s.paid)} USDC`)}
           />
           <div className={cn("mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm", muted)}>
             <span>{t("받는 주소", "Pays to")}</span>

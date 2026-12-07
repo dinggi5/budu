@@ -23,7 +23,15 @@ export function LockRow({ value, onChange }: { value: string; onChange: (v: stri
   const known = LOCK_CHOICES.some((c) => c.mins === v);
   return (
     <div className="flex items-center justify-between px-4 py-3.5">
-      <p className="text-md pr-3">{t("자동 잠금", "Auto-lock")}</p>
+      <div className="min-w-0 pr-3">
+        <p className="text-md">{t("자동 잠금", "Auto-lock")}</p>
+        <p className="mt-0.5 text-sm leading-snug text-[var(--color-ink-500)]">
+          {t(
+            "마지막 결제 후 자율 결제를 자동으로 잠급니다.",
+            "Automatically locks autopay after your last payment.",
+          )}
+        </p>
+      </div>
       <div className="relative inline-flex items-center">
         <select
           value={v}
@@ -192,7 +200,7 @@ export function LanguageRow({ dirty }: { dirty: boolean }) {
           >
             {failed
               ? t("언어를 저장하지 못했습니다. 그대로 뒀습니다.", "Couldn't save the language, so nothing changed.")
-              : t("저장 안 한 변경이 있습니다. 먼저 저장한 뒤에 바꿔 주십시오.", "You have unsaved changes. Save them first, then switch.")}
+              : t("저장하지 않은 변경이 있습니다. 저장 후 다시 시도해 주십시오.", "You have unsaved changes. Please save and try again.")}
           </p>
         )}
       </div>

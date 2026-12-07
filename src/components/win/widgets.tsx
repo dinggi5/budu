@@ -3,6 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCopy } from "@/lib/useCopy";
 import { Check, Copy, ExternalLink, Pencil, X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { shortenAddress } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { IconButton, ink, muted } from "./base";
 
@@ -199,12 +200,12 @@ export function GhostButton({
   );
 }
 
-/** 주소·서명 한 줄 — 평소엔 축약(앞 6 · 뒤 4), 누르면 그 자리에서 전체로 펼친다. 옆에 복사, 있으면 탐색기.
+/** 주소·서명 한 줄 — 평소엔 축약(앞 4 · 뒤 4), 누르면 그 자리에서 전체로 펼친다. 옆에 복사, 있으면 탐색기.
  *  목록·제목 같은 좁은 자리는 축약이 맞지만, 전체를 확인하고 싶은 사람에게 길이 하나는 있어야 한다. */
 export function Addr({ value, explorer, className }: { value: string; explorer?: string; className?: string }) {
   const [open, setOpen] = useState(false);
   const [copied, copy, copiedText] = useCopy();
-  const short = value.length < 12 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`;
+  const short = shortenAddress(value);
   return (
     <span className={cn("inline-flex items-center gap-0.5 min-w-0 max-w-full align-middle", className)}>
       <button
