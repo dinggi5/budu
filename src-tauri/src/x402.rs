@@ -60,12 +60,12 @@ pub(crate) async fn sign_x402_payment(
                 }
             };
             let to_addr = to.clone();
-            // 주소 경고(닮은 주소 · 판매자가 전과 다르게 내민 주소)가 걸린 주소는 승인해도 자동 학습하지 않는다.
-            // 서명 전에 본다 — 결제한 뒤에는 그 주소가 아는 주소가 된다(`ipc::address_warned`).
-            let warned = crate::ipc::address_warned(&to, &resource);
-            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, &who).await?;
             // 자동 학습은 사용자가 켰을 때만(기본 꺼짐) — 화이트리스트는 직접 넣은 주소가 기본이다.
-            if crate::settings::read_settings().auto_learn_trusted && !warned {
+            // 켜져 있어도 닮은 주소 · 받는 주소가 바뀐 판매자의 주소 · 확인하지 못한 주소는 넣지 않는다(`ipc::address_warned`).
+            // 서명 전에 정한다 — 이 결제 자신이 내역에 남기 전의 사실로 본다.
+            let learn = crate::settings::read_settings().auto_learn_trusted && !crate::ipc::address_warned(&to, &resource);
+            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, &who).await?;
+            if learn {
                 record_trusted(&to_addr, phrase.clone());
             }
             Ok((signed, keep_key.then_some(phrase)))

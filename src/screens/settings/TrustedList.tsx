@@ -40,13 +40,13 @@ export function TrustedList({
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
-  const lookalikeChecked = useLookalikeGate();
+  const gate = useLookalikeGate();
 
   async function add() {
     if (!draft.trim() || adding) return;
     setAdding(true);
     // 아는 주소와 닮은 다른 주소면 한 번 멈춘다 — 아래 비교를 보고 다시 눌러야 들어간다.
-    if (!(await lookalikeChecked(draft))) {
+    if (!(await gate.pass(draft))) {
       setAdding(false);
       setErr(t("아래 비교를 확인하십시오. 맞는 주소면 «추가» 를 한 번 더 누르십시오.", "Check the comparison below. If the address is right, press Add again."));
       return;
@@ -54,7 +54,10 @@ export function TrustedList({
     const e = await onAdd(draft);
     setAdding(false);
     setErr(e);
-    if (!e) setDraft("");
+    if (!e) {
+      setDraft("");
+      gate.reset();
+    }
   }
 
   async function revoke(addr: string) {
@@ -152,9 +155,10 @@ export function TrustedList({
               onChange={(e) => {
                 setDraft(e.target.value);
                 setErr(null);
+                gate.reset();
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Enter" && !e.repeat) {
                   e.preventDefault();
                   void add();
                 }
@@ -174,7 +178,7 @@ export function TrustedList({
             </button>
           </div>
           {err && <p className="mt-1.5 text-sm text-[var(--color-danger)]">{err}</p>}
-          <LookalikeNotice addr={draft} className="mt-2" />
+          <LookalikeNotice addr={draft} stop={gate.stop} className="mt-2" />
           </fieldset>
           <div className="mt-3 flex items-center justify-between">
             <p className="text-md pr-3">

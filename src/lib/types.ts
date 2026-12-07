@@ -170,7 +170,7 @@ export type PaymentRisk =
   | { kind: "unverified"; what: "resource" | "history" };
 
 /** 유사 주소 경고(백엔드 `lookalike::Lookalike`) — 닮은 «아는 주소» 와 그 출처. */
-export type LookalikeSource = "own" | "trusted" | "sent" | "paid";
+export type LookalikeSource = "own" | "vault" | "trusted" | "sent" | "paid";
 export type Lookalike = { known: string; source: LookalikeSource };
 
 /** 열린 작업 예산(백엔드 `job::JobView`) — 사람이 승인 창에서 연 것. */

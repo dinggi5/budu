@@ -691,10 +691,19 @@ fn lookalike_pay_to_holds_both_paths() {
     assert!(!assess(&req(seller, "lookalike-shop.example")).iter().any(|r| matches!(r, Risk::Lookalike { .. })));
     assert!(assess(&req("Bx1QmVn3LrT8cYxW2sPdF6hGjKaE4uZoN9iMBtRgUe5K", "lookalike-fresh.example")).is_empty());
     // 주소 경고가 걸린 주소는 승인해도 화이트리스트에 자동 학습하지 않는다(`x402.rs` 가 서명 전에 묻는다).
+    let moved = "Bx1QmVn3LrT8cYxW2sPdF6hGjKaE4uZoN9iMBtRgUe5K";
     assert!(address_warned(fake, "https://lookalike-other.example/item"), "닮은 주소");
-    assert!(address_warned("Bx1QmVn3LrT8cYxW2sPdF6hGjKaE4uZoN9iMBtRgUe5K", "https://lookalike-shop.example/item"), "판매자가 전과 다르게 내민 주소");
+    assert!(address_warned(moved, "https://lookalike-shop.example/item"), "판매자가 전과 다르게 내민 주소");
     assert!(!address_warned(seller, "https://lookalike-shop.example/item"), "전에 결제한 그 주소");
-    assert!(!address_warned("Bx1QmVn3LrT8cYxW2sPdF6hGjKaE4uZoN9iMBtRgUe5K", "https://lookalike-fresh.example/item"), "처음 보는 판매자의 닮지 않은 주소");
+    assert!(!address_warned(moved, "https://lookalike-fresh.example/item"), "처음 보는 판매자의 닮지 않은 주소");
+    assert!(address_warned(seller, "") && address_warned(seller, "not a url"), "판매자를 가를 수 없으면 학습하지 않는다");
+    // 사람이 경고를 보고 한 번 결제하면 승인 창에서는 아는 주소가 되지만(경고 없음), 자동 학습은 그 뒤에도 하지 않는다 —
+    // 실수로 한 번 승인한 것이 다음 승인에서 화이트리스트로 굳지 않게. 넣으려면 설정에서 직접 넣는다.
+    crate::history::log_attempt_for_agent("USDC", fake, "0.01", "settled", "", "https://lookalike-other.example/item", "", "", "");
+    crate::history::log_attempt_for_agent("USDC", moved, "0.01", "settled", "", "https://lookalike-shop.example/item", "", "", "");
+    assert!(!assess(&req(fake, "lookalike-other.example")).iter().any(|r| matches!(r, Risk::Lookalike { .. } | Risk::PayToChanged { .. })));
+    assert!(address_warned(fake, "https://lookalike-other.example/item"), "결제한 뒤에도 닮은 주소");
+    assert!(address_warned(moved, "https://lookalike-shop.example/item"), "결제한 뒤에도 주소가 바뀐 판매자");
 }
 
 /// 테스트용 — 대기 요청을 놓는다 / 그 요청의 결제 시도 기록이 있는지(승인이 시작됐는지) 본다.

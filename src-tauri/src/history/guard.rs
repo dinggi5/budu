@@ -171,7 +171,7 @@ pub(super) fn paid_in_all(files: &[(PathBuf, String)], own: &PathBuf) -> Result<
     Ok(out)
 }
 
-/// `paid` 중 이 출처로 결제한 받는 주소들(겹침 없이, 처음 본 순서) — 순수 함수(테스트용).
+/// `paid` 중 이 출처로 결제한 받는 주소들(겹침 없이, 처음 본 순서).
 pub(crate) fn pay_tos_of(paid: &[Paid], origin: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in paid.iter().filter(|p| p.origin.as_deref() == Some(origin)) {

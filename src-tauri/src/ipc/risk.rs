@@ -1,7 +1,7 @@
 // 상시 안전장치(연타 차단 · 판매자 주소 고정 · 유사 주소 경고) — 비밀번호 없이 나가는 결제(자율 한도 · 프로젝트 예산)를
 // 사람 앞으로 돌리는 이유와, 승인 창이 보일 경고.
 //
-// 켜고 끄는 설정이 없다(늘 켜져 있다). 판정은 요청과 이 PC 의 기록(결제 내역 · 화이트리스트 · 보낸 기록 · 내 계정 주소)만 본다. 이유가 하나라도 있으면 그 길을 막고(`holds_*`),
+// 켜고 끄는 설정이 없다(늘 켜져 있다). 판정은 요청과 이 PC 의 기록(결제 내역 · 화이트리스트 · 보낸 기록 · 내 계정과 연결한 금고 주소)만 본다. 이유가 하나라도 있으면 그 길을 막고(`holds_*`),
 // 승인 창은 같은 판정을 `payment_risks` 로 받아 기본 영역에 경고로 보인다 — 막기만 하고 이유를 안 보이면 사람은
 // 왜 창이 떴는지 모른 채 비밀번호를 넣는다. 새 안전장치는 `Risk` 에 갈래를 더하고 `assess` 에서 채운다.
 
@@ -18,7 +18,7 @@ pub(crate) enum Risk {
     /// 판매자 주소 고정 — 이 판매자(`host`)에 전에 결제한 받는 주소는 `known`(많으면 앞의 몇 개, 나머지는 `more` 개)이고
     /// 이번 주소는 거기 없다.
     PayToChanged { host: String, known: Vec<String>, more: usize },
-    /// 유사 주소 경고 — 받는 주소 `to` 가 아는 주소 `known`(`source` = own | trusted | sent | paid)과 앞뒤 글자만 닮은 다른 주소다.
+    /// 유사 주소 경고 — 받는 주소 `to` 가 아는 주소 `known`(`source` = own | vault | trusted | sent | paid)과 앞뒤 글자만 닮은 다른 주소다.
     Lookalike { to: String, known: String, source: &'static str },
     /// 판정에 필요한 것을 읽지 못했다 — `what` = "resource"(결제 대상 URL) | "history"(결제 내역).
     Unverified { what: &'static str },
@@ -72,24 +72,27 @@ pub(crate) fn assess(req: &PaymentRequest) -> Vec<Risk> {
             Err(_) => unread(&mut risks, "history"),
         }
     }
-    // 유사 주소 — 아는 주소(화이트리스트·결제·송금한 주소·내 계정)와 앞뒤 글자만 닮은 다른 주소(`lookalike.rs`).
+    // 유사 주소 — 아는 주소(화이트리스트·결제·송금한 주소·내 계정·연결한 금고)와 앞뒤 글자만 닮은 다른 주소(`lookalike.rs`).
     if let Some(l) = crate::lookalike::lookalike_among(&req.to, paid.as_deref().unwrap_or_default()) {
         risks.push(Risk::Lookalike { to: req.to.trim().to_string(), known: l.known, source: l.source });
     }
     risks
 }
 
-/// 이 받는 주소에 **주소에 대한 경고**(닮은 주소 · 판매자가 전과 다르게 내민 주소)가 걸려 있는가.
-/// 사람이 승인해 결제하더라도 이런 주소는 화이트리스트에 저절로 넣지 않는다(`x402.rs` 의 자동 학습) —
-/// 실수로 한 번 승인한 것이 그 뒤의 비밀번호 없는 결제 허용으로 굳지 않게. 넣으려면 설정에서 직접 넣는다.
-/// 서명 **전에** 물어야 한다 — 결제한 뒤에는 그 주소가 «아는 주소» 가 된다.
+/// 이 받는 주소를 화이트리스트에 **저절로** 넣으면 안 되는가(`x402.rs` 의 자동 학습이 서명 전에 묻는다).
+/// 실수로 한 번 승인한 것이 그 뒤의 비밀번호 없는 결제 허용으로 굳지 않게, 아래 주소는 설정에서 직접 넣어야만 들어간다.
+/// - 다른 아는 주소와 앞뒤 글자가 닮은 주소 — 경고를 보고 한 번 결제해 «아는 주소» 가 된 뒤에도.
+/// - 이 판매자(출처)에 이 주소 말고 다른 받는 주소로 결제한 적이 있을 때 — 주소가 바뀐 판매자, 받는 주소가 여럿인 판매자.
+/// - 확인하지 못했을 때 — 결제 대상 URL 에서 판매자를 가를 수 없거나 결제 내역을 읽지 못했다(`assess` 의 `Unverified`).
 pub(crate) fn address_warned(to: &str, resource: &str) -> bool {
-    let paid = crate::history::paid_everywhere().unwrap_or_default();
-    let moved = crate::history::origin_of(resource).is_some_and(|o| {
-        let known = crate::history::pay_tos_of(&paid, &o);
-        !known.is_empty() && !known.iter().any(|k| k == to.trim())
-    });
-    moved || crate::lookalike::lookalike_among(to, &paid).is_some()
+    let Ok(paid) = crate::history::paid_everywhere() else {
+        return true;
+    };
+    let Some(origin) = crate::history::origin_of(resource) else {
+        return true;
+    };
+    let to = to.trim();
+    crate::history::pay_tos_of(&paid, &origin).iter().any(|k| k != to) || crate::lookalike::resembles_known(to, &paid)
 }
 
 /// 자율 한도 결제를 막는가 — 이유가 하나라도 있으면.
