@@ -15,7 +15,10 @@ pub(crate) const RAPID_MAX: usize = 4;
 /// 호스트는 소문자·punycode 로, 기본 포트는 빼고, 끝의 점(`example.com.`)은 뗀다 — 같은 서버를 다른 글자로 적어
 /// 처음 보는 판매자처럼 보이지 않게. 포트·서브도메인이 다르면 다른 출처다(다른 서비스일 수 있다).
 pub(crate) fn origin_of(resource: &str) -> Option<String> {
-    let u = reqwest::Url::parse(resource.trim()).ok()?;
+    origin_from(&reqwest::Url::parse(resource.trim()).ok()?)
+}
+
+fn origin_from(u: &reqwest::Url) -> Option<String> {
     if !matches!(u.scheme(), "http" | "https") {
         return None;
     }
@@ -27,6 +30,14 @@ pub(crate) fn origin_of(resource: &str) -> Option<String> {
         Some(p) => format!("{}://{host}:{p}", u.scheme()),
         None => format!("{}://{host}", u.scheme()),
     })
+}
+
+/// «같은 결제 대상» 을 가르는 열쇠 — 출처 + 경로. 쿼리·프래그먼트·사용자 정보는 빼고 경로 끝의 `/` 는 접는다.
+/// 출처와 **같은 정규화**를 쓴다 — 끝의 점·포트 표기·끝 슬래시만 바꾼 URL 이 «다른 대상» 이 되어 검사를 지나가지 않게.
+/// 내역은 URL 을 잘라 적으므로(`clip_resource`) 요청 쪽도 같은 길이로 자른 뒤 비교한다. http(s) 가 아니면 None.
+pub(crate) fn target_of(resource: &str) -> Option<String> {
+    let u = reqwest::Url::parse(&crate::policy::clip_resource(resource)).ok()?;
+    Some(format!("{}{}", origin_from(&u)?, u.path().trim_end_matches('/')))
 }
 
 /// 10분 창에서 본 연속 결제.
@@ -57,14 +68,14 @@ pub(super) fn burst_in(
     let want = parse(amount);
     let origin = origin_of(resource);
     // 출처를 못 읽는 URL 은 «같은 대상» 을 말할 수 없다 — 그 경우는 부르는 쪽이 따로 사람에게 넘긴다.
-    let key = origin.as_ref().map(|_| repeat::norm_resource_key(resource));
+    let key = target_of(resource);
     let mut out = Burst::default();
     for e in list {
         if !repeat::counts_as_paid(&e.status) || e.token != token || e.ts > now || now - e.ts > window {
             continue;
         }
         let ago = now - e.ts;
-        let same_target = key.as_deref().is_some_and(|k| repeat::norm_resource_key(&e.resource) == k);
+        let same_target = key.is_some() && target_of(&e.resource) == key;
         if same_target
             && (want.is_none() || parse(&e.amount) != want)
             && out.other_amount.as_ref().is_none_or(|(s, _)| ago < *s)
@@ -120,23 +131,21 @@ fn paid_in_files(hot: &PathBuf, owner: &str) -> Result<Vec<Paid>, ()> {
     Ok(out)
 }
 
-/// 이 체인에서 이 지갑이 돈을 보낸 곳 전부 — 모든 계정의 내역과 메모리 사본. 내역을 못 읽으면 Err.
+/// 이 체인에서 이 지갑이 돈을 보낸 곳 전부 — 모든 계정의 내역과 메모리 사본. 지금 계정의 내역을 못 읽으면 Err.
 /// 계정마다 내역 파일이 따로라, 한 계정만 보면 다른 계정으로 결제해 본 판매자를 처음 보는 곳으로 안다.
 pub(crate) fn paid_everywhere() -> Result<Vec<Paid>, ()> {
+    let own = history_path().map_err(|_| ())?;
     let mut files: Vec<(PathBuf, String)> = Vec::new();
     if let Ok(w) = crate::wallet::read_encrypted() {
         for a in w.accounts() {
             files.push((history_path_for(a.index).map_err(|_| ())?, a.address));
         }
     }
-    if files.is_empty() {
-        // 지갑 파일을 못 읽으면 지금 계정의 파일만(주인 대조 없이) — 결제는 어차피 지갑을 읽어야 나간다.
-        files.push((history_path().map_err(|_| ())?, String::new()));
+    if !files.iter().any(|(p, _)| *p == own) {
+        // 지갑 파일을 못 읽었거나 지금 계정이 거기 없다 — 지금 계정의 파일은 주인 대조 없이라도 본다.
+        files.push((own.clone(), String::new()));
     }
-    let mut out = Vec::new();
-    for (hot, owner) in &files {
-        out.extend(paid_in_files(hot, owner)?);
-    }
+    let mut out = paid_in_all(&files, &own)?;
     // 메모리 사본 — 내역 저장이 실패한 방금 결제. 이 지갑 계정의 것만(주인이 적혀 있지 않으면 그대로 둔다).
     let owners: Vec<&str> = files.iter().map(|(_, o)| o.as_str()).collect();
     out.extend(recent_in_memory().iter().filter_map(|e| {
@@ -144,6 +153,21 @@ pub(crate) fn paid_everywhere() -> Result<Vec<Paid>, ()> {
             .then(|| paid_of(e, ""))
             .flatten()
     }));
+    Ok(out)
+}
+
+/// 내역 파일 여러 벌(`(본 파일, 주인 주소)`)의 `Paid`. **지금 계정(`own`)의 파일**을 못 읽으면 Err(사람에게),
+/// 다른 계정의 파일을 못 읽으면 그 계정만 건너뛴다 — 안 쓰는 계정의 깨진 파일 하나가 모든 계정의 자율 결제를
+/// 계속 세우지 않게(그 파일은 그 계정으로 결제할 때에야 치워진다). 그 계정의 결제 이력은 그동안 근거에서 빠진다.
+pub(super) fn paid_in_all(files: &[(PathBuf, String)], own: &PathBuf) -> Result<Vec<Paid>, ()> {
+    let mut out = Vec::new();
+    for (hot, owner) in files {
+        match paid_in_files(hot, owner) {
+            Ok(v) => out.extend(v),
+            Err(()) if hot != own => {}
+            Err(()) => return Err(()),
+        }
+    }
     Ok(out)
 }
 

@@ -46,7 +46,8 @@ pub struct HistoryEntry {
     /// 다음 날 사용액을 깎아 한도를 더 쓰게 된다. 0 = 모름(옛 기록·예약 없는 기록) → 기록 시각 추정으로 물러선다.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub reserved_day: u64,
-    /// x402 결제 대상 URL — 내역에서 «무엇을 샀나» 를 보이려고. AI 가 정한 값이라 **표시용일 뿐** 판정에 안 쓴다.
+    /// x402 결제 대상 URL — 내역에서 «무엇을 샀나» 를 보이고, GUI 의 상시 안전장치(같은 대상 반복 · 판매자 출처별 받는 주소)가
+    /// 근거로 읽는다. AI 쪽(MCP)이 적은 값이라 **권한을 주는 판정에는 안 쓴다** — 결제를 사람에게 넘기는 쪽으로만 쓴다.
     /// 길이는 `clip_resource` 로 자른다. 옛 기록·송금 기록은 빈 값.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub resource: String,

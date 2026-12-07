@@ -989,7 +989,7 @@ fn amount_only_changes_trip_but_normal_multicall_passes() {
     list.push(rec(30, "signed", "SELLER", "0.05", &format!("{port}/congestion")));
     let b = burst(&list, "0.06", "/busan-arrival-brief");
     assert_eq!(b, Burst { other_amount: None, count: 3 });
-    assert!(b.count < RAPID_MAX, "넷째 결제까지 자율로 나간다");
+    assert!(b.count < RAPID_MAX, "넷째 결제까지 이 장치에 걸리지 않는다");
     list.push(rec(20, "signed", "SELLER", "0.06", &format!("{port}/busan-arrival-brief")));
     assert_eq!(burst(&list, "0.02", "/another").count, RAPID_MAX, "다섯째부터는 사람에게");
 
@@ -999,6 +999,24 @@ fn amount_only_changes_trip_but_normal_multicall_passes() {
         rec(60, "signed", "SELLER", "0.08", &format!("{port}/report?try=2")),
     ];
     assert_eq!(burst(&list, "0.07", "/report?try=3").other_amount, Some((60, "0.08".into())));
+    // 같은 대상을 다르게 적어도(호스트 대소문자·끝의 점·기본 포트·끝 슬래시·사용자 정보) 같은 대상이다.
+    let plain = vec![rec(60, "settled", "SELLER", "0.09", "https://seller.example/report")];
+    for alias in [
+        "https://seller.example./report",
+        "https://SELLER.example:443/report/",
+        "https://u:p@seller.example/report?x=1#y",
+    ] {
+        let b = burst_in(&plain, "USDC", "SELLER", "0.08", alias, now, 600, parse);
+        assert_eq!(b.other_amount, Some((60, "0.09".into())), "{alias}");
+        assert_eq!(target_of(alias).as_deref(), Some("https://seller.example/report"), "{alias}");
+    }
+    assert_ne!(target_of("https://seller.example/Report"), target_of("https://seller.example/report"), "경로 대소문자는 다른 대상");
+    assert_eq!(target_of("ftp://seller.example/report"), None);
+    // 돈이 나갔을 수 있는 상태(전송됨·불명·정산 실패)는 모두 센다.
+    for status in ["sent", "unknown", "settle_failed", "signed", "settled"] {
+        let one = vec![rec(60, status, "SELLER", "0.09", &format!("{port}/report"))];
+        assert_eq!(burst(&one, "0.08", "/report"), Burst { other_amount: Some((60, "0.09".into())), count: 1 }, "{status}");
+    }
     // 받는 주소를 같이 바꿔도 같은 대상이면 걸린다(주소가 바뀐 것은 주소 고정이 따로 잡는다).
     let moved = vec![rec(60, "settled", "OTHER", "0.09", &format!("{port}/report"))];
     assert_eq!(burst(&moved, "0.08", "/report").other_amount, Some((60, "0.09".into())));
@@ -1079,4 +1097,30 @@ fn pay_to_pin_reads_past_payments_per_origin() {
     // 본 파일이 깨져 있으면 «처음 보는 판매자» 가 아니라 «모름» — 사람에게.
     fs::write(&hot, "{깨짐").unwrap();
     assert_eq!(known_pay_tos("https://pin-file.example"), Err(()));
+}
+
+/// 다른 계정의 깨진 내역 파일은 그 계정만 근거에서 빼고, 지금 계정의 파일이 깨졌으면 «모름»(사람에게).
+/// 주인이 적힌 기록은 그 파일의 주인 것만 읽는다(다른 지갑이 남긴 파일을 근거로 쓰지 않는다).
+#[test]
+fn other_accounts_broken_history_does_not_stall_the_pin() {
+    let _d = crate::store::test_dir::use_temp("history-pin-accounts");
+    let dir = history_path().unwrap().parent().unwrap().to_path_buf();
+    let row = |from: &str, to: &str| HistoryEntry {
+        ts: 1,
+        token: "USDC".into(),
+        from: from.into(),
+        to: to.into(),
+        amount: "0.01".into(),
+        status: "settled".into(),
+        resource: "https://pin-multi.example/wave".into(),
+        ..Default::default()
+    };
+    let (own, other, third) = (dir.join("pin-own.json"), dir.join("pin-other.json"), dir.join("pin-third.json"));
+    write_json(own.clone(), &vec![row("OWNER0", "ADDR1"), row("STRANGER", "ADDR8")]).unwrap();
+    write_json(third.clone(), &vec![row("OWNER2", "ADDR2")]).unwrap();
+    fs::write(&other, "{깨짐").unwrap();
+    let files = vec![(own.clone(), "OWNER0".to_string()), (other.clone(), "OWNER1".to_string()), (third, "OWNER2".to_string())];
+    let paid = paid_in_all(&files, &own).expect("다른 계정의 깨진 파일은 건너뛴다");
+    assert_eq!(pay_tos_of(&paid, "https://pin-multi.example"), vec!["ADDR1", "ADDR2"]);
+    assert_eq!(paid_in_all(&files, &other), Err(()), "지금 계정의 파일이 깨졌으면 모름");
 }
