@@ -55,6 +55,7 @@ fn job_path_stops_before_approval_on_standing_guard() {
         r.to = to.into();
         r.amount = "0.02".into();
         r.resource = format!("{site}{path}");
+        r.taint_checked = true;
         r
     };
     // 대조군 — 처음 보는 판매자: 문을 지나 승인이 시작된다(이 테스트엔 예산이 없어 서명 없이 끝난다).
@@ -100,4 +101,21 @@ fn standing_guards_sit_in_both_pre_sign_gates() {
     }
     let fifth = req("0.05", "/e");
     assert!(autopay_held(&fifth) && !job_held(&fifth));
+}
+
+#[tokio::test]
+async fn job_approve_blocks_tainted_and_legacy_requests() {
+    let mut req = crate::ipc::tests::req_created(crate::store::now_secs());
+    req.taint_checked = true;
+    req.tainted_from = "https://port-a.example".into();
+    match job_approve(req.clone()).await {
+        Err(err) => assert_eq!(err, NEEDS_PASSWORD),
+        Ok(_) => panic!("출처 오염 요청은 프로젝트 예산 자동 승인이 막혀야 한다"),
+    }
+    req.tainted_from.clear();
+    req.taint_checked = false;
+    match job_approve(req).await {
+        Err(err) => assert_eq!(err, NEEDS_PASSWORD),
+        Ok(_) => panic!("출처 검증 없는 구버전 요청은 프로젝트 예산 자동 승인이 막혀야 한다"),
+    }
 }

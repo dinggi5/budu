@@ -2,12 +2,19 @@
 
 use super::*;
 
-/// 최초 probe 용 HTTP 클라이언트 — 리다이렉트를 따라간다(결제 헤더가 없어 유출 위험 없음 —
-/// "리다이렉트 후 402" 같은 정상 케이스를 깨지 않게). 요청당 30초 타임아웃.
+pub(super) type RedirectHops = std::sync::Arc<std::sync::Mutex<Vec<reqwest::Url>>>;
+
+pub(super) fn http_client() -> Result<reqwest::Client, String> {
+    http_client_tracking_redirects().map(|(client, _)| client)
+}
+
+/// 최초 probe 용 HTTP 클라이언트 — 리다이렉트를 따라가되 실제로 거친 홉 URL 을 모두 기록한다.
 /// **인자 없는 GET 일 때만** 쓴다 — method·headers·body 가 있으면 첫 요청도 리다이렉트를 따라가지 않는다
 /// (301/302 는 POST 를 GET 으로 바꾸고 body 를 버리며, 호출자 헤더는 다른 호스트로도 따라간다).
-pub(super) fn http_client() -> Result<reqwest::Client, String> {
-    let policy = reqwest::redirect::Policy::custom(|attempt| {
+pub(super) fn http_client_tracking_redirects() -> Result<(reqwest::Client, RedirectHops), String> {
+    let hops = std::sync::Arc::new(std::sync::Mutex::new(Vec::<reqwest::Url>::new()));
+    let hops_for_policy = hops.clone();
+    let policy = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
             return attempt.error("too many redirects");
         }
@@ -21,9 +28,17 @@ pub(super) fn http_client() -> Result<reqwest::Client, String> {
         if next.query().is_some() && !payment_url_ok(next) {
             return attempt.error("refusing cleartext http redirect with query parameters");
         }
+        if let Ok(mut g) = hops_for_policy.lock() {
+            if g.is_empty() {
+                if let Some(first) = attempt.previous().first() {
+                    g.push(first.clone());
+                }
+            }
+            g.push(next.clone());
+        }
         attempt.follow()
     });
-    reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .redirect(policy)
         .build()
@@ -32,7 +47,8 @@ pub(super) fn http_client() -> Result<reqwest::Client, String> {
                 "HTTP 클라이언트 생성 실패: {e}",
                 "Couldn't create the HTTP client: {e}"
             )
-        })
+        })?;
+    Ok((client, hops))
 }
 
 /// 결제 재요청 전용 — **리다이렉트를 따라가지 않는다**(`Policy::none`). PAYMENT-SIGNATURE/X-PAYMENT

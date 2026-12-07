@@ -68,6 +68,13 @@ pub struct PaymentRequest {
     /// 예산을 열면 같은 이름표의 다음 결제가 그 예산 안에서 비번 없이 나간다. 빈 값 = 작업 없음(칸째 안 쓴다).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub job: String,
+    /// 외부 응답 본문(또는 교차 출처 리다이렉트)에서 추출된 다른 출처 URL·주소 연쇄 결제의 원인 출처.
+    /// 빈 값 = 일반 요청(칸째 안 쓴다). 에이전트 서명에 포함돼 요청 파일 변조로 지울 수 없다.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tainted_from: String,
+    /// 1.4.2+ MCP 가 출처 추적 검사를 거쳤음을 나타내는 서명된 플래그(구버전 요청과 구분).
+    #[serde(default)]
+    pub taint_checked: bool,
     /// 이 AI 의 에이전트 키 서명(위 칸 전부, `agent_shared::request_message`). 키가 없으면 칸째 안 쓴다 —
     /// GUI 는 «키 없는 연결» 로 보고 늘 사람에게 묻는다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,6 +98,8 @@ impl PaymentRequest {
             from: &self.from,
             job: &self.job,
             svm: self.svm.as_ref(),
+            tainted_from: &self.tainted_from,
+            taint_checked: self.taint_checked,
         }
     }
 }
@@ -205,6 +214,7 @@ pub struct WrittenRequest {
 /// x402 솔라나 결제 요청을 파일에 쓴다 (kind=`x402-svm`, USDC 고정).
 /// amount 는 십진 USDC 문자열(승인 창 표시), resource 는 결제 대상 URL, terms 는 GUI 가 조립할 결제 조건.
 /// single-flight 슬롯을 잡은 뒤 판매자 1분 빈도 한도를 한 번 더 확인해 동시 호출 경합을 닫는다.
+#[allow(clippy::too_many_arguments)]
 pub fn write_x402_request(
     to: &str,
     amount: &str,
@@ -213,6 +223,7 @@ pub fn write_x402_request(
     picked_chain: u64,
     terms: crate::policy::SvmTerms,
     job: &str,
+    tainted_from: &str,
 ) -> Result<WrittenRequest, String> {
     write_request(
         "USDC",
@@ -224,6 +235,7 @@ pub fn write_x402_request(
         Some(picked_chain),
         Some(terms),
         job,
+        tainted_from,
     )
 }
 

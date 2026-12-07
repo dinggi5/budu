@@ -106,6 +106,12 @@ pub struct ReqFields<'a> {
     pub from: &'a str,
     pub job: &'a str,
     pub svm: Option<&'a crate::policy::SvmTerms>,
+    /// 외부 응답 본문에서 추출된 다른 출처(Cross-Origin) 연쇄 결제 출처. 빈 문자열 = 일반 요청.
+    pub tainted_from: &'a str,
+    /// 1.4.2+ MCP 가 출처 추적 검사를 실제로 수행했음을 나타내는 서명된 플래그.
+    /// 구버전(≤1.4.1) MCP 요청은 false 이고 꼬리를 붙이지 않아 수동 승인 호환은 유지하되,
+    /// 새 GUI 는 `taint_checked == true` 인 요청만 자율 결제·프로젝트 예산에 허용한다.
+    pub taint_checked: bool,
 }
 
 const REQ_DOMAIN: &[u8] = b"budu agent request v1\0";
@@ -147,6 +153,13 @@ pub fn request_message(f: &ReqFields) -> Vec<u8> {
                 }
             }
         }
+    }
+    // 구버전(≤1.4.1: `taint_checked == false && tainted_from.is_empty()`)만 꼬리를 생략해
+    // 기존 수동 승인 호환을 유지한다. 1.4.2+ 요청은 빈 `tainted_from` 이어도 `taint:v1` 꼬리를
+    // 반드시 서명에 포함해, 구버전 MCP 서명을 새 버전으로 위조하거나 출처 필드를 지울 수 없게 한다.
+    if f.taint_checked || !f.tainted_from.is_empty() {
+        put(if f.taint_checked { b"taint:v1" } else { b"taint:v0" });
+        put(f.tainted_from.as_bytes());
     }
     out
 }

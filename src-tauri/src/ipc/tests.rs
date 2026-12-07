@@ -304,7 +304,10 @@ pub(crate) fn req_created(created: u64) -> PaymentRequest {
         from: String::new(),
         lease: false,
         svm: None,
-        job: String::new(), agent: None,
+        job: String::new(),
+        tainted_from: String::new(),
+        taint_checked: true,
+        agent: None,
     }
 }
 
@@ -474,10 +477,15 @@ fn payment_request_roundtrip() {
         from: "0xF39f".into(),
         lease: false,
         svm: None,
-        job: String::new(), agent: None,
+        job: String::new(),
+        tainted_from: "https://source.example".into(),
+        taint_checked: true,
+        agent: None,
     };
     let json = serde_json::to_string(&r).unwrap();
     let back: PaymentRequest = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.tainted_from, "https://source.example");
+    assert!(back.taint_checked);
     assert_eq!(back.id, "1780623842000000000");
     assert_eq!((back.account, back.from.as_str()), (2, "0xF39f"));
     assert_eq!(back.token, "USDC");

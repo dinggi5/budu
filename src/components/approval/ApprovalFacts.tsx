@@ -204,10 +204,58 @@ export function ApprovalFacts({
   );
 }
 
+function describeTaint(raw: string): { title: string; body: string } {
+  if (raw.startsWith("redirect:")) {
+    const origin = raw.slice("redirect:".length).trim();
+    return {
+      title: t("다른 출처로 리다이렉트된 결제 요청입니다", "Payment request redirected from another origin"),
+      body: origin
+        ? t(
+            `다른 출처(${origin})에서 리다이렉트되어 이어진 요청입니다. 직접 의도한 결제가 맞는지 확인하십시오.`,
+            `This request was redirected from another origin (${origin}). Confirm that you intended this payment.`,
+          )
+        : t(
+            "다른 출처에서 리다이렉트되어 이어진 요청입니다. 직접 의도한 결제가 맞는지 확인하십시오.",
+            "This request was redirected from another origin. Confirm that you intended this payment.",
+          ),
+    };
+  }
+  if (raw.startsWith("partial:")) {
+    const origin = raw.slice("partial:".length).trim();
+    return {
+      title: t("최근 외부 응답을 끝까지 검사하지 못했습니다", "A recent external response could not be fully scanned"),
+      body: origin
+        ? t(
+            `최근 외부 응답(${origin})이 크거나 저장 중이어서 일부를 검사하지 못했습니다. 숨겨진 지시로 유도된 결제가 아닌지 확인하십시오.`,
+            `A recent response from ${origin} was too large or still saving to scan in full. Check that this payment wasn't triggered by hidden instructions.`,
+          )
+        : t(
+            "최근 외부 응답의 일부를 검사하지 못해 연쇄 결제 여부를 확정할 수 없습니다. 숨겨진 지시로 유도된 결제가 아닌지 확인하십시오.",
+            "A recent external response couldn't be scanned in full. Check that this payment wasn't triggered by hidden instructions.",
+          ),
+    };
+  }
+  return {
+    title: t("외부 응답에서 이어진 다른 출처 결제입니다", "Cross-origin payment chained from an external response"),
+    body: raw
+      ? t(
+          `최근 외부 응답(${raw})에서 발견한 주소로 결제를 요청했습니다. 숨겨진 지시로 유도된 결제가 아닌지 확인하십시오.`,
+          `This request targeted an address found in a recent response from ${raw}. Check that it wasn't triggered by hidden instructions.`,
+        )
+      : t(
+          "최근 외부 응답에서 발견한 다른 출처 주소로 결제를 요청했습니다. 숨겨진 지시로 유도된 결제가 아닌지 확인하십시오.",
+          "This request targeted a cross-origin address found in a recent external response. Check that it wasn't triggered by hidden instructions.",
+        ),
+  };
+}
+
 export function ApprovalWarnings({
   openJob,
   repeatSecs,
   sealHeld,
+  tainted = false,
+  taintedFrom = "",
+  taintUnverified = false,
   locked,
   chainLoading,
   chainMismatch,
@@ -224,6 +272,9 @@ export function ApprovalWarnings({
   openJob: JobView | null;
   repeatSecs: number | null;
   sealHeld: boolean;
+  tainted?: boolean;
+  taintedFrom?: string;
+  taintUnverified?: boolean;
   locked: boolean;
   chainLoading: boolean;
   chainMismatch: boolean;
@@ -237,13 +288,34 @@ export function ApprovalWarnings({
   amount: string;
   isX402Sign: boolean;
 }) {
-  if (!(openJob || repeatSecs != null || sealHeld || locked || chainLoading || chainMismatch || chainUnknown || !tokenOk || memoHidden || roomError || insufficient)) {
+  if (!(openJob || repeatSecs != null || sealHeld || tainted || taintUnverified || locked || chainLoading || chainMismatch || chainUnknown || !tokenOk || memoHidden || roomError || insufficient)) {
     return null;
   }
+  const taintCopy = tainted ? describeTaint(taintedFrom) : null;
   const warn = "flex items-start gap-1.5 text-sm leading-snug text-[var(--color-danger)]";
   const caution = "flex items-start gap-1.5 text-sm leading-snug text-[var(--color-danger)]";
   return (
     <div className="mt-4 flex flex-col gap-1.5">
+      {taintCopy && (
+        <div role="alert" className="rounded-[var(--radius-card)] bg-[var(--color-danger)]/10 px-3.5 py-2.5 text-sm leading-snug">
+          <p className="flex items-start gap-1.5 font-semibold text-[var(--color-danger)]">
+            <ShieldAlert size={13} className="shrink-0 mt-0.5" />
+            <span>{taintCopy.title}</span>
+          </p>
+          <p className="mt-1 text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] break-all">
+            {taintCopy.body}
+          </p>
+        </div>
+      )}
+      {!tainted && taintUnverified && (
+        <p className={caution}>
+          <ShieldAlert size={12} className="shrink-0 mt-px" />
+          {t(
+            "출처 검증 불가 — 서명이 없거나 구버전 에이전트 요청이라 외부 응답 연쇄 결제 여부를 확인하지 못했습니다.",
+            "Origin check unverified — this request is unsigned or from an older agent, so cross-origin chaining couldn't be verified.",
+          )}
+        </p>
+      )}
       {chainLoading && (
         <p className="text-sm leading-snug text-[var(--color-ink-500)]">
           {t("현재 활성 네트워크를 확인하는 중입니다.", "Checking the active network…")}

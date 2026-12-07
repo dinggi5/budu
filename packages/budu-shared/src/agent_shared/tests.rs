@@ -198,6 +198,8 @@ fn request_signature_covers_every_field() {
         from: "ME",
         job: "j",
         svm: Some(&svm),
+        tainted_from: "",
+        taint_checked: false,
     };
     let a = AgentSig {
         id: "claude-code".into(),
@@ -211,10 +213,36 @@ fn request_signature_covers_every_field() {
         ReqFields { job: "k", ..f },
         ReqFields { chain_id: 103, ..f },
         ReqFields { svm: None, ..f },
+        ReqFields { tainted_from: "https://evil.example", ..f },
+        ReqFields { taint_checked: true, ..f },
+        ReqFields { taint_checked: true, tainted_from: "https://evil.example", ..f },
     ];
     for c in &changed {
         assert!(!verify_request(c, &a));
     }
+    // 1.4.2+ 깨끗한 요청(taint_checked: true, tainted_from: "")도 구버전 서명과 바이트가 달라야 한다.
+    let clean_v2 = ReqFields { taint_checked: true, ..f };
+    let clean_sig = AgentSig {
+        id: "claude-code".into(),
+        pubkey: bs58::encode(k.verifying_key().to_bytes()).into_string(),
+        sig: bs58::encode(k.sign(&request_signing_bytes(&clean_v2).unwrap()).to_bytes()).into_string(),
+    };
+    assert!(verify_request(&clean_v2, &clean_sig));
+    assert!(!verify_request(&f, &clean_sig));
+    assert!(!verify_request(&ReqFields { tainted_from: "https://evil.example", ..clean_v2 }, &clean_sig));
+
+    // tainted_from 이 서명된 요청에서 출처를 지우거나 taint_checked 를 뒤집으면 서명 검증이 실패해야 한다.
+    let tf = ReqFields { taint_checked: true, tainted_from: "https://source.example", ..f };
+    let ta = AgentSig {
+        id: "claude-code".into(),
+        pubkey: bs58::encode(k.verifying_key().to_bytes()).into_string(),
+        sig: bs58::encode(k.sign(&request_signing_bytes(&tf).unwrap()).to_bytes()).into_string(),
+    };
+    assert!(verify_request(&tf, &ta));
+    assert!(!verify_request(&f, &ta));
+    assert!(!verify_request(&clean_v2, &ta));
+    assert!(!verify_request(&ReqFields { taint_checked: false, ..tf }, &ta));
+    assert!(!verify_request(&ReqFields { tainted_from: "https://other.example", ..tf }, &ta));
     // 칸 경계를 옮겨도 같은 바이트가 되지 않는다("ab"+"c" ≠ "a"+"bc")
     let x = request_message(&ReqFields { memo: "ab", resource: "c", ..f });
     let y = request_message(&ReqFields { memo: "a", resource: "bc", ..f });

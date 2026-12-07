@@ -15,6 +15,7 @@ pub mod payment;
 /// `initialize` 앞 비표준 요청 처리(이슈 #10).
 pub mod preinit;
 pub mod saving;
+pub mod taint;
 /// ~/.budu 파일 해석 규칙의 정본 — GUI(src-tauri)와 같은 `budu-shared` 크레이트.
 pub use budu_shared::policy;
 /// 에이전트 키·위임장·영수증 — GUI(src-tauri)와 같은 `budu-shared` 크레이트.

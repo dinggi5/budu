@@ -15,6 +15,7 @@ pub(super) fn write_request(
     pin: Option<u64>,
     svm: Option<crate::policy::SvmTerms>,
     job: &str,
+    tainted_from: &str,
 ) -> Result<WrittenRequest, String> {
     let id = new_id();
     let chain = crate::chain::active_chain();
@@ -57,6 +58,8 @@ pub(super) fn write_request(
         lease: true,
         svm,
         job: crate::policy::clip_job(job),
+        tainted_from: crate::policy::clip_tainted_from(tainted_from),
+        taint_checked: true,
         agent: None,
     };
     let mut req = req;
