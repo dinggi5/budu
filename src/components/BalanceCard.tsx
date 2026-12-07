@@ -8,6 +8,7 @@ import { balanceText } from "@/lib/ledger";
 import { MASK, usePrivacy } from "@/lib/privacy";
 import type { Balances } from "@/lib/types";
 import { cardBase, enter, useSmoothSpin } from "@/components/ui";
+import { FiatNote } from "@/components/FiatNote";
 import { t } from "@/lib/i18n";
 
 export function BalanceCard({
@@ -85,6 +86,7 @@ export function BalanceCard({
         </span>
         <span className="text-md text-[var(--color-ink-500)]">USDC</span>
       </div>
+      <FiatNote symbol="USDC" amount={balanceError ? undefined : balances?.usdc} reserve className="mt-2 text-md" />
 
       <p className="mt-2 flex items-center gap-1.5 text-md text-[var(--color-ink-500)] num">
         <Fuel size={12} className="text-[var(--color-ink-300)]" />

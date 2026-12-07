@@ -16,23 +16,26 @@ export function notifySync(): void {
   emit(EVENT).catch(() => {});
 }
 
+/** 다른 창(또는 이 창)이 상태를 바꿨을 때와, 이 창이 앞으로 돌아왔을 때 `run` 을 부른다 — 훅 밖(모듈 저장소)용.
+ *  돌려받은 함수로 끊는다. */
+export function onSync(run: () => void): () => void {
+  const off = listen(EVENT, run);
+  const onReturn = () => {
+    if (!document.hidden) run();
+  };
+  window.addEventListener("focus", onReturn);
+  document.addEventListener("visibilitychange", onReturn);
+  return () => {
+    void off.then((f) => f());
+    window.removeEventListener("focus", onReturn);
+    document.removeEventListener("visibilitychange", onReturn);
+  };
+}
+
 /** 다른 창(또는 이 창)이 상태를 바꿨을 때와, 이 창이 앞으로 돌아왔을 때 `reload` 를 부른다. */
 export function useSync(reload: () => void): void {
   // 부르는 쪽이 매 렌더 새 함수를 넘겨도 구독을 다시 걸지 않게 ref 로 든다.
   const ref = useRef(reload);
   ref.current = reload;
-  useEffect(() => {
-    const run = () => ref.current();
-    const off = listen(EVENT, run);
-    const onReturn = () => {
-      if (!document.hidden) run();
-    };
-    window.addEventListener("focus", onReturn);
-    document.addEventListener("visibilitychange", onReturn);
-    return () => {
-      void off.then((f) => f());
-      window.removeEventListener("focus", onReturn);
-      document.removeEventListener("visibilitychange", onReturn);
-    };
-  }, []);
+  useEffect(() => onSync(() => ref.current()), []);
 }

@@ -24,6 +24,7 @@
 //   job_names 작업 별명(화면 이름만, 예산 판정 열쇠는 AI 이름표 그대로)
 //   receipt   영수증 CSV 내보내기
 //   notify    OS 알림 (자율 결제 사후 통지)
+//   rates     표시 통화(KRW·USD)와 시세 — 홈의 보조 표시 전용, 결제와 무관
 //   tray      메뉴바 상주(옵션) — 트레이 아이콘 + 팝오버 위치·자동 숨김. 승인은 안 받는다
 //   appwin    큰 창 — 앱의 본 창이자 결제 승인 창. 맨 위 고정·닫아 둠·되살리기
 //
@@ -46,6 +47,7 @@ mod keys;
 mod limits;
 mod lock;
 mod notify;
+mod rates;
 /// ~/.budu 파일 해석 규칙의 정본 — MCP(budu-mcp)와 같은 `budu-shared` 크레이트.
 use budu_shared::policy;
 mod receipt;
@@ -301,6 +303,9 @@ pub fn run() {
             settings::get_theme,
             settings::set_theme,
             settings::set_hide_balances,
+            rates::get_fiat,
+            rates::get_display_currency,
+            rates::set_display_currency,
             connect::get_connect_status,
             connect::connect_claude_code,
             connect::connect_codex,

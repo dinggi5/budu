@@ -64,8 +64,8 @@ export function LockRow({ value, onChange }: { value: string; onChange: (v: stri
  *  확인과 같은 결), 저장 버튼을 누르기 전까지 옛 언어로 남아 있으면 뭘 고른 건지 알 수 없다.
  *  저장이 실패하면 언어를 바꾸지 않고 그 자리에서 말해 준다 — 화면만 바뀌고 다음 실행에
  *  되돌아오는 게 제일 나쁘다. */
-/** 둘~셋 중 하나 고르기(언어·화면 모드) — 알약 안의 알약. */
-function Segmented({
+/** 둘~셋 중 하나 고르기(언어·화면 모드·표시 통화) — 알약 안의 알약. */
+export function Segmented({
   options,
   value,
   onPick,
