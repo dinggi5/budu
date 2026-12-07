@@ -12,6 +12,7 @@
 //   limits    단일/일일 한도 검사 + 오늘 사용액 장부
 //   lock      긴급 잠금 (비상 스위치)
 //   trusted   화이트리스트(신뢰 주소) — 자율 결제 가드
+//   contacts  거래처 주소록 — 주소의 별칭·회사(이름표만, 자동 승인의 정본은 trusted)
 //   history   거래 내역 + x402 정산 추적
 //   i18n      화면 언어(한국어·영어) — 사람에게 보이는 문자열 두 벌
 //   balance   잔액 조회(SOL + USDC)
@@ -37,6 +38,7 @@ mod balance;
 mod chain;
 mod confirm;
 mod connect;
+mod contacts;
 mod history;
 mod i18n;
 mod identity;
@@ -286,9 +288,11 @@ pub fn run() {
             savings::get_savings,
             receipt::export_job_receipt,
             trusted::is_trusted_addr,
-            trusted::get_trusted_addrs,
-            trusted::remove_trusted_addr,
-            trusted::add_trusted_addr,
+            contacts::get_contacts,
+            contacts::save_contact,
+            contacts::set_contact_auto,
+            contacts::remove_contact,
+            contacts::rename_contact_company,
             raise_main_window,
             release_main_window,
             hide_main_window,

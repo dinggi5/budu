@@ -64,7 +64,7 @@ export type Settings = {
   notify_muted_agents?: string[];
   /** 프라이버시 모드 — 홈 잔액·결제 금액을 •••• 로 가린다(승인·송금 확인 창 제외). */
   hide_balances?: boolean;
-  /** 자율 결제는 화이트리스트(비번으로 승인한 적 있는 주소)만. */
+  /** 자율 결제는 화이트리스트(주소록에서 자동 승인을 켠 주소)만. */
   auto_trusted_only: boolean;
   /** 활성 클러스터 번호 — 103=솔라나 데브넷 / 101=솔라나 메인넷.
    *  클러스터별로 사용액·내역·신뢰목록·한도가 분리된다. 목록은 lib/chain.ts 의 CHAINS 가 정본. */
