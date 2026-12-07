@@ -43,7 +43,12 @@ pub(super) fn settings_for_read(file: &SettingsFile, wallet_exists: bool) -> Set
         SettingsFile::Missing if !wallet_exists => Settings::default(),
         SettingsFile::Missing => Settings::conservative(),
         // 있는데 못 읽음 — 사용자가 정한 한도를 모른다. 보수 기본(20)으로 채우면 낮춰 둔 한도가 **올라간다**.
-        SettingsFile::Unreadable => Settings::conservative().with_limits_unknown(),
+        // 표시 통화도 꺼짐으로 닫아, 깨진 설정 때문에 의도치 않은 시세 요청이 나가지 않게 한다.
+        SettingsFile::Unreadable => {
+            let mut s = Settings::conservative().with_limits_unknown();
+            s.display_currency = Some("OFF".into());
+            s
+        }
         SettingsFile::Text(text) => {
             serde_json::from_str(text).unwrap_or_else(|_| salvage_limits(text))
         }
@@ -66,8 +71,12 @@ pub(super) fn settings_for_read(file: &SettingsFile, wallet_exists: bool) -> Set
 fn salvage_limits(text: &str) -> Settings {
     let mut s = Settings::conservative().with_limits_unknown();
     let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        s.display_currency = Some("OFF".into());
         return s;
     };
+    if let Some(cur) = v.get("display_currency").and_then(|x| x.as_str()) {
+        s.display_currency = Some(cur.to_string());
+    }
     for (key, slot) in [
         ("single_usdc", &mut s.single_usdc),
         ("daily_usdc", &mut s.daily_usdc),

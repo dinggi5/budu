@@ -505,3 +505,17 @@ fn priority_fee_is_saved_as_a_form_field() {
     let merged = merge_edit(&cur, &form, &[], cur.chain_id).unwrap();
     assert_eq!(merged.priority_fee, "off");
 }
+
+/// 다른 칸이 깨져 복구할 때도 저장된 표시 통화("OFF")를 유지하고, 아예 못 읽는 파일은 OFF 로 닫는다.
+#[test]
+fn broken_settings_preserves_display_currency_off() {
+    let broken = SettingsFile::Text(
+        r#"{"chain_id":101,"daily_usdc":123,"display_currency":"OFF"}"#.into(),
+    );
+    let s = settings_for_read(&broken, true);
+    assert_eq!(s.display_currency.as_deref(), Some("OFF"));
+
+    let garbled = SettingsFile::Text("{not json".into());
+    assert_eq!(settings_for_read(&garbled, true).display_currency.as_deref(), Some("OFF"));
+    assert_eq!(settings_for_read(&SettingsFile::Unreadable, true).display_currency.as_deref(), Some("OFF"));
+}
