@@ -42,6 +42,7 @@ mod record;
 pub(crate) use amount::*;
 pub(crate) use build::*;
 use chain::*;
+pub(crate) use chain::{client, fetch_rent_strict, signature_status, surely_rejected, SigStatus};
 use execute::*;
 use record::*;
 

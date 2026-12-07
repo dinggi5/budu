@@ -70,6 +70,7 @@ export function WalletScreen({
   const [spend, setSpend] = useState<SpendView | null>(null);
   const { history, historyChainId, setHistory, historyLimit, historyMore, loadHistory, setHistoryPage } = useHistory(settings?.chain_id, address);
   const sendBusyRef = useRef(false);
+  const onReclaimBusyChange = useCallback((b: boolean) => { sendBusyRef.current = b; }, []);
   const [sealAlertOpen, setSealAlertOpen] = useState(false);
   const [unlockPromptOpen, setUnlockPromptOpen] = useState(false);
   const [showUnlock, setShowUnlock] = useState(false);
@@ -314,6 +315,7 @@ export function WalletScreen({
             tokenBalances={tokenBalances}
             onAddToken={() => setShowAddToken(true)}
             onRemoveToken={(mint, expectedChainId) => void removeCustomToken(mint, expectedChainId)}
+            onReclaimBusyChange={onReclaimBusyChange}
             suspended={topBlockingModal}
             panelOpen={homePanel === "open"}
             onPanel={(o) => setHomePanel(o ? "open" : "closed")}

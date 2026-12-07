@@ -49,6 +49,7 @@ mod notify;
 /// ~/.budu 파일 해석 규칙의 정본 — MCP(budu-mcp)와 같은 `budu-shared` 크레이트.
 use budu_shared::policy;
 mod receipt;
+mod reclaim;
 mod savings;
 /// 설정 보호 규칙(느슨함·바뀐 칸) — 쓰기·잠금 해제·자율 결제 문·팝업은 `seal_store`.
 mod seal;
@@ -309,6 +310,8 @@ pub fn run() {
             send::check_sends,
             send::send_rules,
             send::usdc_send_quote,
+            reclaim::list_empty_token_accounts,
+            reclaim::close_empty_token_accounts,
             agents::get_agents,
             agents::get_request_agent,
             agents::set_mandate,

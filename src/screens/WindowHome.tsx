@@ -53,6 +53,7 @@ export function WindowHome({
   tokenBalances,
   onAddToken,
   onRemoveToken,
+  onReclaimBusyChange,
   suspended = false,
   panelOpen,
   onPanel,
@@ -91,6 +92,8 @@ export function WindowHome({
   tokenBalances: Record<string, string>;
   onAddToken: () => void;
   onRemoveToken: (mint: string, expectedChainId: number) => void;
+  /** 빈 토큰 계정을 닫는 서명이 나가는 동안 true. */
+  onReclaimBusyChange?: (busy: boolean) => void;
   /** 결제 승인 등 최상위 모달이 열려 있으면 홈 내부 확인창의 Escape·포커스 트랩을 양보한다. */
   suspended?: boolean;
   /** 오른쪽 작업 패널 — 홈에만 있고, 오른쪽 위 단추로 닫고 연다. */
@@ -282,6 +285,7 @@ export function WindowHome({
               )}
             </div>
             <TokenListSection
+              address={account.address}
               sol={balances?.sol}
               usdc={balances?.usdc}
               tokens={customTokens}
@@ -289,6 +293,8 @@ export function WindowHome({
               suspended={suspended}
               onAdd={onAddToken}
               onRemove={onRemoveToken}
+              onReclaimed={onRefresh}
+              onReclaimBusyChange={onReclaimBusyChange}
             />
           </div>
         </div>
