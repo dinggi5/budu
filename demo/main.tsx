@@ -32,6 +32,7 @@ function reset() {
 
 function Demo() {
   const [notice, setNotice] = useState(getNotice);
+  const [copied, setCopied] = useState(false);
   useEffect(() => {
     const off = listen("demo-notice", () => setNotice(getNotice()));
     const explorerOff = listen("demo-explorer", () =>
@@ -46,14 +47,21 @@ function Demo() {
       void Promise.all([off, explorerOff]).then((list) => list.forEach((unlisten) => unlisten()));
     };
   }, []);
+  function copyPassword() {
+    void navigator.clipboard?.writeText(DEMO_PASSWORD);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1400);
+  }
   return (
     <>
       <header className="demo-bar">
         <div className="demo-heading">
           <strong>{t("부두 앱 체험", "Budu app demo")}</strong>
-          <span>
-            {t("모의 지갑", "Simulated wallet")} · {t("체험 암호", "Demo password")} <code>{DEMO_PASSWORD}</code>
-          </span>
+          <button type="button" className="demo-pw-badge" onClick={copyPassword} title={t("클릭해서 복사", "Click to copy")}>
+            <span>{t("체험 비밀번호", "Demo password")}</span>
+            <code>{DEMO_PASSWORD}</code>
+            {copied && <em>{t("복사됨", "Copied")}</em>}
+          </button>
         </div>
         <div className="demo-actions">
           <button className="demo-primary" disabled={!!state.pending} onClick={() => requestPayment(false)}>
