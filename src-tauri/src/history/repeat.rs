@@ -6,7 +6,7 @@ use super::*;
 pub(crate) const REPEAT_WINDOW_SECS: u64 = 600;
 
 /// 「돈이 나갔거나 나갔을 수 있는」 기록인가 — 차단·실패·되돌려짐·만료는 아니다.
-fn counts_as_paid(status: &str) -> bool {
+pub(super) fn counts_as_paid(status: &str) -> bool {
     // 「정산 실패」도 넣는다 — 서버 말만으로는 서명이 죽지 않는다. 체인 확인이 결말을 적을 때까지는 나갔을 수 있다.
     matches!(
         status,
@@ -67,7 +67,12 @@ pub(super) fn set_aside_recently(hot: &std::path::Path, now: u64, window: u64) -
     })
 }
 
+/// «같은 결제 대상» 열쇠 — http(s) URL 이면 출처 + 경로(`guard::target_of`, 끝의 점·기본 포트·끝 슬래시를 접는다),
+/// 아니면 사용자 정보·쿼리·프래그먼트만 뗀 값.
 fn norm_resource_key(raw: &str) -> String {
+    if let Some(k) = super::guard::target_of(raw) {
+        return k;
+    }
     let clipped = crate::policy::clip_resource(raw);
     match reqwest::Url::parse(&clipped) {
         Ok(mut u) => {
@@ -173,6 +178,22 @@ pub(super) fn archive_covers_window(
             .is_some_and(|oldest| now.saturating_sub(oldest) > window)
 }
 
+/// 10분 창을 덮는 디스크 기록(본 파일 + 보관 파일 끝부분). **확인할 수 없으면** None — 부르는 쪽이 사람에게 넘긴다.
+/// 확인할 수 없는 셋은 `autopay_needs_human_for_repeat` 의 설명과 같다.
+pub(super) fn window_on_disk() -> Option<Vec<HistoryEntry>> {
+    let hot = history_path().ok()?;
+    if history_unreadable(&hot) || set_aside_recently(&hot, now_secs(), REPEAT_WINDOW_SECS) {
+        return None;
+    }
+    let (tail, whole) = archive_tail_checked(&crate::policy::history_archive_path(&hot)).ok()?;
+    if !archive_covers_window(&tail, whole, now_secs(), REPEAT_WINDOW_SECS) {
+        return None;
+    }
+    let mut list = read_history_at(&hot);
+    list.extend(tail);
+    Some(list)
+}
+
 /// 자율 결제의 문 — 같은 결제가 10분 안에 있었거나, **그걸 확인할 수 없으면** 사람에게 넘긴다.
 /// 확인할 수 없는 셋: 본 파일이 있는데 못 읽음 · 보관 파일이 있는데 못 읽음 ·
 /// 보관 파일이 커서 끝 256KB 에 10분 창이 다 안 들어옴.
@@ -188,20 +209,9 @@ pub(crate) fn autopay_needs_human_for_repeat_of(
     amount: &str,
     resource: Option<&str>,
 ) -> bool {
-    let Ok(hot) = history_path() else {
+    let Some(mut list) = window_on_disk() else {
         return true;
     };
-    if history_unreadable(&hot) || set_aside_recently(&hot, now_secs(), REPEAT_WINDOW_SECS) {
-        return true;
-    }
-    let Ok((tail, whole)) = archive_tail_checked(&crate::policy::history_archive_path(&hot)) else {
-        return true;
-    };
-    if !archive_covers_window(&tail, whole, now_secs(), REPEAT_WINDOW_SECS) {
-        return true;
-    }
-    let mut list = read_history_at(&hot);
-    list.extend(tail);
     // 메모리 사본은 서명 순간의 «정산 대기» 그대로다 — 디스크 기록이 정산·내용 받음으로 바뀌어도 사본은 안 바뀐다.
     // 작업 예산은 그 결말을 보고 판정하므로 디스크에 같은 id 가 있으면 디스크 쪽을 믿는다. 디스크에 없으면
     // (내역 저장 실패 — 사본이 있는 이유) 사본이 남아 사람에게 간다.

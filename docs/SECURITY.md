@@ -2,7 +2,7 @@
 
 AI에게 지갑을 그대로 맡기면 프롬프트 인젝션이나 설정 변조 한 번으로 큰 금액이 빠져나갈 수 있습니다. 그래서 부두는 AI(`budu-mcp`)나 로컬 설정 파일이 밖에서 조작되더라도 **지갑 키 서명 없이는 개인키가 새거나 임의 명령(`Approve`·`SetAuthority`)이 서명되지 않고, 자율 한도와 Squads v4 금고 상한을 넘을 수 없도록** 구조를 나누고 자동 테스트로 검증했습니다.
 
-아래 내용은 위협 모델과 공격 테스트 **B01–B14**(전체 CI 자동 테스트 **439건 통과**)를 정리한 문서입니다.
+아래 내용은 위협 모델과 공격 테스트 **B01–B16**(전체 CI 자동 테스트 **439건 통과**)를 정리한 문서입니다.
 
 ---
 
@@ -34,13 +34,13 @@ AI 에이전트 ──stdio MCP──▶ budu-mcp (키 없음) ──~/.budu 파
 | **프롬프트 인젝션된 AI 에이전트** | 사람이 미리 열어 둔 자율 한도·프로젝트 예산·위임장 범위 안에서 허용 판매자 호출 | 개인키/비밀번호 열람, 한도 초과, 미허용 판매자 결제, `Approve`/`SetAuthority` 서명 | 에이전트 키 서명 검증, 위임장(`mandates.jsonl`) 상한 강제, 승인 창 강제 | B01, B03, B05 |
 | **장악된 `budu-mcp` 프로세스** | `~/.budu/payment_request.json` 에 위조 요청 작성 | 개인키·시드 접근, GUI 한도·잠금 우회, 승인 중인 요청 바꿔치기 | 키 미보유, GUI 조건 재대조, TOCTOU 요청 스왑 차단 | B02, B07, B08 |
 | **로컬 파일 변조 (동일 PC 외부 프로세스)** | `settings.json`·`trusted.json`·`agents.json` 평문 수정, 주소록 이름표(`contacts.json` — 서명 대상 아님)의 별칭·회사 바꿔 쓰기 | 서명(`seal.json`) 없이 자율 결제 한도·화이트리스트·에이전트 등록부 완화, 주소록 파일만 고쳐 자동 승인 주소 늘리기 | 계정 0 서명 `seal.json` + `wallet.enc` v4 AES-GCM AAD 바인딩. 자동 승인 여부는 주소록 파일을 보지 않고 화이트리스트(서명 대상)로만 정하며, 주소록 목록에서 자동 승인을 켤 때는 별칭이 아니라 주소 전체를 다시 확인받습니다 | B02, B09 |
-| **악성 x402 판매자 / 네트워크 MITM** | 거짓 402 조건, 302 리다이렉트, 가짜 정산 TX, 악성 메모 문자열 응답 | 임의 명령 서명 유도, 리다이렉트로 `PAYMENT-SIGNATURE` 탈취, 평문 HTTP 전송, `budu:` 위임장 메모 사칭 | 닫힌 TX 조립, 재요청 리다이렉트 금지, HTTPS 강제, BiDi/제어문자 제거, `signatures[1]` 대조 | B01, B10, B11, B12, B13 |
+| **악성 x402 판매자 / 네트워크 MITM** | 거짓 402 조건, 302 리다이렉트, 가짜 정산 TX, 악성 메모 문자열 응답 | 임의 명령 서명 유도, 리다이렉트로 `PAYMENT-SIGNATURE` 탈취, 평문 HTTP 전송, `budu:` 위임장 메모 사칭 | 닫힌 TX 조립, 재요청 리다이렉트 금지, HTTPS 강제, BiDi/제어문자 제거, `signatures[1]` 대조, 연타 차단, 판매자 주소 고정 | B01, B10, B11, B12, B13, B15, B16 |
 | **부두 지갑(Hot Wallet) 단독 탈취** | 부두 지갑에 충전된 소액 운영 잔액 + Squads `SpendingLimit` 남은 주기 한도 | **Squads v4 회사 금고(Vault PDA) 본체 자금 인출**, 임의 Squads 명령 실행 | 온체인 Squads v4 멀티시그 + `SpendingLimit` 주기 상한, 독립 역파서 검증 | B04 |
 | **위조 영수증/링크 제출자 (감사 단계)** | 변조된 `#` 검증 링크 제출 | 체인에 없는 결제·다른 지갑의 위임장·위조된 응답 해시·타사 도메인 통과 | 서버 없는 웹 검증기(`docs/verify.js`) + Rust 정답 벡터(`vector.json`) 교차 검증 | B14 |
 
 ---
 
-## 3. 공격 시나리오별 차단 테스트 결과표 (B01–B14)
+## 3. 공격 시나리오별 차단 테스트 결과표 (B01–B16)
 
 모든 항목은 `npm run check` (CI macOS 러너)에서 매 커밋 자동으로 검증합니다.
 
@@ -60,6 +60,8 @@ AI 에이전트 ──stdio MCP──▶ budu-mcp (키 없음) ──~/.budu 파
 | **B12** | 판매자 설명/메모에 유니코드 BiDi·제어문자를 넣어 승인 창 금액·URL 시각 스푸핑 | 제어문자·BiDi 방향 전환 문자 전부 제거 후 길이 제한 | `packages/budu-mcp/src/x402/` | `x402::tests::clip_strips_controls_and_bidi_and_counts_after_filtering`, `flow::tests::display_safe_url_strips_query_fragment_and_userinfo` |
 | **B13** | 판매자가 가짜 정산 TX를 돌려주거나 응답을 중간에 끊어 AI 중복 재결제 유도 | 온체인 `signatures[1]` 일치 검증, 블록해시 finalized 전 만료 금지, 3상태(`안 나감/나감/나갔을 수 있음`) 안내 | `src-tauri/src/confirm/`, `packages/budu-mcp/src/flow/` | `confirm::tests::second_signature_and_failure_are_read`, `expiry_needs_ledger_coverage`, `flow::tests::seller_settlement_link_only_for_clean_success`, `paid_response_cut_short_is_not_plain_success`, `payment_state_table` |
 | **B14** | 웹 검증기에서 변조된 위임장·메모 해시 불일치·추가 명령 포함 TX·내부망 SSRF 도메인(`169.254.169.254` 등) 통과 시도 | Rust 정답 벡터(`docs/test/vector.json`)와 100% 동일 판정, 7항목 중 1개라도 어긋나면 실패 | `docs/verify.js` | `docs/test/verify.test.mjs` 21건 전체 (`vector`, `memo-hash-mismatch`, `extra-instructions-break-shape`, `signer-and-tamper`, `scope`, `org-normalize`) |
+| **B15** | 판매자가 부르는 값을 조금씩 바꿔(`0.09 → 0.08 → 0.07`) «같은 결제 10분» 검사를 피하거나, 경로를 바꿔 가며 소액 결제를 연달아 유도 | 같은 결제 대상(출처 + 경로, 쿼리 제외)에 금액만 다른 결제가 10분 안에 있었으면 자율 결제·프로젝트 예산을 멈추고 사람에게 묻습니다. 같은 판매자에게 10분 안에 4번 나간 뒤의 자율 결제도 사람에게 묻습니다. 경로가 다른 정상 멀티콜(`/wave`·`/tide`·`/congestion`)은 이 장치에 걸리지 않습니다. | `src-tauri/src/history/guard.rs`, `src-tauri/src/ipc/risk.rs` | `history::tests::amount_only_changes_trip_but_normal_multicall_passes`, `ipc::tests::standing_guards_hold_the_no_password_paths`, `session::tests::job_path_stops_before_approval_on_standing_guard`, `standing_guards_sit_in_both_pre_sign_gates` |
+| **B16** | 전에 결제한 판매자 도메인이 다른 받는 주소를 내밀어(서버 침해·중간자) 결제를 가로챔 | 판매자 출처(`scheme://host[:port]`)별로 전에 결제한 주소와 다르면 자율 결제·프로젝트 예산을 멈추고, 승인 창에 주소 변경 경고와 전에 결제한 주소를 보여 줍니다. 대소문자·기본 포트·끝의 점으로 출처를 다르게 적어도 같은 판매자로 봅니다. | `src-tauri/src/history/guard.rs`, `src-tauri/src/ipc/risk.rs` | `history::tests::origin_is_normalized_and_closed`, `pay_to_pin_reads_past_payments_per_origin`, `other_accounts_broken_history_does_not_stall_the_pin`, `ipc::tests::standing_guards_hold_the_no_password_paths` |
 
 ---
 
@@ -71,6 +73,7 @@ AI 에이전트 ──stdio MCP──▶ budu-mcp (키 없음) ──~/.budu 파
 2. **같은 OS 사용자 권한의 악성 코드는 경계 밖입니다.** `~/.budu/agents/<이름>.key`와 `spend.json`은 현재 로그인한 사용자 권한으로 읽고 쓸 수 있습니다. 에이전트 키와 위임장이 막으려는 대상은 프롬프트 인젝션에 걸린 AI가 정해진 몫 밖으로 돈을 쓰는 상황이지, PC 자체를 장악한 악성 코드가 아닙니다. 다만 그런 상황에서도 지갑 개인키는 Argon2id + AES-256-GCM 비밀번호로 잠겨 있고, 회사 본체 자금은 온체인 **Squads v4 `SpendingLimit`**으로 한 번 더 분리됩니다.
 3. **자동 잠금 설정은 보호 대상이 아닙니다.** `auto_lock_mins`와 `lock_on_blur`는 `seal.json` 서명 대상에 들어가 있지 않습니다.
 4. **로컬 강제와 온체인 강제의 역할이 다릅니다.** AI별 위임장(`mandates.jsonl`)과 일일 한도는 로컬 앱에서 강제하고, 온체인 메모 해시와 위임장 서명으로 제3자가 검증할 수 있게 했습니다. 온체인 자금 상한 강제는 **Squads v4 비즈니스 금고(`SpendingLimit`)** 계층에서 맡습니다.
+5. **연타 차단과 판매자 주소 고정은 로컬 결제 내역을 근거로 판정합니다.** 내역 파일(`history-*.json`)은 `seal.json` 서명 대상이 아니라서, 같은 PC의 다른 프로세스가 내역을 고치거나 지우면 이 두 장치는 «처음 보는 판매자» 로 판단합니다(2번과 같은 경계). 그 경우에도 서명으로 보호되는 자율 한도·화이트리스트는 그대로 적용됩니다. 판매자 주소 고정은 처음 결제할 때의 주소를 기준으로 삼으므로(처음 본 것을 신뢰), 첫 결제부터 가짜 주소를 내미는 판매자는 화이트리스트와 사람 승인이 막습니다. 판매자 출처와 결제 대상은 AI 쪽 프로그램(`budu-mcp`)이 요청에 적은 URL, 곧 402 를 실제로 낸 최종 주소(리다이렉트를 따라간 뒤)로 가릅니다. 따라서 판매자 서버가 다른 도메인·서브도메인·포트로 리다이렉트한 뒤 결제를 요구하면 처음 보는 판매자로 판단하고, 판매자가 경로를 매번 바꾸면 «같은 결제 대상» 으로 묶이지 않습니다. 경로만 바꾸는 경우는 판매자별 건수 상한(자율 한도)과 사람이 정한 총액(프로젝트 예산)이 상한이지만, 출처와 받는 주소까지 매번 바꾸면 건수 상한도 묶이지 않습니다. 그때 남는 상한은 결제당·하루 한도와 화이트리스트(등록한 주소로만 자율 결제)입니다. 또 깨진 내역 파일을 앱이 옆으로 치우고 새로 시작한 뒤에는, 보관 파일로 넘어가지 않은 최근 결제의 판매자를 처음 보는 판매자로 판단합니다. 반대로 호출마다 값이 달라지는 판매자(쿼리·본문에 따른 종량 과금)는 같은 경로를 10분 안에 다시 부르면 프로젝트 예산 안에서도 승인 창이 뜹니다.
 
 ---
 

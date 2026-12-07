@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { MutableRefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { secsLeft } from "@/lib/format";
-import type { JobView, LimitRoom, PaymentRequest, RequestAgentView } from "@/lib/types";
+import type { JobView, LimitRoom, PaymentRequest, PaymentRisk, RequestAgentView } from "@/lib/types";
 
 /// 십진 문자열을 토큰 decimals 기준 base unit(BigInt)으로. Rust `parse_amount` 와 같은 규칙(선택적 `+`, `.5` 허용, 자릿수 초과 거부).
 export function toBaseUnits(decimal: string, decimals: number): bigint | null {
@@ -40,6 +40,8 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
   // 같은 곳으로 같은 금액이 방금(10분 안) 나갔는가 — 자율 결제가 이 창으로 넘어온 흔한 이유이고,
   // AI가 응답을 놓치고 다시 요청한 중복 결제를 사람이 알아보는 유일한 자리다. 몇 초 전인지, 없으면 null.
   const [repeatSecs, setRepeatSecs] = useState<number | null>(null);
+  // 늘 켜져 있는 안전장치(연타 차단 · 판매자 주소 고정)가 이 결제를 사람에게 넘긴 이유 — 자율 결제 판정과 같은 함수의 답.
+  const [risks, setRisks] = useState<PaymentRisk[]>([]);
   // 같은 작업에 이미 열린 예산 — 이 창이 뜬 이유(처음 보는 판매자·예산 초과)를 사람이 알아보게.
   const [openJob, setOpenJob] = useState<JobView | null>(null);
 
@@ -99,6 +101,12 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
   }, [request.token, request.to, request.amount]);
 
   useEffect(() => {
+    invoke<PaymentRisk[]>("payment_risks", { id: request.id })
+      .then(setRisks)
+      .catch(() => setRisks([]));
+  }, [request.id]);
+
+  useEffect(() => {
     if (!job) return;
     // 창이 떠 있는 동안 1초마다 — 환불·시간 초과로 «이미 쓴 돈» 이 바뀌면 승인 때 보낸 기준(jobBase)이 백엔드와 어긋나
     // 프로젝트 전체 승인이 영영 거절됐다.
@@ -135,5 +143,5 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
     };
   }, [job, request.chain_id, request.from, request.agent?.pubkey]);
 
-  return { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob };
+  return { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob, risks };
 }
