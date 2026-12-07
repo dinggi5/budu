@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@source "../src";
+@source not "../demo";
+@source not "../docs/demo";
 
 /* 큰 창 전용 변형 — `<html data-win="window">` 아래에서만 켜진다(src/lib/win.ts).
    팝오버는 폭이 420 고정이라 `md:` 같은 폭 변형은 원래 큰 창에서만 걸리지만, 둥근 판·신호등 자리처럼

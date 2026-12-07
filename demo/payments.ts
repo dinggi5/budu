@@ -1,0 +1,174 @@
+import type { HistoryEntry, PaymentRequest } from "@/lib/types";
+import { formatReason } from "@/lib/ledgerReasons";
+import { emit } from "./bridge";
+import {
+  network,
+  address,
+  agentView,
+  amount,
+  decimal,
+  now,
+  PORT,
+  PROJECT,
+  SELLER,
+  spent,
+  state,
+  wallet,
+} from "./model";
+
+let notice = { text: "", proof: false };
+export const getNotice = () => notice;
+export function announce(text: string, proof = false) {
+  notice = { text, proof };
+  void emit("demo-notice");
+}
+export function room(value: string) {
+  const cost = amount(value);
+  const { daily_usdc: daily, single_usdc: single } = state.settings;
+  const used = spent();
+  const left = amount(daily) > used ? amount(daily) - used : 0n;
+  if (amount(daily) && cost > left) throw formatReason(`reason:precheck.limit.daily|${decimal(left)}|USDC`);
+  if (amount(single) && cost > amount(single)) throw formatReason(`reason:precheck.limit.single|${single}|USDC`);
+  return {
+    daily: amount(daily) ? daily : "",
+    single: amount(single) ? single : "",
+    spent: decimal(used),
+    left_after: amount(daily) ? decimal(left - cost) : "",
+  };
+}
+
+const mandateExceeded = "Claude Code에 위임한 예산 범위를 넘었습니다.";
+
+function check(req: PaymentRequest) {
+  if (state.locked) throw "긴급 잠금 중입니다.";
+  if (req.chain_id !== state.settings.chain_id || req.from !== address())
+    throw "요청한 계정 또는 네트워크가 바뀌었습니다.";
+  room(req.amount);
+  const cost = amount(req.amount);
+  if (wallet().usdc < cost) throw "USDC 잔액이 부족합니다.";
+  const agent = agentView("claude-code");
+  if (!agent.registered) throw "Claude Code 연결을 확인해 주세요.";
+  const m = agent.mandate;
+  if (
+    m &&
+    (m.expired ||
+      m.stale ||
+      (m.sellers.length && !m.sellers.includes(req.to)) ||
+      (amount(m.budget) && amount(m.used) + cost > amount(m.budget)) ||
+      (amount(m.daily) && amount(m.used_today) + cost > amount(m.daily)))
+  )
+    throw mandateExceeded;
+}
+
+function record(req: PaymentRequest, status: "settled" | "blocked", detail: string) {
+  const row: HistoryEntry = {
+    id: req.id,
+    ts: now(),
+    to: req.to,
+    token: req.token,
+    amount: req.amount,
+    resource: req.resource,
+    job: req.job,
+    agent: "claude-code",
+    mandate: status === "settled" || detail === mandateExceeded ? agentView("claude-code").mandate?.id : undefined,
+    status,
+    detail,
+    delivered: status === "settled",
+  };
+  wallet().history.unshift(row);
+  state.pending = null;
+  void emit("budu-sync");
+}
+
+export function requestPayment(overLimit: boolean) {
+  if (state.pending) return;
+  const daily = amount(state.settings.daily_usdc);
+  if (overLimit && !daily) {
+    announce("일일 한도가 무제한입니다. 설정에서 한도를 지정하거나 데모를 초기화해 주세요.");
+    return;
+  }
+  const left = daily > spent() ? daily - spent() : 0n;
+  const value = overLimit ? decimal(left + 10000n) : "0.01";
+  const req: PaymentRequest = {
+    id: crypto.randomUUID(),
+    kind: "x402-svm",
+    token: "USDC",
+    amount: value,
+    to: SELLER,
+    resource: PORT + "/wave",
+    job: PROJECT,
+    created: now(),
+    chain_id: state.settings.chain_id,
+    account: state.active,
+    from: address(),
+    agent: { id: "claude-code", pubkey: "6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD", sig: "demo-request" },
+    memo: "입항 브리핑에 필요한 부산항 파고와 바람 정보를 조회합니다.",
+    svm: {
+      network: state.settings.chain_id === 103 ? "solana-devnet" : "solana-mainnet",
+      asset:
+        state.settings.chain_id === 103
+          ? "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+          : "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      pay_to: SELLER,
+      amount: amount(value).toString(),
+      fee_payer: "6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD",
+    },
+  };
+  try {
+    check(req);
+    state.pending = req;
+    announce("Claude Code가 결제 승인을 요청했습니다.");
+  } catch (reason) {
+    record(req, "blocked", String(reason));
+    announce(`${value} USDC 차단 · ${String(reason)}`);
+  }
+}
+
+export function pendingRequest() {
+  const req = state.pending;
+  if (req && now() >= req.created + 300) reject(req.id, "승인 시간이 지났습니다.");
+  return state.pending;
+}
+function pending(id: string) {
+  if (!state.pending || state.pending.id !== id) throw new Error("이미 처리한 요청입니다.");
+  return state.pending;
+}
+
+export function approve(id: string, budget?: string) {
+  const net = network();
+  const req = pending(id);
+  check(req);
+  const cost = amount(req.amount);
+  const previous =
+    net.job && net.job.job === req.job && net.job.from === req.from && net.job.agent_key === req.agent?.pubkey
+      ? net.job
+      : null;
+  const used = cost + amount(previous?.spent ?? "0");
+  if (budget) {
+    if (amount(budget) < used) throw new Error("프로젝트 예산이 부족합니다.");
+    net.job = {
+      job: req.job!,
+      spent: decimal(used),
+      budget,
+      left: decimal(amount(budget) - used),
+      secs_left: 900,
+      sellers: 1,
+      seller_addrs: [req.to],
+      chain_id: state.settings.chain_id,
+      from: address(),
+      agent_key: req.agent?.pubkey ?? null,
+    };
+    net.ended = null;
+  } else if (previous && amount(previous.left) >= cost) {
+    previous.spent = decimal(used);
+    previous.left = decimal(amount(previous.left) - cost);
+  }
+  wallet().usdc -= cost;
+  record(req, "settled", req.id);
+  announce(`${req.amount} USDC 승인 · 결제 내역에 기록했습니다.`, true);
+}
+
+export function reject(id: string, reason: string) {
+  record(pending(id), "blocked", reason);
+  announce(reason);
+}

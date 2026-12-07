@@ -145,7 +145,7 @@ export function PaymentDetail({ entry, chainId }: { entry: HistoryEntry; chainId
             t("해당 없음", "n/a")
           )}
         </FactRow>
-        {entry.status === "settled" && entry.settle_tx && <VerifyLinkRow signature={entry.detail} />}
+        {entry.status === "settled" && (entry.settle_tx || import.meta.env.BUDU_BROWSER_DEMO) && <VerifyLinkRow signature={entry.detail} />}
       </dl>
     </div>
   );
@@ -165,7 +165,7 @@ function VerifyLinkRow({ signature }: { signature: string }) {
     }
   }
   return (
-    <FactRow name={t("검증", "Verify")}>
+    <FactRow name={import.meta.env.BUDU_BROWSER_DEMO ? t("검증 예시 · devnet 실결제", "Verification example · real devnet payment") : t("검증", "Verify")}>
       <span className="inline-flex items-center gap-3">
         <button type="button" onClick={() => void link().then((u) => {
             if (u) copy(u);

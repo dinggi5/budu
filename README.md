@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://dinggi5.github.io/budu/demo/"><img src=".github/readme/btn-demo.svg" height="44" alt="앱 체험하기" /></a>&nbsp;
   <a href="https://github.com/dinggi5/budu/releases/latest"><img src=".github/readme/btn-macos.svg" height="44" alt="macOS 받기" /></a>&nbsp;
   <img src=".github/readme/btn-windows.svg" height="44" alt="Windows 받기 (개발 중)" />&nbsp;
   <a href="https://dinggi5.github.io/budu/#tx=7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs&net=devnet"><img src=".github/readme/btn-verify.svg" height="44" alt="결제 검증해 보기" /></a>
@@ -183,6 +184,7 @@ npm run check
 <br />
 
 <p align="center">
+  <a href="https://dinggi5.github.io/budu/demo/"><img src=".github/readme/btn-demo.svg" height="44" alt="앱 체험하기" /></a>&nbsp;
   <a href="https://github.com/dinggi5/budu/releases/latest"><img src=".github/readme/btn-macos.svg" height="44" alt="macOS 받기" /></a>&nbsp;
   <img src=".github/readme/btn-windows.svg" height="44" alt="Windows 받기 (개발 중)" />&nbsp;
   <a href="https://dinggi5.github.io/budu/#tx=7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs&net=devnet"><img src=".github/readme/btn-verify.svg" height="44" alt="결제 검증해 보기" /></a>

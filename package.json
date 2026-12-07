@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:demo": "tsc -p tsconfig.demo.json && vite build --config vite.demo.config.ts",
     "preview": "vite preview",
     "sidecars": "bash scripts/build-sidecars.sh",
     "tauri": "tauri",

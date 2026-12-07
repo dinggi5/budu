@@ -54,7 +54,7 @@ export function PaymentApprovalModal({
     ? accounts.find((a) => a.address.trim() === request.from!.trim()) ?? null
     : null;
   const multiAccount = accounts.length > 1;
-  const [pw, setPw] = useState("");
+  const [pw, setPw] = useState<string>(import.meta.env.BUDU_DEMO_APPROVAL_INPUT ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 사실 표의 «상세 보기» — 기본 접힘. 경고가 걸린 줄은 접는 쪽에 들어가지 않는다(아래 표).

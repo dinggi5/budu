@@ -1,0 +1,132 @@
+#root {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.demo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 12px clamp(12px, 3vw, 36px);
+  background: #004b95;
+  color: white;
+  font-size: var(--text-md);
+  flex: none;
+}
+.demo-heading,
+.demo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.demo-heading strong {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.demo-heading span {
+  color: #deebfa;
+  font-size: var(--text-sm);
+}
+.demo-heading code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 0.92em;
+  font-weight: 600;
+}
+.demo-actions {
+  gap: 6px;
+}
+.demo-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
+  background: transparent;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+.demo-actions .demo-primary {
+  background: white;
+  color: #004b95;
+  border-color: white;
+}
+.demo-actions .demo-reset {
+  border-color: transparent;
+}
+.demo-actions button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+.demo-actions .demo-primary:hover:not(:disabled) {
+  background: #eef5fc;
+}
+.demo-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.demo-actions button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.demo-status {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: var(--text-sm);
+  color: #deebfa;
+}
+.demo-status a {
+  margin-inline-start: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.demo-status:empty {
+  display: none;
+}
+.demo-wallet {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  transform: translateZ(0);
+  overflow: auto;
+}
+.demo-wallet .h-screen {
+  height: 100cqh;
+}
+.demo-wallet .min-h-screen {
+  min-height: 100cqh;
+}
+.demo-wallet [data-tauri-drag-region] {
+  display: none;
+}
+@media (min-width: 880px) {
+  .demo-wallet [class~="min-[880px]:h-screen"] {
+    height: 100cqh;
+  }
+}
+@media (max-width: 600px) {
+  .demo-bar {
+    gap: 6px;
+    padding: 8px;
+  }
+  .demo-actions button {
+    padding: 5px 8px;
+    font-size: var(--text-sm);
+  }
+  .demo-wallet > div nav {
+    width: 48px;
+    padding-top: 18px;
+  }
+}

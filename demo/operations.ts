@@ -1,0 +1,154 @@
+import type { Settings } from "@/lib/types";
+import type { VaultStatusView } from "@/lib/vault";
+import { SOL_ADDR_RE } from "@/lib/vault";
+import {
+  network,
+  address,
+  amount,
+  decimal,
+  now,
+  requireIdleWallet,
+  requirePassword,
+  state,
+  vaultConfig,
+  wallet,
+} from "./model";
+
+export type Args = Record<string, unknown>;
+const fee = 5000n;
+export const sendRules = { fee_lamports: Number(fee), rent_exempt_min: 890880, ata_rent: 2039280 };
+export const sendQuote = { ata_exists: true, sol_need: Number(fee), rent_exempt_min: sendRules.rent_exempt_min };
+
+export function saveSettings(form: Settings) {
+  if (form.chain_id !== state.settings.chain_id) requireIdleWallet();
+  if (!state.networks.has(form.chain_id)) throw new Error("지원하지 않는 네트워크입니다.");
+  for (const limits of Object.values(form.limits)) {
+    for (const cap of Object.values(limits)) amount(cap);
+  }
+  state.settings = {
+    ...structuredClone(form),
+    ...form.limits[String(form.chain_id)],
+    hide_balances: state.settings.hide_balances,
+  };
+}
+
+export function vaultView(): VaultStatusView {
+  const net = network();
+  if (!net.vault) throw new Error("연결된 금고가 없습니다.");
+  return {
+    config: net.vault,
+    threshold: 2,
+    member_count: 2,
+    members: [state.accounts[0].address, vaultConfig.multisig],
+    vault_usdc: decimal(net.vaultBalance),
+    vault_usdc_units: net.vaultBalance.toString(),
+    vault_sol: "0.12",
+    limit_usdc: decimal(net.vaultLimit),
+    limit_units: net.vaultLimit.toString(),
+    remaining_usdc: decimal(net.vaultLeft),
+    remaining_units: net.vaultLeft.toString(),
+    period: "day",
+    last_reset: now(),
+    active_wallet: address(),
+    member_authorized: state.active === 0,
+    destination_allowed: state.active === 0,
+    mint_matches_usdc: true,
+    budu_ata_exists: true,
+    sol_need_lamports: Number(fee),
+    rent_exempt_min: sendRules.rent_exempt_min,
+  };
+}
+
+export function topup(a: Args) {
+  const net = network();
+  requirePassword(a.password);
+  const view = vaultView();
+  const signature = "demo-" + String(a.intentId);
+  const previous = net.topups.find((row) => row.signature === signature);
+  if (previous) return previous;
+  const value = amount(String(a.amount));
+  if (
+    a.expectedChainId !== state.settings.chain_id ||
+    a.expectedMultisig !== view.config.multisig ||
+    a.expectedSpendingLimit !== view.config.spending_limit ||
+    !view.member_authorized ||
+    a.expectedTo !== address() ||
+    !value ||
+    value > net.vaultLeft ||
+    value > net.vaultBalance ||
+    wallet().sol < fee
+  )
+    throw new Error("금고 권한과 남은 한도·잔액을 확인해 주세요.");
+  const record = {
+    ts: now(),
+    vault: view.config.vault,
+    to: address(),
+    units: Number(value),
+    units_str: String(value),
+    signature,
+    status: "confirmed",
+    detail: "",
+    valid_until: 0,
+    chain_id: state.settings.chain_id,
+  };
+  net.vaultLeft -= value;
+  net.vaultBalance -= value;
+  wallet().usdc += value;
+  wallet().sol -= fee;
+  net.topups.unshift(record);
+  return record;
+}
+
+export function send(a: Args) {
+  requirePassword(a.password);
+  const token = a.token === "SOL" ? "SOL" : "USDC";
+  const value = amount(String(a.amount), token === "SOL" ? 9 : 6);
+  const to = String(a.to);
+  const w = wallet();
+  const signature = "demo-" + String(a.intentId);
+  const previous = w.sends.find((row) => row.signature === signature);
+  if (previous) return previous;
+  const solCost = fee + (token === "SOL" ? value : 0n);
+  if (
+    a.expectedChainId !== state.settings.chain_id ||
+    !value ||
+    !SOL_ADDR_RE.test(to) ||
+    to === address() ||
+    a.expectedFrom !== address() ||
+    w.sol < solCost ||
+    (token === "USDC" && w.usdc < value)
+  )
+    throw new Error("받는 주소와 잔액을 확인해 주세요.");
+  const record = {
+    ts: now(),
+    to,
+    token,
+    units_str: String(value),
+    units: Number(value),
+    signature,
+    status: "confirmed",
+    detail: "",
+  } as const;
+  w.sol -= solCost;
+  if (token === "USDC") w.usdc -= value;
+  w.sends.unshift(record);
+  return record;
+}
+
+export function exportReceipt(job: string) {
+  const rows = wallet().history.filter((r) => r.job === job);
+  const csv = [
+    ["시각", "프로젝트", "AI", "구매 대상", "USDC", "상태"],
+    ...rows.map((r) => [new Date(r.ts * 1000).toISOString(), r.job, r.agent, r.resource, r.amount, r.status]),
+  ];
+  const content = csv
+    .map((row) => row.map((cell) => '"' + (cell ?? "").replace(/"/g, '""') + '"').join(","))
+    .join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", content], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = job + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return a.download;
+}
