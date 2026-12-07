@@ -7,8 +7,10 @@
 // WalletScreen 이 ChainProvider 로 활성 ChainConfig 를 내려주고, 화면들은 useChain() 으로 읽는다.
 
 import { createContext, useContext } from "react";
+import { invoke } from "@tauri-apps/api/core";
 
 import { t } from "./i18n";
+import type { Settings } from "./types";
 
 export interface ChainConfig {
   /** 클러스터 번호 — settings.chain_id 와 매칭 (103 = devnet, 101 = mainnet-beta; 출처는 budu-shared/policy.rs 주석). */
@@ -89,4 +91,28 @@ const ChainContext = createContext<ChainConfig>(SOLANA_DEVNET);
 export const ChainProvider = ChainContext.Provider;
 export function useChain(): ChainConfig {
   return useContext(ChainContext);
+}
+
+/** 현재 체인에 사용자가 직접 입력한 커스텀 RPC 가 설정돼 있는지 판정. */
+export function isCustomRpc(rpcUrl: string | undefined, chain: ChainConfig): boolean {
+  const norm = !rpcUrl || rpcUrl === chain.defaultRpc ? "" : rpcUrl;
+  if (norm === "") return false;
+  return !(chain.publicNode && norm === chain.publicNode);
+}
+
+/** 체인 전환 시 새 체인의 RPC URL — 공식·PublicNode 프리셋 선택은 유지하고, 직접 입력한 커스텀 RPC 는 새 체인 공식으로 되돌린다. */
+export function nextRpcForChain(prevRpc: string | undefined, from: ChainConfig, to: ChainConfig): string {
+  const norm = !prevRpc || prevRpc === from.defaultRpc ? "" : prevRpc;
+  if (norm === "") return "";
+  if (from.publicNode && norm === from.publicNode) return to.publicNode ?? "";
+  return "";
+}
+
+/** 홈 드롭다운의 빠른 네트워크 전환 — 디스크 설정이 정상일 때만 chain_id·rpc_url 두 칸만 갱신한다. */
+export async function switchActiveChain(settings: Settings, nextChainId: number): Promise<void> {
+  if (settings.chain_id === nextChainId) return;
+  const from = chainFromId(settings.chain_id);
+  const to = chainFromId(nextChainId);
+  const rpcUrl = nextRpcForChain(settings.rpc_url, from, to);
+  await invoke("switch_chain", { chainId: nextChainId, rpcUrl });
 }

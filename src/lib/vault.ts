@@ -1,6 +1,6 @@
 // Squads v4 비즈니스 금고 프론트 타입 · 포맷 헬퍼.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "./i18n";
 import { useSync } from "./sync";
@@ -231,14 +231,22 @@ export function useBusinessMode(hasVault: boolean): boolean {
 /** 활성 체인에 연결된 회사 금고 설정을 읽는다(홈 «금고 충전» 노출 판정용). */
 export function useVaultConfig(chainId: number | undefined, address: string) {
   const [vaultConfig, setVaultConfig] = useState<VaultConfig | null>(null);
+  const reqSeq = useRef(0);
   const reloadVault = useCallback(() => {
+    const seq = ++reqSeq.current;
     invoke<VaultConfig | null>("get_vault_config")
-      .then((cfg) => setVaultConfig(cfg && (chainId === undefined || cfg.chain_id === chainId) ? cfg : null))
-      .catch(() => setVaultConfig(null));
+      .then((cfg) => {
+        if (reqSeq.current !== seq) return;
+        setVaultConfig(cfg && (chainId === undefined || cfg.chain_id === chainId) ? cfg : null);
+      })
+      .catch(() => {
+        if (reqSeq.current === seq) setVaultConfig(null);
+      });
   }, [chainId]);
   useEffect(() => {
     reloadVault();
   }, [reloadVault, address]);
   useSync(reloadVault);
-  return { vaultConfig, reloadVault };
+  const scoped = vaultConfig && (chainId === undefined || vaultConfig.chain_id === chainId) ? vaultConfig : null;
+  return { vaultConfig: scoped, reloadVault };
 }
