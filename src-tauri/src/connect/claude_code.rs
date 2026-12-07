@@ -16,17 +16,26 @@ use config::{read_claude_entry_strict, redact_entry_secrets};
 /// 그런데 Finder 로 뜬 이 앱은 셸·데스크톱 설정에서 잡은 `CLAUDE_CONFIG_DIR` 를 못 본다 — 그 값을 바꾼 사람은
 /// 화면엔 «연결됨» 인데 Claude 쪽은 다른 폴더를 읽어 budu 가 안 보일 수 있다(독립 CLI 에도 원래 있던 구멍).
 pub(super) fn find_claude_cli() -> Option<PathBuf> {
-    claude_candidates(dirs::home_dir().as_deref(), std::env::var_os("PATH"))
-        .into_iter()
-        .find(|p| is_trusted_executable(p))
+    #[cfg(windows)]
+    let candidates = {
+        let home = dirs::home_dir();
+        let appdata = env_dir("APPDATA");
+        let local = env_dir("LOCALAPPDATA");
+        let dirs = WinDirs {
+            home: home.as_deref(),
+            appdata: appdata.as_deref(),
+            local_appdata: local.as_deref(),
+        };
+        windows_claude_candidates(&dirs, &split_abs_env_path())
+    };
+    #[cfg(not(windows))]
+    let candidates = claude_candidates(dirs::home_dir().as_deref(), std::env::var_os("PATH"));
+    candidates.into_iter().find(|p| is_trusted_executable(p))
 }
 
-/// Claude 데스크톱 앱이 내려받아 두는 Claude Code 폴더(홈 기준). 그 아래가 `<버전>/<해시>/claude.app/…`.
-/// 같은 폴더에 `claude-code-vm` 같은 형제 폴더가 있어, 내장본 판정은 끝 `/` 까지 붙여 본다(`is_app_bundled_cli`).
-pub(super) const CLAUDE_DESKTOP_CODE_DIR: &str = "Library/Application Support/Claude/claude-code";
-
-/// 찾는 순서: 따로 깐 CLI(`~/.local/bin` · 구 로컬 · Homebrew · PATH)가 먼저, Claude 데스크톱 내장본은 맨 끝(이슈 #11).
+/// 찾는 순서(Unix): 따로 깐 CLI(`~/.local/bin` · 구 로컬 · Homebrew · PATH)가 먼저, Claude 데스크톱 내장본은 맨 끝(이슈 #11).
 /// 내장본은 최신 버전 폴더부터 — 데스크톱이 업데이트하면 옛 폴더를 지우기도 하니 파일이 있는 첫 후보를 쓴다.
+#[cfg(unix)]
 pub(super) fn claude_candidates(home: Option<&std::path::Path>, path: Option<std::ffi::OsString>) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(home) = home {
@@ -57,20 +66,73 @@ pub(super) fn claude_candidates(home: Option<&std::path::Path>, path: Option<std
     candidates
 }
 
-
-/// 데스크톱 앱 안에 든 CLI 인가 — 터미널 PATH 에 없으니 사용자에게 보여 줄 명령엔 절대경로를 써야 한다.
-pub(super) fn is_app_bundled_cli(p: &std::path::Path) -> bool {
-    // 프론트(`AgentBoard.tsx`)도 같은 조각 `/Library/Application Support/Claude/claude-code/` 로 본다.
-    is_chatgpt_bundled(p) || p.to_string_lossy().contains(&format!("/{CLAUDE_DESKTOP_CODE_DIR}/"))
-}
-
-/// 사용자에게 보여 줄 명령의 머리 — 앱 내장본이면 따옴표 친 절대경로, 아니면 `name`(`claude`·`codex`).
-pub(super) fn cli_cmd_head(cli: &std::path::Path, name: &str) -> String {
-    if is_app_bundled_cli(cli) {
-        shell_single_quote(&cli.to_string_lossy())
-    } else {
-        name.into()
+/// 찾는 순서(Windows): `%USERPROFILE%\.local\bin` · 구 로컬 · `%APPDATA%\npm` · `%LOCALAPPDATA%` ·
+/// Scoop · `PATH(.exe/.cmd)` → `%APPDATA%\Claude\claude-code` 내장본(최신 버전 먼저).
+#[cfg(any(windows, test))]
+pub(super) fn windows_claude_candidates(dirs: &WinDirs<'_>, path_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(home) = dirs.home {
+        push_win_exes(&mut out, home.join(".local").join("bin"), "claude");
+        push_win_exes(&mut out, home.join(".claude").join("local"), "claude");
     }
+    if let Some(appdata) = dirs.appdata {
+        push_win_exes(&mut out, appdata.join("npm"), "claude");
+    }
+    if let Some(local) = dirs.local_appdata {
+        push_win_exes(&mut out, local.join("Programs").join("claude"), "claude");
+        push_win_exes(&mut out, local.join("claude"), "claude");
+        push_win_exes(&mut out, local.join("Microsoft").join("WinGet").join("Links"), "claude");
+        push_win_exes(&mut out, local.join("Volta").join("bin"), "claude");
+        push_win_exes(&mut out, local.join("pnpm"), "claude");
+    }
+    if let Some(home) = dirs.home {
+        push_win_exes(&mut out, home.join("scoop").join("shims"), "claude");
+    }
+    for d in path_dirs {
+        push_win_exes(&mut out, d.clone(), "claude");
+    }
+    let mut bundled_roots: Vec<PathBuf> = Vec::new();
+    if let Some(appdata) = dirs.appdata {
+        bundled_roots.push(appdata.join("Claude").join("claude-code"));
+    }
+    if let Some(local) = dirs.local_appdata {
+        // MSIX 패키지 및 Claude Desktop 3.1623+ 데이터 폴더
+        bundled_roots.push(
+            local
+                .join("Packages")
+                .join("Claude_pzs8sxrjxfjjc")
+                .join("LocalCache")
+                .join("Roaming")
+                .join("Claude")
+                .join("claude-code"),
+        );
+        let claude_data = local.join("Claude-Data");
+        if let Ok(rd) = std::fs::read_dir(&claude_data) {
+            let mut entries: Vec<PathBuf> = rd
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.is_dir())
+                .collect();
+            entries.sort();
+            for entry in entries {
+                bundled_roots.push(entry.join("claude-code"));
+                bundled_roots.push(entry.join("Roaming").join("Claude").join("claude-code"));
+            }
+        }
+    }
+    for root in bundled_roots {
+        for ver in dirs_by_version_desc(&root) {
+            if let Ok(rd) = std::fs::read_dir(&ver) {
+                let mut hashes: Vec<PathBuf> = rd
+                    .filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| p.is_dir())
+                    .collect();
+                hashes.sort();
+                out.extend(hashes.into_iter().map(|h| h.join("claude.exe")));
+            }
+            out.push(ver.join("claude.exe"));
+        }
+    }
+    out
 }
 
 pub(super) fn connect_claude_code_blocking() -> Result<(), ConnectError> {
@@ -80,37 +142,11 @@ pub(super) fn connect_claude_code_blocking() -> Result<(), ConnectError> {
         restore_command: None,
     };
     let Some(cli) = find_claude_cli() else {
-        return Err(bare(
-            ts!(
-                "claude 명령을 찾지 못했습니다. 아래 수동 등록 명령을 터미널에서 실행하십시오.",
-                "Couldn't find the claude command. Run the manual command below in a terminal."
-            )
-            .into(),
-        ));
+        return Err(bare(missing_cli_message("claude")));
     };
     let (mcp, temp) = registerable_mcp_path();
     let Some(mcp) = mcp else {
-        if temp {
-            // 임시 경로(Translocation·DMG)를 등록하면 마운트 해제·재실행 순간 Claude 가
-            // 서버를 못 띄우는 등록이 남는다 — 등록하느니 거부가 낫다.
-            return Err(bare(
-                ts!(
-                    "앱이 임시 위치(디스크 이미지 등)에서 실행 중이라 등록할 경로가 없습니다. \
-                     Budu 를 응용 프로그램 폴더로 옮겨서 실행한 뒤 다시 연결하십시오.",
-                    "The app is running from a temporary location (a disk image, for example), so \
-                     there's no path worth registering. Move Budu to your Applications folder, \
-                     open it from there, and connect again."
-                )
-                .into(),
-            ));
-        }
-        return Err(bare(
-            ts!(
-                "이 빌드에 budu-mcp 가 없습니다. 앱을 다시 설치해 보십시오.",
-                "This build has no budu-mcp. Try reinstalling the app."
-            )
-            .into(),
-        ));
+        return Err(bare(missing_mcp_message(temp)));
     };
     // 자가 복구가 돌고 있으면 기다리지 않고 바로 알린다(CLI 가 걸리면 최대 90초 쥔다).
     let _one = match REREGISTER.try_lock() {
@@ -159,10 +195,10 @@ pub(super) fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), Conn
         message,
         restore_command: None,
     })?;
-    let mut rm = Command::new(cli);
+    let mut rm = build_cli_command(cli, false);
     rm.args(["mcp", "remove", "--scope", "user", "budu"]);
     let _ = output_within(rm, 30);
-    let mut cmd = Command::new(cli);
+    let mut cmd = build_cli_command(cli, false);
     match &add {
         AddWith::Json(json) => cmd
             .args(["mcp", "add-json", "--scope", "user", "budu"])
@@ -180,7 +216,7 @@ pub(super) fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), Conn
     let (restore_note, restore_command) = match old_entry {
         Some(old) => {
             let old_json = old.to_string();
-            let mut back = Command::new(cli);
+            let mut back = build_cli_command(cli, false);
             back.args(["mcp", "add-json", "--scope", "user", "budu"]).arg(&old_json);
             let restored = output_within(back, 30).is_ok_and(|o| o.status.success());
             let (safe_old, redacted) = redact_entry_secrets(&old);
@@ -215,7 +251,7 @@ pub(super) fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), Conn
                 Some(format!(
                     "{} mcp add-json --scope user budu {}",
                     cli_cmd_head(cli, "claude"),
-                    shell_single_quote(&safe_old.to_string())
+                    shell_quote_json_arg(cli, &safe_old.to_string())
                 )),
             )
         }
@@ -242,11 +278,11 @@ pub(super) fn should_heal(
     exists: impl Fn(&std::path::Path) -> bool,
     is_temp: impl Fn(&std::path::Path) -> bool,
 ) -> bool {
-    let old = std::path::Path::new(old);
-    if old == ours || old.file_name().is_none_or(|n| n != "budu-mcp") {
+    let old_path = std::path::Path::new(old);
+    if same_exe_path(old, &ours.to_string_lossy()) || !is_mcp_bin_name(old_path) {
         return false;
     }
-    !exists(old) || is_temp(old) || is_app_bundle_exe(old)
+    !exists(old_path) || is_temp(old_path) || is_app_bundle_exe(old_path)
 }
 
 
@@ -255,7 +291,7 @@ pub(super) fn heal_cli_registration() -> Option<String> {
     if !is_app_bundle_exe(&exe) || path_is_temp_location(&exe) {
         return None;
     }
-    let ours = exe.parent()?.join("budu-mcp");
+    let ours = exe.parent()?.join(MCP_BIN_NAME);
     if !ours.is_file() {
         return None;
     }

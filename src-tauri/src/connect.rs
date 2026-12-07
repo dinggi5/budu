@@ -14,10 +14,14 @@ mod antigravity;
 mod claude_code;
 mod codex;
 mod common;
+mod platform;
+mod process;
 pub(crate) use antigravity::*;
 pub(crate) use claude_code::*;
 pub(crate) use codex::*;
 use common::*;
+use platform::*;
+use process::*;
 
 /// AI 연결 화면이 그리는 상태 한 벌. 전부 로컬 파일 감지 결과다.
 #[derive(Serialize)]
@@ -95,18 +99,18 @@ pub(crate) fn get_connect_status() -> ConnectStatus {
     let mcp_path = mcp.map(|p| p.to_string_lossy().into_owned());
     let registered_cmd = registered_cli_command();
     let matches = match (&registered_cmd, &mcp_path) {
-        (Some(cmd), Some(ours)) => cmd == ours,
+        (Some(cmd), Some(ours)) => same_exe_path(cmd, ours),
         _ => false,
     };
     let codex_cmd = registered_codex_command();
     let codex_matches = match (&codex_cmd, &mcp_path) {
-        (Some(cmd), Some(ours)) => cmd == ours,
+        (Some(cmd), Some(ours)) => same_exe_path(cmd, ours),
         _ => false,
     };
     let ag_entry = antigravity_entry();
     let ag_cmd = ag_entry.entry.as_ref().and_then(|e| e.get("command")).and_then(|c| c.as_str()).map(str::to_string);
     let ag_matches = match (&ag_cmd, &mcp_path) {
-        (Some(cmd), Some(ours)) => cmd == ours,
+        (Some(cmd), Some(ours)) => same_exe_path(cmd, ours),
         _ => false,
     };
     ConnectStatus {

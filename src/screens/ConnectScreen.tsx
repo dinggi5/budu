@@ -71,6 +71,13 @@ function useRunner(cmd: string, refresh: () => void) {
   return { busy, error, connect: () => void connect() };
 }
 
+const isWindows =
+  typeof navigator !== "undefined" &&
+  (/windows/i.test(navigator.userAgent) || /^win/i.test(navigator.platform));
+
+/** PowerShell 작은따옴표 인용 — ASCII `'` 와 유니코드 굽은 작은따옴표(`‘` `’` `‚` `‛`)를 모두 이중 이스케이프. */
+const psSingleQuote = (s: string) => `'${s.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&")}'`;
+
 export function ConnectScreen() {
   const [status, setStatus] = useState<ConnectStatus | null>(null);
   const statusSeq = useRef(0);
@@ -98,17 +105,13 @@ export function ConnectScreen() {
   const codex = useRunner("connect_codex", refresh);
   const ag = useRunner("connect_antigravity", refresh);
 
-  // 수동 등록 명령에 쓰는 경로. mcp_path 는 이 빌드의 실제 사이드카 경로 — dev 에서도 맞는 걸 보여준다.
-  // 셸 인용: 앱이 공백 든 경로에 있으면 인용 없는 복사 명령이 경로를
-  // 여러 인자로 쪼개 command 가 반토막 난 채 등록된다. 작은따옴표로 감싸고 안의 '는 탈출.
-  const mcpPath = status?.mcp_path ?? "/Applications/Budu.app/Contents/MacOS/budu-mcp";
-  const shellQuoted = `'${mcpPath.replace(/'/g, `'\\''`)}'`;
-  // 임시 위치(디스크 이미지·Translocation) 실행 + 설치본 없음 — 등록할 유효 경로 자체가
-  // 없다. 이 상태에선 모든 클라이언트 카드가 경로 대신 "옮기기" 안내를 보여준다.
+  // 수동 등록 명령에 쓰는 경로. 백엔드가 실제 사이드카 경로를 주지 못하면(임시 실행 또는 파일 누락)
+  // 깨진 가짜 경로가 등록·복사되지 않도록 연결·복사 UI 를 숨기고 안내만 띄운다.
+  const mcpPath = status?.mcp_path ?? (isWindows ? "" : "/Applications/Budu.app/Contents/MacOS/budu-mcp");
+  const shellQuoted = isWindows ? psSingleQuote(mcpPath) : `'${mcpPath.replace(/'/g, `'\\''`)}'`;
   const tempNoPath = !!status?.temp_location && !status.mcp_path;
-  // 임시 실행이라 설치본 경로를 등록하는데, 그 설치본이 이 앱과 다른 버전인 경우
-  //. 등록 자체는 막지 않는다 — 설치본 경로가 어차피 오래 갈
-  // 유일한 경로다. 다만 지금 AI에 붙을 바이너리가 이 화면과 다른 버전이라는 건 말한다.
+  const missingMcp = status != null && !status.mcp_path;
+  // 임시 실행이라 설치본 경로를 등록하는데, 그 설치본이 이 앱과 다른 버전인 경우.
   const staleInstall = status?.installed_version_mismatch ?? null;
   return (
     <AgentBoard
@@ -116,7 +119,7 @@ export function ConnectScreen() {
       runners={{ "claude-code": cli, codex, antigravity: ag }}
       mcpPath={mcpPath}
       shellQuoted={shellQuoted}
-      tempNoPath={tempNoPath}
+      tempNoPath={missingMcp}
       notice={
         <>
           {staleInstall && status && (
@@ -127,6 +130,13 @@ export function ConnectScreen() {
           {tempNoPath && (
             <p className={cn("mb-6 text-md", inkSoft)}>
               {t("디스크 이미지에서 실행 중입니다. Budu 를 응용 프로그램 폴더로 옮긴 뒤 연결하십시오.", "Running from a disk image. Move Budu to Applications first, then connect.")}
+            </p>
+          )}
+          {!tempNoPath && missingMcp && (
+            <p className={cn("mb-6 text-md", inkSoft)}>
+              {isWindows
+                ? t("이 설치본에 budu-mcp.exe가 없습니다. Budu를 다시 설치한 뒤 연결하십시오.", "This installation is missing budu-mcp.exe. Reinstall Budu, then connect.")
+                : t("이 설치본에 budu-mcp가 없습니다. Budu를 다시 설치한 뒤 연결하십시오.", "This installation is missing budu-mcp. Reinstall Budu, then connect.")}
             </p>
           )}
         </>
