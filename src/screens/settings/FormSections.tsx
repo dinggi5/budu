@@ -5,11 +5,12 @@ import { usePrivacy } from "@/lib/privacy";
 import { useHideZeroTokens } from "@/lib/tokens";
 import { useHelp } from "@/components/HelpTip";
 import type { Account, NetLimits, Settings } from "@/lib/types";
+import type { Contacts } from "@/lib/useContacts";
 import { inputBase } from "@/components/ui";
 import { t } from "@/lib/i18n";
 import {
   Section,
-  TrustedList,
+  ContactBook,
   RowGroup,
   ToggleRow,
   LockRow,
@@ -70,11 +71,7 @@ export function SettingsFormSections({
   setRpcCustom,
   dirty,
   savedChain,
-  trusted,
-  trustedError,
-  reloadTrusted,
-  addTrusted,
-  revokeTrusted,
+  book,
   autostart,
   autostartError,
   toggleAutostart,
@@ -98,11 +95,7 @@ export function SettingsFormSections({
   setRpcCustom: (v: boolean) => void;
   dirty: boolean;
   savedChain: number | undefined;
-  trusted: string[] | null;
-  trustedError: string | null;
-  reloadTrusted: () => void;
-  addTrusted: (addr: string) => Promise<string | null>;
-  revokeTrusted: (addr: string) => Promise<string | null>;
+  book: Contacts;
   autostart: boolean | null;
   autostartError: boolean;
   toggleAutostart: () => void;
@@ -198,7 +191,7 @@ export function SettingsFormSections({
         </RowGroup>
       </Section>
 
-      {/* 결제: 한도·자율 결제·화이트리스트 / 보안: 잠금·알림 금액·RPC 서버.
+      {/* 결제: 한도·자율 결제·거래처 주소록(화이트리스트) / 보안: 잠금·알림 금액·RPC 서버.
           앱 밖에서 바뀐 설정을 막는 «설정 보호» 는 안 보이는 장치라 여기 칸이 없다(바뀌었을 때만 팝업 — SealDialogs). */}
       <Section
         icon={<CreditCard size={13} className="text-[var(--color-ok)]" />}
@@ -238,14 +231,14 @@ export function SettingsFormSections({
           />
         </div>
 
-        {/* 화이트리스트는 자율 결제에만 의미가 있다 — 금액이 0(꺼짐)이면 흐리게. 미리 맞춰 둘 수는 있다. */}
+        {/* 화이트리스트(주소록에서 자동 승인을 켠 주소)는 자율 결제에만 의미가 있다 — 금액이 0(꺼짐)이면 흐리게. 미리 맞춰 둘 수는 있다. */}
         <div className={cn("transition-opacity duration-[var(--duration-base)]", autopayOff && "opacity-40")}>
           <RowGroup>
             <ToggleRow
               title={t("화이트리스트 자율 결제", "Whitelist autopay")}
               desc={t(
-                "화이트리스트로 등록한 주소에만 자율 결제를 허용합니다.",
-                "Autopay only goes to addresses on your whitelist.",
+                "주소록에서 자동 승인을 켠 주소(화이트리스트)에만 자율 결제를 허용합니다.",
+                "Autopay only goes to addresses with auto-approve on in your address book (your whitelist).",
               )}
               checked={s.auto_trusted_only}
               onToggle={() => toggle("auto_trusted_only")}
@@ -253,12 +246,9 @@ export function SettingsFormSections({
           </RowGroup>
         </div>
 
-        <TrustedList
-          addrs={trusted}
-          loadError={trustedError}
-          onRetry={reloadTrusted}
-          onAdd={addTrusted}
-          onRevoke={revokeTrusted}
+        <ContactBook
+          book={book}
+          trustedOnly={s.auto_trusted_only || autopayOff}
           autoLearn={s.auto_learn_trusted ?? false}
           onToggleAutoLearn={() => toggle("auto_learn_trusted")}
           locked={s.chain_id !== savedChain}
