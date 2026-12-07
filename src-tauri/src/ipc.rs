@@ -21,6 +21,7 @@ use crate::x402::sign_x402_payment;
 mod arbiter;
 mod attempts;
 mod precheck;
+mod risk;
 mod types;
 mod watchdog;
 
@@ -30,6 +31,7 @@ use arbiter::{in_flight_message, refuse_outside_mandate, APPROVAL_ARBITER};
 use arbiter::ApprovalGuard;
 use attempts::*;
 use precheck::refuse_over_limit;
+pub(crate) use risk::{assess, holds_autopay, holds_job, Risk};
 pub(crate) use types::{
     ensure_request_account, ensure_request_chain, lease_dead, live_request, read_request,
     request_account_index, resolve_request, same_request, secs_left, AgentStatus, PaymentRequest,
@@ -75,6 +77,12 @@ pub(crate) fn get_pending_request(
     // 이 폴링이 상태에서 다시 파생시키므로 어긋나도 1초 안에 스스로 고쳐진다.
     crate::appwin::set_pinned(&app, crate::appwin::should_pin(&app, pending.as_ref()));
     pending
+}
+
+/// 승인 창이 묻는다 — 늘 켜져 있는 안전장치(연타 차단 · 판매자 주소 고정)가 이 요청에 건 경고들(`ipc/risk.rs`).
+#[tauri::command]
+pub(crate) fn payment_risks(id: String) -> Vec<Risk> {
+    risk::risks_of_pending(&id)
 }
 
 /// 결제 요청을 승인한다 — 비번으로 키를 열어 x402 결제에 서명하고 결과를 기록한다.

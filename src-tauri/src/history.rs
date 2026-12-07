@@ -15,6 +15,7 @@ use crate::wallet::{account_file, account_file_name};
 
 mod archive;
 mod confirm;
+mod guard;
 mod mandate;
 mod repeat;
 mod settle;
@@ -23,11 +24,15 @@ use archive::*;
 pub(crate) use confirm::{apply_chain_verdicts, chain_candidates, clear_refund_due, needs_chain_check, refunds_due};
 #[cfg(test)]
 use confirm::apply_verdict;
+pub(crate) use guard::{known_pay_tos, origin_of, recent_burst, RAPID_MAX};
+#[cfg(test)]
+use guard::{burst_in, pay_tos_of, Burst, Paid};
 pub(crate) use mandate::{mandate_usage, recent_for_agent, UsageError};
 #[cfg(test)]
 use mandate::{damage_touches, damaged_detail, sum_mandate};
 pub(crate) use repeat::{
     autopay_needs_human_for_repeat, autopay_needs_human_for_repeat_of, recent_same_payment,
+    REPEAT_WINDOW_SECS,
 };
 use repeat::{forget_recent, recent_in_memory, remember_recent, set_aside_recently};
 #[cfg(test)]

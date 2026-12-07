@@ -16,6 +16,7 @@ import { useJobNames } from "@/lib/jobNames";
 import { agentName, toBaseUnits, useApprovalData } from "./approval/useApprovalData";
 import { ApprovalFacts, ApprovalWarnings } from "./approval/ApprovalFacts";
 import { JobBudgetPicker } from "./approval/JobBudgetPicker";
+import { RiskWarnings } from "./approval/RiskWarnings";
 
 export function PaymentApprovalModal({
   request,
@@ -62,7 +63,7 @@ export function PaymentApprovalModal({
   // 승인 처리 중엔 다시 읽지 않는다 — 방금 예약한 금액이 장부에 들어가 한 번 더 더해져 «한도 초과» 가 잠깐 뜬다.
   const busyRef = useRef(false);
 
-  const { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob } = useApprovalData(request, busyRef);
+  const { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob, risks } = useApprovalData(request, busyRef);
 
   // x402 = 서명만. 온체인 제출·가스는 페이실리테이터 몫 → 우리 잔액에서 가스가 안 나간다.
   // 부두가 받는 결제는 이것뿐이고(백엔드가 다른 kind 를 거절한다), 화면도 그 갈래만 그린다.
@@ -304,6 +305,9 @@ export function PaymentApprovalModal({
           detailsOpen={detailsOpen}
           onToggleDetails={() => setDetailsOpen((o) => !o)}
         />
+
+        {/* 안전장치 경고 — «상세 보기» 안이 아니라 늘 보이는 자리에. */}
+        <RiskWarnings risks={risks} />
 
         {/* 알아 둘 것·막는 것 — 한곳에. */}
         <ApprovalWarnings
