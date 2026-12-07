@@ -44,6 +44,12 @@
   @media (prefers-color-scheme: dark) { button.go { color: #14130F; } }
   button.go:disabled { opacity: .5; cursor: default; }
   .hint { font-size: 12px; color: var(--ink-3); margin: 8px 2px 0; }
+  .sample-row { margin: 10px 2px 0; }
+  button.sample {
+    padding: 5px 11px; border: 0; border-radius: 999px; background: var(--ok-tint); color: var(--ok);
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button.sample:hover { opacity: .85; }
   #out { margin-top: 48px; }
   .head { padding: 24px; border-radius: 16px; background: var(--sunken); animation: in .16s ease-out; }
   .head .state { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
@@ -84,6 +90,7 @@
     <button class="go" id="go" type="submit" data-t="go"></button>
   </form>
   <p class="hint" data-t="hint"></p>
+  <div class="sample-row"><button type="button" class="sample" id="sample" data-t="sample"></button></div>
   <section id="out" aria-live="polite"></section>
   <footer>
     <p data-t="foot1"></p>

@@ -1,0 +1,90 @@
+# 부두 보안 모델과 공격 차단 증명
+
+> **30초 요약:** AI 에이전트(`budu-mcp`)가 프롬프트 인젝션에 속거나 로컬 설정 파일이 외부에서 변조돼도, **지갑 키 서명 없이는 개인키 열람 · 임의 솔라나 명령(`Approve`·`SetAuthority`) 주입 · 자율 결제/한도 우회 · Squads v4 회사 금고 상한 초과가 불가능하다.**  
+> 근거는 아래 위협 모델과 공격 테스트 **B01–B14**(전체 CI 자동 테스트 **436건 통과**)다.
+
+---
+
+## 1. 신뢰 경계 (3-Process Isolation)
+
+부두는 **판매자와 통신하는 프로세스**와 **개인키를 보관·서명하는 프로세스**를 물리적으로 분리한다.
+
+```text
+AI 에이전트 ──stdio MCP──▶ budu-mcp (키 없음) ──~/.budu 파일──▶ Budu.app (암호화 키 · 정책 · 서명)
+                                │                                    │
+                                ▼                                    ▼
+                        x402 판매 서버 (HTTPS)               Solana RPC (정산 확인 · Squads 충전)
+```
+
+| 경계 | 원칙 |
+|---|---|
+| `budu-mcp` → `Budu.app` | 요청 파일(`payment_request.json`)은 **아무나 조작할 수 있다고 가정**한다. GUI가 체인·계정·금액·수신자·에이전트 키 서명·위임장·한도를 전부 재대조한다. |
+| `Budu.app` → 트랜잭션 서명 | 외부에서 내려준 바이트에 블라인드 서명하지 않는다. `svm_x402.rs`가 v0 메시지를 **직접 조립하고 독립 역파서로 재검증**한 뒤 서명한다(**Closed-by-Construction**). |
+| Squads v4 금고 → 부두 지갑 | 회사 본체 자금은 **Squads v4 온체인 Vault PDA**에 두고, 부두 지갑은 온체인 `SpendingLimit` 주기·상한 안에서만 충전한다. |
+
+---
+
+## 2. 주체별 위협 모델 (혼자 할 수 있는 최대 피해)
+
+각 주체가 완전히 장악됐다고 가정할 때의 피해 상한과 구조적 차단 장치다.
+
+| 침해 주체 | 혼자 할 수 있는 최대 피해 | 구조적으로 못 하는 일 | 차단 장치 | 근거 |
+|---|---|---|---|---|
+| **프롬프트 인젝션된 AI 에이전트** | 사람이 미리 열어 둔 자율 한도·프로젝트 예산·위임장 범위 안에서 허용 판매자 호출 | 개인키/비밀번호 열람, 한도 초과, 미허용 판매자 결제, `Approve`/`SetAuthority` 서명 | 에이전트 키 서명 검증, 위임장(`mandates.jsonl`) 상한 강제, 승인 창 강제 | B01, B03, B05 |
+| **장악된 `budu-mcp` 프로세스** | `~/.budu/payment_request.json` 에 위조 요청 작성 | 개인키·시드 접근, GUI 한도·잠금 우회, 승인 중인 요청 바꿔치기 | 키 미보유, GUI 조건 재대조, TOCTOU 요청 스왑 차단 | B02, B07, B08 |
+| **로컬 파일 변조 (동일 PC 외부 프로세스)** | `settings.json`·`trusted.json`·`agents.json` 평문 수정 | 서명(`seal.json`) 없이 자율 결제 한도·화이트리스트·에이전트 등록부 완화 | 계정 0 서명 `seal.json` + `wallet.enc` v4 AES-GCM AAD 바인딩 | B02, B09 |
+| **악성 x402 판매자 / 네트워크 MITM** | 거짓 402 조건, 302 리다이렉트, 가짜 정산 TX, 악성 메모 문자열 응답 | 임의 명령 서명 유도, 리다이렉트로 `PAYMENT-SIGNATURE` 탈취, 평문 HTTP 전송, `budu:` 위임장 메모 사칭 | 닫힌 TX 조립, 재요청 리다이렉트 금지, HTTPS 강제, BiDi/제어문자 제거, `signatures[1]` 대조 | B01, B10, B11, B12, B13 |
+| **부두 지갑(Hot Wallet) 단독 탈취** | 부두 지갑에 충전된 소액 운영 잔액 + Squads `SpendingLimit` 남은 주기 한도 | **Squads v4 회사 금고(Vault PDA) 본체 자금 인출**, 임의 Squads 명령 실행 | 온체인 Squads v4 멀티시그 + `SpendingLimit` 주기 상한, 독립 역파서 검증 | B04 |
+| **위조 영수증/링크 제출자 (감사 단계)** | 변조된 `#` 검증 링크 제출 | 체인에 없는 결제·다른 지갑의 위임장·위조된 응답 해시·타사 도메인 통과 | 서버 없는 웹 검증기(`docs/verify.js`) + Rust 정답 벡터(`vector.json`) 교차 검증 | B14 |
+
+---
+
+## 3. 공격 시나리오별 차단 테스트 결과표 (B01–B14)
+
+모든 항목은 `npm run check` (CI macOS 러너)에서 매 커밋 자동 검증된다.
+
+| ID | 공격 시나리오 | 기대 결과 | 구현 파일 | 검증 테스트 (통과) |
+|---|---|---|---|---|
+| **B01** | 블라인드 서명 / `Approve`·`SetAuthority` 등 임의 솔라나 명령 주입 또는 바이트 변조 | 닫힌 4명령(`ComputeBudget`×2 + `TransferChecked` + `Memo`) 외 전면 거절, 공식 `@x402/svm` 바이트 100% 일치 | `src-tauri/src/svm_x402.rs` | `svm_x402::tests::verify_rejects_any_tampering`, `matches_official_client_byte_for_byte`, `refuses_overlapping_accounts_and_bad_inputs` |
+| **B02** | 앱 외부에서 설정 파일(자율 한도·화이트리스트·AI 키 등록부)을 몰래 완화하거나 `seal.json` 삭제 | 자율이 꺼져 있어도 변조 팝업 표시 및 자율 결제 즉시 차단, 중복 에이전트 삽입 시 첫 항목 고정 | `src-tauri/src/seal.rs`, `src-tauri/src/seal_store/` | `seal::tests::loosening_is_per_field`, `verify_checks_signer_kind_and_bytes`, `seal_store::tests::danger_regardless_of_autopay`, `protection_round_trip`, `duplicate_agent_uses_first_entry` |
+| **B03** | 건당/일일 한도 초과, 음수·정수 오버플로·초과 소수점 절사, 중복 환불, 미래 날짜 조작으로 한도 우회 | 승인 창 진입 전 즉시 차단, 선예약 장부 기록당 환불 1회 제한, 손상·미래 날짜 장부 fail-closed | `src-tauri/src/limits/` | `limits::tests::enforce_caps_rejects_over_single`, `enforce_caps_rejects_over_daily`, `huge_amounts_are_refused_not_wrapped`, `excess_decimals_rejected_not_truncated`, `refund_once_per_record`, `future_day_spend_ledger_is_rejected_not_reset` |
+| **B04** | Squads v4 온체인 비즈니스 금고 충전 TX 변조 또는 잘못된 PDA/주기 상한 해석 | Squads v4 공식 PDA·Borsh 구조 대조, `spending_limit_use` 독립 역파서 검증 실패 시 서명 거부 | `src-tauri/src/vault/` | `vault::tests::pdas_match_live_squads_v4_onchain_addresses`, `spending_limit_use_build_verify_and_tamper_detection`, `decode_spending_limit_and_period_reset` |
+| **B05** | 미등록·변조 에이전트 키 사칭, 종료/만료/재전송(replay) 위임장으로 예산 우회 | 키 상태 4분류(없음/등록/미등록/위조) 후 위조 즉시 거절, 위임장 체인 재전송 무시·파일 손상 fail-closed | `src-tauri/src/agents/` | `agents::tests::verdict_separates_keyless_registered_unregistered_and_tampered`, `mandate_fence`, `mandate_chain_links_edits_breaks_on_end_and_ignores_replays`, `mandate_file_damage_fails_closed_but_forgives_a_torn_tail` |
+| **B06** | `wallet.enc` 버전 다운그레이드(v4 보호 표식 제거), 평문 `wallet.json` 주입, 과도한 KDF 파라미터로 OOM DoS | AES-GCM AAD 인증 실패, 평문 지갑 무시, 비정상 KDF 비용 메모리 할당 전 거부 | `src-tauri/src/wallet/` | `wallet::tests::protected_mark_survives_version_edits`, `plaintext_wallet_json_is_ignored`, `absurd_kdf_cost_is_refused_before_allocating`, `wrong_password_fails` |
+| **B07** | 사람이 승인 창을 보고 있는 사이 같은 요청 ID로 금액·수취 주소를 바꿔치기 (TOCTOU 스왑) | 승인 시점 원문 스냅샷과 불일치 시 즉시 거절, 동시 승인 겹침 차단 | `src-tauri/src/ipc/` | `ipc::tests::approval_refuses_a_request_swapped_under_the_same_id`, `admit_approval_refuses_overlap`, `over_limit_request_is_refused_before_the_prompt` |
+| **B08** | 정산 완료된 결제를 거절/취소로 덮어써 한도 환불 유도 | 정산 시도 기록(`approvals/<id>.json`) 불변성 유지, 완료된 결제 덮어쓰기 차단 | `src-tauri/src/ipc/` | `ipc::tests::reject_never_overwrites_a_settled_payment`, `settled_attempt_result_reads_the_record` |
+| **B09** | 직접 송금(SOL/USDC) 시 자기 자신·0원·PDA 주소 송금 또는 서명 전 바이트 변조 | 주소/금액 규칙 검증 및 직렬화 바이트 비트 플립 감지 후 서명 거부 | `src-tauri/src/send/` | `send::tests::usdc_message_layout_and_byte_flips`, `usdc_refuses_self_zero_and_pda`, `refuses_self_system_and_zero` |
+| **B10** | 악성 판매자가 302 리다이렉트로 `PAYMENT-SIGNATURE` 헤더를 제3자 서버로 탈취 | 결제 재요청 시 리다이렉트 전면 금지, 비암호화 평문 HTTP(루프백 제외) 전송 차단 | `packages/budu-mcp/src/flow/` | `flow::tests::paid_retry_does_not_follow_redirects`, `payment_only_over_https_or_loopback`, `cleartext_http_with_headers_or_body_is_blocked_before_probe` |
+| **B11** | 판매자가 `budu:` 위임장 메모 접두사를 사칭하거나 x402 V1·허용 범위 밖 조건 제시 | `budu:` 예약 메모 제안 자동 스킵, x402 V2 Solana USDC `exact` 외 모든 제안 거절 | `packages/budu-mcp/src/x402/` | `x402::tests::skips_budu_memo_offer_for_valid_later_offer`, `rejects_everything_outside_the_fence`, `v1_is_refused` |
+| **B12** | 판매자 설명/메모에 유니코드 BiDi·제어문자를 넣어 승인 창 금액·URL 시각 스푸핑 | 제어문자·BiDi 방향 전환 문자 전부 제거 후 길이 제한 | `packages/budu-mcp/src/x402/` | `x402::tests::clip_strips_controls_and_bidi_and_counts_after_filtering`, `flow::tests::display_safe_url_strips_query_fragment_and_userinfo` |
+| **B13** | 판매자가 가짜 정산 TX를 돌려주거나 응답을 중간에 끊어 AI 중복 재결제 유도 | 온체인 `signatures[1]` 일치 검증, 블록해시 finalized 전 만료 금지, 3상태(`안 나감/나감/나갔을 수 있음`) 안내 | `src-tauri/src/confirm/`, `packages/budu-mcp/src/flow/` | `confirm::tests::second_signature_and_failure_are_read`, `expiry_needs_ledger_coverage`, `flow::tests::seller_settlement_link_only_for_clean_success`, `paid_response_cut_short_is_not_plain_success`, `payment_state_table` |
+| **B14** | 웹 검증기에서 변조된 위임장·메모 해시 불일치·추가 명령 포함 TX·내부망 SSRF 도메인(`169.254.169.254` 등) 통과 시도 | Rust 정답 벡터(`docs/test/vector.json`)와 100% 동일 판정, 7항목 중 1개라도 어긋나면 실패 | `docs/verify.js` | `docs/test/verify.test.mjs` 21건 전체 (`vector`, `memo-hash-mismatch`, `extra-instructions-break-shape`, `signer-and-tamper`, `scope`, `org-normalize`) |
+
+---
+
+## 4. 알려진 한계 (남은 틈 — 정직하게 공개)
+
+보안 경계를 과장하지 않고 현재 v1.4.0에 남아 있는 한계와 후속 계획을 그대로 밝힌다.
+
+1. **`seal.json` 되감기(Rollback)는 앱 실행 중에만 차단:** 실행 중 본 것보다 오래된 `seal.json` 은 삭제/변조로 감지하지만, 앱을 재시작하면 이전 세대 기억이 사라진다. 같은 이유로 `wallet.enc` v3 백업으로 되돌린 뒤 `seal.json` 을 지우면 초기 상태로 인식한다. → **후속:** macOS Keychain 등 외부 비가역 저장소에 마지막 `seal` 세대 해시 기록.
+2. **동일 OS 사용자 권한의 악성 코드:** `~/.budu/agents/<이름>.key` 와 `spend.json` 은 현재 로그인한 OS 사용자 권한으로 읽고 쓸 수 있다. 에이전트 키와 위임장이 막는 대상은 **프롬프트 인젝션된 AI의 범위 초과 지출**이지, OS 루트/동일 사용자 악성코드의 파일 삭제(`spend.json` 초기화 등)가 아니다. 지갑 개인키는 여전히 Argon2id + AES-256-GCM 비밀번호로 보호되며, 본체 회사 자금은 온체인 **Squads v4 SpendingLimit**으로 한 번 더 격리된다.
+3. **비보호 설정 항목:** `auto_lock_mins`, `lock_on_blur` 는 `seal.json` 보호 대상이 아니다.
+4. **로컬 강제 vs 온체인 강제 구분:** AI별 위임장(`mandates.jsonl`)과 일일 한도는 앱 로컬에서 강제하고, **메모 해시·정산·위임장 서명 검증**은 온체인/웹 검증기에서 제3자가 검증한다. 온체인 자금 상한 강제는 **Squads v4 비즈니스 금고(`SpendingLimit`)** 계층에서 담당한다.
+
+---
+
+## 5. 직접 재현하기
+
+저장소 루트에서 한 줄로 타입 검사, 린트(`clippy -D warnings`), 전체 자동 테스트 **436건**을 실행할 수 있다.
+
+```bash
+npm run check
+```
+
+| 스위트 | 통과 | 비고 |
+|---|---:|---|
+| `packages/budu-shared` | 39 | + 1 `#[ignore]` (`write_web_vector` 정답 생성기) |
+| `packages/budu-mcp` | 104 | + 1 `#[ignore]` (실 네트워크) |
+| `src-tauri` | 272 | + 12 `#[ignore]` (실 devnet/RPC 통합 테스트) |
+| `docs/test/verify.test.mjs` | 21 | Rust `vector.json` 교차 검증 포함 |
+| **합계 (오프라인 CI)** | **436** | **0 failed** |

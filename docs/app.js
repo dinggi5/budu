@@ -7,6 +7,7 @@ const T = ko
       eyebrow: "부두 결제 검증",
       go: "검증",
       hint: "부두가 만든 검증 링크나 정산 tx 를 붙여 넣으세요.",
+      sample: "devnet 실결제 예시 불러오기 →",
       foot1: "해당 페이지를 통해 브라우저가 솔라나 RPC와 회사 도메인을 직접 조회합니다.",
       rpc: "RPC 변경",
       placeholder: "검증 링크 또는 tx",
@@ -92,6 +93,7 @@ const T = ko
       eyebrow: "Budu payment verifier",
       go: "Verify",
       hint: "Paste a Budu verification link or a settlement tx.",
+      sample: "Try a real devnet payment →",
       foot1: "Through this page, your browser queries Solana RPC and the company domain directly.",
       rpc: "Change RPC",
       placeholder: "Verification link or tx",
@@ -298,9 +300,20 @@ async function run(input) {
   }
 }
 
+const SAMPLE_DEVNET_TX = "7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs";
+
 $("f").addEventListener("submit", (e) => {
   e.preventDefault();
   run($("q").value);
+});
+
+$("sample").addEventListener("click", () => {
+  const hash = `#tx=${SAMPLE_DEVNET_TX}&net=devnet`;
+  $("net").value = "devnet";
+  $("rpc").placeholder = rpcDefault();
+  $("q").value = SAMPLE_DEVNET_TX;
+  history.replaceState(null, "", hash);
+  run(hash);
 });
 
 // 검증 링크로 열렸으면 바로 검증한다. 주소창의 `#…` 는 서버로 가지 않는다.
