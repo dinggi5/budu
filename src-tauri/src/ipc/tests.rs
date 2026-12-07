@@ -629,7 +629,7 @@ fn standing_guards_hold_the_no_password_paths() {
     assert!(holds_autopay(&risks) && holds_job(&risks));
     // 받는 주소가 바뀐 판매자 — 두 길 모두 막고, 전에 결제한 주소를 실어 보낸다.
     let risks = assess(&req(other, "0.07", "/new"));
-    assert_eq!(risks, vec![Risk::PayToChanged { host: "risk-guard.example".into(), known: vec![seller.into()] }]);
+    assert_eq!(risks, vec![Risk::PayToChanged { host: "risk-guard.example".into(), known: vec![seller.into()], more: 0 }]);
     assert!(holds_autopay(&risks) && holds_job(&risks));
     // 다섯째 결제 — 건수 상한. 자율 한도 길만 막는다(프로젝트 예산은 총액이 상한이다).
     paid(seller, "0.06", "/brief");

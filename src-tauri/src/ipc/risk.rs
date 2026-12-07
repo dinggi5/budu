@@ -14,8 +14,9 @@ pub(crate) enum Risk {
     AmountChanged { secs: u64, amount: String },
     /// 연타 차단 — 같은 판매자에게 `mins` 분 안에 `count` 번 결제했다.
     Rapid { count: usize, mins: u64 },
-    /// 판매자 주소 고정 — 이 판매자(`host`)에 전에 결제할 때는 받는 주소가 `known` 이었다.
-    PayToChanged { host: String, known: Vec<String> },
+    /// 판매자 주소 고정 — 이 판매자(`host`)에 전에 결제한 받는 주소는 `known`(많으면 앞의 몇 개, 나머지는 `more` 개)이고
+    /// 이번 주소는 거기 없다.
+    PayToChanged { host: String, known: Vec<String>, more: usize },
     /// 판정에 필요한 것을 읽지 못했다 — `what` = "resource"(결제 대상 URL) | "history"(결제 내역).
     Unverified { what: &'static str },
 }
@@ -55,9 +56,11 @@ pub(crate) fn assess(req: &PaymentRequest) -> Vec<Risk> {
         match crate::history::known_pay_tos(origin) {
             Ok(known) if !known.is_empty() && !known.iter().any(|k| k == req.to.trim()) => {
                 let host = origin.split_once("://").map_or(origin.as_str(), |(_, h)| h).to_string();
+                let more = known.len().saturating_sub(KNOWN_SHOWN);
                 risks.push(Risk::PayToChanged {
                     host,
                     known: known.into_iter().take(KNOWN_SHOWN).collect(),
+                    more,
                 });
             }
             Ok(_) => {}

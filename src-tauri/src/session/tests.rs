@@ -69,3 +69,35 @@ fn job_path_stops_before_approval_on_standing_guard() {
     assert_eq!(rt.block_on(job_approve(moved)).err().as_deref(), Some(NEEDS_PASSWORD));
     assert!(!crate::ipc::tests::attempt_started("jobguard2"), "판매자 주소 고정이 예산 길을 세운다");
 }
+
+/// 🔴 두 길의 서명 전 문(`autopay_held` · `job_held`)에 상시 안전장치가 들어 있는가. 건수 상한은 자율 한도 길만,
+/// 금액만 바꾼 반복은 두 길 모두 세운다. 걸리는 것이 없으면 둘 다 연다.
+#[test]
+fn standing_guards_sit_in_both_pre_sign_gates() {
+    let _g = crate::ipc::tests::globals();
+    let _d = crate::store::test_dir::use_temp("pre-sign-gates");
+    let site = "https://gate-guard.example";
+    let seller = "GateGuardAddr111111111111111111111111111111";
+    let req = |amount: &str, path: &str| {
+        let mut r = crate::ipc::tests::req_created(now_secs());
+        r.to = seller.into();
+        r.amount = amount.into();
+        r.resource = format!("{site}{path}");
+        r
+    };
+    let paid = |amount: &str, path: &str| {
+        crate::history::log_attempt_for_agent("USDC", seller, amount, "settled", "", &format!("{site}{path}"), "", "", "")
+    };
+    let fresh = req("0.01", "/a");
+    assert!(!autopay_held(&fresh) && !job_held(&fresh), "처음 보는 판매자 — 두 문 모두 연다");
+    // 같은 대상에 금액만 다른 결제 — 두 길 모두.
+    paid("0.09", "/report");
+    let tweaked = req("0.08", "/report");
+    assert!(autopay_held(&tweaked) && job_held(&tweaked));
+    // 같은 판매자에게 넷째 결제까지 나간 뒤 — 자율 한도 길만(프로젝트 예산은 총액이 상한이다).
+    for (amount, path) in [("0.02", "/b"), ("0.03", "/c"), ("0.04", "/d")] {
+        paid(amount, path);
+    }
+    let fifth = req("0.05", "/e");
+    assert!(autopay_held(&fifth) && !job_held(&fifth));
+}

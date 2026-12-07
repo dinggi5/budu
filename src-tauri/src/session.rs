@@ -29,7 +29,7 @@ use crate::x402::do_sign_x402;
 mod autopay;
 use autopay::auto_approve_pinned;
 #[cfg(test)]
-use autopay::{job_approve, job_work, within_auto_limit};
+use autopay::{autopay_held, job_approve, job_held, job_work, within_auto_limit};
 
 /// 자율 승인 불가(세션 잠김·한도 초과·자율 꺼짐) 신호. 프론트가 이걸 보면 사람 승인 모달을 띄운다.
 pub(crate) const NEEDS_PASSWORD: &str = "NEEDS_PASSWORD";
