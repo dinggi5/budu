@@ -4,7 +4,7 @@ use super::*;
 
 // ── 조립·검증·서명 ───────────────────────────────────────────────────────────────────────
 
-fn push_compact_u16(out: &mut Vec<u8>, mut n: usize) {
+pub(crate) fn push_compact_u16(out: &mut Vec<u8>, mut n: usize) {
     loop {
         let mut b = (n & 0x7f) as u8;
         n >>= 7;
@@ -299,7 +299,7 @@ pub(crate) fn sign_usdc_transfer_only(
     sign_message(kp, msg)
 }
 
-fn sign_message(kp: &SolKeypair, msg: Vec<u8>) -> Result<(Vec<u8>, [u8; 64]), String> {
+pub(crate) fn sign_message(kp: &SolKeypair, msg: Vec<u8>) -> Result<(Vec<u8>, [u8; 64]), String> {
     let sig = kp.sign(&msg);
     if !kp.verify(&msg, &sig) {
         return Err("서명 확인 실패".into());
