@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { MutableRefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { secsLeft } from "@/lib/format";
-import type { JobView, LimitRoom, PaymentRequest, PaymentRisk, RequestAgentView } from "@/lib/types";
+import type { JobView, LimitRoom, PaymentRequest, PaymentRisk, RequestAgentView, SimilarCheck } from "@/lib/types";
 
 /// 십진 문자열을 토큰 decimals 기준 base unit(BigInt)으로. Rust `parse_amount` 와 같은 규칙(선택적 `+`, `.5` 허용, 자릿수 초과 거부).
 export function toBaseUnits(decimal: string, decimals: number): bigint | null {
@@ -44,6 +44,8 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
   const [risks, setRisks] = useState<PaymentRisk[]>([]);
   // 같은 작업에 이미 열린 예산 — 이 창이 뜬 이유(처음 보는 판매자·예산 초과)를 사람이 알아보게.
   const [openJob, setOpenJob] = useState<JobView | null>(null);
+  // 유사 주소 검사 — 로컬 코퍼스(내 계정·화이트리스트·과거 결제/송금)와 앞뒤가 비슷한 주소면 경고한다.
+  const [similar, setSimilar] = useState<SimilarCheck | null>(null);
 
   const job = (request.job ?? "").trim();
 
@@ -107,6 +109,26 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
   }, [request.id]);
 
   useEffect(() => {
+    let live = true;
+    const addr = request.to.trim();
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr)) {
+      setSimilar({ matches: [], unreadable: false });
+      return;
+    }
+    setSimilar(null);
+    invoke<SimilarCheck>("check_similar_address", {
+      address: addr,
+      chainId: request.chain_id || null,
+      account: request.from ? (request.account ?? 0) : 0,
+    })
+      .then((r) => live && setSimilar(r))
+      .catch(() => live && setSimilar({ matches: [], unreadable: true }));
+    return () => {
+      live = false;
+    };
+  }, [request.id, request.to, request.chain_id, request.account, request.from]);
+
+  useEffect(() => {
     if (!job) return;
     // 창이 떠 있는 동안 1초마다 — 환불·시간 초과로 «이미 쓴 돈» 이 바뀌면 승인 때 보낸 기준(jobBase)이 백엔드와 어긋나
     // 프로젝트 전체 승인이 영영 거절됐다.
@@ -143,5 +165,5 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
     };
   }, [job, request.chain_id, request.from, request.agent?.pubkey]);
 
-  return { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob, risks };
+  return { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob, risks, similar };
 }

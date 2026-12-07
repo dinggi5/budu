@@ -13,14 +13,17 @@ import { useChain } from "@/lib/chain";
 import { fmtExact } from "@/lib/format";
 import { holdLangReload, t } from "@/lib/i18n";
 import { useFocusTrap } from "@/lib/useFocusTrap";
+import { SimilarAddressAlert, useSimilarAddress } from "@/components/SimilarAddressAlert";
 import { cardBase, CloseButton, inputBase, modalOverlay, primaryBtn } from "@/components/ui";
 import {
   ADDR,
   DEC,
   fromUnits,
+  makeSendIntentId,
   RecentSendsList,
   SendConfirmStep,
   SendDoneStep,
+  SendFeeNote,
   toUnits,
   type Quote,
   type QuoteState,
@@ -127,6 +130,7 @@ export function SendSheet({
 
   const addr = to.trim();
   const addrOk = ADDR.test(addr);
+  const similar = useSimilarAddress(addr, chain.id);
   useEffect(() => {
     if (token !== "USDC" || !addrOk) return;
     let live = true;
@@ -194,6 +198,8 @@ export function SendSheet({
   const ready =
     rulesReady &&
     addrOk &&
+    !similar.checking &&
+    (similar.matches.length === 0 || similar.confirmed) &&
     units != null &&
     units > 0n &&
     !amountErr &&
@@ -316,20 +322,11 @@ export function SendSheet({
                 className={cn(inputBase, "num text-md")}
               />
             </label>
-            <p className={cn("text-sm leading-relaxed text-[var(--color-ink-500)]", !rulesReady && "invisible")}>
-              {token === "SOL"
-                ? t(`수수료 ${fromUnits(fee, 9)} SOL이 발생합니다.`, `A ${fromUnits(fee, 9)} SOL network fee applies.`)
-                : q && "q" in q && !q.q.ata_exists
-                  ? t(
-                      `받는 쪽에 아직 USDC 계좌가 없어 만들어 줍니다 — 수수료 ${fromUnits(fee, 9)} SOL 에 계좌 값 ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL 이 더 듭니다.`,
-                      `The recipient has no USDC account yet, so this opens one — ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL on top of the ${fromUnits(fee, 9)} SOL fee.`,
-                    )
-                  : t(
-                      `수수료 ${fromUnits(fee, 9)} SOL이 발생합니다.`,
-                      `A ${fromUnits(fee, 9)} SOL network fee applies.`,
-                    )}
-            </p>
+            <SendFeeNote token={token} fee={fee} q={q} rulesReady={rulesReady} />
             {addr !== "" && !addrOk && <p className="text-sm text-[var(--color-danger)]">{t("솔라나 주소 모양이 아닙니다", "That doesn't look like a Solana address")}</p>}
+            {(similar.matches.length > 0 || similar.unreadable) && (
+              <SimilarAddressAlert input={addr} matches={similar.matches} unreadable={similar.unreadable} showUnreadable inputLabel={t("받는 주소", "Recipient")} confirmed={similar.confirmed} onConfirmedChange={similar.setConfirmed} />
+            )}
             {/* 받는 주소가 처음인지는 보내 봐야 안다(백엔드가 최종 판정) — 그 한도 밑으로 적었을 때만 미리 경고. */}
             {token === "SOL" && units != null && units > 0n && units < BigInt(rules.rent_exempt_min) && (
               <p className="text-sm text-[var(--color-danger)]">
@@ -347,10 +344,7 @@ export function SendSheet({
               type="button"
               disabled={!ready}
               onClick={() => {
-                const intentId =
-                  typeof crypto !== "undefined" && "randomUUID" in crypto
-                    ? crypto.randomUUID()
-                    : `send-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+                const intentId = makeSendIntentId();
                 const allowCreateAta = token === "USDC" && q != null && "q" in q && !q.q.ata_exists;
                 // 시트에 보인 SOL 비용의 상한 — 백엔드가 서명 전에 실제 비용(우선순위 수수료 포함)과 대조한다.
                 const maxSolNeed = token === "SOL" ? rules.fee_lamports : q != null && "q" in q ? q.q.sol_need : undefined;
@@ -372,6 +366,7 @@ export function SendSheet({
             token={token}
             fromAccount={seen?.from ?? from}
             addr={addr}
+            similarMatches={similar.matches}
             fee={fee}
             priority={rules.priority !== "off"}
             q={q}

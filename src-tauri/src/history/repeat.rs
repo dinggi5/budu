@@ -6,7 +6,7 @@ use super::*;
 pub(crate) const REPEAT_WINDOW_SECS: u64 = 600;
 
 /// 「돈이 나갔거나 나갔을 수 있는」 기록인가 — 차단·실패·되돌려짐·만료는 아니다.
-pub(super) fn counts_as_paid(status: &str) -> bool {
+pub(crate) fn counts_as_paid(status: &str) -> bool {
     // 「정산 실패」도 넣는다 — 서버 말만으로는 서명이 죽지 않는다. 체인 확인이 결말을 적을 때까지는 나갔을 수 있다.
     matches!(
         status,

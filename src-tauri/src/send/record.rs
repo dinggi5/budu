@@ -10,6 +10,21 @@ pub(super) fn path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join(account_file_name(&chain_file("sol_sends"), active_account_index())))
 }
 
+/// 특정 체인·계정의 직접 송금 기록에서 실제 보낸(또는 보냈을 수 있는) 받는 주소 목록을 읽는다.
+/// 파일이 없으면 빈 목록, 있는데 못 읽으면 `Err(())`(안전장치용 fail-closed 구분).
+pub(crate) fn sent_addresses_for(chain_id: u64, account_index: u32) -> Result<Vec<String>, ()> {
+    let base = crate::policy::chain_file_name(chain_id, "sol_sends");
+    let p = budu_dir()
+        .map_err(|_| ())?
+        .join(account_file_name(&base, account_index));
+    let list = read_at(&p).map_err(|_| ())?;
+    Ok(list
+        .into_iter()
+        .filter(|r| matches!(r.status.as_str(), "confirmed" | "sending" | "unknown"))
+        .map(|r| r.to)
+        .collect())
+}
+
 pub(super) fn read_at(p: &PathBuf) -> Result<Vec<SolSend>, String> {
     match fs::read_to_string(p) {
         Ok(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),

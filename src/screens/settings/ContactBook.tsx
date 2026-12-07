@@ -1,11 +1,14 @@
 // 설정 «거래처 주소록» — 펼쳐서 주소를 회사별로 묶어 보고, 별칭·회사를 붙이고, 주소마다 자동 승인을 켜고 끈다.
 // 옛 «화이트리스트» 목록의 자리다: 자동 승인을 켠 주소가 곧 화이트리스트이고, 옛 목록의 주소는 그대로 보인다.
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { SimilarAddressAlert, useSimilarAddress } from "@/components/SimilarAddressAlert";
 import { inputBase, Switch } from "@/components/ui";
 import { t } from "@/lib/i18n";
+import type { SimilarCheck, SimilarMatch } from "@/lib/types";
 import type { Contact, ContactDraft, Contacts } from "@/lib/useContacts";
 import { RowGroup } from "./Section";
 import { CompanyHeader, ContactRow, keys, LABEL_MAX, labelInput } from "./ContactRow";
@@ -26,11 +29,15 @@ function byCompany(list: Contact[]): { company: string; items: Contact[] }[] {
 /** 주소 추가 — 주소·별칭·회사와 자동 승인 여부. 자동 승인을 켜 두지 않으면 이름표만 붙은 주소로 들어간다. */
 function AddContact({
   companyListId,
+  chainId,
+  disabled,
   ready,
   exists,
   onAdd,
 }: {
   companyListId: string;
+  chainId?: number;
+  disabled: boolean;
   /** 목록을 읽었다 — 그 전에는 이미 있는 주소인지 알 수 없어 추가를 막는다. */
   ready: boolean;
   exists: (addr: string) => boolean;
@@ -42,16 +49,57 @@ function AddContact({
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [similarConfirmed, setSimilarConfirmed] = useState(false);
+  const [submitCheck, setSubmitCheck] = useState<{ addr: string; matches: SimilarMatch[]; unreadable: boolean } | null>(null);
+
+  const trimmedAddr = addr.trim();
+  const similar = useSimilarAddress(addr, chainId, { disabled });
+  const activeMatches =
+    similar.matches.length > 0
+      ? similar.matches
+      : submitCheck && submitCheck.addr === trimmedAddr
+        ? submitCheck.matches
+        : [];
+  const activeUnreadable =
+    similar.unreadable || (submitCheck !== null && submitCheck.addr === trimmedAddr && submitCheck.unreadable);
+
+  useEffect(() => {
+    setSimilarConfirmed(false);
+    setSubmitCheck(null);
+  }, [trimmedAddr, chainId]);
 
   async function add() {
-    const a = addr.trim();
+    const a = trimmedAddr;
     if (!a || busy || !ready) return;
+    if (activeMatches.length > 0 && !similarConfirmed) return;
     // 이미 있는 주소를 다시 넣으면 붙여 둔 이름표가 덮인다 — 목록에서 고치게 한다.
     if (exists(a)) {
       setErr(t("이미 주소록에 있는 주소입니다. 목록에서 수정해 주십시오.", "That address is already in the address book. Edit it in the list."));
       return;
     }
     setBusy(true);
+    setErr(null);
+    // 빠르게 붙여넣고 Enter 를 눌렀을 때도 유사 주소 검사를 건너뛰지 않는다.
+    if (similar.checkedFor !== a && !similarConfirmed) {
+      try {
+        const res = await invoke<SimilarCheck>("check_similar_address", {
+          address: a,
+          chainId: chainId ?? null,
+          account: null,
+        });
+        if (res.matches.length > 0 || (res.unreadable && !activeUnreadable)) {
+          setSubmitCheck({ addr: a, matches: res.matches, unreadable: res.unreadable });
+          setBusy(false);
+          return;
+        }
+      } catch {
+        if (!activeUnreadable) {
+          setSubmitCheck({ addr: a, matches: [], unreadable: true });
+          setBusy(false);
+          return;
+        }
+      }
+    }
     const e = await onAdd({ addr: a, name, company, auto: auto || undefined });
     setBusy(false);
     setErr(e);
@@ -60,6 +108,8 @@ function AddContact({
       setName("");
       setCompany("");
       setAuto(false);
+      setSimilarConfirmed(false);
+      setSubmitCheck(null);
     }
   }
   const onEnter = keys(() => void add());
@@ -80,6 +130,17 @@ function AddContact({
         autoCapitalize="off"
         className={cn(inputBase, "min-w-0 font-mono text-sm")}
       />
+      {(activeMatches.length > 0 || activeUnreadable) && (
+        <SimilarAddressAlert
+          input={trimmedAddr}
+          matches={activeMatches}
+          unreadable={activeUnreadable}
+          showUnreadable
+          inputLabel={t("등록할 주소", "To add")}
+          confirmed={similarConfirmed}
+          onConfirmedChange={setSimilarConfirmed}
+        />
+      )}
       <div className="grid grid-cols-2 gap-2">
         <input
           value={name}
@@ -109,7 +170,7 @@ function AddContact({
         <button
           type="button"
           onClick={() => void add()}
-          disabled={!addr.trim() || busy || !ready}
+          disabled={!trimmedAddr || busy || !ready || (activeMatches.length > 0 && !similarConfirmed)}
           className="shrink-0 px-3 text-sm text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)] disabled:text-[var(--color-ink-300)] hover:underline"
         >
           {t("추가", "Add")}
@@ -124,12 +185,14 @@ function AddContact({
  *  안에서 고치는 것은 즉시 저장된다. «승인 시 자동 추가» 옵션은 다른 토글처럼 «저장하기» 로 적용된다. */
 export function ContactBook({
   book,
+  chainId,
   trustedOnly,
   autoLearn,
   onToggleAutoLearn,
   locked = false,
 }: {
   book: Contacts;
+  chainId?: number;
   /** 주소별 자동 승인 스위치가 뜻이 있나 — «화이트리스트 자율 결제» 가 꺼져 있으면 스위치가 아무것도 가르지 않아 알린다. */
   trustedOnly: boolean;
   autoLearn: boolean;
@@ -251,6 +314,8 @@ export function ContactBook({
             </datalist>
             <AddContact
               companyListId={companyListId}
+              chainId={chainId}
+              disabled={locked || !open}
               ready={list !== null}
               exists={(a) => !!list?.some((c) => c.addr === a)}
               onAdd={book.save}

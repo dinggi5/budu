@@ -233,6 +233,21 @@ export type SvmTerms = {
 /** 승인 창의 한도 상황 — 빈 값 = 그 한도 없음. */
 export type LimitRoom = { single: string; daily: string; spent: string; left_after: string };
 
+/** 로컬 주소 코퍼스에서 발견된 유사 주소 1건(주소 오염 경고용). */
+export type SimilarMatch = {
+  address: string;
+  source: "account" | "whitelist" | "payment" | "send";
+  label: string;
+  prefix_match: number;
+  suffix_match: number;
+};
+
+/** 유사 주소 검사 결과 — 일부 로컬 파일을 읽지 못했으면 `unreadable: true`. */
+export type SimilarCheck = {
+  matches: SimilarMatch[];
+  unreadable: boolean;
+};
+
 export type AgentStatus = { connected: boolean; client: string };
 
 /** AI 연결 화면 감지 상태 — 전부 로컬 파일 감지, 최종 진실은 AgentStatus. */

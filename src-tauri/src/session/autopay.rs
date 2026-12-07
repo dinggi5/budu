@@ -64,6 +64,13 @@ pub(super) async fn auto_approve_pinned(
         return Err(NEEDS_PASSWORD.into());
     }
 
+    // 🔴 **유사 주소 경고(상시 활성)** — 기존 화이트리스트(서명 원본 포함)·결제·송금·내 계정과 앞뒤가 비슷한 주소면
+    // 주소 오염(Address Poisoning)일 수 있으므로 자율 결제를 막고 사람 승인 창으로 넘긴다.
+    let sealed_trusted = sealed.trusted.get(&chain_id.to_string()).map(Vec::as_slice);
+    if crate::similar::autopay_needs_human_with(&req.to, sealed_trusted) {
+        return Err(NEEDS_PASSWORD.into());
+    }
+
     // 🔴 **같은 결제를 짧은 시간에 두 번이면 사람에게 묻는다**.
     // 자율 결제가 성공한 뒤 AI가 그 응답을 못 받으면(죽었다 켜짐·시간 초과) 「아까 실패했다」고 알고 같은 결제를 또
     // 요청한다 — 겹침 거절(`begin_approval`)은 **겹치는 창**만 닫고, 끝난 뒤의 재요청은 한도 안이면 조용히 또 나갔다.
@@ -126,6 +133,9 @@ pub(super) fn job_held(req: &crate::ipc::PaymentRequest) -> bool {
 /// 앞의 같은 결제가 «정산됨 + 내용 받음» 이면 새로 사는 것으로 보고 통과 — `history::last_same_payment`),
 /// 상시 안전장치(연타 차단 · 판매자 주소 고정), 승인 진행 중 표식, 요청 재확인, `do_sign_x402`(잠금·한도·내역), 결말 기록, 사후 알림.
 pub(super) async fn job_approve(req: crate::ipc::PaymentRequest) -> Result<PaymentResult, String> {
+    if crate::similar::autopay_needs_human(&req.to) {
+        return Err(NEEDS_PASSWORD.into());
+    }
     if job_held(&req) {
         return Err(NEEDS_PASSWORD.into());
     }

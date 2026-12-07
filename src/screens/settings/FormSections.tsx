@@ -248,6 +248,7 @@ export function SettingsFormSections({
 
         <ContactBook
           book={book}
+          chainId={savedChain}
           trustedOnly={s.auto_trusted_only || autopayOff}
           autoLearn={s.auto_learn_trusted ?? false}
           onToggleAutoLearn={() => toggle("auto_learn_trusted")}
