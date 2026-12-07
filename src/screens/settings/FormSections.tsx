@@ -20,6 +20,7 @@ import {
 } from "@/screens/settings/parts";
 import { NotifySection } from "./NotifySection";
 import { PasswordChangeRow } from "./PasswordChangeRow";
+import { CurrencyRow } from "./CurrencyRow";
 
 export const RPC_CUSTOM = "__custom__";
 
@@ -152,6 +153,7 @@ export function SettingsFormSections({
           />
           <ThemeRow />
           <LanguageRow dirty={dirty} />
+          <CurrencyRow />
         </RowGroup>
       </Section>
 

@@ -143,6 +143,11 @@ pub(crate) struct Settings {
     #[serde(default)]
     pub(crate) auto_learn_trusted: bool,
 
+    /// 표시 통화 — "KRW"·"USD", 없음(모르는 값 포함) = 화면 언어를 따른다(`rates::currency_of`). 홈의 «≈ ₩…» 보조 표시에만
+    /// 쓰이고 결제·한도와 무관하다. 앱 관리 필드다(set_display_currency 가 따로 저장 — preserve_managed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) display_currency: Option<String>,
+
     /// 화면 모드 — "light"·"dark", 그 밖(없음 포함) = 시스템을 따른다. 앱 관리 필드다(set_theme 이 따로 저장하고
     /// 그 자리에서 모든 창에 적용 — preserve_managed). 웹뷰의 prefers-color-scheme 이 앱 모양을 따라가서 CSS 는 그대로다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -195,6 +200,7 @@ impl Default for Settings {
             menubar: true,                          // 필드 doc 참고
             limits: BTreeMap::new(),                // normalize 가 평평한 칸으로 체인마다 채운다
             auto_learn_trusted: false,
+            display_currency: None, // 화면 언어를 따른다
             theme: None, // 시스템을 따른다
             org: None,
             hide_balances: false,

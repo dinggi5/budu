@@ -459,6 +459,15 @@ fn theme_is_managed_and_defaults_to_system() {
     assert_eq!(old.theme, None);
 }
 
+/// 표시 통화도 앱 관리 칸 — 폼 저장(set_settings)은 디스크 값을 지킨다.
+#[test]
+fn display_currency_survives_form_save() {
+    let mut from_form = Settings::default();
+    let disk = Settings { display_currency: Some("USD".into()), ..Default::default() };
+    preserve_managed(&mut from_form, &disk);
+    assert_eq!(from_form.display_currency.as_deref(), Some("USD"));
+}
+
 /// 깨진 설정 파일이 디스크에 있을 때 홈 빠른 네트워크 전환(`switch_chain`)은 파일을 기본값으로 덮어쓰지 않고 거절한다.
 #[test]
 fn switch_chain_refuses_broken_settings_file() {
