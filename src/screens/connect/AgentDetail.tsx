@@ -12,6 +12,13 @@ import { Eyebrow, GhostButton, PageTitle, Skel, Tag, hairline, ink, inkSoft, mut
 import { Mandate } from "./Mandate";
 import { Mono, NAME, type Runner, TOOLS } from "./bits";
 
+const isWindows =
+  typeof navigator !== "undefined" &&
+  (/windows/i.test(navigator.userAgent) || /^win/i.test(navigator.platform));
+
+/** PowerShell 작은따옴표 인용 — ASCII `'` 와 유니코드 굽은 작은따옴표(`‘` `’` `‚` `‛`)를 모두 이중 이스케이프. */
+const psSingleQuote = (s: string) => `'${s.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&")}'`;
+
 export function PathCopy({ path }: { path: string }) {
   const [copied, copy] = useCopy();
   return (
@@ -58,12 +65,16 @@ export function AgentDetail({
   // 손으로 등록하는 명령 — 에이전트 이름을 싣는다. 복사하기 전에 키를 만들어 둔다(없으면 사이드카가 키 없이 요청한다).
   // Antigravity 는 명령이 아니라 ~/.gemini/config/mcp_config.json 의 mcpServers 에 넣을 항목.
   const agJson = JSON.stringify({ budu: { command: mcpPath, args: [], env: { BUDU_AGENT: "antigravity" } } }, null, 2);
-  // 데스크톱 앱 내장 CLI(ChatGPT 앱의 codex · Claude 데스크톱의 claude)는 터미널 PATH 에 없다 —
-  // 그때는 찾은 절대경로를 따옴표 쳐서 쓴다. 판정은 백엔드 `is_app_bundled_cli` 와 같은 조각으로.
-  const head = (path: string | null | undefined, name: string) =>
-    path && (path.includes("/ChatGPT.app/") || path.includes("/Library/Application Support/Claude/claude-code/"))
-      ? `'${path.replace(/'/g, `'\\''`)}'`
-      : name;
+  // 수동 명령 머리 — Windows 는 백엔드가 찾은 CLI 절대경로를 그대로 실행해 WindowsApps 별칭 충돌·내장본 누락을 막고,
+  // macOS 는 데스크톱 내장 CLI(ChatGPT Codex · Claude 데스크톱)만 절대경로로 감싼다(백엔드 platform.rs 와 일치).
+  const isMacBundled = (path: string) =>
+    path.endsWith("/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex") ||
+    path.includes("/Library/Application Support/Claude/claude-code/");
+  const head = (path: string | null | undefined, name: string) => {
+    if (!path) return name;
+    if (isWindows) return `& ${psSingleQuote(path)}`;
+    return isMacBundled(path) ? `'${path.replace(/'/g, `'\\''`)}'` : name;
+  };
   const claude = head(status?.cli_path, "claude");
   const codex = head(status?.codex_path, "codex");
   const addCmd =
@@ -73,6 +84,7 @@ export function AgentDetail({
   const manualCmd =
     id === "antigravity" ? agJson : id === "claude-code" ? `${claude} mcp remove --scope user budu; ${addCmd}` : `${codex} mcp remove budu; ${addCmd}`;
   const copyCmd = async () => {
+    if (tempNoPath || !mcpPath) return;
     try {
       await withUnlock(() => invoke("prepare_agent_key", { id }));
       copy(manualCmd);
@@ -105,7 +117,15 @@ export function AgentDetail({
           ? t("실행 중인 AI가 에이전트 키를 읽지 못했습니다. AI를 다시 시작하십시오.", "The running AI couldn't read its agent key. Restart the AI.")
           : t(`이 AI의 키(…${view?.key_tail ?? ""})로 서명한 요청만 해당 AI의 결제로 취급합니다.`, `Only requests signed with this AI's key (…${view?.key_tail ?? ""}) count as this AI's payments.`)
         : id === "antigravity" && status != null && !status.ag_installed
-          ? t("이 맥에서 Antigravity를 찾지 못했습니다. 설치한 뒤 아래 항목을 ~/.gemini/config/mcp_config.json 의 mcpServers 에 넣어도 됩니다.", "Antigravity isn't on this Mac. After installing, you can also add the entry below under mcpServers in ~/.gemini/config/mcp_config.json.")
+          ? isWindows
+            ? t(
+                "이 PC에서 Antigravity를 찾지 못했습니다. 설치한 뒤 아래 항목을 %USERPROFILE%\\.gemini\\config\\mcp_config.json 의 mcpServers 에 넣어도 됩니다.",
+                "Antigravity isn't on this PC. After installing, you can also add the entry below under mcpServers in %USERPROFILE%\\.gemini\\config\\mcp_config.json.",
+              )
+            : t(
+                "이 맥에서 Antigravity를 찾지 못했습니다. 설치한 뒤 아래 항목을 ~/.gemini/config/mcp_config.json 의 mcpServers 에 넣어도 됩니다.",
+                "Antigravity isn't on this Mac. After installing, you can also add the entry below under mcpServers in ~/.gemini/config/mcp_config.json.",
+              )
           : t("AI를 연결하면 해당 AI에게 전용 AI 에이전트 키를 부여합니다.", "Connecting an AI gives it an AI agent key of its own.");
 
   const blocked = (view?.recent ?? []).filter((e) => e.status === "blocked" && !!e.mandate).length;
@@ -150,14 +170,20 @@ export function AgentDetail({
       )}
       {status != null && !tempNoPath && (!cliPath || runner.error) && (
         <>
-          {!cliPath && id !== "antigravity" && <p className={cn("mt-3 text-sm", muted)}>{t("터미널에 이 명령을 붙여 넣으면 이 AI의 키로 등록됩니다.", "Paste this into Terminal to register with this AI's key.")}</p>}
+          {!cliPath && id !== "antigravity" && (
+            <p className={cn("mt-3 text-sm", muted)}>
+              {isWindows
+                ? t("PowerShell에 이 명령을 붙여 넣으면 이 AI의 키로 등록됩니다.", "Paste this into PowerShell to register with this AI's key.")
+                : t("터미널에 이 명령을 붙여 넣으면 이 AI의 키로 등록됩니다.", "Paste this into Terminal to register with this AI's key.")}
+            </p>
+          )}
           <Mono text={manualCmd} />
         </>
       )}
       {runner.error && (
         <div role="alert" className="mt-2 space-y-2 max-w-[640px]">
           <p className="text-sm text-[var(--color-danger)] break-words">{runner.error.message}</p>
-          {cliPath && id !== "antigravity" && (
+          {!tempNoPath && cliPath && id !== "antigravity" && (
             <button type="button" onClick={() => void copyCmd()} className={cn("text-sm underline underline-offset-2", inkSoft)}>
               {copied ? t("복사됨", "Copied") : t("직접 등록 명령 복사", "Copy the manual command")}
             </button>

@@ -8,7 +8,7 @@ use super::*;
 // 형식은 Claude 와 같은 `{ command, args, env }`. 다른 서버 항목·다른 최상위 키는 그대로 둔다.
 
 pub(super) fn antigravity_config_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|h| h.join(".gemini/config"))
+    dirs::home_dir().map(|h| h.join(".gemini").join("config"))
 }
 
 pub(super) fn antigravity_entry() -> AgEntry {
@@ -58,18 +58,12 @@ const AG_CONFIG_MAX_BYTES: u64 = 1024 * 1024;
 /// Antigravity 등록 대행의 몸통 — 설정 파일 하나를 고친다.
 pub(super) fn connect_antigravity_blocking() -> Result<(), ConnectError> {
     let bare = |message: String| ConnectError { message, restore_command: None };
-    let (mcp, _temp) = registerable_mcp_path();
+    let (mcp, temp) = registerable_mcp_path();
     let Some(mcp) = mcp else {
-        return Err(bare(
-            ts!(
-                "등록할 경로가 없습니다. Budu 를 응용 프로그램 폴더로 옮겨 실행한 뒤 다시 연결하십시오.",
-                "There's no path to register. Move Budu to Applications, open it from there, and connect again."
-            )
-            .into(),
-        ));
+        return Err(bare(missing_mcp_message(temp)));
     };
     let Some(dir) = antigravity_config_dir().filter(|d| d.is_dir()) else {
-        return Err(bare(ts!("이 맥에서 Antigravity 를 찾지 못했습니다.", "Couldn't find Antigravity on this Mac.").into()));
+        return Err(bare(antigravity_not_found_message()));
     };
     let _g = AG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let real = resolve_target_path(&dir.join("mcp_config.json"));

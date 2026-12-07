@@ -47,6 +47,7 @@ fn claude_json_entry_snapshot() {
 
 // 임시 실행 위치 감지: Translocation 은 무조건 임시,
 // /Volumes 는 읽기 전용(DMG)일 때만 임시 — 외장 SSD 설치(쓰기 가능)는 정상 취급.
+#[cfg(target_os = "macos")]
 #[test]
 fn temp_location_detection() {
     use std::path::Path;
@@ -126,6 +127,7 @@ fn installed_version_mismatch_detection() {
 
 // 실물 plutil 스모크: 이 맥에 깔린 Budu.app 이 있으면 버전 문자열이 나와야 하고,
 // 없는 번들은 None 이어야 한다(못 읽는다고 패닉하지 않는다).
+#[cfg(target_os = "macos")]
 #[test]
 fn bundle_version_smoke() {
     use std::path::Path;
@@ -157,19 +159,27 @@ fn heal_only_dead_temp_or_other_bundle() {
     assert!(should_heal("/Users/a/old/target/release/budu-mcp", ours, dead, not_temp));
     // 디스크 이미지에서 등록해 둔 것 → 고친다.
     assert!(should_heal("/Volumes/Budu 0.4.3/Budu.app/Contents/MacOS/budu-mcp", ours, alive, temp));
-    // 살아 있는 다른 Budu.app 사본 → 지금 쓰는 이 앱으로.
+    // 살아 있는 다른 Budu.app 사본 → macOS 번들 판정은 macOS 에서만 true.
+    #[cfg(target_os = "macos")]
     assert!(should_heal("/Users/a/Applications/Budu.app/Contents/MacOS/budu-mcp", ours, alive, not_temp));
     // 살아 있는 dev 빌드 → 개발자가 일부러 고른 것. 안 건드린다.
     assert!(!should_heal("/Users/a/지갑지갑/target/debug/budu-mcp", ours, alive, not_temp));
     // 이름이 budu-mcp 가 아니면(래퍼 등) 우리 것인지 모른다 — 죽었어도 안 건드린다.
     assert!(!should_heal("/usr/local/bin/my-budu-wrapper", ours, dead, not_temp));
     assert!(!should_heal("", ours, dead, not_temp));
+    #[cfg(windows)]
+    {
+        let win_ours = Path::new(r"C:\Users\a\AppData\Local\Budu\budu-mcp.exe");
+        assert!(!should_heal(r"c:/users/a/appdata/local/budu/budu-mcp.exe", win_ours, alive, not_temp));
+        assert!(should_heal(r"C:\Old\Budu\budu-mcp.exe", win_ours, dead, not_temp));
+    }
 }
 
 // 실물 claude CLI 로 자가 복구의 add-json 경로를 돈다. 사용자의 ~/.claude.json 대신 임시
 // CLAUDE_CONFIG_DIR 을 쓴다 — 환경 변수를 바꾸므로 혼자 돌린다:
 //   cargo test reregister_json_real -- --ignored --test-threads=1
 // 보는 것: command 만 바뀌고 사용자가 붙인 env·args 는 그대로 남는다.
+#[cfg(unix)]
 #[test]
 #[ignore]
 fn reregister_json_real() {
@@ -200,6 +210,7 @@ fn reregister_json_real() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn app_bundle_exe_detection() {
     use std::path::Path;
@@ -225,6 +236,7 @@ fn restore_command_quoting() {
 
 // 실물 statfs 스모크: 루트 볼륨(쓰기 가능한 데이터 볼륨에 병합 마운트)은 이 판정에서
 // 읽기 전용이 아니어야 하고, 없는 경로는 판별 불가 → false(사용자를 막지 않는다).
+#[cfg(target_os = "macos")]
 #[test]
 fn volume_read_only_smoke() {
     use std::path::Path;
@@ -254,6 +266,7 @@ args = []
     assert_eq!(codex_toml_budu_command(""), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn shell_codex_home_is_read_between_marks() {
     // rc 파일이 찍은 글자가 앞뒤에 섞여도 표지 사이만 읽는다.
@@ -293,6 +306,7 @@ fn antigravity_config_merge() {
 }
 
 // Codex CLI 후보: ChatGPT 앱 내장본이 들어 있고, 따로 깐 CLI(PATH 포함)보다 **뒤**다(이슈 #11).
+#[cfg(unix)]
 #[test]
 fn codex_candidates_include_chatgpt_bundle_last() {
     let home = std::path::Path::new("/Users/someone");
@@ -310,6 +324,7 @@ fn codex_candidates_include_chatgpt_bundle_last() {
 }
 
 // 사용자에게 보이는 명령 머리: 내장본은 따옴표 친 절대경로(터미널 PATH 에 없으니), 따로 깐 CLI 는 `codex`.
+#[cfg(unix)]
 #[test]
 fn cli_cmd_head_quotes_bundled_codex_only() {
     let bundled = std::path::Path::new("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
@@ -321,6 +336,7 @@ fn cli_cmd_head_quotes_bundled_codex_only() {
 }
 
 // Claude 데스크톱 내장 Claude Code: 따로 깐 CLI·PATH 뒤, 최신 버전(숫자 정렬) 먼저, 새 모양 → 옛 모양(이슈 #11).
+#[cfg(unix)]
 #[test]
 fn claude_candidates_include_desktop_bundle_newest_first_and_last() {
     let home = std::env::temp_dir().join(format!("budu-claude-cand-{}", std::process::id()));
@@ -345,6 +361,217 @@ fn claude_candidates_include_desktop_bundle_newest_first_and_last() {
     assert!(!is_app_bundled_cli(&home.join("Library/Application Support/Claude/claude-code-vm/x/claude")));
     assert_eq!(cli_cmd_head(std::path::Path::new("/opt/homebrew/bin/claude"), "claude"), "claude");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+// Windows Claude CLI 후보: .local\bin · npm · LOCALAPPDATA · PATH(.exe/.cmd) 가 내장본(Roaming/MSIX/Claude-Data)보다 앞, 확장자 없는 파일 제외.
+#[test]
+fn windows_claude_candidates_order_and_extensions() {
+    let root = std::env::temp_dir().join(format!("budu-win-claude-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let home = root.join("home");
+    let appdata = root.join("appdata");
+    let local = root.join("local");
+    let custom = root.join("custom");
+    let bundled_base = appdata.join("Claude").join("claude-code");
+    let msix_base = local
+        .join("Packages")
+        .join("Claude_pzs8sxrjxfjjc")
+        .join("LocalCache")
+        .join("Roaming")
+        .join("Claude")
+        .join("claude-code");
+    let data_base = local.join("Claude-Data").join("claude_pzs8sxrjxfjjc").join("claude-code");
+    for v in ["2.1.9", "2.1.334", "2.1.331"] {
+        std::fs::create_dir_all(bundled_base.join(v).join("abc123")).unwrap();
+    }
+    std::fs::create_dir_all(msix_base.join("2.1.335").join("def456")).unwrap();
+    std::fs::create_dir_all(data_base.join("2.1.336").join("ghi789")).unwrap();
+    let dirs = WinDirs {
+        home: Some(&home),
+        appdata: Some(&appdata),
+        local_appdata: Some(&local),
+    };
+    let c = windows_claude_candidates(&dirs, std::slice::from_ref(&custom));
+    let pos = |p: &std::path::Path| c.iter().position(|x| x == p).unwrap_or_else(|| panic!("{} 없음: {c:?}", p.display()));
+    let p334 = pos(&bundled_base.join("2.1.334").join("abc123").join("claude.exe"));
+    for earlier in [
+        home.join(".local").join("bin").join("claude.exe"),
+        home.join(".local").join("bin").join("claude.cmd"),
+        appdata.join("npm").join("claude.cmd"),
+        local.join("Programs").join("claude").join("claude.exe"),
+        local.join("pnpm").join("claude.cmd"),
+        custom.join("claude.exe"),
+        custom.join("claude.cmd"),
+    ] {
+        assert!(pos(&earlier) < p334, "{} 가 내장본보다 앞이어야 한다", earlier.display());
+    }
+    assert!(pos(&home.join(".local").join("bin").join("claude.exe")) < pos(&home.join(".local").join("bin").join("claude.cmd")));
+    assert!(p334 < pos(&bundled_base.join("2.1.334").join("claude.exe")));
+    assert!(pos(&bundled_base.join("2.1.334").join("claude.exe")) < pos(&bundled_base.join("2.1.331").join("abc123").join("claude.exe")));
+    assert!(pos(&bundled_base.join("2.1.331").join("abc123").join("claude.exe")) < pos(&bundled_base.join("2.1.9").join("abc123").join("claude.exe")));
+    // MSIX 및 Claude-Data 내장 경로도 탐색된다.
+    assert!(pos(&custom.join("claude.cmd")) < pos(&msix_base.join("2.1.335").join("def456").join("claude.exe")));
+    assert!(pos(&custom.join("claude.cmd")) < pos(&data_base.join("2.1.336").join("ghi789").join("claude.exe")));
+    // npm 이 함께 만드는 확장자 없는 sh 심은 후보에 넣지 않는다.
+    assert!(c.iter().all(|p| matches!(p.extension().and_then(|e| e.to_str()), Some("exe" | "cmd"))));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// Windows Codex CLI 후보: .local\bin · npm · nvm-windows(최신 버전 먼저) · 공식 OpenAI\Codex\bin · LOCALAPPDATA · PATH(.exe/.cmd).
+#[test]
+fn windows_codex_candidates_order_and_extensions() {
+    let root = std::env::temp_dir().join(format!("budu-win-codex-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let home = root.join("home");
+    let appdata = root.join("appdata");
+    let local = root.join("local");
+    let custom = root.join("custom");
+    for v in ["v18.19.0", "v22.14.0", "v9.0.0"] {
+        std::fs::create_dir_all(appdata.join("nvm").join(v)).unwrap();
+    }
+    let dirs = WinDirs {
+        home: Some(&home),
+        appdata: Some(&appdata),
+        local_appdata: Some(&local),
+    };
+    let c = windows_codex_candidates(&dirs, std::slice::from_ref(&custom));
+    let pos = |p: &std::path::Path| c.iter().position(|x| x == p).unwrap_or_else(|| panic!("{} 없음: {c:?}", p.display()));
+    assert!(pos(&home.join(".local").join("bin").join("codex.exe")) < pos(&appdata.join("npm").join("codex.cmd")));
+    assert!(pos(&appdata.join("nvm").join("v22.14.0").join("codex.cmd")) < pos(&appdata.join("nvm").join("v18.19.0").join("codex.cmd")));
+    assert!(pos(&appdata.join("nvm").join("v18.19.0").join("codex.cmd")) < pos(&appdata.join("nvm").join("v9.0.0").join("codex.cmd")));
+    assert!(
+        pos(&local.join("Programs").join("OpenAI").join("Codex").join("bin").join("codex.exe"))
+            < pos(&custom.join("codex.cmd"))
+    );
+    assert!(pos(&local.join("Volta").join("bin").join("codex.exe")) < pos(&custom.join("codex.cmd")));
+    assert!(c.iter().all(|p| matches!(p.extension().and_then(|e| e.to_str()), Some("exe" | "cmd"))));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// Windows 경로 정규화 · PowerShell 인용(굽은 따옴표·JSON --%) · 명령 머리 · npm .cmd 심 파싱(JS + 네이티브 .exe).
+#[test]
+fn windows_quoting_paths_and_cmd_shim() {
+    use std::path::Path;
+    // PowerShell 작은따옴표: ' 및 유니코드 굽은 따옴표(‘ ’ ‚ ‛) 모두 이중 이스케이프, $, `, %, \ 그대로 유지.
+    assert_eq!(
+        ps_single_quote(r"C:\Program Files\Budu\budu-mcp.exe"),
+        r"'C:\Program Files\Budu\budu-mcp.exe'"
+    );
+    assert_eq!(
+        ps_single_quote("C:\\Users\\O'Brien\\O\u{2019}Connor\\$env\\budu-mcp.exe"),
+        "'C:\\Users\\O''Brien\\O\u{2019}\u{2019}Connor\\$env\\budu-mcp.exe'"
+    );
+    // Win32 argv 인용(JSON 큰따옴표 · 경로 끝 역슬래시 보존) 및 PowerShell 5.1/7 공통 JSON 인용.
+    assert_eq!(
+        win32_argv_quote(r#"{"command":"C:\\Users\\a\\budu-mcp.exe"}"#),
+        r#""{\"command\":\"C:\\Users\\a\\budu-mcp.exe\"}""#
+    );
+    assert_eq!(
+        win32_argv_quote(r#"{"trailing":"C:\\dir\\"}"#),
+        r#""{\"trailing\":\"C:\\dir\\\\\"}""#
+    );
+    assert_eq!(
+        windows_quote_json_arg(Path::new(r"C:\bin\claude.exe"), r#"{"command":"C:\\a\\budu-mcp.exe"}"#),
+        r#"--% "{\"command\":\"C:\\a\\budu-mcp.exe\"}""#
+    );
+    // % 가 섞이면 --% 환경변수 확장을 피하기 위해 작은따옴표로 물러선다.
+    assert_eq!(
+        windows_quote_json_arg(Path::new(r"C:\bin\claude.exe"), r#"{"a":"100%"}"#),
+        r#"'{"a":"100%"}'"#
+    );
+    // Windows 명령 머리: 찾은 CLI 는 항상 & '<절대경로>' 로 실행(WindowsApps 별칭 충돌 방지), 비어 있으면 이름.
+    let cli = Path::new(r"C:\Users\O'Brien\AppData\Roaming\npm\claude.cmd");
+    assert_eq!(
+        windows_cli_cmd_head(cli, "claude"),
+        r"& 'C:\Users\O''Brien\AppData\Roaming\npm\claude.cmd'"
+    );
+    assert_eq!(windows_cli_cmd_head(Path::new(""), "claude"), "claude");
+    // 경로 정규화(\\?\ · \\?\UNC\ · / → \).
+    assert_eq!(normalize_windows_path(r"\\?\C:\Users\a/Budu/budu-mcp.exe"), r"C:\Users\a\Budu\budu-mcp.exe");
+    assert_eq!(normalize_windows_path(r"\\?\UNC\srv\share/budu-mcp.exe"), r"\\srv\share\budu-mcp.exe");
+    // npm / pnpm .cmd 심 파싱 — JS 스크립트 심 + 네이티브 .exe 심(npm판 Claude bin/claude.exe).
+    let npm_shim = "@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n";
+    assert_eq!(
+        parse_npm_cmd_shim_target(npm_shim),
+        Some(CmdShimTarget::NodeScript(vec![
+            "node_modules".into(),
+            "@anthropic-ai".into(),
+            "claude-code".into(),
+            "cli.js".into(),
+        ]))
+    );
+    let old_shim = "\"%~dp0\\node.exe\"  \"%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n";
+    assert_eq!(
+        parse_npm_cmd_shim_target(old_shim),
+        Some(CmdShimTarget::NodeScript(vec![
+            "node_modules".into(),
+            "@openai".into(),
+            "codex".into(),
+            "bin".into(),
+            "codex.js".into(),
+        ]))
+    );
+    let native_exe_shim = "@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe\" %*\r\n";
+    assert_eq!(
+        parse_npm_cmd_shim_target(native_exe_shim),
+        Some(CmdShimTarget::DirectExe(vec![
+            "node_modules".into(),
+            "@anthropic-ai".into(),
+            "claude-code".into(),
+            "bin".into(),
+            "claude.exe".into(),
+        ]))
+    );
+    // 추가 node 플래그 · 경로 이탈(..) · 환경변수(%) · 다른 프로그램 뒤 .exe 는 거절해 .cmd 폴백으로 넘긴다.
+    assert_eq!(parse_npm_cmd_shim_target("\"%_prog%\" --no-warnings \"%dp0%\\cli.js\" %*"), None);
+    assert_eq!(parse_npm_cmd_shim_target("\"%_prog%\" \"%dp0%\\..\\evil.js\" %*"), None);
+    assert_eq!(parse_npm_cmd_shim_target("\"%_prog%\" \"%dp0%\\%EVIL%\\cli.js\" %*"), None);
+    assert_eq!(parse_npm_cmd_shim_target("\"%_prog%\" \"%dp0%\\tool.exe\" %*"), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_trusted_exe_and_output_within() {
+    let dir = std::env::temp_dir().join(format!("budu-win-exec-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join("tool.exe");
+    let cmd = dir.join("tool.cmd");
+    let shim = dir.join("tool");
+    std::fs::write(&exe, b"stub").unwrap();
+    std::fs::write(&cmd, b"@echo off\r\n").unwrap();
+    std::fs::write(&shim, b"#!/bin/sh\n").unwrap();
+    assert!(is_trusted_executable(&exe));
+    assert!(is_trusted_executable(&cmd));
+    assert!(!is_trusted_executable(&shim));
+
+    let mut quick = Command::new("cmd.exe");
+    quick.args(["/D", "/C", "echo", "budu-ok"]);
+    let out = output_within(quick, 5).expect("quick cmd should succeed");
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("budu-ok"));
+
+    // 부모(cmd.exe)가 손자(ping)를 띄우고 먼저 종료돼도 Job Object 가 손자까지 종료해 파일 잠금이 풀려야 한다.
+    // /C 인자에 큰따옴표를 섞지 않도록 current_dir + 상대 파일명(orphan.lock)으로 리다이렉션한다.
+    let marker = dir.join("orphan.lock");
+    let mut orphan = Command::new("cmd.exe");
+    orphan
+        .current_dir(&dir)
+        .args(["/D", "/C", "start /B ping -n 30 127.0.0.1 > orphan.lock & exit /B 0"]);
+    let err = output_within(orphan, 1).expect_err("orphan grandchild should time out");
+    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+    assert!(marker.exists(), "손자 프로세스가 orphan.lock 을 생성했어야 한다");
+    let mut released = false;
+    for _ in 0..20 {
+        if std::fs::remove_file(&marker).is_ok() {
+            released = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(released, "Job Object 종료 뒤 손자 프로세스의 파일 잠금이 풀려야 한다");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // 연결 대행하는 AI 목록은 에이전트 키 이름 허용 목록(`AGENTS`)과 같아야 한다 — 한쪽에만 더하면

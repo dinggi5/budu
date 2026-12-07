@@ -1,12 +1,6 @@
-// AI 연결 공통 — 셸 인용, 설치 위치·임시 위치 판별, 버전 폴더 정렬, 시간 제한 실행, 설정 파일 바꿔 쓰기.
+// AI 연결 공통 — 설치 위치·임시 위치 판별, 버전 폴더 정렬, 시간 제한 실행, 설정 파일 바꿔 쓰기.
 
 use super::*;
-
-/// 셸에 그대로 붙여넣을 수 있게 작은따옴표로 감싼다(안의 ' 는 '\'' 로 탈출).
-/// 프론트가 경로에 하는 것과 같은 처리 — 여기서는 JSON 이라 따옴표가 반드시 들어간다.
-pub(super) fn shell_single_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
 
 /// 임시 실행 위치인가 — App Translocation(/private/var/folders/…)과 DMG 마운트.
 /// 이 경로를 등록하면 마운트 해제·재실행 순간 죽는 등록이 남는다.
@@ -15,6 +9,7 @@ pub(super) fn shell_single_quote(s: &str) -> String {
 /// 거부한다 — DMG 는 읽기 전용으로 마운트되고 외장 디스크는
 /// 쓰기 가능하니, /Volumes 는 볼륨이 읽기 전용일 때만 임시로 본다.
 /// 판정 로직은 순수 심장부(closure 주입, 테스트 대상)로 분리.
+#[cfg(target_os = "macos")]
 pub(super) fn classify_temp_location(
     p: &std::path::Path,
     volume_is_read_only: impl Fn(&std::path::Path) -> bool,
@@ -29,6 +24,7 @@ pub(super) fn classify_temp_location(
 
 /// 이 경로가 놓인 파일시스템이 읽기 전용으로 마운트돼 있는가 (statfs MNT_RDONLY).
 /// 경로가 없거나 statfs 가 실패하면 false — 판별 불가로 사용자를 막지 않는다.
+#[cfg(target_os = "macos")]
 pub(super) fn volume_is_read_only(p: &std::path::Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
     let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else {
@@ -40,10 +36,19 @@ pub(super) fn volume_is_read_only(p: &std::path::Path) -> bool {
 }
 
 pub(super) fn path_is_temp_location(p: &std::path::Path) -> bool {
-    classify_temp_location(p, volume_is_read_only)
+    #[cfg(target_os = "macos")]
+    {
+        classify_temp_location(p, volume_is_read_only)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = p;
+        false
+    }
 }
 
 /// 설치된 Budu.app 의 budu-mcp — mcpb 런처와 같은 후보 순서(/Applications → ~/Applications).
+#[cfg(target_os = "macos")]
 fn installed_mcp_path() -> Option<PathBuf> {
     let mut apps = vec![PathBuf::from("/Applications/Budu.app")];
     if let Some(h) = dirs::home_dir() {
@@ -56,35 +61,43 @@ fn installed_mcp_path() -> Option<PathBuf> {
 
 /// 등록·안내에 쓸 budu-mcp 절대경로 + 임시 위치 여부.
 ///
-/// 평소엔 실행 파일 옆의 사이드카다(릴리스 = Budu.app/Contents/MacOS/, dev =
-/// target/debug/ — /Applications 하드코딩이 아니라서 ~/Applications 설치도 정확).
-/// 임시 위치(Translocation·DMG)에서 실행 중이면 그 옆 경로는 곧 사라지므로
-/// 설치본으로 해석하고, 설치본도 없으면 None 을 준다.
+/// 평소엔 실행 파일 옆의 사이드카다(릴리스 = Budu.app/Contents/MacOS/ 또는 Windows 설치 폴더,
+/// dev = target/debug/). macOS 임시 위치(Translocation·DMG)에서 실행 중이면 그 옆 경로는
+/// 곧 사라지므로 설치본으로 해석하고, 설치본도 없으면 None 을 준다.
 pub(super) fn registerable_mcp_path() -> (Option<PathBuf>, bool) {
     let Ok(exe) = std::env::current_exe() else {
         return (None, false);
     };
+    #[cfg(target_os = "macos")]
     if path_is_temp_location(&exe) {
         return (installed_mcp_path(), true);
     }
-    let p = exe.parent().map(|d| d.join("budu-mcp"));
+    let p = exe.parent().map(|d| d.join(MCP_BIN_NAME));
     (p.filter(|p| p.is_file()), false)
 }
 
 /// 앱 번들의 CFBundleShortVersionString. `/usr/bin/plutil` 로 읽는다 — Info.plist 가
 /// 텍스트든 바이너리든 같은 답을 주고, 절대경로라 PATH 에 가짜를 둔 환경을 안 탄다
-/// (mcpb 런처와 같은 원칙). 못 읽으면 None — 버전을 모른다고 사용자를 막지는 않는다.
+/// (mcpb 런처와 같은 원칙). 못 읽거나 macOS 가 아니면 None — 버전을 모른다고 사용자를 막지는 않는다.
 pub(super) fn bundle_short_version(app: &std::path::Path) -> Option<String> {
-    let out = Command::new("/usr/bin/plutil")
-        .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
-        .arg(app.join("Contents/Info.plist"))
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+    #[cfg(target_os = "macos")]
+    {
+        let out = Command::new("/usr/bin/plutil")
+            .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
+            .arg(app.join("Contents/Info.plist"))
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (!v.is_empty()).then_some(v)
     }
-    let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!v.is_empty()).then_some(v)
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
+    }
 }
 
 /// 임시 실행 → 설치본 등록 조합에서 버전이 갈리는가.
@@ -135,35 +148,8 @@ pub(super) fn entry_has_agent(entry: &serde_json::Value, id: &str) -> bool {
 }
 
 
-/// 자식 프로세스를 최대 `secs` 초 기다린다 — codex(node)가 걸려도 앱이 같이 멈추지 않게. 넘기면 죽이고 오류.
-pub(super) fn output_within(mut cmd: Command, secs: u64) -> std::io::Result<std::process::Output> {
-    use std::os::unix::process::CommandExt;
-    use std::process::Stdio;
-    // 자식을 새 프로세스 그룹의 우두머리로 — 넘기면 그룹째(셸이 띄운 손자까지) 죽여 파이프를 놓게 한다.
-    let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).spawn()?;
-    let pid = child.id();
-    // 파이프 읽기·기다리기는 딴 스레드에서(출력이 커도, 손자가 파이프를 물고 있어도 여기서 막히지 않게).
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(child.wait_with_output());
-    });
-    match rx.recv_timeout(std::time::Duration::from_secs(secs)) {
-        Ok(out) => out,
-        Err(_) => {
-            // 넘겼다 — 자식을 죽인다(남은 스레드는 파이프가 닫히면 끝난다).
-            // 먼저 TERM(설정 파일을 쓰던 CLI 가 마무리할 틈), 잠깐 뒤 KILL.
-            let group = format!("-{pid}");
-            let _ = Command::new("/bin/kill").args(["-TERM", "--", &group]).status();
-            std::thread::sleep(std::time::Duration::from_millis(1500));
-            let _ = Command::new("/bin/kill").args(["-9", "--", &group]).status();
-            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out"))
-        }
-    }
-}
-
-
-/// 외부 CLI 실행 전 안전성 검사 — 절대 경로·일반 파일·실행 비트·비-전역쓰기(파일 및 부모 디렉터리)
-/// 조건을 모두 만족할 때만 신뢰한다. (다중 관리자 맥의 Homebrew·앱 설치 오탐을 피하기 위해 uid 는 강제하지 않음)
+/// 외부 CLI 실행 전 안전성 검사 — 절대 경로·일반 파일 + OS별 실행 가능 검증.
+/// Unix 는 실행 비트·비-전역쓰기(파일 및 부모 디렉터리), Windows 는 `.exe`/`.cmd` 확장자를 확인한다.
 pub(super) fn is_trusted_executable(p: &std::path::Path) -> bool {
     if !p.is_absolute() {
         return false;
@@ -197,6 +183,16 @@ pub(super) fn is_trusted_executable(p: &std::path::Path) -> bool {
             if real != p && !parent_ok(&real) {
                 return false;
             }
+        }
+    }
+    #[cfg(windows)]
+    {
+        let ext_ok = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("cmd"));
+        if !ext_ok {
+            return false;
         }
     }
     true
@@ -268,12 +264,20 @@ pub(super) fn write_replace_checked(
 }
 
 
-/// 정식 설치본(…/X.app/Contents/MacOS/budu)에서 도는가. dev(`target/debug`)는 아니다.
+/// macOS 정식 설치본(…/X.app/Contents/MacOS/budu)에서 도는가. dev(`target/debug`)·비-macOS 는 false.
 pub(super) fn is_app_bundle_exe(exe: &std::path::Path) -> bool {
-    let Some(macos) = exe.parent() else { return false };
-    let Some(contents) = macos.parent() else { return false };
-    let Some(app) = contents.parent() else { return false };
-    macos.file_name().is_some_and(|n| n == "MacOS")
-        && contents.file_name().is_some_and(|n| n == "Contents")
-        && app.extension().is_some_and(|e| e == "app")
+    #[cfg(target_os = "macos")]
+    {
+        let Some(macos) = exe.parent() else { return false };
+        let Some(contents) = macos.parent() else { return false };
+        let Some(app) = contents.parent() else { return false };
+        macos.file_name().is_some_and(|n| n == "MacOS")
+            && contents.file_name().is_some_and(|n| n == "Contents")
+            && app.extension().is_some_and(|e| e == "app")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = exe;
+        false
+    }
 }
