@@ -15,6 +15,7 @@ import {
   LockRow,
   LanguageRow,
   ThemeRow,
+  PriorityFeeRow,
   UnitInput,
   LimitGroup,
 } from "@/screens/settings/parts";
@@ -190,6 +191,9 @@ export function SettingsFormSections({
             {t("메인넷은 실제 자금이 오갑니다.", "Mainnet moves real funds.")}
           </p>
         )}
+        <RowGroup>
+          <PriorityFeeRow value={s.priority_fee} onChange={(v) => field("priority_fee", v)} />
+        </RowGroup>
       </Section>
 
       {/* 결제: 한도·자율 결제·화이트리스트 / 보안: 잠금·알림 금액·RPC 서버.

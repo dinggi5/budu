@@ -48,11 +48,12 @@ fn parse_amount(s: &str, decimals: u32, unit: &str) -> Result<u64, String> {
 
 /// 잔액·받는 계정으로 이 송금이 체인에서 받아들여질지 미리 본다 (순수 — 테스트용).
 /// 런타임 규칙: 보내고 남는 SOL 은 0 이거나 rent 면제 최소 이상, 아직 없는 계정에 처음 보내는 SOL 도 그 최소 이상.
-pub(crate) fn check_amounts(balance: u64, lamports: u64, to_exists: bool, rent: &Rent) -> Result<(), String> {
+/// `fee` = 이 송금의 수수료(기본 + 우선순위 — `sol_fee`).
+pub(crate) fn check_amounts(balance: u64, lamports: u64, to_exists: bool, rent: &Rent, fee: u64) -> Result<(), String> {
     let min = solana::format_units(rent.sys, SOL_DECIMALS as u8);
-    let need = lamports.checked_add(FEE_LAMPORTS).ok_or("overflow")?;
+    let need = lamports.checked_add(fee).ok_or("overflow")?;
     if need > balance {
-        let fee = solana::format_units(FEE_LAMPORTS, 9);
+        let fee = solana::format_units(fee, 9);
         let need = solana::format_units(need, 9);
         let have = solana::format_units(balance, 9);
         return Err(tf!(
@@ -76,9 +77,22 @@ pub(crate) fn check_amounts(balance: u64, lamports: u64, to_exists: bool, rent: 
     Ok(())
 }
 
-/// USDC 송금에 필요한 SOL — 수수료 + (받는 쪽 USDC 계좌가 없으면) 그 계좌 렌트.
-pub(crate) fn usdc_sol_need(to_ata_exists: bool, rent: &Rent) -> u64 {
-    FEE_LAMPORTS + if to_ata_exists { 0 } else { rent.ata }
+/// USDC 송금에 필요한 SOL — 수수료(`usdc_fee`) + (받는 쪽 USDC 계좌가 없으면) 그 계좌 렌트.
+pub(crate) fn usdc_sol_need(fee: u64, to_ata_exists: bool, rent: &Rent) -> u64 {
+    fee + if to_ata_exists { 0 } else { rent.ata }
+}
+
+/// 확인 화면에서 본 SOL 비용(수수료 · 계좌 만들기 값)보다 실제 비용이 커졌으면 멈춘다 —
+/// 시트를 연 뒤 받는 쪽 계좌가 없어졌거나 우선순위 수수료 단계가 올라간 경우다. 싸진 쪽은 그대로 보낸다.
+pub(crate) fn check_quoted(actual: u64, quoted: Option<u64>) -> Result<(), String> {
+    match quoted {
+        Some(max) if actual > max => Err(ts!(
+            "확인 화면에서 본 수수료·계좌 생성 비용보다 실제 비용이 커져 보내지 않았습니다 — 시트를 다시 열어 비용을 확인하십시오.",
+            "The required SOL fee/rent rose above the quoted amount you reviewed, so nothing was sent — reopen the sheet to review the updated cost."
+        )
+        .into()),
+        _ => Ok(()),
+    }
 }
 
 /// USDC 송금이 체인에서 받아들여질지 미리 본다 (순수 — 테스트용).
@@ -90,6 +104,7 @@ pub(crate) fn check_usdc_amounts(
     to_ata_exists: bool,
     decimals: u8,
     rent: &Rent,
+    fee: u64,
 ) -> Result<(), String> {
     if units > usdc {
         let need = solana::format_units(units, decimals);
@@ -99,7 +114,7 @@ pub(crate) fn check_usdc_amounts(
             "Not enough USDC — you're sending {need} USDC and have {have} USDC"
         ));
     }
-    let need = usdc_sol_need(to_ata_exists, rent);
+    let need = usdc_sol_need(fee, to_ata_exists, rent);
     if need > sol {
         let need_s = solana::format_units(need, 9);
         return Err(if to_ata_exists {

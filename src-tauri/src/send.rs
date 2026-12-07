@@ -9,6 +9,7 @@
 //   - SOL: System Program Transfer 하나.
 //   - USDC: Associated Token CreateIdempotent(받는 쪽 USDC 계좌가 없으면 만든다, 있으면 아무것도 안 함) + SPL Token
 //     TransferChecked. 수수료·새 계좌 렌트는 우리 SOL 로 낸다 — x402 와 달리 대신 내 줄 facilitator 가 없다.
+//   - 설정에서 우선순위 수수료를 켜 두면 위 메시지 앞에 Compute Budget 명령 둘이 붙는다(`priority.rs`).
 //
 // 기록: `~/.budu/sol_sends(-체인번호)(-a계정).json`(`chain_file` 규칙 — 데브넷은 접미사 없음, 메인넷은 `-101`).
 // 파일 이름은 SOL 만 보내던 때 그대로 둔다(옮기면 «보내는 중» 기록을 잃을 수 있다). 한 줄에 `token` 칸이 있고, 없으면 SOL.
@@ -38,17 +39,19 @@ mod amount;
 mod build;
 mod chain;
 mod execute;
+mod priority;
 mod record;
 pub(crate) use amount::*;
 pub(crate) use build::*;
 use chain::*;
 pub(crate) use chain::{client, fetch_rent_strict, signature_status, surely_rejected, SigStatus};
 use execute::*;
+pub(crate) use priority::*;
 use record::*;
 
 pub(crate) const SYSTEM_PROGRAM: &str = "11111111111111111111111111111111";
 const SOL_DECIMALS: u32 = 9;
-/// 서명 하나짜리 트랜잭션의 기본 수수료(5,000 lamports/서명). 우선 수수료는 넣지 않는다.
+/// 서명 하나짜리 트랜잭션의 기본 수수료(5,000 lamports/서명). 우선순위 수수료는 설정에서 켰을 때 `priority.rs` 가 따로 더한다.
 pub(crate) const FEE_LAMPORTS: u64 = 5_000;
 /// rent 면제 최소 잔액 두 가지 — 보낼 때마다 `getMinimumBalanceForRentExemption` 으로 실측한다.
 /// 고정값을 믿지 않는 이유: 솔라나가 rent 를 낮췄다(2026-11 실측, 데브넷·메인넷 같음: 0바이트 650,240 · 165바이트 1,488,440 —
@@ -220,6 +223,8 @@ pub(crate) struct UsdcQuote {
     ata_exists: bool,
     /// 이 송금에 필요한 SOL(lamports) — 수수료 + (계좌 없으면) 렌트.
     sol_need: u64,
+    /// 그 가운데 수수료(기본 + 우선순위) — 시트가 계좌 만들기 값과 나눠 보여 준다.
+    fee_lamports: u64,
     /// 내고 남는 SOL 은 0 이거나 이 값 이상.
     rent_exempt_min: u64,
 }
@@ -274,9 +279,12 @@ pub(crate) async fn usdc_send_quote(to: String) -> Result<UsdcQuote, String> {
                 "Couldn't check rent cost ({e})"
             )
         })?;
+        // 계좌가 없으면 계좌 만들기 명령을 싣는 송금이 된다 — 수수료도 그 종류로 잡는다(send_inner 와 같은 기준).
+        let fee = usdc_fee(Priority::current(), !ata_exists);
         Ok(UsdcQuote {
             ata_exists,
-            sol_need: usdc_sol_need(ata_exists, &rent),
+            sol_need: usdc_sol_need(fee, ata_exists, &rent),
+            fee_lamports: fee,
             rent_exempt_min: rent.sys,
         })
     })
@@ -309,7 +317,12 @@ pub(crate) async fn check_sends() -> bool {
 /// 화면에 쓸 값(수수료·최소 잔액) — 시트가 «전부 보내기» 와 안내를 같은 값으로 계산하게. rent 는 실측(못 읽으면 옛 값).
 #[derive(Serialize)]
 pub(crate) struct SendRules {
+    /// SOL 송금의 수수료(기본 + 우선순위).
     fee_lamports: u64,
+    /// USDC 송금의 수수료(받는 쪽 계좌가 이미 있을 때) — 받는 주소를 적기 전의 안내용.
+    usdc_fee_lamports: u64,
+    /// 우선순위 수수료 단계("off" · "normal" · "fast") — 시트가 수수료에 «포함» 을 적을지 정한다.
+    priority: &'static str,
     rent_exempt_min: u64,
     ata_rent: u64,
 }
@@ -320,8 +333,11 @@ pub(crate) async fn send_rules() -> SendRules {
         Ok(c) => fetch_rent(&c, &effective_rpc()).await,
         Err(_) => RENT_FALLBACK,
     };
+    let prio = Priority::current();
     SendRules {
-        fee_lamports: FEE_LAMPORTS,
+        fee_lamports: sol_fee(prio),
+        usdc_fee_lamports: usdc_fee(prio, false),
+        priority: prio.name(),
         rent_exempt_min: rent.sys,
         ata_rent: rent.ata,
     }

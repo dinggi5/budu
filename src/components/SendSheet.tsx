@@ -59,7 +59,9 @@ export function SendSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ signature: string; status: string; chainId: number } | null>(null);
-  const [rules, setRules] = useState<Rules>({ fee_lamports: 5000, rent_exempt_min: 890880, ata_rent: 2039280 });
+  const [rules, setRules] = useState<Rules>({ fee_lamports: 5000, usdc_fee_lamports: 5000, priority: "off", rent_exempt_min: 890880, ata_rent: 2039280 });
+  // 수수료 규칙을 받기 전엔 «다음»·«전체» 를 막는다 — 위 기본값엔 우선순위 수수료가 없어 실제보다 적게 보일 수 있다.
+  const [rulesReady, setRulesReady] = useState(false);
   const [recent, setRecent] = useState<{ chainId: number; items: Send[] }>({ chainId: chain.id, items: [] });
   // USDC: 받는 주소를 적으면 그쪽 USDC 계좌가 있는지 묻는다(없으면 렌트가 든다).
   const [quote, setQuote] = useState<QuoteState>(null);
@@ -96,7 +98,11 @@ export function SendSheet({
     const cid = chain.id;
     recentSeq.current += 1;
     setRecent({ chainId: cid, items: [] });
-    invoke<Rules>("send_rules").then((r) => live && setRules(r)).catch(() => {});
+    setRulesReady(false);
+    invoke<Rules>("send_rules")
+      .then((r) => live && setRules(r))
+      .catch(() => {})
+      .finally(() => live && setRulesReady(true));
     void loadRecent(cid);
     // «확인 중» 으로 남은 것의 결말을 체인에 묻는다.
     invoke<boolean>("check_sends")
@@ -152,15 +158,16 @@ export function SendSheet({
   const solHave = sol != null ? toUnits(sol, 9) : null;
   const usdcHave = usdc != null ? toUnits(usdc, 6) : null;
   const units = toUnits(amount, dec);
-  const fee = BigInt(rules.fee_lamports);
   const q = quote && quote.to === addr && quote.chain === chain.id ? quote : null;
+  // 수수료(기본 + 우선순위) — USDC 는 받는 쪽 계좌를 만드는지에 따라 달라 견적 값을 쓴다(견적 전엔 계좌가 있는 경우의 값).
+  const fee = BigInt(token === "SOL" ? rules.fee_lamports : q && "q" in q ? q.q.fee_lamports : rules.usdc_fee_lamports);
 
   // 금액·SOL 판정(사람 눈에 먼저 — 최종 판정은 백엔드가 다시 한다).
   let amountErr: string | null = null;
   let solErr: string | null = null;
   let max: bigint | null = null;
   if (token === "SOL") {
-    max = solHave != null && solHave > fee ? solHave - fee : null;
+    max = rulesReady && solHave != null && solHave > fee ? solHave - fee : null;
     if (amount.trim() !== "") {
       if (units == null || units === 0n) amountErr = t("금액을 숫자로 적어 주십시오", "Enter an amount");
       else if (solHave != null && units + fee > solHave) amountErr = t("수수료까지 SOL 이 모자랍니다", "Not enough SOL including the fee");
@@ -185,6 +192,7 @@ export function SendSheet({
   }
   const quoteErr = token === "USDC" && q && "err" in q ? q.err : null;
   const ready =
+    rulesReady &&
     addrOk &&
     units != null &&
     units > 0n &&
@@ -308,7 +316,7 @@ export function SendSheet({
                 className={cn(inputBase, "num text-md")}
               />
             </label>
-            <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
+            <p className={cn("text-sm leading-relaxed text-[var(--color-ink-500)]", !rulesReady && "invisible")}>
               {token === "SOL"
                 ? t(`수수료 ${fromUnits(fee, 9)} SOL이 발생합니다.`, `A ${fromUnits(fee, 9)} SOL network fee applies.`)
                 : q && "q" in q && !q.q.ata_exists
@@ -344,7 +352,8 @@ export function SendSheet({
                     ? crypto.randomUUID()
                     : `send-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
                 const allowCreateAta = token === "USDC" && q != null && "q" in q && !q.q.ata_exists;
-                const maxSolNeed = token === "USDC" && q != null && "q" in q ? q.q.sol_need : undefined;
+                // 시트에 보인 SOL 비용의 상한 — 백엔드가 서명 전에 실제 비용(우선순위 수수료 포함)과 대조한다.
+                const maxSolNeed = token === "SOL" ? rules.fee_lamports : q != null && "q" in q ? q.q.sol_need : undefined;
                 setSeen({ chain: chain.id, from, intentId, allowCreateAta, maxSolNeed });
                 setResetNote(null);
                 setStep("confirm");
@@ -364,6 +373,7 @@ export function SendSheet({
             fromAccount={seen?.from ?? from}
             addr={addr}
             fee={fee}
+            priority={rules.priority !== "off"}
             q={q}
             testnet={chain.testnet}
             pw={pw}
