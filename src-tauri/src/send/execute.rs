@@ -188,6 +188,8 @@ pub(super) async fn send_inner(
     );
     let to_exists = wallet_account_exists(&info.map_err(|e| not_sent(e.to_string()))?)?;
     let rent = rent.map_err(not_sent)?;
+    // 우선순위 수수료 단계는 여기서 한 번만 읽는다 — 아래 비용 확인과 서명이 같은 값을 쓴다.
+    let prio = Priority::current();
 
     // 잔액·받는 계좌 확인을 블록해시 조회보다 먼저 끝내 서명 직전 블록해시의 신선도를 최대한 높인다.
     match token {
@@ -198,7 +200,8 @@ pub(super) async fn send_inner(
                 .pointer("/value")
                 .and_then(Value::as_u64)
                 .ok_or_else(|| not_sent("getBalance".into()))?;
-            check_amounts(balance, units, to_exists, &rent)?;
+            check_quoted(sol_fee(prio), max_sol_need)?;
+            check_amounts(balance, units, to_exists, &rent, sol_fee(prio))?;
         }
         Token::Usdc => {
             let q = solana::BalanceQuery {
@@ -234,16 +237,9 @@ pub(super) async fn send_inner(
                 )
                 .into());
             }
-            if let Some(max_need) = max_sol_need {
-                let actual_need = usdc_sol_need(ata_exists, &rent);
-                if actual_need > max_need {
-                    return Err(ts!(
-                        "확인 화면에서 본 수수료·계좌 생성 비용보다 실제 비용이 커져 보내지 않았습니다 — 시트를 다시 열어 비용을 확인하십시오.",
-                        "The required SOL fee/rent rose above the quoted amount you reviewed, so nothing was sent — reopen the sheet to review the updated cost."
-                    )
-                    .into());
-                }
-            }
+            // 수수료는 서명할 메시지 종류(계좌 만들기 명령을 싣는가)로 정해진다 — 아래 서명 갈래와 같은 기준.
+            let fee = usdc_fee(prio, allow_create_ata);
+            check_quoted(usdc_sol_need(fee, ata_exists, &rent), max_sol_need)?;
             check_usdc_amounts(
                 mine.lamports,
                 mine.usdc_units,
@@ -251,6 +247,7 @@ pub(super) async fn send_inner(
                 ata_exists,
                 chain.usdc_decimals,
                 &rent,
+                fee,
             )?;
         }
     }
@@ -269,7 +266,7 @@ pub(super) async fn send_inner(
     }
     let (tx, sig) = match token {
         Token::Sol => {
-            sign_transfer(&signer, &to_key, units, &latest.blockhash).map_err(self_check_failed)?
+            sign_transfer(&signer, &to_key, units, &latest.blockhash, prio).map_err(self_check_failed)?
         }
         Token::Usdc => {
             let mint = parse_pubkey(chain.usdc_mint).expect("상수");
@@ -281,6 +278,7 @@ pub(super) async fn send_inner(
                     chain.usdc_decimals,
                     units,
                     &latest.blockhash,
+                    prio,
                 )
             } else {
                 // 수수료만 승인한 경우 CreateIdempotent 를 빼고 TransferChecked 만 서명한다.
@@ -291,6 +289,7 @@ pub(super) async fn send_inner(
                     chain.usdc_decimals,
                     units,
                     &latest.blockhash,
+                    prio,
                 )
             }
             .map_err(self_check_failed)?

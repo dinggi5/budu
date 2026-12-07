@@ -156,6 +156,12 @@ pub(crate) struct Settings {
     /// 앱 관리 필드다(set_hide_balances 가 즉시 저장 — 홈 눈 아이콘·설정 보안 토글과 실시간 연동).
     #[serde(default)]
     pub(crate) hide_balances: bool,
+
+    /// 우선순위 수수료 단계 — "off"(없음) · "normal"(보통) · "fast"(빠름). 사람이 보내는 송금(SOL·USDC)에만 붙는다(`send/priority.rs`).
+    /// 옛 파일엔 없다 → "off"(지금까지와 같은 수수료). 모르는 값도 `normalize` 가 "off" 로 접는다(더 내지 않는 쪽).
+    /// 폼에서 오는 값이다. 설정 보호(서명) 대상은 아니다 — 더 내는 돈이 코드 상수로 묶여 있고 보내기 시트가 매번 보여 준다.
+    #[serde(default = "default_priority_fee")]
+    pub(crate) priority_fee: String,
 }
 
 fn default_true() -> bool {
@@ -168,6 +174,10 @@ fn default_auto_approve_usdc() -> String {
 
 fn default_auto_lock_mins() -> String {
     DEFAULT_AUTO_LOCK_MINS.to_string()
+}
+
+fn default_priority_fee() -> String {
+    "off".into()
 }
 
 impl Default for Settings {
@@ -198,6 +208,7 @@ impl Default for Settings {
             theme: None, // 시스템을 따른다
             org: None,
             hide_balances: false,
+            priority_fee: default_priority_fee(),
         }
     }
 }
@@ -222,7 +233,7 @@ impl Settings {
     }
 
     /// 읽은 뒤 한 번 — ① 체인별 한도에 빠진 체인은 평평한 칸 값으로 채운다(옛 파일 = 두 네트워크에 복사)
-    /// ② 평평한 칸을 **활성 체인** 값으로 맞춘다 ③ 자동 잠금을 목록으로 접는다.
+    /// ② 평평한 칸을 **활성 체인** 값으로 맞춘다 ③ 자동 잠금을 목록으로 접는다 ④ 모르는 우선순위 수수료 단계는 «없음» 으로.
     /// 모르는 키(지원 안 하는 체인)는 남겨 둔다 — 지우면 그 체인을 아는 다른 빌드의 한도가 사라진다.
     pub(crate) fn normalize(mut self) -> Self {
         let flat = self.flat_limits();
@@ -237,6 +248,9 @@ impl Settings {
             self.auto_approve_usdc = l.auto_approve_usdc;
         }
         self.auto_lock_mins = snap_lock_mins(&self.auto_lock_mins);
+        if crate::send::Priority::parse(&self.priority_fee).is_none() {
+            self.priority_fee = default_priority_fee();
+        }
         self
     }
 

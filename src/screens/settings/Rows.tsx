@@ -1,4 +1,4 @@
-// 설정 줄 — 자동 잠금·화면 모드·언어·단위 입력·한도 묶음.
+// 설정 줄 — 자동 잠금·화면 모드·언어·우선순위 수수료·단위 입력·한도 묶음.
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -212,6 +212,33 @@ export function LanguageRow({ dirty }: { dirty: boolean }) {
         value={current}
         onPick={(v) => pick(v as Lang)}
         disabled={dirty}
+      />
+    </div>
+  );
+}
+
+/** 우선순위 수수료 — 사람이 보내는 송금(SOL·USDC)에 수수료를 조금 더 얹는 단계. 폼 값이라 «저장» 을 눌러야 적용된다.
+ *  더 내는 돈은 단계마다 정해진 값이고(백엔드 `send/priority.rs`), 보내기 시트가 보낼 때마다 수수료를 다시 보여 준다. */
+export function PriorityFeeRow({ value, onChange }: { value: string | undefined; onChange: (v: string) => void }) {
+  return (
+    <div className="flex items-center justify-between px-4 py-3.5">
+      <div className="min-w-0 pr-3">
+        <p className="text-md">{t("우선순위 수수료", "Priority fee")}</p>
+        <p className="mt-0.5 text-sm leading-snug text-[var(--color-ink-500)]">
+          {t(
+            "네트워크가 붐빌 때 보내기가 밀리지 않도록 수수료를 조금 더 냅니다.",
+            "Pays a slightly higher fee so sends don't stall when the network is busy.",
+          )}
+        </p>
+      </div>
+      <Segmented
+        options={[
+          { value: "off", label: t("없음", "Off") },
+          { value: "normal", label: t("보통", "Normal") },
+          { value: "fast", label: t("빠름", "Fast") },
+        ]}
+        value={value ?? "off"}
+        onPick={onChange}
       />
     </div>
   );

@@ -71,12 +71,12 @@ pub(crate) fn verify_message(m: &[u8], from: &[u8; 32], to: &[u8; 32], lamports:
     Ok(())
 }
 
-/// 조립 → 자체 검증 → 서명 → (트랜잭션 바이트, 서명).
-pub(crate) fn sign_transfer(kp: &SolKeypair, to: &[u8; 32], lamports: u64, blockhash: &[u8; 32]) -> Result<(Vec<u8>, [u8; 64]), String> {
+/// 조립 → 자체 검증 → (우선순위 수수료를 켰으면 붙이고 다시 검증) → 서명 → (트랜잭션 바이트, 서명).
+pub(crate) fn sign_transfer(kp: &SolKeypair, to: &[u8; 32], lamports: u64, blockhash: &[u8; 32], p: Priority) -> Result<(Vec<u8>, [u8; 64]), String> {
     let from = kp.public_key();
     let msg = build_message(&from, to, lamports, blockhash)?;
     verify_message(&msg, &from, to, lamports, blockhash)?;
-    sign_message(kp, msg)
+    sign_message(kp, apply(msg, CU_SOL, p)?)
 }
 
 // ── USDC 조립·검증·서명 ──────────────────────────────────────────────────────────────────
@@ -201,11 +201,12 @@ pub(crate) fn sign_usdc_transfer(
     decimals: u8,
     units: u64,
     blockhash: &[u8; 32],
+    p: Priority,
 ) -> Result<(Vec<u8>, [u8; 64]), String> {
     let from = kp.public_key();
     let msg = build_usdc_message(&from, to, mint, decimals, units, blockhash)?;
     verify_usdc_message(&msg, &from, to, mint, decimals, units, blockhash)?;
-    sign_message(kp, msg)
+    sign_message(kp, apply(msg, usdc_cu(true), p)?)
 }
 
 /// 수수료만 승인한 USDC 송금용(계좌 생성 없음): 헤더 [1, 0, 2] · 계정 5 [나, 내 ATA, 받는 ATA, 민트, Token] · 명령 1개 `TransferChecked`.
@@ -292,11 +293,12 @@ pub(crate) fn sign_usdc_transfer_only(
     decimals: u8,
     units: u64,
     blockhash: &[u8; 32],
+    p: Priority,
 ) -> Result<(Vec<u8>, [u8; 64]), String> {
     let from = kp.public_key();
     let msg = build_usdc_transfer_only_message(&from, to, mint, decimals, units, blockhash)?;
     verify_usdc_transfer_only_message(&msg, &from, to, mint, decimals, units, blockhash)?;
-    sign_message(kp, msg)
+    sign_message(kp, apply(msg, usdc_cu(false), p)?)
 }
 
 fn sign_message(kp: &SolKeypair, msg: Vec<u8>) -> Result<(Vec<u8>, [u8; 64]), String> {

@@ -470,3 +470,29 @@ fn switch_chain_refuses_broken_settings_file() {
     // 기존 깨진 파일이 덮어쓰이지 않고 그대로 남아 있어야 한다.
     assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
 }
+
+#[test]
+fn priority_fee_defaults_off_and_folds_unknown() {
+    // 옛 파일엔 이 칸이 없다 → «없음»(지금까지와 같은 수수료).
+    let old: Settings = serde_json::from_str(r#"{"single_usdc":"5","daily_usdc":"20"}"#).unwrap();
+    assert_eq!(old.priority_fee, "off");
+    assert_eq!(Settings::default().priority_fee, "off");
+    for known in ["off", "normal", "fast"] {
+        let s = Settings { priority_fee: known.into(), ..Default::default() }.normalize();
+        assert_eq!(s.priority_fee, known);
+    }
+    // 모르는 값은 더 내지 않는 쪽으로 접는다.
+    let s = Settings { priority_fee: "turbo".into(), ..Default::default() }.normalize();
+    assert_eq!(s.priority_fee, "off");
+}
+
+#[test]
+fn priority_fee_is_saved_as_a_form_field() {
+    let cur = Settings::default();
+    let form = Settings { priority_fee: "fast".into(), ..Default::default() };
+    let merged = merge_edit(&cur, &form, &["priority_fee".to_string()], cur.chain_id).unwrap();
+    assert_eq!(merged.priority_fee, "fast");
+    // 바꿨다고 표시하지 않은 칸은 지금 값을 지킨다.
+    let merged = merge_edit(&cur, &form, &[], cur.chain_id).unwrap();
+    assert_eq!(merged.priority_fee, "off");
+}
