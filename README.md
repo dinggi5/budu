@@ -29,7 +29,7 @@
 | **devnet x402 실결제** | [`5uBETEMX…GdPW`](https://explorer.solana.com/tx/5uBETEMXneBiEx5Qj29Cg8zoR7cMpVg7WAK3Lag3aApygmCrsV7dGmMWWnwxZirp6jVUKcikt21j3Z2qTSNKGdPW?cluster=devnet) (0.06 USDC · 위임장 메모 포함) · [실행 기록과 `curl` 확인](docs/DEVNET-PROOF.md) |
 | **devnet Squads v4 금고** | [`2AeZpThy…PRop`](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) (금고 생성 · 한도 등록) · [PDA·로그 보기](docs/DEVNET-PROOF.md#2-squads-v4-비즈니스-금고--온체인-spendinglimit-등록) |
 | **보안 모델과 공격 테스트** | [**공격 시나리오 B01–B16 차단 기록**](docs/SECURITY.md) — 위협 모델과 남아 있는 한계를 함께 정리했습니다 |
-| **자동 검사** | 자동 테스트 **439건 통과**(CI) · Apple 공증 macOS 앱(`v1.4.1`) · 기상청·부산항 실데이터 연동 |
+| **자동 검사** | 자동 테스트 **497건 통과**(CI) · Apple 공증 macOS 앱(`v1.4.2`) · 기상청·부산항 실데이터 연동 |
 
 <br />
 
@@ -109,7 +109,7 @@
 | **Squads v4 비즈니스 금고** | `SQDS4ep…pCf` PDA·Borsh 손 직렬화 + 역파서 검증, devnet 금고·`SpendingLimit` 실생성 완료 |
 | **부산항 실데이터 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 응답 캐시(`Cache-Control`) · 묶음 `/busan-arrival-brief` |
 | **무서버 웹 검증기** | 정적 페이지(`docs/`), Rust 정답 벡터와 JS 검증기 21건 교차 테스트 통과 |
-| **배포 앱** | Apple Developer ID 서명 · 공증 완료 macOS DMG (`v1.4.1`) |
+| **배포 앱** | Apple Developer ID 서명 · 공증 완료 macOS DMG (`v1.4.2`) |
 
 **현재 범위의 한계**
 - 결제는 **x402 V2 · Solana · USDC `exact`** 단일 규격을 지원하며, 앱은 현재 **macOS (Apple Silicon)** 전용입니다(Windows 개발 중).
