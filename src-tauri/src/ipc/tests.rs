@@ -602,7 +602,7 @@ fn standing_guards_hold_the_no_password_paths() {
     let _g = globals();
     let _d = crate::store::test_dir::use_temp("risk");
     let site = "https://risk-guard.example";
-    let (seller, other) = ("RiskSellerAddr1111111111111111111111111111", "RiskOtherAddr22222222222222222222222222222");
+    let (seller, other) = ("Rk5SeLLerAddr11111111111111111111111111qZ7w", "Vm8oTHerAddr222222222222222222222222222Jc3e");
     let paid = |to: &str, amount: &str, path: &str| {
         crate::history::log_attempt_for_agent("USDC", to, amount, "settled", "", &format!("{site}{path}"), "", "", "")
     };
@@ -640,7 +640,7 @@ fn standing_guards_hold_the_no_password_paths() {
     paid(other, "0.07", "/new");
     assert!(!assess(&req(other, "0.03", "/again")).iter().any(|r| matches!(r, Risk::PayToChanged { .. })));
     // 판매자를 가를 수 없는 URL — 조용히 통과시키지 않는다.
-    let mut odd = req("RiskFreshAddr3333333333333333333333333333333", "0.01", "/x");
+    let mut odd = req("Tb2FreSHAddr3333333333333333333333333333Xn9u", "0.01", "/x");
     odd.resource = "판매자 주소 아님".into();
     let risks = assess(&odd);
     assert_eq!(risks, vec![Risk::Unverified { what: "resource" }]);
@@ -658,9 +658,38 @@ fn standing_guards_hold_the_no_password_paths() {
     assert!(payment_risks("1".into()).is_empty());
     // 내역을 읽을 수 없으면 «처음 보는 판매자» 가 아니라 «모름» — 두 길 모두 사람에게.
     std::fs::write(crate::history::history_path().unwrap(), "{깨짐").unwrap();
-    let risks = assess(&req("RiskFreshAddr3333333333333333333333333333333", "0.01", "/fresh"));
+    let risks = assess(&req("Tb2FreSHAddr3333333333333333333333333333Xn9u", "0.01", "/fresh"));
     assert_eq!(risks, vec![Risk::Unverified { what: "history" }]);
     assert!(holds_autopay(&risks) && holds_job(&risks));
+}
+
+/// 🔴 유사 주소 경고 — 받는 주소가 아는 주소(여기서는 전에 결제한 주소)와 앞뒤 글자만 닮은 다른 주소면 두 길 모두 멈추고,
+/// 승인 창에 두 주소를 실어 보낸다. 아는 주소 그대로거나 닮지 않은 새 주소는 걸리지 않는다.
+#[test]
+fn lookalike_pay_to_holds_both_paths() {
+    let _g = globals();
+    let _d = crate::store::test_dir::use_temp("risk-lookalike");
+    let seller = "Nc6YtK2mVn5LwQ9cXxP3dF7hGjBaE6uZoN4iMBtD8sHp";
+    let fake = "Nc6YzR4pXvQ3nB8kJ2hT5cW9sYdG7aE4uQoNiMtD8sHp";
+    let req = |to: &str, site: &str| {
+        let mut r = req_created(now_secs());
+        r.kind = crate::policy::KIND_X402.into();
+        r.to = to.into();
+        r.amount = "0.01".into();
+        r.resource = format!("https://{site}/item");
+        r
+    };
+    crate::history::log_attempt_for_agent("USDC", seller, "0.01", "settled", "", "https://lookalike-shop.example/a", "", "", "");
+    // 다른 판매자 사이트가 닮은 주소를 내민다(같은 사이트면 판매자 주소 고정도 함께 걸린다).
+    let risks = assess(&req(fake, "lookalike-other.example"));
+    assert_eq!(risks, vec![Risk::Lookalike { to: fake.into(), known: seller.into(), source: "paid" }]);
+    assert!(holds_autopay(&risks) && holds_job(&risks));
+    assert!(serde_json::to_string(&risks).unwrap().contains("\"kind\":\"lookalike\""));
+    let both = assess(&req(fake, "lookalike-shop.example"));
+    assert!(both.iter().any(|r| matches!(r, Risk::PayToChanged { .. })) && both.iter().any(|r| matches!(r, Risk::Lookalike { .. })));
+    // 아는 주소 그대로, 닮지 않은 새 주소 — 걸리지 않는다.
+    assert!(!assess(&req(seller, "lookalike-shop.example")).iter().any(|r| matches!(r, Risk::Lookalike { .. })));
+    assert!(assess(&req("Bx1QmVn3LrT8cYxW2sPdF6hGjKaE4uZoN9iMBtRgUe5K", "lookalike-fresh.example")).is_empty());
 }
 
 /// 테스트용 — 대기 요청을 놓는다 / 그 요청의 결제 시도 기록이 있는지(승인이 시작됐는지) 본다.

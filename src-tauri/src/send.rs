@@ -44,6 +44,7 @@ pub(crate) use build::*;
 use chain::*;
 use execute::*;
 use record::*;
+pub(crate) use record::sent_tos;
 
 pub(crate) const SYSTEM_PROGRAM: &str = "11111111111111111111111111111111";
 const SOL_DECIMALS: u32 = 9;

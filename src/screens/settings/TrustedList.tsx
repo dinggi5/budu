@@ -5,6 +5,7 @@ import { ChevronDown, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { shortenAddress } from "@/lib/format";
 import { inputBase, Switch } from "@/components/ui";
+import { LookalikeNotice } from "@/components/LookalikeNotice";
 import { Addr } from "@/components/win";
 import { t } from "@/lib/i18n";
 import { RowGroup } from "./Section";
@@ -165,6 +166,7 @@ export function TrustedList({
             </button>
           </div>
           {err && <p className="mt-1.5 text-sm text-[var(--color-danger)]">{err}</p>}
+          <LookalikeNotice addr={draft} className="mt-2" />
           </fieldset>
           <div className="mt-3 flex items-center justify-between">
             <p className="text-md pr-3">

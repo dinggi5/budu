@@ -45,6 +45,7 @@ mod job_names;
 mod keys;
 mod limits;
 mod lock;
+mod lookalike;
 mod notify;
 /// ~/.budu 파일 해석 규칙의 정본 — MCP(budu-mcp)와 같은 `budu-shared` 크레이트.
 use budu_shared::policy;
@@ -287,6 +288,7 @@ pub fn run() {
             trusted::get_trusted_addrs,
             trusted::remove_trusted_addr,
             trusted::add_trusted_addr,
+            lookalike::check_lookalike,
             raise_main_window,
             release_main_window,
             hide_main_window,

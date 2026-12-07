@@ -1,4 +1,5 @@
-// 상시 안전장치 — 비밀번호 없이 나가는 결제(자율 한도 · 프로젝트 예산)를 사람 앞으로 돌리는 이유와, 승인 창이 보일 경고.
+// 상시 안전장치(연타 차단 · 판매자 주소 고정 · 유사 주소 경고) — 비밀번호 없이 나가는 결제(자율 한도 · 프로젝트 예산)를
+// 사람 앞으로 돌리는 이유와, 승인 창이 보일 경고.
 //
 // 켜고 끄는 설정이 없다(늘 켜져 있다). 판정은 요청과 결제 내역만 본다. 이유가 하나라도 있으면 그 길을 막고(`holds_*`),
 // 승인 창은 같은 판정을 `payment_risks` 로 받아 기본 영역에 경고로 보인다 — 막기만 하고 이유를 안 보이면 사람은
@@ -17,6 +18,8 @@ pub(crate) enum Risk {
     /// 판매자 주소 고정 — 이 판매자(`host`)에 전에 결제한 받는 주소는 `known`(많으면 앞의 몇 개, 나머지는 `more` 개)이고
     /// 이번 주소는 거기 없다.
     PayToChanged { host: String, known: Vec<String>, more: usize },
+    /// 유사 주소 경고 — 받는 주소 `to` 가 아는 주소 `known`(`source` = own | trusted | sent | paid)과 앞뒤 글자만 닮은 다른 주소다.
+    Lookalike { to: String, known: String, source: &'static str },
     /// 판정에 필요한 것을 읽지 못했다 — `what` = "resource"(결제 대상 URL) | "history"(결제 내역).
     Unverified { what: &'static str },
 }
@@ -66,6 +69,10 @@ pub(crate) fn assess(req: &PaymentRequest) -> Vec<Risk> {
             Ok(_) => {}
             Err(()) => unread(&mut risks, "history"),
         }
+    }
+    // 유사 주소 — 아는 주소(화이트리스트·결제·송금한 주소·내 계정)와 앞뒤 글자만 닮은 다른 주소(`lookalike.rs`).
+    if let Some(l) = crate::lookalike::lookalike_of(&req.to) {
+        risks.push(Risk::Lookalike { to: req.to.trim().to_string(), known: l.known, source: l.source });
     }
     risks
 }

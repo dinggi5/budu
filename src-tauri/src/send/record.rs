@@ -18,6 +18,27 @@ pub(super) fn read_at(p: &PathBuf) -> Result<Vec<SolSend>, String> {
     }
 }
 
+/// 이 체인에서 사람이 보낸 적 있는 받는 주소(모든 계정) — 유사 주소 경고의 «아는 주소» 모음(`lookalike.rs`).
+/// 안 나간 것(실패·만료)은 뺀다. 못 읽는 파일은 건너뛴다 — 경고는 읽힌 것만으로 낸다.
+pub(crate) fn sent_tos() -> Vec<String> {
+    let indexes: Vec<u32> = match crate::wallet::read_encrypted() {
+        Ok(w) => w.accounts().into_iter().map(|a| a.index).collect(),
+        Err(_) => vec![active_account_index()],
+    };
+    let mut out: Vec<String> = Vec::new();
+    for i in indexes {
+        let Ok(dir) = budu_dir() else { continue };
+        let rows = read_at(&dir.join(account_file_name(&chain_file("sol_sends"), i))).unwrap_or_default();
+        for r in rows.into_iter().filter(|r| !matches!(r.status.as_str(), "failed" | "expired")) {
+            let to = r.to.trim().to_string();
+            if !to.is_empty() && !out.contains(&to) {
+                out.push(to);
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn needs_reconcile(r: &SolSend) -> bool {
     r.status == "sending" || r.status == "unknown" || (r.status == "confirmed" && !r.finalized)
 }

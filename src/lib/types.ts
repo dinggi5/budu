@@ -166,7 +166,12 @@ export type PaymentRisk =
   | { kind: "amount_changed"; secs: number; amount: string }
   | { kind: "rapid"; count: number; mins: number }
   | { kind: "pay_to_changed"; host: string; known: string[]; more: number }
+  | { kind: "lookalike"; to: string; known: string; source: LookalikeSource }
   | { kind: "unverified"; what: "resource" | "history" };
+
+/** 유사 주소 경고(백엔드 `lookalike::Lookalike`) — 닮은 «아는 주소» 와 그 출처. */
+export type LookalikeSource = "own" | "trusted" | "sent" | "paid";
+export type Lookalike = { known: string; source: LookalikeSource };
 
 /** 열린 작업 예산(백엔드 `job::JobView`) — 사람이 승인 창에서 연 것. */
 export type JobView = {

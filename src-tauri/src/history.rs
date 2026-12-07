@@ -24,7 +24,7 @@ use archive::*;
 pub(crate) use confirm::{apply_chain_verdicts, chain_candidates, clear_refund_due, needs_chain_check, refunds_due};
 #[cfg(test)]
 use confirm::apply_verdict;
-pub(crate) use guard::{known_pay_tos, origin_of, recent_burst, RAPID_MAX};
+pub(crate) use guard::{known_pay_tos, origin_of, paid_everywhere, recent_burst, RAPID_MAX};
 #[cfg(test)]
 use guard::{burst_in, paid_in_all, pay_tos_of, target_of, Burst, Paid};
 pub(crate) use mandate::{mandate_usage, recent_for_agent, UsageError};

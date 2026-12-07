@@ -58,13 +58,13 @@ fn job_path_stops_before_approval_on_standing_guard() {
         r
     };
     // 대조군 — 처음 보는 판매자: 문을 지나 승인이 시작된다(이 테스트엔 예산이 없어 서명 없이 끝난다).
-    let first = req("jobguard1", "JobGuardAddr1111111111111111111111111111111", "/a");
+    let first = req("jobguard1", "Jg4GuaRDAddr1111111111111111111111111111aP6s", "/a");
     crate::ipc::tests::put_pending(&first);
     assert_eq!(rt.block_on(job_approve(first.clone())).err().as_deref(), Some(NEEDS_PASSWORD));
     assert!(crate::ipc::tests::attempt_started("jobguard1"), "걸리는 것이 없으면 승인이 시작된다");
     // 이 판매자에 결제한 적이 있는데 받는 주소가 다르다 — 승인을 시작하기 전에 멈춘다.
     crate::history::log_attempt_for_agent("USDC", &first.to, "0.02", "settled", "", &first.resource, "", "", "");
-    let moved = req("jobguard2", "JobGuardAddr2222222222222222222222222222222", "/b");
+    let moved = req("jobguard2", "Wd7GuaRDAddr2222222222222222222222222222kY5m", "/b");
     crate::ipc::tests::put_pending(&moved);
     assert_eq!(rt.block_on(job_approve(moved)).err().as_deref(), Some(NEEDS_PASSWORD));
     assert!(!crate::ipc::tests::attempt_started("jobguard2"), "판매자 주소 고정이 예산 길을 세운다");
@@ -77,7 +77,7 @@ fn standing_guards_sit_in_both_pre_sign_gates() {
     let _g = crate::ipc::tests::globals();
     let _d = crate::store::test_dir::use_temp("pre-sign-gates");
     let site = "https://gate-guard.example";
-    let seller = "GateGuardAddr111111111111111111111111111111";
+    let seller = "Gt9GuaRDAddr1111111111111111111111111111hL2f";
     let req = |amount: &str, path: &str| {
         let mut r = crate::ipc::tests::req_created(now_secs());
         r.to = seller.into();

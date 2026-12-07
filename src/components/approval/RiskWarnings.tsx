@@ -1,8 +1,9 @@
-// 승인 창의 안전장치 경고 — 늘 켜져 있는 장치(연타 차단 · 판매자 주소 고정)가 이 결제에서 본 것.
+// 승인 창의 안전장치 경고 — 늘 켜져 있는 장치(연타 차단 · 판매자 주소 고정 · 유사 주소 경고)가 이 결제에서 본 것.
 // 자율 결제 판정과 같은 백엔드 함수의 답을 그대로 그린다(`payment_risks`). 접히는 «상세 보기» 안에 두지 않는다.
 // 문장은 본 사실만 말한다 — 창이 뜬 까닭은 한도 초과·잠금 등 다른 것일 수도 있다.
 
 import { AlertTriangle, ShieldAlert } from "lucide-react";
+import { LookalikeBanner } from "@/components/LookalikeNotice";
 import { fmtExact } from "@/lib/format";
 import type { PaymentRisk } from "@/lib/types";
 import { t } from "@/lib/i18n";
@@ -60,6 +61,8 @@ function RiskLine({ risk }: { risk: PaymentRisk }) {
           </div>
         </div>
       );
+    case "lookalike":
+      return <LookalikeBanner addr={risk.to} known={risk.known} source={risk.source} />;
     case "unverified":
       return (
         <p className={line}>
