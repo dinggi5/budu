@@ -1,4 +1,4 @@
-// 설정 화면 — 한도·자율 결제·화이트리스트·네트워크·RPC·앱(상시 구동/자동 시작).
+// 설정 화면 — 한도·자율 결제·거래처 주소록·네트워크·RPC·앱(상시 구동/자동 시작).
 // 도메인별 그룹 카드 스택(토스/Apple 설정 관용구) — 길게 쌓이던 한 덩어리를 끊어 스캔 가능하게.
 
 import { useEffect, useRef, useState } from "react";
@@ -14,7 +14,7 @@ import { RailPage, Selectable, ink, inkSoft } from "@/components/win";
 import { holdLangReload, t } from "@/lib/i18n";
 import { withUnlock } from "@/lib/sealUnlock";
 import { useAppToggles } from "@/lib/useAppToggles";
-import { useTrustedList } from "@/lib/useTrustedList";
+import { useContacts } from "@/lib/useContacts";
 import { NavCtx, AboutSection, BusinessSection } from "@/screens/settings/parts";
 import {
   LIMIT_KEYS,
@@ -68,9 +68,9 @@ export function SettingsScreen({
     const c = chainFromId(current?.chain_id);
     return !rpcPresets(c).some((p) => p.url === presetUrl(current?.rpc_url, c));
   });
-  // 화이트리스트는 체인별 — 저장된 네트워크가 바뀌면(이 창의 저장이든 다른 창이든) 훅이 다시 읽는다.
+  // 주소록(과 화이트리스트)은 체인별 — 저장된 네트워크가 바뀌면(이 창의 저장이든 다른 창이든) 훅이 다시 읽는다.
   const savedChain = current?.chain_id;
-  const { trusted, trustedError, reload: reloadTrusted, revokeTrusted, addTrusted } = useTrustedList(savedChain);
+  const book = useContacts(savedChain);
   const { autostart, autostartError, toggleAutostart, menubar, menubarError, toggleMenubar } = useAppToggles();
   // «저장됨» 을 거두는 타이머 — 언마운트 때 정리.
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -307,11 +307,7 @@ export function SettingsScreen({
             setRpcCustom={setRpcCustom}
             dirty={dirty}
             savedChain={savedChain}
-            trusted={trusted}
-            trustedError={trustedError}
-            reloadTrusted={reloadTrusted}
-            addTrusted={addTrusted}
-            revokeTrusted={revokeTrusted}
+            book={book}
             autostart={autostart}
             autostartError={autostartError}
             toggleAutostart={toggleAutostart}

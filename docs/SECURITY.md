@@ -33,7 +33,7 @@ AI 에이전트 ──stdio MCP──▶ budu-mcp (키 없음) ──~/.budu 파
 |---|---|---|---|---|
 | **프롬프트 인젝션된 AI 에이전트** | 사람이 미리 열어 둔 자율 한도·프로젝트 예산·위임장 범위 안에서 허용 판매자 호출 | 개인키/비밀번호 열람, 한도 초과, 미허용 판매자 결제, `Approve`/`SetAuthority` 서명 | 에이전트 키 서명 검증, 위임장(`mandates.jsonl`) 상한 강제, 승인 창 강제 | B01, B03, B05 |
 | **장악된 `budu-mcp` 프로세스** | `~/.budu/payment_request.json` 에 위조 요청 작성 | 개인키·시드 접근, GUI 한도·잠금 우회, 승인 중인 요청 바꿔치기 | 키 미보유, GUI 조건 재대조, TOCTOU 요청 스왑 차단 | B02, B07, B08 |
-| **로컬 파일 변조 (동일 PC 외부 프로세스)** | `settings.json`·`trusted.json`·`agents.json` 평문 수정 | 서명(`seal.json`) 없이 자율 결제 한도·화이트리스트·에이전트 등록부 완화 | 계정 0 서명 `seal.json` + `wallet.enc` v4 AES-GCM AAD 바인딩 | B02, B09 |
+| **로컬 파일 변조 (동일 PC 외부 프로세스)** | `settings.json`·`trusted.json`·`agents.json` 평문 수정, 주소록 이름표(`contacts.json` — 서명 대상 아님)의 별칭·회사 바꿔 쓰기 | 서명(`seal.json`) 없이 자율 결제 한도·화이트리스트·에이전트 등록부 완화, 주소록 파일만 고쳐 자동 승인 주소 늘리기 | 계정 0 서명 `seal.json` + `wallet.enc` v4 AES-GCM AAD 바인딩. 자동 승인 여부는 주소록 파일을 보지 않고 화이트리스트(서명 대상)로만 정하며, 주소록 목록에서 자동 승인을 켤 때는 별칭이 아니라 주소 전체를 다시 확인받습니다 | B02, B09 |
 | **악성 x402 판매자 / 네트워크 MITM** | 거짓 402 조건, 302 리다이렉트, 가짜 정산 TX, 악성 메모 문자열 응답 | 임의 명령 서명 유도, 리다이렉트로 `PAYMENT-SIGNATURE` 탈취, 평문 HTTP 전송, `budu:` 위임장 메모 사칭 | 닫힌 TX 조립, 재요청 리다이렉트 금지, HTTPS 강제, BiDi/제어문자 제거, `signatures[1]` 대조 | B01, B10, B11, B12, B13 |
 | **부두 지갑(Hot Wallet) 단독 탈취** | 부두 지갑에 충전된 소액 운영 잔액 + Squads `SpendingLimit` 남은 주기 한도 | **Squads v4 회사 금고(Vault PDA) 본체 자금 인출**, 임의 Squads 명령 실행 | 온체인 Squads v4 멀티시그 + `SpendingLimit` 주기 상한, 독립 역파서 검증 | B04 |
 | **위조 영수증/링크 제출자 (감사 단계)** | 변조된 `#` 검증 링크 제출 | 체인에 없는 결제·다른 지갑의 위임장·위조된 응답 해시·타사 도메인 통과 | 서버 없는 웹 검증기(`docs/verify.js`) + Rust 정답 벡터(`vector.json`) 교차 검증 | B14 |

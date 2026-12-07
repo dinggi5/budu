@@ -214,7 +214,8 @@ sequenceDiagram
 | `history[-<체인>][-a<계정>].json` | GUI → MCP | 감사 로그. 넘친 기록은 옆의 `.archive.jsonl` |
 | `sol_sends[-<체인>][-a<계정>].json` | GUI | 사람이 직접 한 «보내기»(USDC·SOL, 줄마다 `token`) 기록 — AI 결제 내역·한도와 따로. 파일 이름은 SOL 만 보내던 때 그대로. «보내는 중» 은 체인 확인·블록해시 만료로 결말 |
 | `x402_settlements[-<체인>].json` | MCP → GUI | 판매자가 준 정산 결과와 «본문 받음» 신호 |
-| `spend` · `trusted` · `job_names` `[-<체인>].json` | GUI | 오늘 사용액 · 화이트리스트(사용자가 직접 추가, 승인 때 자동 학습은 옵션) · 프로젝트 별명 |
+| `spend` · `trusted` · `job_names` `[-<체인>].json` | GUI | 오늘 사용액 · 화이트리스트(주소록에서 자동 승인을 켠 주소, 승인 때 자동 학습은 옵션) · 프로젝트 별명 |
+| `contacts[-<체인>].json` | GUI | 거래처 주소록 — 주소의 별칭·회사(이름표만). 자동 승인 여부는 담지 않는다(정본은 `trusted`, 설정 보호 대상) |
 | `lock.json` | GUI | 긴급 잠금 |
 | `agents.json` · `agents/<이름>.key` · `agents/<이름>.alive.json` | GUI → MCP | 에이전트 등록부(공개키) · 에이전트 키(0600, 사이드카가 요청마다 다시 읽는다 — 회수하면 바로 키 없는 연결) · AI 마다 하트비트 |
 | `mandates[-<체인>].jsonl` | GUI | 지갑 키로 서명한 위임장(덧붙이기만) |

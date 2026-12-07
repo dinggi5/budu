@@ -2,9 +2,10 @@
 //
 // 자율 한도(금액)만으로는 "처음 보는 주소"로도 비번 없이 나간다(악의적 엔드포인트가
 // 소액으로 일일 한도까지 야금야금). 자율 승인은 이 목록의 주소에만 허용한다(설정 auto_trusted_only, 기본 켜짐).
-// 목록은 사용자가 설정에서 직접 넣는다(add_trusted_addr). 비번 승인 때 저절로 넣는 학습은 옵션이다
+// 목록은 사용자가 설정의 «거래처 주소록» 에서 «자동 승인» 을 켜고 꺼서 넣고 뺀다(`contacts.rs` 가 add_trusted_addr ·
+// remove_trusted_addr 를 부른다). 비번 승인 때 저절로 넣는 학습은 옵션이다
 // (설정 auto_learn_trusted, 기본 꺼짐 — 옛 빌드가 학습해 넣은 주소는 그대로 남는다).
-// 신뢰 목록 = 받는 주소(공개 정보)일 뿐 비밀 없음.
+// 신뢰 목록 = 받는 주소(공개 정보)일 뿐 비밀 없음. 별칭·회사 같은 이름표는 여기 두지 않는다(주소록 파일 — 서명 대상 아님).
 
 use std::fs;
 use std::path::PathBuf;
@@ -77,9 +78,13 @@ fn trusted_guard() -> std::sync::MutexGuard<'static, ()> {
 
 /// 사람이 비번으로 승인한 송금/서명의 받는 주소를 학습한다. 기록 실패가 결제를 막진 않는다.
 /// `phrase` = 방금 비밀번호로 푼 12단어 — 학습한 주소까지 설정 보호를 다시 서명한다(안 하면 다음 자율 결제가 «앱 밖에서 바뀜» 으로 멈춘다).
+/// 주소록에 있는 주소는 배우지 않는다 — 그 주소의 자동 승인은 사람이 주소록 스위치로 정한다(꺼 둔 것이 결제 한 번으로 다시 켜지지 않게).
 pub(crate) fn record_trusted(addr: &str, phrase: zeroize::Zeroizing<String>) {
     let chain = crate::chain::active_chain().chain_id;
     let a = normalize_addr(addr);
+    if crate::contacts::listed(chain, &a) {
+        return;
+    }
     let Ok(change) = crate::seal_store::Change::begin(
         |v| {
             let l = v.trusted.entry(chain.to_string()).or_default();
@@ -134,7 +139,7 @@ pub(crate) fn is_trusted_addr(to: String, chain_id: Option<u64>) -> bool {
 /// 화면이 메인넷 목록을 그린 채 다른 창이 데브넷으로 바꿨으면, «빼기» 가 데브넷 파일에서 못 찾고 성공처럼 보이며
 /// 메인넷 주소는 계속 자율 결제를 통과했다. 정한 체인으로 파일 경로를 잡으므로 확인과 쓰기 사이에 바뀌어도 갈리지 않는다.
 /// `None` = 옛 호출(체인을 모름) — 지금 체인으로 본다.
-fn check_chain(chain_id: Option<u64>) -> Result<u64, String> {
+pub(crate) fn check_chain(chain_id: Option<u64>) -> Result<u64, String> {
     let active = crate::chain::active_chain().chain_id;
     match chain_id {
         Some(c) if c != active => Err(crate::i18n::ts!(
@@ -146,23 +151,8 @@ fn check_chain(chain_id: Option<u64>) -> Result<u64, String> {
     }
 }
 
-/// 설정 화면 관리용 화이트리스트 — 목록과 **그 목록을 읽은 체인**을 한 응답으로. 화면은 고칠 때 이 체인을 실어 보낸다
-/// (목록 따로·체인 따로 읽으면 그 사이 네트워크가 바뀌어 다른 체인 목록을 그릴 수 있었다). 받는 주소 = 공개 정보.
-#[derive(serde::Serialize)]
-pub(crate) struct TrustedList {
-    chain_id: u64,
-    addrs: Vec<String>,
-}
-
-#[tauri::command]
-pub(crate) fn get_trusted_addrs() -> TrustedList {
-    let chain_id = crate::chain::active_chain().chain_id;
-    TrustedList { chain_id, addrs: read_trusted_for(chain_id).unwrap_or_default() }
-}
-
 /// 사용자가 직접 주소를 넣는다. 보내기와 같은 규칙 — base58 32바이트 공개키여야 한다.
 /// 곡선 위 여부는 보지 않는다: x402 판매자의 받는 주소가 프로그램 소유(PDA) 금고일 수도 있다.
-#[tauri::command]
 pub(crate) fn add_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), String> {
     let chain = check_chain(chain_id)?;
     let a = normalize_addr(&to);
@@ -206,7 +196,6 @@ fn remove_trusted(list: &mut Vec<String>, addr: &str) -> bool {
 }
 
 /// 신뢰 철회 — 이후 이 주소로의 자율 결제는 다시 비번 승인이 필요하다.
-#[tauri::command]
 pub(crate) fn remove_trusted_addr(to: String, chain_id: Option<u64>) -> Result<(), String> {
     let chain = check_chain(chain_id)?;
     let gone = normalize_addr(&to);
