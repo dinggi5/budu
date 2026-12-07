@@ -26,7 +26,7 @@ pub fn is_on_curve(b: &[u8; 32]) -> bool {
 
 /// `find_program_address` — 시드 + bump(255→0) + 프로그램 id + "ProgramDerivedAddress" 의 sha256 이
 /// 곡선 밖에 떨어지는 첫 값. 솔라나 런타임과 같은 규칙.
-fn find_program_address(seeds: &[&[u8]], program: &[u8; 32]) -> Option<([u8; 32], u8)> {
+pub fn find_program_address(seeds: &[&[u8]], program: &[u8; 32]) -> Option<([u8; 32], u8)> {
     for bump in (0u8..=255).rev() {
         let mut h = Sha256::new();
         for s in seeds {

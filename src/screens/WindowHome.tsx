@@ -6,7 +6,7 @@
 //
 // 데이터는 WalletScreen 이 이미 폴링하는 것을 그대로 받는다. 금액·상태 규칙은 lib/ledger.ts 한 곳.
 
-import { ChevronDown, Eye, EyeOff, PanelRight, QrCode, RotateCw, Send } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, Landmark, PanelRight, QrCode, RotateCw, Send } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { accountName } from "@/lib/format";
@@ -44,6 +44,8 @@ export function WindowHome({
   onOpenJob,
   onReceive,
   onSend,
+  hasVault,
+  onVaultTopup,
   customTokens,
   tokenBalances,
   onAddToken,
@@ -74,6 +76,8 @@ export function WindowHome({
   onOpenJob: (label: string) => void;
   onReceive: () => void;
   onSend: () => void;
+  hasVault?: boolean;
+  onVaultTopup?: () => void;
   /** 사용자가 추가한 토큰 목록(디스크 저장분 — 잔액 조회 실패 시에도 표시). */
   customTokens: CustomToken[];
   /** 추가 토큰의 민트별 잔액 문자열(미조회·실패 시 undefined → "—"). */
@@ -264,6 +268,12 @@ export function WindowHome({
                 <Send size={16} />
                 {t("보내기", "Send")}
               </GhostButton>
+              {hasVault && onVaultTopup && (
+                <GhostButton size="lg" onClick={onVaultTopup}>
+                  <Landmark size={16} />
+                  {t("금고 충전", "Vault top-up")}
+                </GhostButton>
+              )}
             </div>
             <TokenListSection
               sol={balances?.sol}

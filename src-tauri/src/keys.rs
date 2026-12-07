@@ -55,6 +55,16 @@ impl SolKeypair {
     pub(crate) fn from_secret_bytes(seed: &[u8; 32]) -> Self {
         SolKeypair { signing: SigningKey::from_bytes(seed) }
     }
+
+    /// 1회용 임의 Ed25519 키쌍(OS 난수) — Squads v4 멀티시그 생성 `create_key` 서명용.
+    pub(crate) fn generate_ephemeral() -> Self {
+        use aes_gcm::aead::rand_core::RngCore;
+        let mut seed = Zeroizing::new([0u8; 32]);
+        aes_gcm::aead::OsRng.fill_bytes(&mut seed[..]);
+        SolKeypair {
+            signing: SigningKey::from_bytes(&seed),
+        }
+    }
 }
 
 /// 키 파생 실패 — 원시 오류는 사람에게 안 보인다(니모닉 단어가 섞일 수 있다). 부르는 쪽이 문구를 붙인다.

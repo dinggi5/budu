@@ -1,0 +1,208 @@
+// 금고 설정·충전 기록 저장 — 체인별 `~/.budu/vault(-체인번호).json` 과 계정별 충전 기록.
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use super::protocol::vault_pda;
+use crate::chain::{active_chain, chain_file};
+use crate::solana::parse_pubkey;
+use crate::store::{budu_dir, read_to_string_limited, write_atomic_durable, write_json, DurableError};
+use crate::wallet::{account_file_name, active_account_index};
+
+const KEEP_TOPUPS: usize = 50;
+const MAX_VAULT_FILE_BYTES: u64 = 128 * 1024;
+const MAX_TOPUPS_FILE_BYTES: u64 = 512 * 1024;
+
+static TOPUP_FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 활성 체인에 연결된 Squads v4 비즈니스 금고 설정.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub(crate) struct VaultConfig {
+    /// Squads v4 Multisig PDA (base58).
+    pub(crate) multisig: String,
+    /// Squads v4 SpendingLimit PDA (base58).
+    pub(crate) spending_limit: String,
+    /// 파생된 금고(Vault) PDA (`["multisig", multisig, "vault", vault_index]`, base58).
+    pub(crate) vault: String,
+    /// 금고 인덱스 (기본 0).
+    pub(crate) vault_index: u8,
+    /// 사용자가 붙인 이름 (선택).
+    #[serde(default)]
+    pub(crate) label: String,
+    /// 연결 시점의 체인 ID (103 = 데브넷, 101 = 메인넷).
+    pub(crate) chain_id: u64,
+}
+
+/// 금고에서 부두 지갑으로 충전한 기록 한 줄.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub(crate) struct VaultTopupRecord {
+    pub(crate) ts: u64,
+    pub(crate) vault: String,
+    pub(crate) to: String,
+    pub(crate) units: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) units_str: String,
+    pub(crate) signature: String,
+    /// "sending" · "confirmed" · "failed" · "expired" · "unknown"
+    pub(crate) status: String,
+    #[serde(default)]
+    pub(crate) detail: String,
+    pub(crate) valid_until: u64,
+    #[serde(default)]
+    pub(crate) slot: Option<u64>,
+    /// 확인 화면 1건의 멱등 식별자 — 재시도 시 이중 충전을 막는다.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) intent_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) multisig: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) spending_limit: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) finalized: bool,
+    pub(crate) chain_id: u64,
+}
+
+pub(super) fn config_path() -> Result<PathBuf, String> {
+    // `chain_file` 이 `.json` 확장자를 직접 붙인다(`vault.json` · `vault-101.json`).
+    Ok(budu_dir()?.join(chain_file("vault")))
+}
+
+pub(super) fn read_config() -> Option<VaultConfig> {
+    let p = config_path().ok()?;
+    let s = read_to_string_limited(&p, MAX_VAULT_FILE_BYTES).ok()?;
+    let cfg: VaultConfig = serde_json::from_str(&s).ok()?;
+    let ms_pk = parse_pubkey(&cfg.multisig)?;
+    parse_pubkey(&cfg.spending_limit)?;
+    let vault_pk = parse_pubkey(&cfg.vault)?;
+    if cfg.chain_id != active_chain().chain_id {
+        return None;
+    }
+    let (derived, _) = vault_pda(&ms_pk, cfg.vault_index)?;
+    if derived != vault_pk {
+        return None;
+    }
+    Some(cfg)
+}
+
+pub(super) fn write_config(cfg: &VaultConfig) -> Result<(), String> {
+    write_json(config_path()?, cfg)
+}
+
+pub(super) fn remove_config() -> Result<(), String> {
+    let p = config_path()?;
+    match fs::remove_file(&p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn topups_path() -> Result<PathBuf, String> {
+    Ok(budu_dir()?.join(account_file_name(
+        &chain_file("vault_topups"),
+        active_account_index(),
+    )))
+}
+
+pub(super) fn read_topups_at(p: &Path) -> Result<Vec<VaultTopupRecord>, String> {
+    match read_to_string_limited(p, MAX_TOPUPS_FILE_BYTES) {
+        Ok(s) => serde_json::from_str(&s).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+pub(super) fn read_topups() -> Vec<VaultTopupRecord> {
+    let mut list = topups_path()
+        .and_then(|p| read_topups_at(&p))
+        .unwrap_or_default();
+    for r in &mut list {
+        if r.units_str.is_empty() {
+            r.units_str = r.units.to_string();
+        }
+    }
+    list
+}
+
+pub(super) fn needs_reconcile(r: &VaultTopupRecord) -> bool {
+    r.status == "sending" || r.status == "unknown" || (r.status == "confirmed" && !r.finalized)
+}
+
+pub(super) fn has_pending_topup() -> bool {
+    read_topups().iter().any(|r| r.status == "sending")
+}
+
+fn trim_and_serialize(mut list: Vec<VaultTopupRecord>) -> Result<String, ()> {
+    if list.len() > KEEP_TOPUPS {
+        let mut kept = Vec::with_capacity(list.len());
+        let mut resolved = 0usize;
+        for item in list {
+            if needs_reconcile(&item) {
+                kept.push(item);
+            } else if resolved < KEEP_TOPUPS {
+                resolved += 1;
+                kept.push(item);
+            }
+        }
+        list = kept;
+    }
+    let mut json = serde_json::to_string_pretty(&list).map_err(|_| ())?;
+    while (json.len() as u64) > MAX_TOPUPS_FILE_BYTES {
+        let Some(idx) = list.iter().rposition(|r| !needs_reconcile(r)) else {
+            return Err(());
+        };
+        list.remove(idx);
+        json = serde_json::to_string_pretty(&list).map_err(|_| ())?;
+    }
+    Ok(json)
+}
+
+pub(super) fn prepend_topup(row: VaultTopupRecord) -> Result<(), bool> {
+    let _g = TOPUP_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let p = topups_path().map_err(|_| false)?;
+    let mut list = read_topups_at(&p).map_err(|_| false)?;
+    if list.iter().any(|r| r.signature == row.signature) {
+        return Err(false);
+    }
+    list.insert(0, row);
+    let json = trim_and_serialize(list).map_err(|_| false)?;
+    write_atomic_durable(&p, json.as_bytes()).map_err(|e| matches!(e, DurableError::NotDurable(_)))
+}
+
+fn is_terminal(r: &VaultTopupRecord) -> bool {
+    r.finalized || matches!(r.status.as_str(), "failed" | "expired")
+}
+
+pub(super) fn update_topup(
+    signature: &str,
+    status: &str,
+    detail: &str,
+    finalized: bool,
+) -> Result<bool, String> {
+    let _g = TOPUP_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let p = topups_path()?;
+    let mut list = read_topups_at(&p)?;
+    let Some(r) = list.iter_mut().find(|r| r.signature == signature) else {
+        return Ok(false);
+    };
+    if is_terminal(r) {
+        return Ok(false);
+    }
+    // 이미 체인에서 확인(confirmed)된 기록은 늦게 도착한 조회가 expired·sending·unknown 으로 되돌리지 못하게 막는다.
+    if r.status == "confirmed" && matches!(status, "expired" | "sending" | "unknown") {
+        return Ok(false);
+    }
+    if r.status == status && r.detail == detail && r.finalized == finalized {
+        return Ok(false);
+    }
+    r.status = status.into();
+    r.detail = detail.into();
+    r.finalized = finalized;
+    let json = trim_and_serialize(list).map_err(|_| "topup record size limit".to_string())?;
+    match write_atomic_durable(&p, json.as_bytes()) {
+        Ok(()) => Ok(true),
+        Err(crate::store::DurableError::NotDurable(_)) => Ok(true),
+        Err(crate::store::DurableError::NotWritten(e)) => Err(e),
+    }
+}

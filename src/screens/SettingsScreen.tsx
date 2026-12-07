@@ -33,14 +33,18 @@ const G_SECURITY = 4;
 
 export function SettingsScreen({
   current,
+  address = "",
   accounts = [],
+  suspended = false,
   onClose,
   onSaved,
   onGuard,
   initialGroup,
 }: {
   current: Settings | null;
+  address?: string;
   accounts?: Account[];
+  suspended?: boolean;
   onClose: () => void;
   /** 저장이 끝났다 — 부모가 설정·한도를 다시 읽는다(화면은 설정에 머문다). */
   onSaved: () => void;
@@ -338,7 +342,7 @@ export function SettingsScreen({
 
       {/* 비즈니스 모드·정보 — 각자 따로 저장하거나(회사 신원) 읽기 전용이라 fieldset(저장 중 잠금) 밖, 설정 로드가 실패해도
           보이게 조건 분기 바깥에 둔다. 버전·소스 링크는 설정이 안 열리는 상황일수록 더 필요하다. */}
-      <BusinessSection />
+      <BusinessSection address={address} suspended={suspended} onChanged={onSaved} />
       <AboutSection />
     </>
   );

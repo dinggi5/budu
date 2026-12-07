@@ -15,6 +15,7 @@ import { ReceiveCard } from "@/components/ReceiveCard";
 import { SealAlert, UnlockPrompt } from "@/components/SealDialogs";
 import { SendSheet } from "@/components/SendSheet";
 import { SessionBar, UnlockSessionModal } from "@/components/SessionBar";
+import { VaultTopupSheet } from "@/components/VaultTopupSheet";
 
 export function WalletModalHost({
   chain,
@@ -179,8 +180,8 @@ export function HomeModals({
   customTokens,
   onTokenAdded,
 }: {
-  mode: "balance" | "receive" | "send";
-  setMode: (m: "balance" | "receive" | "send") => void;
+  mode: "balance" | "receive" | "send" | "vault";
+  setMode: (m: "balance" | "receive" | "send" | "vault") => void;
   address: string;
   balances: Balances | null;
   topBlockingModal: boolean;
@@ -228,6 +229,17 @@ export function HomeModals({
           onBusyChange={onSendBusyChange}
           onClose={() => setMode("balance")}
           onSent={onRefreshBalances}
+        />
+      )}
+      {mode === "vault" && (
+        <VaultTopupSheet
+          key="vault-topup"
+          address={address}
+          sol={balances?.sol}
+          suspended={topBlockingModal}
+          onBusyChange={onSendBusyChange}
+          onClose={() => setMode("balance")}
+          onDone={onRefreshBalances}
         />
       )}
       {showUnlock && (
