@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { FiatNote } from "@/components/FiatNote";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { fmtExact, shortenAddress } from "@/lib/format";
@@ -126,8 +127,8 @@ export function TokenListSection({
       {open && (
         <div className="mt-3 flex flex-col gap-1">
           {/* 기본 토큰(SOL · USDC)은 잔액이 0이어도 항상 표시 */}
-          <TokenRow symbol="SOL" official amount={sol} />
-          <TokenRow symbol="USDC" official amount={usdc} />
+          <TokenRow symbol="SOL" official amount={sol} fiat="SOL" />
+          <TokenRow symbol="USDC" official amount={usdc} fiat="USDC" />
           {visibleCustom.map((tok) => {
             const official = isOfficialPresetMint(chain.id, tok.mint, tok.symbol);
             return (
@@ -200,6 +201,7 @@ function TokenRow({
   official = false,
   mintHint,
   amount,
+  fiat,
   onRemove,
 }: {
   symbol: string;
@@ -207,6 +209,8 @@ function TokenRow({
   /** 비공식 사용자 민트가 공식 심볼과 겹칠 때 혼동 방지를 위해 축약 민트를 함께 표시한다. */
   mintHint?: string;
   amount: string | undefined;
+  /** 시세를 아는 기본 토큰만 — 수량 앞에 표시 통화 어림값을 붙인다. */
+  fiat?: "USDC" | "SOL";
   onRemove?: (opener: HTMLElement) => void;
 }) {
   const { hideBalances } = usePrivacy();
@@ -218,6 +222,7 @@ function TokenRow({
         {mintHint && <span className={cn("font-mono text-sm shrink-0", muted)}>{mintHint}</span>}
       </div>
       <div className="shrink-0 flex items-center gap-2">
+        {fiat && <FiatNote inline symbol={fiat} amount={amount} className="text-sm" />}
         <span className={cn("num text-md", ink)}>{hideBalances ? MASK : amount != null ? fmtExact(amount) : "—"}</span>
         {onRemove && (
           <button
