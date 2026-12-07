@@ -479,3 +479,17 @@ fn switch_chain_refuses_broken_settings_file() {
     // 기존 깨진 파일이 덮어쓰이지 않고 그대로 남아 있어야 한다.
     assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
 }
+
+/// 다른 칸이 깨져 복구할 때도 저장된 표시 통화("OFF")를 유지하고, 아예 못 읽는 파일은 OFF 로 닫는다.
+#[test]
+fn broken_settings_preserves_display_currency_off() {
+    let broken = SettingsFile::Text(
+        r#"{"chain_id":101,"daily_usdc":123,"display_currency":"OFF"}"#.into(),
+    );
+    let s = settings_for_read(&broken, true);
+    assert_eq!(s.display_currency.as_deref(), Some("OFF"));
+
+    let garbled = SettingsFile::Text("{not json".into());
+    assert_eq!(settings_for_read(&garbled, true).display_currency.as_deref(), Some("OFF"));
+    assert_eq!(settings_for_read(&SettingsFile::Unreadable, true).display_currency.as_deref(), Some("OFF"));
+}
