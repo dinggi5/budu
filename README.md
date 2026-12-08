@@ -7,8 +7,8 @@
 <p align="center">부산항 업무를 하는 AI 에이전트를 위한 솔라나 지출 통제 지갑</p>
 
 <p align="center">
-  <a href="https://github.com/dinggi5/budu/actions/workflows/check.yml"><img src="https://github.com/dinggi5/budu/actions/workflows/check.yml/badge.svg" alt="check" /></a>
-  <a href="https://github.com/dinggi5/budu/wiki"><img src="https://img.shields.io/badge/Wiki-%EA%B8%B0%EC%88%A0%20%C2%B7%20%EB%B3%B4%EC%95%88%20%EB%AC%B8%EC%84%9C-004B95" alt="Wiki 기술·보안 문서" /></a>
+  <a href="https://github.com/dinggi5/budu/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/dinggi5/budu/check.yml?branch=main&label=CI%20check&logo=github&labelColor=4E5968&color=004B95" alt="CI check" /></a>&nbsp;
+  <a href="https://github.com/dinggi5/budu/wiki"><img src="https://img.shields.io/static/v1?label=Wiki&message=%EA%B8%B0%EC%88%A0%20%C2%B7%20%EB%B3%B4%EC%95%88%20%EB%AC%B8%EC%84%9C&color=004B95&labelColor=4E5968" alt="Wiki 기술·보안 문서" /></a>
 </p>
 
 <p align="center">
