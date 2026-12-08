@@ -108,4 +108,11 @@ pub(super) struct X402Args {
     #[serde(default)]
     #[schemars(transform = plain_optional)]
     pub(super) fresh: Option<bool>,
+    /// Confidential business metadata (vessel name, B/L, invoice ID, API params, etc., up to 2 KiB UTF-8, LF/tab only).
+    /// NEVER written on-chain in plaintext: in SHA-256 mode Budu publishes a salted commitment hash (preventing plaintext
+    /// display, verifiable by anyone who knows the exact text); in X25519 mode Budu encrypts it so only holders of the
+    /// audit secret key can decrypt it locally in Budu Verify.
+    #[serde(default)]
+    #[schemars(transform = plain_optional)]
+    pub(super) biz_meta: Option<String>,
 }

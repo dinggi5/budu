@@ -191,6 +191,7 @@ pub(super) async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<Payment
             terms,
             req.resource.clone(),
             req.job.clone(),
+            req.biz_meta.clone(),
             &who,
         )
         .await
@@ -260,6 +261,7 @@ async fn auto_work(
                 terms,
                 req.resource.clone(),
                 req.job.clone(),
+                req.biz_meta.clone(),
                 &who,
             )
             .await?;

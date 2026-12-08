@@ -178,3 +178,105 @@ fn caip2_is_genesis_prefix() {
     assert_eq!(caip2_of(solana::GENESIS_DEVNET), "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1");
     assert_eq!(caip2_of(solana::GENESIS_MAINNET), "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
 }
+
+#[tokio::test]
+async fn commit_wallet_memo_handles_sha256_x25519_overflow_and_seller_memo() {
+    on_devnet(async {
+        let kp = crate::keys::keypair_for_account(
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+            0,
+        )
+        .unwrap();
+        let owner = kp.public_key();
+        let mut t = terms();
+        t.memo = None;
+        let note = crate::agent_shared::SignedNote {
+            message: r#"{"v":1,"kind":"budu.mandate","id":"m-1"}"#.into(),
+            signer: PAYTO.into(),
+            sig: "x".into(),
+        };
+        let mhash = crate::agent_shared::mandate_hash(&note.message);
+
+        // 1) SHA-256 모드 — 온체인 :h:<sha256>, 서명 통과
+        let sha_cfg = crate::biz_privacy::BizPrivacyConfig {
+            mode: crate::biz_privacy::MODE_SHA256.into(),
+            pubkey: String::new(),
+        };
+        let mut p = resolve_terms(&t, PAYTO, "0.01", owner).unwrap();
+        let nonce = String::from_utf8(p.memo.clone()).unwrap();
+        let overflow = commit_wallet_memo(&mut p, &t, Some(&note), r#"{"po":"PO-1"}"#, &sha_cfg).unwrap();
+        assert!(overflow.is_none());
+        let memo_str = String::from_utf8(p.memo.clone()).unwrap();
+        let parsed = budu_shared::biz_memo::parse_budu_memo(&memo_str).unwrap();
+        assert_eq!(parsed.mandate_hash, Some(mhash.as_str()));
+        assert_eq!(parsed.nonce, nonce);
+        assert!(matches!(parsed.biz, Some(budu_shared::biz_memo::BizAttachment::Hash(_))));
+        assert!(svm_x402::sign_payment(&kp, &p).is_ok());
+
+        // 2) X25519 인라인 모드 — 온체인 :x:<enc_b64>, 서명 통과, 감사 비밀키로 복호화 일치
+        let (pub_s, sec_s) = budu_shared::biz_memo::generate_keypair();
+        let sk = budu_shared::biz_memo::parse_secret_key(&sec_s).unwrap();
+        let x_cfg = crate::biz_privacy::BizPrivacyConfig {
+            mode: crate::biz_privacy::MODE_X25519.into(),
+            pubkey: pub_s,
+        };
+        let mut p2 = resolve_terms(&t, PAYTO, "0.01", owner).unwrap();
+        let nonce2 = String::from_utf8(p2.memo.clone()).unwrap();
+        let overflow2 = commit_wallet_memo(&mut p2, &t, Some(&note), r#"{"vessel":"HMM Oslo"}"#, &x_cfg).unwrap();
+        assert!(overflow2.is_none());
+        let memo2 = String::from_utf8(p2.memo.clone()).unwrap();
+        let parsed2 = budu_shared::biz_memo::parse_budu_memo(&memo2).unwrap();
+        let Some(budu_shared::biz_memo::BizAttachment::EncryptedInline(ct)) = parsed2.biz else {
+            panic!("expected inline x25519 memo");
+        };
+        assert_eq!(
+            budu_shared::biz_memo::open_x25519(&sk, &mhash, &nonce2, ct).unwrap(),
+            r#"{"vessel":"HMM Oslo"}"#
+        );
+        assert!(svm_x402::sign_payment(&kp, &p2).is_ok());
+
+        // 3) X25519 120B 경계(256B 메모 상한 초과) → 온체인 :xh:<sha256> + 번들 암호문, build_message·서명 통과
+        for big in ["X".repeat(120), "Y".repeat(380)] {
+            let mut p3 = resolve_terms(&t, PAYTO, "0.01", owner).unwrap();
+            let nonce3 = String::from_utf8(p3.memo.clone()).unwrap();
+            let overflow3 = commit_wallet_memo(&mut p3, &t, None, &big, &x_cfg).unwrap().unwrap();
+            let memo3 = String::from_utf8(p3.memo.clone()).unwrap();
+            assert!(memo3.len() <= MAX_MEMO_BYTES);
+            let parsed3 = budu_shared::biz_memo::parse_budu_memo(&memo3).unwrap();
+            let Some(budu_shared::biz_memo::BizAttachment::EncryptedHash(ch)) = parsed3.biz else {
+                panic!("expected xh memo");
+            };
+            assert_eq!(ch, budu_shared::biz_memo::cipher_hash(&overflow3));
+            assert_eq!(budu_shared::biz_memo::open_x25519(&sk, "-", &nonce3, &overflow3).unwrap(), big);
+            let msg = svm_x402::build_message(&p3).unwrap();
+            svm_x402::verify_message(&msg, &p3).unwrap();
+            assert!(svm_x402::sign_payment(&kp, &p3).is_ok());
+        }
+
+        // 4) X25519 공개키 오류·알 수 없는 모드·판매자 메모+SHA-256 은 서명 전에 닫힌 쪽으로 거부
+        let bad_cfg = crate::biz_privacy::BizPrivacyConfig {
+            mode: crate::biz_privacy::MODE_X25519.into(),
+            pubkey: "not-a-key".into(),
+        };
+        let mut p4 = resolve_terms(&t, PAYTO, "0.01", owner).unwrap();
+        assert!(commit_wallet_memo(&mut p4, &t, None, "po=1", &bad_cfg).is_err());
+        let mut p5 = resolve_terms(&terms(), PAYTO, "0.01", owner).unwrap();
+        assert!(commit_wallet_memo(&mut p5, &terms(), None, "po=1", &bad_cfg).is_err());
+        let unknown_cfg = crate::biz_privacy::BizPrivacyConfig { mode: "rot13".into(), pubkey: String::new() };
+        let mut p5b = resolve_terms(&t, PAYTO, "0.01", owner).unwrap();
+        assert!(commit_wallet_memo(&mut p5b, &t, None, "po=1", &unknown_cfg).is_err());
+        // 판매자 메모 + SHA-256 모드는 해시를 기록할 자리가 없으므로 거절
+        let mut p5c = resolve_terms(&terms(), PAYTO, "0.01", owner).unwrap();
+        assert!(commit_wallet_memo(&mut p5c, &terms(), None, "po=1", &sha_cfg).is_err());
+
+        // 5) 판매자 메모 + X25519 — 온체인 메모 유지, 서명 후 payment_sig 로 묶은 번들 암호문 생성(실패 시 Err 전파)
+        let mut p6 = resolve_terms(&terms(), PAYTO, "0.01", owner).unwrap();
+        assert!(commit_wallet_memo(&mut p6, &terms(), Some(&note), "po=99", &x_cfg).unwrap().is_none());
+        assert_eq!(p6.memo, b"inv-1");
+        let seller_ct = seal_seller_biz_cipher(&terms(), "po=99", &x_cfg, "PAYSIG123").unwrap().unwrap();
+        assert_eq!(budu_shared::biz_memo::open_x25519(&sk, "-", "PAYSIG123", &seller_ct).unwrap(), "po=99");
+        assert!(seal_seller_biz_cipher(&terms(), "po=99", &sha_cfg, "PAYSIG123").is_err());
+        assert!(seal_seller_biz_cipher(&terms(), "po=99", &bad_cfg, "PAYSIG123").is_err());
+    })
+    .await;
+}

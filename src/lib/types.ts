@@ -236,6 +236,8 @@ export type PaymentRequest = {
   tainted_from?: string;
   /** 1.4.2+ MCP 가 출처 추적 검사를 거쳤음을 나타내는 서명된 플래그. */
   taint_checked?: boolean;
+  /** 1.5.3+ 비즈니스 기밀 메타데이터(온체인엔 평문 대신 해시·X25519 암호문 기록). */
+  biz_meta?: string;
   /** 사이드카가 기다리는 동안 켜 두는 표시(돈과 무관, 서명에서 빠진다). */
   lease?: boolean;
   /** 에이전트 키 서명 — 키 없는 연결·옛 요청은 없음. 판정(등록됨·틀림)은 백엔드가 한다. */

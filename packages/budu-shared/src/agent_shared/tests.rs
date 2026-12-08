@@ -274,6 +274,7 @@ fn request_signature_covers_every_field() {
         svm: Some(&svm),
         tainted_from: "",
         taint_checked: false,
+        biz_meta: "",
     };
     let a = AgentSig {
         id: "claude-code".into(),
@@ -317,6 +318,17 @@ fn request_signature_covers_every_field() {
     assert!(!verify_request(&clean_v2, &ta));
     assert!(!verify_request(&ReqFields { taint_checked: false, ..tf }, &ta));
     assert!(!verify_request(&ReqFields { tainted_from: "https://other.example", ..tf }, &ta));
+    // biz_meta 변경·제거도 서명이 막는다.
+    let bm = ReqFields { taint_checked: true, biz_meta: r#"{"vessel":"HMM Oslo"}"#, ..f };
+    let bmsg = request_signing_bytes(&bm).unwrap();
+    let ba = AgentSig {
+        id: "claude-code".into(),
+        pubkey: bs58::encode(k.verifying_key().to_bytes()).into_string(),
+        sig: bs58::encode(k.sign(&bmsg).to_bytes()).into_string(),
+    };
+    assert!(verify_request(&bm, &ba));
+    assert!(!verify_request(&ReqFields { biz_meta: "", ..bm }, &ba));
+    assert!(!verify_request(&ReqFields { biz_meta: r#"{"vessel":"Other"}"#, ..bm }, &ba));
     // 칸 경계를 옮겨도 같은 바이트가 되지 않는다("ab"+"c" ≠ "a"+"bc")
     let x = request_message(&ReqFields { memo: "ab", resource: "c", ..f });
     let y = request_message(&ReqFields { memo: "a", resource: "bc", ..f });

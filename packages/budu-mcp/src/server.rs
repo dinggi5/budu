@@ -169,7 +169,14 @@ impl WalletServer {
         let body = args.body.map(serde_json::Value::Object);
         let request = FetchRequest::build(args.method.as_deref(), &headers, body.as_ref())
             .map_err(|e| McpError::invalid_params(e, None))?;
-        let outcome = flow::run_x402(args.url.trim(), &request, args.memo.as_deref(), args.job.as_deref(), args.fresh.unwrap_or(false))
+        let outcome = flow::run_x402(
+            args.url.trim(),
+            &request,
+            args.memo.as_deref(),
+            args.job.as_deref(),
+            args.fresh.unwrap_or(false),
+            args.biz_meta.as_deref(),
+        )
             .await
             .map_err(|e| McpError::internal_error(e, None))?;
         let body = outcome.to_json();

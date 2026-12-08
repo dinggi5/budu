@@ -35,6 +35,7 @@ mod agents;
 mod appwin;
 mod autostart;
 mod balance;
+mod biz_privacy;
 mod chain;
 mod confirm;
 mod connect;
@@ -356,6 +357,9 @@ pub fn run() {
             identity::set_identity,
             identity::check_identity,
             identity::verify_link,
+            biz_privacy::get_biz_privacy,
+            biz_privacy::set_biz_privacy,
+            biz_privacy::generate_biz_keypair,
             vault::get_vault_config,
             vault::store::has_any_vault,
             vault::get_vault_status,

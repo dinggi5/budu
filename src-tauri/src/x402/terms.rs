@@ -2,6 +2,15 @@
 
 use super::*;
 
+pub(super) fn lock_blocked(to: &str, amt: &str) -> String {
+    log_attempt("USDC", to, amt, "blocked", "reason:lock.emergency");
+    ts!(
+        "긴급 잠금이 켜져 있어 결제가 차단됐습니다. 해제 후 다시 시도하십시오.",
+        "Emergency lock is on, so the payment was blocked. Turn it off and try again."
+    )
+    .into()
+}
+
 /// 활성 클러스터의 CAIP-2 (`solana:` + genesis 앞 32자).
 pub(crate) fn caip2_of(genesis: &str) -> String {
     format!("solana:{}", &genesis[..32.min(genesis.len())])
@@ -79,6 +88,137 @@ pub(crate) fn resolve_terms(
         memo,
         blockhash: [0u8; 32], // 한도 예약 뒤에 받는다
     })
+}
+
+/// 판매자가 메모를 정하지 않았을 때 온체인 메모에 위임장 약속과(있으면) 비즈니스 기밀 메타데이터를 싣는다.
+/// - `biz_meta` 가 비면 기존 `commit_mandate` 와 동일(`budu:<m32>:<nonce32>` 또는 `<nonce32>`).
+/// - `biz_meta` 가 있고 `x25519` 모드면 X25519 공개키로 암호화해 온체인(`:x:`) 또는 온체인 해시+번들(`:xh:`)로 기록한다.
+/// - `biz_meta` 가 있고 `sha256` 모드면 난수 솔트 SHA-256 해시(`:h:`)를 온체인에 기록한다.
+/// - 판매자가 `terms.memo` 를 지정했으면 손대지 않는다(X25519 번들은 서명 뒤 `seal_seller_biz_cipher` 로 생성).
+pub(crate) fn commit_wallet_memo(
+    pay: &mut PayTerms,
+    terms: &SvmTerms,
+    mandate: Option<&crate::agent_shared::SignedNote>,
+    biz_meta: &str,
+    cfg: &crate::biz_privacy::BizPrivacyConfig,
+) -> Result<Option<String>, String> {
+    let clean = budu_shared::biz_memo::validate_biz_meta(biz_meta).map_err(|_| {
+        ts!(
+            "비즈니스 데이터 첨부가 2,048바이트를 넘거나 허용되지 않은 제어 문자를 포함해 결제를 중단했습니다.",
+            "Business metadata exceeds 2,048 bytes or contains disallowed control characters, so nothing was paid."
+        )
+        .to_string()
+    })?;
+    if terms.memo.is_some() {
+        if clean.is_empty() {
+            return Ok(None);
+        }
+        // 판매자 메모가 우선 — SHA-256 해시는 온체인에 기록할 자리가 없으므로 닫힌 쪽으로 거부한다.
+        if cfg.mode != crate::biz_privacy::MODE_X25519 {
+            return Err(ts!(
+                "판매자가 온체인 메모를 지정해 SHA-256 해시를 기록할 수 없습니다. X25519 암호화 모드를 켜거나 기밀 첨부를 비우고 다시 시도하십시오.",
+                "This seller sets its own on-chain memo, so a SHA-256 hash can't be recorded. Switch to X25519 encryption or omit the attachment."
+            )
+            .into());
+        }
+        if budu_shared::biz_memo::parse_public_key(&cfg.pubkey).is_none() {
+            return Err(ts!(
+                "비즈니스 데이터 X25519 암호화 공개키가 올바르지 않습니다. 설정에서 공개키를 확인하십시오.",
+                "The X25519 audit public key isn't valid. Check Business Privacy in Settings."
+            )
+            .into());
+        }
+        return Ok(None);
+    }
+    if clean.is_empty() {
+        commit_mandate(pay, terms, mandate);
+        return Ok(None);
+    }
+    let nonce = std::str::from_utf8(&pay.memo).map_err(|_| {
+        ts!("결제 메모 난수가 올바르지 않습니다", "Invalid payment memo nonce").to_string()
+    })?;
+    let m_msg = mandate.map(|n| n.message.as_str());
+    if cfg.mode == crate::biz_privacy::MODE_X25519 {
+        let pk = budu_shared::biz_memo::parse_public_key(&cfg.pubkey).ok_or_else(|| {
+            ts!(
+                "비즈니스 데이터 X25519 암호화 공개키가 올바르지 않습니다. 설정에서 공개키를 확인하십시오.",
+                "The X25519 audit public key isn't valid. Check Business Privacy in Settings."
+            )
+            .to_string()
+        })?;
+        let (memo, overflow) = budu_shared::biz_memo::build_x25519_memo(m_msg, nonce, &pk, clean)
+            .map_err(|_| {
+                ts!(
+                    "비즈니스 데이터 암호화에 실패해 결제를 중단했습니다.",
+                    "Couldn't encrypt the business metadata, so nothing was paid."
+                )
+                .to_string()
+            })?;
+        pay.memo = memo.into_bytes();
+        Ok(overflow)
+    } else if cfg.mode == crate::biz_privacy::MODE_SHA256 {
+        let memo = budu_shared::biz_memo::build_hash_memo(m_msg, nonce, clean).ok_or_else(|| {
+            ts!(
+                "비즈니스 데이터 해시 생성에 실패해 결제를 중단했습니다.",
+                "Couldn't hash the business metadata, so nothing was paid."
+            )
+            .to_string()
+        })?;
+        pay.memo = memo.into_bytes();
+        Ok(None)
+    } else {
+        Err(ts!(
+            "알 수 없는 비즈니스 데이터 보호 모드가 설정돼 있어 결제를 중단했습니다.",
+            "Unknown business data protection mode, so nothing was paid."
+        )
+        .into())
+    }
+}
+
+/// 판매자가 `terms.memo` 를 지정해 온체인 메모를 덮을 수 없을 때, 서명 직후 tx 서명(`payment_sig`)에 묶은
+/// X25519 암호문을 만들어 로컬 내역·검증 링크 번들(`b`)에만 첨부한다. 실패 시 조용히 버리지 않고 Err 를 반환한다.
+pub(crate) fn seal_seller_biz_cipher(
+    terms: &SvmTerms,
+    biz_meta: &str,
+    cfg: &crate::biz_privacy::BizPrivacyConfig,
+    payment_sig: &str,
+) -> Result<Option<String>, String> {
+    if terms.memo.is_none() {
+        return Ok(None);
+    }
+    let clean = budu_shared::biz_memo::validate_biz_meta(biz_meta).map_err(|_| {
+        ts!(
+            "비즈니스 데이터 첨부가 올바르지 않아 결제를 중단했습니다.",
+            "Invalid business metadata, so nothing was paid."
+        )
+        .to_string()
+    })?;
+    if clean.is_empty() {
+        return Ok(None);
+    }
+    if cfg.mode != crate::biz_privacy::MODE_X25519 {
+        return Err(ts!(
+            "판매자 메모 결제에는 X25519 암호화 모드만 사용할 수 있습니다.",
+            "Seller-memo payments require X25519 encryption mode for confidential metadata."
+        )
+        .into());
+    }
+    let pk = budu_shared::biz_memo::parse_public_key(&cfg.pubkey).ok_or_else(|| {
+        ts!(
+            "비즈니스 데이터 X25519 암호화 공개키가 올바르지 않습니다.",
+            "The X25519 audit public key isn't valid."
+        )
+        .to_string()
+    })?;
+    budu_shared::biz_memo::seal_x25519(&pk, "-", payment_sig, clean)
+        .map(Some)
+        .map_err(|_| {
+            ts!(
+                "비즈니스 데이터 암호화에 실패해 서명을 보내지 않았습니다.",
+                "Couldn't encrypt the business metadata, so the signature wasn't sent."
+            )
+            .to_string()
+        })
 }
 
 /// 판매자가 메모를 정하지 않았고 위임장 아래 결제면 메모에 위임장 약속을 싣는다 — `budu:<위임장 해시>:<난수>`

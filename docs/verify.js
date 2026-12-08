@@ -7,6 +7,8 @@
 // `docs/test/vector.json`(Rust 가 뜬 정답)을 양쪽 테스트가 같이 읽어 고정한다.
 
 import { judgeSourceRow, sourceEvidenceShaped } from "./source.js";
+import { bizHash, cipherHash, judgeBizRow, openX25519, parseBuduMemo, parseSecretKey, x25519, x25519PublicKey } from "./biz.js";
+export { bizHash, cipherHash, openX25519, parseBuduMemo, parseSecretKey, x25519, x25519PublicKey };
 
 export const CHAINS = {
   mainnet: {
@@ -195,17 +197,10 @@ export async function mandateHash(message) {
   return hex(d.slice(0, 16));
 }
 
-const HEX32 = /^[0-9a-f]{32}$/;
-
-/// `budu:<해시>:<난수>` 이면 {hash, nonce}, 아니면 null — Rust `parse_mandate_memo`.
+/// `budu:<해시>:<난수>[:(h|x|xh):…]` 이면 {hash, nonce}, 아니면 null — Rust `parse_mandate_memo`.
 export function parseMandateMemo(memo) {
-  if (typeof memo !== "string" || !memo.startsWith("budu:")) return null;
-  const rest = memo.slice(5);
-  const i = rest.indexOf(":");
-  if (i < 0) return null;
-  const hash = rest.slice(0, i);
-  const nonce = rest.slice(i + 1);
-  return HEX32.test(hash) && HEX32.test(nonce) ? { hash, nonce } : null;
+  const p = parseBuduMemo(memo);
+  return p?.hash ? { hash: p.hash, nonce: p.nonce } : null;
 }
 
 // ── 트랜잭션 읽기 ─────────────────────────────────────────────────────────────────────────────
@@ -305,7 +300,7 @@ export function parseLink(input) {
   if (p) {
     const j = parseJson(b64urlDecode(p) ?? "");
     broken = !j; // 묶음이 있는데 못 읽으면 조용히 버리지 않는다 — 대조 없이 «✓» 가 되지 않게
-    if (j) bundle = { m: j.m ?? null, r: j.r ?? null, o: typeof j.o === "string" ? j.o : "", s: typeof j.s === "string" ? j.s : "" };
+    if (j) bundle = { m: j.m ?? null, r: j.r ?? null, o: typeof j.o === "string" ? j.o : "", s: typeof j.s === "string" ? j.s : "", b: j.b === undefined ? "" : j.b };
   }
   return { tx: b58len(tx, 64) ? tx : "", net, bundle, broken };
 }
@@ -319,7 +314,7 @@ const row = (key, state, data = {}) => ({ key, state, ...data });
 /// 네트워크를 쓰지 않는다 — 호출자가 RPC·budu.json 을 받아 넘긴다(테스트가 그대로 부른다).
 export async function judge({ tx, chain, finalized, bundle, org }) {
   const rows = [];
-  const b = { m: null, r: null, o: "", s: "", ...(bundle ?? {}) };
+  const b = { m: null, r: null, o: "", s: "", b: "", ...(bundle ?? {}) };
   const canSign = await ed25519Supported();
 
   // 1 정산
@@ -370,7 +365,7 @@ export async function judge({ tx, chain, finalized, bundle, org }) {
   } else if (m && receiptOk && r.mandate === m.id) {
     // 위임장 결제에서 해시가 빠지는 건 판매자 메모가 있을 때뿐(x402.rs). 메모가 없거나 지갑의 난수(소문자 hex 32자)면
     // 지갑이 위임장 없이 낸 결제다 — 에이전트 키의 영수증 주장만으로 위임장 결제로 올리지 않는다.
-    const walletMemo = tx.memo === null || /^[0-9a-f]{32}$/.test(tx.memo);
+    const walletMemo = tx.memo === null || /^[0-9a-f]{32}$/.test(tx.memo) || tx.memo.startsWith("budu:-:");
     rows.push(walletMemo ? row("link", "warn", { why: "memo-random", via: "receipt" }) : row("link", "ok", { via: "receipt" }));
   } else {
     // 판매자 메모가 있던 결제에 영수증까지 없으면(응답을 못 받음·옛 버전) 끈이 «틀린» 게 아니라 «없는» 것이다.
@@ -408,6 +403,9 @@ export async function judge({ tx, chain, finalized, bundle, org }) {
   // 8 원천 API 감사 증빙 — 판매자 응답의 source_hash · 출처 · 수집 시각 · verify_url 대조
   const receiptRow = rows.find((x) => x.key === "receipt");
   rows.push(judgeSourceRow({ receipt: r, receiptRowState: receiptRow?.state ?? "skip", tx, chain }));
+
+  // 9 비즈니스 데이터 보호 — 온체인 SHA-256 해시 · X25519 암호문 확인
+  rows.push(await judgeBizRow({ tx, bundle: b }));
 
   const state = rows.some((x) => x.state === "fail") ? "fail" : rows.some((x) => x.state === "warn") ? "warn" : "ok";
   const headline = state === "fail" ? { state } : { state, signer: orgName ? { name: orgName, org: o } : { wallet: tx.payer } };

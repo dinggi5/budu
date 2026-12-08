@@ -95,7 +95,7 @@ const why = (j, k) => j.rows.find((x) => x.key === k).why;
 
 await t("all-ok", async () => {
   const j = await run();
-  assert.deepEqual(states(j), { settled: "ok", payment: "ok", mandate: "ok", receipt: "ok", link: "ok", scope: "ok", org: "ok", source: "skip" });
+  assert.deepEqual(states(j), { settled: "ok", payment: "ok", mandate: "ok", receipt: "ok", link: "ok", scope: "ok", org: "ok", source: "skip", biz: "skip" });
   assert.deepEqual(j.headline, { state: "ok", signer: { name: "부두 팀", org: "dinggi5.github.io/budu" } });
 });
 
@@ -284,6 +284,97 @@ await t("source-evidence-validation-and-judge", () => {
     judgeSourceRow({ receipt: { settle_tx: "TXID", source_evidence: validSe }, receiptRowState: "fail", tx: { txid: "TXID" }, chain: mainnet }).why,
     "receipt",
   );
+});
+
+await t("biz-x25519-rust-cross-vector-and-judge", async () => {
+  // Rust `biz_memo::tests::deterministic_web_cross_vector` 와 바이트 단위 동일한 정답 벡터.
+  const secStr = "budu-x25519-sec:dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo";
+  const pubStr = "budu-x25519-pub:hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo";
+  const ct = "3p7bfXt9wbTTW2HC7OQ1Nz-DQ8hbeGdNrfx-FG-IK08BAgMEBQYHCAkKCwy37aAEgS2Y1It9XlFdEsq-F0Y-oJwpsvd48Bkh3h-JcRKzbFM2cTe7E9jd2U1ORXcZuRXQUpSaAg9Gjg";
+  const pt = '{"po":"PO-2026-0412","vessel":"HMM 부산"}';
+  const mtag = "fedcba9876543210fedcba9876543210";
+  const nonce = "0123456789abcdef0123456789abcdef";
+  const bhash = "7d9f3b00ca81a6f0f59f92e9fc6e2b157216c49b7c7d890ea60b7ce333e15d78";
+  const chash = "2d5f1ab51b6035c495b7f0cb50d5e7919d2b132e5d35cd8468d9e916bf39a25f";
+
+  const sk = V.parseSecretKey(secStr);
+  assert.ok(sk && sk.length === 32);
+  assert.equal(V.parseSecretKey(pubStr), null);
+  assert.equal(await V.bizHash(nonce, pt), bhash);
+  assert.equal(await V.cipherHash(ct), chash);
+  assert.equal(await V.openX25519(sk, mtag, nonce, ct), pt);
+  // AAD(위임장 태그 · 난수) 또는 다른 키는 복호화 실패
+  await assert.rejects(() => V.openX25519(sk, "-", nonce, ct));
+  await assert.rejects(() => V.openX25519(sk, mtag, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ct));
+  const otherSk = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+  await assert.rejects(() => V.openX25519(otherSk, mtag, nonce, ct));
+
+  // 1) 온체인 SHA-256 해시(:h:) + 위임장 연결 동시 통과
+  const memoH = `budu:${vec.mandate_hash}:${nonce}:h:${bhash}`;
+  const jh = await run({ tx: { memo: memoH } });
+  assert.equal(states(jh).link, "ok");
+  assert.equal(states(jh).biz, "ok");
+  assert.equal(why(jh, "biz"), "hash");
+  assert.equal(jh.headline.state, "ok");
+
+  // 2) 온체인 X25519 인라인(:x:) + 위임장 연결 동시 통과
+  const memoX = `budu:${vec.mandate_hash}:${nonce}:x:${ct}`;
+  const jx = await run({ tx: { memo: memoX } });
+  assert.equal(states(jx).link, "ok");
+  assert.equal(states(jx).biz, "ok");
+  assert.equal(why(jx, "biz"), "x25519");
+
+  // 3) 온체인 암호문 해시(:xh:) + 번들 암호문 대조(일치 ok / 누락 warn / 변조 fail)
+  const memoXh = `budu:-:${nonce}:xh:${chash}`;
+  const jxhOk = await run({ tx: { memo: memoXh }, bundle: { m: null, r: null, o: "", b: ct } });
+  assert.equal(states(jxhOk).biz, "ok");
+  assert.equal(why(jxhOk, "biz"), "x25519-hash");
+  // 위임장 없는 budu:-: 메모는 영수증만으로 위임장 결제로 올라가지 않는다
+  const jxhNoMandate = await run({ tx: { memo: memoXh }, bundle: { ...full, b: ct } });
+  assert.equal(why(jxhNoMandate, "link"), "memo-random");
+  const jxhMissing = await run({ tx: { memo: memoXh }, bundle: { m: null, r: null, o: "" } });
+  assert.equal(states(jxhMissing).biz, "warn");
+  assert.equal(why(jxhMissing, "biz"), "no-bundle");
+  // 유효 길이·정규 base64url 봉투지만 해시가 다르면 cipher-hash, 비정규 패딩·짧은 봉투는 format
+  const otherCt = (ct.startsWith("3") ? "4" : "3") + ct.slice(1);
+  const jxhBad = await run({ tx: { memo: memoXh }, bundle: { m: null, r: null, o: "", b: otherCt } });
+  assert.equal(states(jxhBad).biz, "fail");
+  assert.equal(why(jxhBad, "biz"), "cipher-hash");
+  const nonCanonCt = ct.slice(0, -1) + (ct.endsWith("g") ? "h" : "g");
+  assert.equal(why(await run({ tx: { memo: memoXh }, bundle: { m: null, r: null, o: "", b: nonCanonCt } }), "biz"), "format");
+  const jxhShort = await run({ tx: { memo: memoXh }, bundle: { m: null, r: null, o: "", b: "AAAA" } });
+  assert.equal(states(jxhShort).biz, "fail");
+  assert.equal(why(jxhShort, "biz"), "format");
+  // 불가능한 길이의 인라인 :x: 암호문은 초록 ok 가 아니라 format 실패
+  const jxShort = await run({ tx: { memo: `budu:${vec.mandate_hash}:${nonce}:x:A` } });
+  assert.equal(states(jxShort).biz, "fail");
+  assert.equal(why(jxShort, "biz"), "format");
+
+  // 4) 판매자 메모(32자 hex 인보이스 포함) + 번들 암호문은 정직하게 warn(온체인 앵커링 없음), budu: 지갑 메모 + 번들은 fail
+  const jSeller = await run({ tx: { memo: "inv-1" }, bundle: { ...full, b: ct } });
+  assert.equal(states(jSeller).biz, "warn");
+  assert.equal(why(jSeller, "biz"), "bundle");
+  const jSellerHex32 = await run({ tx: { memo: nonce }, bundle: { m: null, r: null, o: "", b: ct } });
+  assert.equal(states(jSellerHex32).biz, "warn");
+  assert.equal(why(jSellerHex32, "biz"), "bundle");
+  const jWalletInjected = await run({ tx: { memo: vec.memo }, bundle: { ...full, b: ct } });
+  assert.equal(states(jWalletInjected).biz, "fail");
+  assert.equal(why(jWalletInjected, "biz"), "unexpected-bundle");
+  const jBadFmt = await run({ tx: { memo: "inv-1" }, bundle: { ...full, b: "not!valid" } });
+  assert.equal(states(jBadFmt).biz, "fail");
+  assert.equal(why(jBadFmt, "biz"), "format");
+
+  // 5) parseLink 가 bundle.b 를 보존하며, 비문자열·null b, 깨진 budu: 메모, :h:/:x: 잉여 번들 모두 fail
+  const pl = V.parseLink(`#tx=${r.payment_sig}&p=${V.b64urlEncode(JSON.stringify({ ...full, b: ct }))}`);
+  assert.equal(pl.broken, false);
+  assert.equal(pl.bundle.b, ct);
+  const plBad = V.parseLink(`#tx=${r.payment_sig}&p=${V.b64urlEncode(JSON.stringify({ ...full, b: 123 }))}`);
+  assert.equal(why(await run({ tx: { memo: "inv-1" }, bundle: plBad.bundle }), "biz"), "format");
+  const plNull = V.parseLink(`#tx=${r.payment_sig}&p=${V.b64urlEncode(JSON.stringify({ ...full, b: null }))}`);
+  assert.equal(why(await run({ tx: { memo: "inv-1" }, bundle: plNull.bundle }), "biz"), "format");
+  assert.equal(why(await run({ tx: { memo: `budu:${vec.mandate_hash}:${nonce}:x:` }, bundle: { m: null, r: null, o: "" } }), "biz"), "format");
+  assert.equal(why(await run({ tx: { memo: memoH }, bundle: { ...full, b: ct } }), "biz"), "unexpected-bundle");
+  assert.equal(why(await run({ tx: { memo: memoX }, bundle: { ...full, b: ct } }), "biz"), "unexpected-bundle");
 });
 
 console.log(`verify ok (${n})`);

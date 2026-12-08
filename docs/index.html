@@ -32,11 +32,15 @@
   .eyebrow { font-size: 12px; color: var(--ink-3); margin: 0 0 24px; }
   form { display: flex; gap: 8px; }
   input, select, button { font: inherit; color: inherit; }
-  input[type=text] {
+  input[type=text], input[type=password] {
     flex: 1; min-width: 0; height: 44px; padding: 0 14px; border-radius: 12px;
     border: 1px solid var(--line); background: var(--bg); font-family: var(--mono); font-size: 12px;
   }
-  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
+  textarea {
+    width: 100%; padding: 10px 14px; border-radius: 12px; resize: vertical;
+    border: 1px solid var(--line); background: var(--bg); font-family: var(--mono); font-size: 12px; color: inherit;
+  }
+  input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
   select { height: 44px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
   button.go {
     height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--ok); color: #fff; font-weight: 600; cursor: pointer;
@@ -73,6 +77,27 @@
   footer p { margin: 0 0 6px; }
   .rpc { display: flex; gap: 8px; margin-top: 12px; }
   .rpc input { height: 36px; font-size: 12px; }
+  .biz-box { margin-top: 24px; padding: 18px; border-radius: 14px; background: var(--sunken); }
+  .biz-title { font-weight: 600; margin: 0; }
+  .biz-hint { font-size: 12px; color: var(--ink-2); margin: 4px 0 12px; }
+  .biz-form { display: flex; gap: 8px; align-items: center; }
+  .biz-form-col { flex-direction: column; align-items: flex-start; }
+  .biz-form input[type=password] { height: 38px; }
+  .biz-btn {
+    height: 38px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--ok); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  @media (prefers-color-scheme: dark) { .biz-btn { color: #14130F; } }
+  .biz-btn:disabled { opacity: .5; cursor: default; }
+  .biz-ghost {
+    height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--ink-2); font-size: 12px; cursor: pointer;
+  }
+  .biz-result { margin-top: 10px; }
+  .biz-status { font-size: 12px; font-weight: 600; margin: 0 0 8px; }
+  .biz-kv { margin-top: 8px; }
+  .biz-plain {
+    margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--bg);
+    border: 1px solid var(--line); font-size: 12px; white-space: pre-wrap; word-break: break-all;
+  }
   @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { .head { animation: none; } }
   @media (max-width: 480px) { main { padding-top: 48px; } form { flex-wrap: wrap; } input[type=text] { flex-basis: 100%; } select { flex: 1; } }
@@ -100,6 +125,6 @@
     </details>
   </footer>
 </main>
-<script type="module" src="./app.js?v=3"></script>
+<script type="module" src="./app.js?v=4"></script>
 </body>
 </html>

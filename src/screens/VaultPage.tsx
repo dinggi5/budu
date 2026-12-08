@@ -17,6 +17,7 @@ import { ReceiveCard } from "@/components/ReceiveCard";
 import { VaultTopupSheet } from "@/components/VaultTopupSheet";
 import { VaultConnectForm } from "@/screens/settings/VaultConnectForm";
 import { IdentitySection } from "@/screens/settings/Identity";
+import { BizPrivacySection } from "@/screens/settings/BizPrivacy";
 import {
   clearCachedVaultView,
   getCachedVaultView,
@@ -287,6 +288,7 @@ function VaultWorkspace({
           </div>
 
           <IdentitySection />
+          <BizPrivacySection />
         </div>
       </section>
 

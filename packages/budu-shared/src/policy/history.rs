@@ -86,6 +86,10 @@ pub struct HistoryEntry {
     /// 조달 영수증(에이전트 키 서명) — 사이드카가 내용을 다 받은 뒤 정산 기록에 실어 보낸 것.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receipt: Option<crate::agent_shared::SignedNote>,
+    /// X25519 암호화 비즈니스 메타데이터(암호문 base64url — 평문 아님).
+    /// 온체인 인라인 상한을 넘거나 판매자 메모가 우선한 경우 검증 링크 번들(`b`)에 싣기 위해 보관한다.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub biz_cipher: String,
 }
 
 /// 작업 이름표 최대 길이(글자) — 승인 창·메뉴바 한 줄에 들어갈 만큼.

@@ -424,6 +424,7 @@ async fn account_flow_in_temp_home() {
         job: String::new(),
         tainted_from: String::new(),
         taint_checked: true,
+        biz_meta: String::new(),
         agent: None,
     };
     assert!(crate::ipc::ensure_request_account(&req).is_err());

@@ -115,6 +115,8 @@ pub struct ReqFields<'a> {
     /// 구버전(≤1.4.1) MCP 요청은 false 이고 꼬리를 붙이지 않아 수동 승인 호환은 유지하되,
     /// 새 GUI 는 `taint_checked == true` 인 요청만 자율 결제·프로젝트 예산에 허용한다.
     pub taint_checked: bool,
+    /// 1.5.3+ 비즈니스 기밀 메타데이터(선박명·B/L·인보이스 등). 빈 값이면 서명 꼬리를 붙이지 않아 기존 서명과 동일.
+    pub biz_meta: &'a str,
 }
 
 const REQ_DOMAIN: &[u8] = b"budu agent request v1\0";
@@ -163,6 +165,10 @@ pub fn request_message(f: &ReqFields) -> Vec<u8> {
     if f.taint_checked || !f.tainted_from.is_empty() {
         put(if f.taint_checked { b"taint:v1" } else { b"taint:v0" });
         put(f.tainted_from.as_bytes());
+    }
+    if !f.biz_meta.is_empty() {
+        put(b"biz:v1");
+        put(f.biz_meta.as_bytes());
     }
     out
 }
@@ -310,12 +316,11 @@ pub fn mandate_memo(message: &str, nonce: &str) -> Option<String> {
     hex32(nonce).then(|| format!("{MEMO_PREFIX}{}:{nonce}", mandate_hash(message)))
 }
 
-/// 메모가 위임장 약속이면 (해시, 난수). 모양이 조금이라도 다르면 None. 앱은 메모를 쓰기만 한다 — 읽는 쪽 정본은
-/// `docs/verify.js parseMandateMemo` 이고, 이 함수는 두 구현이 같은 규칙인지 테스트로 맞추는 짝이다
-/// (앱 크레이트 테스트도 부르므로 테스트 전용으로 가두지 않는다).
+/// 메모가 위임장 약속이면 (해시, 난수). 모양이 조금이라도 다르면 None.
+/// 기존 `budu:<m32>:<n32>` 와 1.5.3 비즈니스 첨부(`budu:<m32>:<n32>:(h|x|xh):…`) 모두 같은 규칙으로 읽는다.
 pub fn parse_mandate_memo(memo: &str) -> Option<(&str, &str)> {
-    let (h, n) = memo.strip_prefix(MEMO_PREFIX)?.split_once(':')?;
-    (hex32(h) && hex32(n)).then_some((h, n))
+    let parsed = crate::biz_memo::parse_budu_memo(memo)?;
+    parsed.mandate_hash.map(|h| (h, parsed.nonce))
 }
 
 // ── 조달 영수증 ──────────────────────────────────────────────────────────────────────────────

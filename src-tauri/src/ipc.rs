@@ -263,6 +263,7 @@ async fn approve_kind(
                 terms,
                 req.resource.clone(),
                 req.job.clone(),
+                req.biz_meta.clone(),
                 keep_key,
                 req.taint_clear() && !who.agent.is_empty(),
                 who.clone(),

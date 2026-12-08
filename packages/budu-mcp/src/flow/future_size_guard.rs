@@ -1,7 +1,7 @@
 #[test]
 fn x402_flow_future_stays_small() {
     let req = crate::fetch::FetchRequest::default();
-    let f = super::run_x402("http://localhost/", &req, None, None, false);
+    let f = super::run_x402("http://localhost/", &req, None, None, false, None);
     let n = std::mem::size_of_val(&f);
     eprintln!("run_x402 future = {n} bytes");
     assert!(n < 16 * 1024, "run_x402 future = {n} bytes");

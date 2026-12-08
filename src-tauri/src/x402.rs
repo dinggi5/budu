@@ -29,9 +29,9 @@ use crate::wallet::{active_account_index, unlock_signer_keep, with_pinned_accoun
 
 mod terms;
 #[cfg(test)]
-pub(crate) use terms::caip2_of;
-pub(crate) use terms::{commit_mandate, resolve_terms};
-use terms::revalidate_mandate_before_sign;
+pub(crate) use terms::{caip2_of, commit_mandate};
+pub(crate) use terms::{commit_wallet_memo, resolve_terms, seal_seller_biz_cipher};
+use terms::{lock_blocked, revalidate_mandate_before_sign};
 
 /// x402 결제를 서명한다 — 비번 승인 경로. 서명 성공 + 자동 학습 켬 = 신뢰 주소 학습.
 /// **`#[tauri::command]` 가 아니다** — 시작점은 승인(`approve_payment`) 하나뿐이다.
@@ -44,6 +44,7 @@ pub(crate) async fn sign_x402_payment(
     terms: SvmTerms,
     resource: String,
     job: String,
+    biz_meta: String,
     keep_key: bool,
     allow_auto_learn: bool,
     who: crate::agents::Who,
@@ -61,7 +62,7 @@ pub(crate) async fn sign_x402_payment(
                 }
             };
             let to_addr = to.clone();
-            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, &who).await?;
+            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, biz_meta, &who).await?;
             // 자동 학습은 사용자가 켰고 출처 검증을 통과한 일반 결제일 때만 — 외부 응답 연쇄 결제 주소는
             // 한 번 승인해도 화이트리스트에 자동으로 굳히지 않는다.
             if allow_auto_learn && crate::settings::read_settings().auto_learn_trusted {
@@ -74,6 +75,7 @@ pub(crate) async fn sign_x402_payment(
 }
 
 /// x402 서명 코어 — 서명자가 이미 있는 상태에서 실행한다(비번 래퍼와 자율 승인 경로가 공유).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn do_sign_x402(
     signer: &SolKeypair,
     to: String,
@@ -81,27 +83,20 @@ pub(crate) async fn do_sign_x402(
     terms: SvmTerms,
     resource: String,
     job: String,
+    biz_meta: String,
     who: &crate::agents::Who,
 ) -> Result<SvmSigned, String> {
     with_pinned_chain(
         active_chain().chain_id,
         with_pinned_account(
             active_account_index(),
-            Box::pin(do_sign_x402_inner(signer, to, amount_usdc, terms, resource, job, who)),
+            Box::pin(do_sign_x402_inner(signer, to, amount_usdc, terms, resource, job, biz_meta, who)),
         ),
     )
     .await
 }
 
-fn lock_blocked(to: &str, amt: &str) -> String {
-    log_attempt("USDC", to, amt, "blocked", "reason:lock.emergency");
-    ts!(
-        "긴급 잠금이 켜져 있어 결제가 차단됐습니다. 해제 후 다시 시도하십시오.",
-        "Emergency lock is on, so the payment was blocked. Turn it off and try again."
-    )
-    .into()
-}
-
+#[allow(clippy::too_many_arguments)]
 async fn do_sign_x402_inner(
     signer: &SolKeypair,
     to: String,
@@ -109,6 +104,7 @@ async fn do_sign_x402_inner(
     terms: SvmTerms,
     resource: String,
     job: String,
+    biz_meta: String,
     who: &crate::agents::Who,
 ) -> Result<SvmSigned, String> {
     let chain = active_chain();
@@ -128,7 +124,8 @@ async fn do_sign_x402_inner(
         }
     };
 
-    commit_mandate(&mut pay, &terms, who.mandate.as_ref().map(|c| &c.note));
+    let biz_cfg = crate::biz_privacy::active_biz_privacy_for_payment(&biz_meta)?;
+    let mut biz_cipher = commit_wallet_memo(&mut pay, &terms, who.mandate.as_ref().map(|c| &c.note), &biz_meta, &biz_cfg)?;
 
     // 긴급 잠금: 켜져 있으면 결제를 가장 먼저 차단하고, 이 시점의 잠금 세대를 붙잡는다(도중 잠금→해제 시 진행 중 서명 무효화).
     let lock_gen = crate::lock::lock_generation();
@@ -304,13 +301,7 @@ async fn do_sign_x402_inner(
         Ok(v) => v,
         Err(e) => {
             release_reservation(reserved_day, &res_id).await;
-            let msg = format!(
-                "{} ({e})",
-                ts!(
-                    "결제 트랜잭션 자체 검증에 실패해 서명하지 않았습니다. 아무것도 결제하지 않았습니다",
-                    "The payment transaction failed its self-check, so nothing was signed or paid"
-                )
-            );
+            let msg = format!("{} ({e})", ts!("결제 트랜잭션 자체 검증에 실패해 서명하지 않았습니다. 아무것도 결제하지 않았습니다", "The payment transaction failed its self-check, so nothing was signed or paid"));
             log_attempt("USDC", to, amt, "failed", &msg);
             return Err(msg);
         }
@@ -339,7 +330,15 @@ async fn do_sign_x402_inner(
         .into());
     }
 
-    // 🔴 긴급 잠금 활성화와 최종 서명 기록·방출을 한 줄로 세운다 — 잠금이 먼저 잡히거나 세대가 올라갔으면 서명은 절대 나가지 않는다.
+    if biz_cipher.is_none() {
+        biz_cipher = match seal_seller_biz_cipher(&terms, &biz_meta, &biz_cfg, &signature) {
+            Ok(c) => c,
+            Err(e) => {
+                release_reservation(reserved_day, &res_id).await;
+                return Err(e);
+            }
+        };
+    }
     let extra = crate::history::RowExtra {
         reserved_day,
         resource: &resource,
@@ -349,6 +348,7 @@ async fn do_sign_x402_inner(
         agent: &who.agent,
         mandate: &verified_mandate_id,
         from: &signer_addr,
+        biz_cipher: biz_cipher.as_deref().unwrap_or(""),
     };
     enum CommitOutcome {
         Ok,

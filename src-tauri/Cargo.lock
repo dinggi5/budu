@@ -465,15 +465,19 @@ dependencies = [
 name = "budu-shared"
 version = "1.5.2"
 dependencies = [
+ "aes-gcm",
  "base64 0.22.1",
  "bs58",
  "curve25519-dalek",
  "ed25519-dalek",
+ "hmac",
+ "rand 0.8.8",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

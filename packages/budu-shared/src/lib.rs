@@ -6,6 +6,8 @@
 pub mod policy;
 /// 에이전트 키·위임장·영수증.
 pub mod agent_shared;
+/// 비즈니스 데이터 암호화 첨부(SHA-256 해시 · X25519 + HKDF-SHA256 + AES-256-GCM).
+pub mod biz_memo;
 /// 솔라나 주소·ATA·잔액 RPC.
 pub mod solana;
 /// OS 별 공통 저수준 헬퍼(디렉터리 동기화·로케일).
