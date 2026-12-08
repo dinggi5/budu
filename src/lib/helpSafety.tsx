@@ -87,8 +87,8 @@ export const SAFETY_HELP_SECTIONS: HelpSection[] = [
     body: t(
       <div className="space-y-2.5">
         <p>
-          정산이 끝난 결제는 <b className={em}>결제 내역</b>에서 항목을 펼쳐 <b className={em}>검증 링크 복사</b>로 무서버 웹 검증기(
-          <b className={em}>dinggi5.github.io/budu</b>)에서 바로 확인할 수 있습니다.
+          정산 트랜잭션 ID가 기록된 정산 완료 결제는 <b className={em}>결제 내역</b>에서 항목을 펼쳐 <b className={em}>검증 링크 복사</b>로
+          무서버 웹 검증기(<b className={em}>dinggi5.github.io/budu</b>)에서 바로 확인할 수 있습니다.
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
@@ -105,8 +105,8 @@ export const SAFETY_HELP_SECTIONS: HelpSection[] = [
       </div>,
       <div className="space-y-2.5">
         <p>
-          Expand any settled entry in <b className={em}>Payments</b> and copy its verification link to inspect it in the serverless web
-          verifier (<b className={em}>dinggi5.github.io/budu</b>).
+          Expand any settled entry that has a settlement transaction ID in <b className={em}>Payments</b> and copy its verification link to
+          inspect it in the serverless web verifier (<b className={em}>dinggi5.github.io/budu</b>).
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
