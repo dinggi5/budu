@@ -131,6 +131,13 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 - **기밀 비즈니스 데이터 첨부 (`packages/budu-shared/src/biz_memo.rs` · `src-tauri/src/biz_privacy.rs` · `docs/biz.js`)**: `biz_meta`(최대 2,048B)를 에이전트 서명에 묶고 온체인에는 난수 솔트 SHA-256(`:h:`) 또는 X25519+HKDF-SHA256+AES-256-GCM 암호문(`:x:` / 256B 초과 시 `:xh:` + 검증 링크 번들 `b`)만 기록한다. 감사 개인키는 기기에 저장하지 않고 1회만 표시한다.
 - **앱 내 자동 업데이트 (`src-tauri/src/updater.rs`)**: `tauri-plugin-updater` Ed25519 서명·버전 바인딩 검증과 금융 작업 상호 배제 잠금(`FINANCE_GATE`)으로 안전한 업데이트 설치·재시작을 보장한다.
 
+### 1.11. 게이트웨이 수수료 원장 · 데이터 디렉터리 · 무역 경비 ERP 전표 (1.6)
+
+- **x402 게이트웨이 거래 수수료 원장 및 공급사 정산 (`packages/budu-port/lib/ledger.mjs` · `payout.mjs` · `payout-chain.mjs` · `settlement-routes.mjs`)**: `budu-port` 는 `Pay-on-Success` 정산이 확정된 건만 `fee-ledger.jsonl` 에 원자적 잠금(`money.mjs`)으로 기록하고, 공공 원천(`/wave`·`/tide`·`/congestion`)은 중개 수수료 0%, 가공 브리핑(`/busan-arrival-brief`)은 부두 100%, 외부 민간 파트너 API는 기본 10%(1000 bps · 도메인 인증 시 첫 100 USDC·최대 90일 0% 프로모션)를 정수 micro-USDC 로 계산한다. 공급사 수익 정산(`payout.mjs`)은 `reserve → transfer → finalize` 2단계 영속 예약과 온체인 `TransferChecked` 확인(`payout-chain.mjs`)으로 중복 송금을 막는다.
+- **무역·항만 데이터 디렉터리 (`src-tauri/src/directory.rs` · `directory/validate.rs` · `src/data/directory.ts` · `src/screens/ledger/SellersPage.tsx`)**: 화면을 열 때 외부 판매자 서버로 자동 요청을 보내지 않는 로컬 우선 구조. 내장 부산항(`KRPUS`) 카탈로그와 사용자가 가져온 외부 파트너 JSON(v1, `~/.budu/directory_partners.json`)을 표시하며, 수동 «도메인 확인» 은 리다이렉트·프록시·비전역 IP(IANA 특수 대역 포함)를 차단하고 DNS 결과를 고정한 뒤 `/.well-known/budu.json` 을 조회한다. 원클릭 화이트리스트 허용·해제는 기존 거래처 별칭·회사명을 보존하고 `seal_store` 체인 대조·잠금 해제를 그대로 거친다.
+- **무역 경비 정산서 & 회계·ERP 전표 (`src-tauri/src/job_meta.rs` · `receipt.rs` · `receipt/csv.rs` · `receipt/erp.rs` · `receipt/statement_html.rs`)**: 프로젝트마다 선박·항차·B/L·프로젝트 코드(`job_meta[-<체인>].json`)와 회사 사업자등록번호·LEI(`identity.rs`)를 붙이고, 정산 완료 내역을 부두 표준 CSV · 더존 Smart A/WEHAGO 분개 CSV · QuickBooks Online CSV · CargoWise AP Charges JSON · 인쇄용 무역 경비 정산서 HTML 5종으로 내보낸다. 환율 환산은 `f64` 없이 정수 스케일 10진수(`parse_decimal_rate`)만 사용하며 CSV 수식 주입 방어(`csv_cell`)를 모든 형식에 일괄 적용한다.
+- **도움말 4개 아코디언 개편 (`src/screens/HelpScreen.tsx` · `src/lib/helpContent.tsx` · `helpSafety.tsx` · `helpBusiness.tsx`)**: 시작·비용·안전·비즈니스 4개 카테고리로 재편하고 디렉터리·수수료·ERP 전표·X25519·Squads 금고·9항목 웹 검증기 최신 안내를 반영했다.
+
 ---
 
 ## 2. 결제 한 건의 순서
@@ -232,6 +239,8 @@ sequenceDiagram
 | `x402_settlements[-<체인>].json` | MCP → GUI | 판매자가 준 정산 결과와 «본문 받음» 신호 |
 | `spend` · `trusted` · `job_names` `[-<체인>].json` | GUI | 오늘 사용액 · 화이트리스트(주소록에서 자동 승인을 켠 주소, 승인 때 자동 학습은 옵션) · 프로젝트 별명 |
 | `contacts[-<체인>].json` | GUI | 거래처 주소록 — 주소의 별칭·회사(이름표만). 자동 승인 여부는 담지 않는다(정본은 `trusted`, 설정 보호 대상) |
+| `directory_partners.json` | GUI | 사용자가 가져온 외부 무역·항만 파트너 디렉터리(JSON v1, 최대 100곳 · 1 MiB) |
+| `job_meta[-<체인>].json` | GUI | 프로젝트별 무역 참조 정보(선박·항차·B/L 번호·프로젝트 코드) — 정산서·ERP 전표 내보내기에 결합 |
 | `lock.json` | GUI | 긴급 잠금 |
 | `agents.json` · `agents/<이름>.key` · `agents/<이름>.alive.json` | GUI → MCP | 에이전트 등록부(공개키) · 에이전트 키(0600, 사이드카가 요청마다 다시 읽는다 — 회수하면 바로 키 없는 연결) · AI 마다 하트비트 |
 | `mandates[-<체인>].jsonl` | GUI | 지갑 키로 서명한 위임장(덧붙이기만) |
