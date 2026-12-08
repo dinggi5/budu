@@ -6,13 +6,17 @@ import {
   network,
   addAccount,
   address,
+  agentReg,
   agentView,
   amount,
+  connectAgent,
   decimal,
   mandate,
   now,
+  prepareAgentKey,
   requireIdleWallet,
   requirePassword,
+  revokeAgentKey,
   spent,
   state,
   verifierUrl,
@@ -31,32 +35,34 @@ const walletStatus = () => ({
   backed_up: true,
 });
 
+// 브라우저 체험용 복구 시드 이스터에그 — 이육사 〈청포도〉(1939, 저작권 만료) 3연 (실제 BIP-39 시드 아님).
+const DEMO_MNEMONIC = [
+  "하늘", "밑", "푸른", "바다가", "가슴을", "열고",
+  "흰", "돛 단", "배가", "곱게", "밀려서", "오면",
+] as const;
+
 function connectStatus() {
-  const registered = (id: string) => agentView(id).registered;
+  const ag = agentReg("antigravity");
+  const cli = agentReg("claude-code");
+  const codex = agentReg("codex");
   return {
     cli_path: "claude",
-    cli_registered: registered("claude-code"),
+    cli_registered: cli.mcp_registered,
     cli_registered_other: false,
-    cli_keyed: registered("claude-code"),
+    cli_keyed: cli.mcp_registered && cli.mcp_keyed,
     codex_path: "codex",
-    codex_registered: registered("codex"),
+    codex_registered: codex.mcp_registered,
     codex_registered_other: false,
-    codex_keyed: registered("codex"),
+    codex_keyed: codex.mcp_registered && codex.mcp_keyed,
     ag_installed: true,
-    ag_registered: registered("antigravity"),
+    ag_registered: ag.mcp_registered,
     ag_registered_other: false,
-    ag_keyed: registered("antigravity"),
+    ag_keyed: ag.mcp_registered && ag.mcp_keyed,
     mcp_path: "/Applications/Budu.app/Contents/MacOS/budu-mcp",
     temp_location: false,
     app_version: version,
     installed_version_mismatch: null,
   };
-}
-function changeAgent(id: string, registered: boolean) {
-  const agent = wallet().agents.find((row) => row.id === id);
-  if (!agent) throw new Error("알 수 없는 AI입니다.");
-  Object.assign(agent, { registered, alive: registered, alive_keyed: registered, key_tail: registered ? "x7G2" : "" });
-  if (agent.mandate && !registered) agent.mandate.stale = true;
 }
 
 // Mirror IPC's snapshot semantics. React never holds a mutable simulator record.
@@ -227,36 +233,40 @@ function dispatch(cmd: string, a: Args): unknown {
     case "get_connect_status":
       return connectStatus();
     case "get_agents":
-      return w.agents.map((row) => agentView(row.id));
+      return state.agents.map((row) => agentView(row.id));
     case "get_agent_status":
-      return { connected: w.agents.some((row) => row.alive), client: w.agents.find((row) => row.alive)?.id ?? "" };
+      return { connected: state.agents.some((row) => row.alive), client: state.agents.find((row) => row.alive)?.id ?? "" };
     case "connect_codex":
-      return changeAgent("codex", true);
+      return connectAgent("codex");
     case "connect_antigravity":
-      return changeAgent("antigravity", true);
+      return connectAgent("antigravity");
     case "connect_claude_code":
-      return changeAgent("claude-code", true);
+      return connectAgent("claude-code");
     case "prepare_agent_key":
-      return changeAgent(str("id"), true);
+      return prepareAgentKey(str("id"));
     case "revoke_agent_key":
-      return changeAgent(str("id"), false);
+      return revokeAgentKey(str("id"));
     case "set_mandate":
     case "end_mandate": {
       requirePassword(a.password);
-      const agent = w.agents.find((row) => row.id === a.agent);
-      if (!agent?.registered) throw new Error("먼저 AI를 연결해 주세요.");
+      const reg = state.agents.find((row) => row.id === a.agent);
+      if (!reg?.registered) throw new Error("먼저 AI를 연결해 주세요.");
       if (cmd === "end_mandate") {
-        agent.mandate = null;
+        w.mandates[reg.id] = null;
+        w.mandateIds[reg.id] = [];
         return;
       }
       const sellers = a.sellers as string[];
       if (!sellers.every((s) => SOL_ADDR_RE.test(s))) throw new Error("판매자 주소를 확인해 주세요.");
-      agent.mandate = mandate(
+      const next = mandate(
         decimal(amount(str("budget") || "0")),
         decimal(amount(str("daily") || "0")),
         sellers,
         Number(a.expiresDays),
+        address(),
       );
+      w.mandateIds[reg.id] = w.mandates[reg.id] ? [...w.mandateIds[reg.id], next.id] : [next.id];
+      w.mandates[reg.id] = next;
       return;
     }
     case "get_vault_config":
@@ -338,7 +348,7 @@ function dispatch(cmd: string, a: Args): unknown {
       return walletStatus();
     case "reveal_mnemonic":
       requirePassword(a.password);
-      return Array.from({ length: 12 }, (_, i) => "demo-" + String(i + 1).padStart(2, "0"));
+      return [...DEMO_MNEMONIC];
     case "check_similar_address":
       return checkSimilarAddress(a.address);
     case "settings_file_broken":

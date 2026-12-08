@@ -4,6 +4,7 @@ import { emit } from "./bridge";
 import {
   network,
   address,
+  agentReg,
   agentView,
   amount,
   decimal,
@@ -102,7 +103,7 @@ export function requestPayment(overLimit: boolean) {
     account: state.active,
     from: address(),
     taint_checked: true,
-    agent: { id: "antigravity", pubkey: "6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD", sig: "demo-request" },
+    agent: { id: "antigravity", pubkey: agentReg("antigravity").pubkey, sig: "demo-request" },
     memo: "입항 브리핑에 필요한 부산항 파고와 바람 정보를 조회합니다.",
     svm: {
       network: state.settings.chain_id === 103 ? "solana-devnet" : "solana-mainnet",
