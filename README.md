@@ -41,7 +41,7 @@
 | 미리보기 · 실물 확인 | 설명 |
 | :--- | :--- |
 | [**웹에서 앱 체험하기**](https://dinggi5.github.io/budu/demo/) | 설치 없이 브라우저에서 부두 지갑 화면과 AI 결제 승인 흐름을 직접 눌러 볼 수 있는 인터랙티브 데모 |
-| [**웹에서 결제 검증하기**](https://dinggi5.github.io/budu/) | 실제 메인넷 결제 예시 1클릭 확인 · 최대 9항목(원천 API 증빙·X25519 기밀 로컬 복호화 포함)을 브라우저가 솔라나 RPC·회사 도메인에서 직접 검증 |
+| [**웹에서 결제 검증하기**](https://dinggi5.github.io/budu/) | 실제 메인넷 결제 예시 1클릭 검증 — 브라우저가 솔라나 RPC·회사 도메인을 직접 조회 (최대 9항목 · 로컬 복호화 지원) |
 | [**메인넷 x402 실결제 기록**](https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu) | AI 에이전트가 솔라나 메인넷에서 부산항 데이터를 `0.06 USDC`로 실제 결제한 온체인 기록 · [`curl` 확인 (Wiki)](https://github.com/dinggi5/budu/wiki/Onchain-Proofs) |
 | [**메인넷 Squads v4 금고 실충전**](https://explorer.solana.com/tx/4gpUn2avAM2npiy4rNQRumuj45dnsY9DUdQjsTWdPjjEbMtcLHg7NU3XgaAie4SiqdffPE6xnH9XQAf2sh4ZdDbf) | 외부 관리자 멀티시그 금고에서 온체인 `SpendingLimit`으로 부두 지갑에 `0.1 USDC` 실제 충전한 메인넷 기록 · [금고 구조 · PDA (Wiki)](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
 | [**기술 · 보안 위키 전체 보기**](https://github.com/dinggi5/budu/wiki) | 아키텍처 · 위협 모델 · 공격 차단 테스트 **B01–B19** · 자동 테스트 **562건** · macOS 공증 / Windows 배포(`v1.6.0`) |
