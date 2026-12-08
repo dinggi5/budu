@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use serde::Serialize;
 
 use crate::chain::active_chain;
-use crate::i18n::{ts, Lang};
+use crate::i18n::ts;
 use crate::policy;
 use crate::settings::{read_settings, read_settings_for_update, save_settings, Settings};
 
@@ -54,15 +54,12 @@ impl Currency {
     }
 }
 
-/// 저장된 표시 통화. 고른 적이 없거나 모르는 값이면 화면 언어를 따른다(한국어 → 원, 영어 → 달러).
-pub(crate) fn currency_of(s: &Settings, lang: Lang) -> Currency {
+/// 저장된 표시 통화. 고른 적이 없거나 모르는 값이면 꺼짐(`OFF`)을 기본값으로 사용한다.
+pub(crate) fn currency_of(s: &Settings) -> Currency {
     s.display_currency
         .as_deref()
         .and_then(Currency::parse)
-        .unwrap_or(match lang {
-            Lang::Ko => Currency::Krw,
-            Lang::En => Currency::Usd,
-        })
+        .unwrap_or(Currency::Off)
 }
 
 /// 토큰 1개의 값.
@@ -166,7 +163,7 @@ async fn rates() -> Option<(SystemTime, Rates)> {
     // OFF 저장과 겹쳐 새 HTTP 요청이 시작되지 않게 저장 직렬화 잠금 안에서 다시 확인한다.
     let gen = {
         let _g = CURRENCY_GATE.lock().unwrap_or_else(|e| e.into_inner());
-        if currency_of(&read_settings(), crate::i18n::lang()) == Currency::Off
+        if currency_of(&read_settings()) == Currency::Off
             || active_chain().chain_id != policy::SOLANA_MAINNET_ID
         {
             return None;
@@ -253,21 +250,21 @@ fn view(currency: Currency, r: Option<(SystemTime, Rates)>, on_mainnet: bool, no
 /// 지금 표시 통화("OFF" · "KRW" · "USD"). 시세를 기다리지 않는다 — 설정 줄이 네트워크 때문에 늦게 뜨지 않게 따로 둔다.
 #[tauri::command]
 pub(crate) fn get_display_currency() -> &'static str {
-    currency_of(&read_settings(), crate::i18n::lang()).code()
+    currency_of(&read_settings()).code()
 }
 
 /// 표시 통화와 시세. 실패가 없는 명령이다 — 끄기·테스트넷이면 시세 서버에 묻지 않는다.
 #[tauri::command]
 pub(crate) async fn get_fiat() -> FiatView {
     let on_mainnet = active_chain().chain_id == policy::SOLANA_MAINNET_ID;
-    let before = currency_of(&read_settings(), crate::i18n::lang());
+    let before = currency_of(&read_settings());
     if before == Currency::Off || !on_mainnet {
         return view(before, None, on_mainnet, SystemTime::now());
     }
     let r = rates().await;
     // 기다리는 사이 통화나 네트워크가 바뀌었을 수 있어 다시 읽는다.
     let after_mainnet = active_chain().chain_id == policy::SOLANA_MAINNET_ID;
-    let after = currency_of(&read_settings(), crate::i18n::lang());
+    let after = currency_of(&read_settings());
     view(
         after,
         if after_mainnet && after != Currency::Off { r } else { None },

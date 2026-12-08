@@ -463,6 +463,8 @@ fn theme_is_managed_and_defaults_to_system() {
 #[test]
 fn display_currency_survives_form_save() {
     let mut from_form = Settings::default();
+    assert_eq!(from_form.display_currency, None);
+    assert_eq!(crate::rates::currency_of(&from_form), crate::rates::Currency::Off);
     let disk = Settings { display_currency: Some("USD".into()), ..Default::default() };
     preserve_managed(&mut from_form, &disk);
     assert_eq!(from_form.display_currency.as_deref(), Some("USD"));

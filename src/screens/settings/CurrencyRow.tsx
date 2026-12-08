@@ -11,7 +11,7 @@ export function CurrencyRow() {
   const [failed, setFailed] = useState(false);
   const busyRef = useRef(false);
 
-  // 이미 켜진 쪽을 눌러도 저장한다 — 고른 적이 없어 언어를 따라가던 값을 그 통화로 굳힌다.
+  // 현재 선택한 표시 통화를 즉시 저장한다.
   async function pick(next: Currency) {
     if (current === null || busyRef.current) return;
     busyRef.current = true;
@@ -40,10 +40,15 @@ export function CurrencyRow() {
         >
           {failed
             ? t("표시 통화를 저장하지 못했습니다. 그대로 뒀습니다.", "Couldn't save the display currency, so nothing changed.")
-            : t(
-                "잔액 옆에 통화 금액을 표시합니다. 시세 제공: CoinGecko",
-                "Shows currency amounts next to balances. Prices by CoinGecko.",
-              )}
+            : import.meta.env.BUDU_BROWSER_DEMO
+              ? t(
+                  "잔액 옆에 통화 금액을 표시합니다. (체험용 고정 환율)",
+                  "Shows currency amounts next to balances. (Demo fixed rate)",
+                )
+              : t(
+                  "잔액 옆에 통화 금액을 표시합니다. 시세 제공: CoinGecko",
+                  "Shows currency amounts next to balances. Prices by CoinGecko.",
+                )}
         </p>
       </div>
       <Segmented

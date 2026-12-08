@@ -27,6 +27,7 @@ function reset() {
   }
   sessionStorage.removeItem("budu.returnPage");
   sessionStorage.removeItem("budu.langReload");
+  sessionStorage.removeItem("budu.demo.displayCurrency");
   location.replace(location.pathname);
 }
 

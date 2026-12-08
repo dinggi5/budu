@@ -4,7 +4,12 @@
 import type { JobTradeMeta } from "@/lib/jobMeta";
 import { unitsToDecimal } from "@/lib/vault";
 
-export type DemoFx = { currency: "KRW" | "USD"; rateScaled: bigint; rateText: string; source: "coingecko" | "manual" };
+export type DemoFx = {
+  currency: "KRW" | "USD";
+  rateScaled: bigint;
+  rateText: string;
+  source: "coingecko" | "demo-reference" | "manual";
+};
 
 export type DemoRow = {
   groupKey: string;
@@ -68,7 +73,9 @@ export function parseDemoFx(curRaw: unknown, rateRaw: unknown, srcRaw: unknown):
   if (rateScaled <= 0n || rateScaled > 10_000_000n * 1_000_000n) throw new Error("환율은 0보다 큰 유효한 숫자여야 합니다.");
   const trimmedFrac = frac.replace(/0+$/, "");
   const rateText = trimmedFrac ? `${BigInt(whole)}.${trimmedFrac}` : String(BigInt(whole));
-  return { currency: c, rateScaled, rateText, source: String(srcRaw ?? "").trim() === "coingecko" ? "coingecko" : "manual" };
+  const rawSrc = String(srcRaw ?? "").trim();
+  const source = rawSrc === "coingecko" ? "coingecko" : rawSrc === "demo-reference" ? "demo-reference" : "manual";
+  return { currency: c, rateScaled, rateText, source };
 }
 
 export function toMinorUnits(usdcUnits: bigint, fx: DemoFx): bigint {
