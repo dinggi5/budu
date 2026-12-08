@@ -175,4 +175,5 @@ pub(super) fn preserve_managed(settings: &mut Settings, from: &Settings) {
     settings.org = from.org.clone();
     settings.hide_balances = from.hide_balances;
     settings.display_currency = from.display_currency.clone();
+    settings.auto_check_update = from.auto_check_update;
 }

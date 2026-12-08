@@ -167,6 +167,11 @@ pub(crate) struct Settings {
     /// 폼에서 오는 값이다. 설정 보호(서명) 대상은 아니다 — 더 내는 돈이 코드 상수로 묶여 있고 보내기 시트가 매번 보여 준다.
     #[serde(default = "default_priority_fee")]
     pub(crate) priority_fee: String,
+
+    /// 앱 실행 시 자동으로 업데이트를 확인할지(기본 켜짐, 오프라인·폐쇄망에서 끌 수 있음).
+    /// 앱 관리 필드다(set_auto_check_update 가 즉시 저장 — preserve_managed).
+    #[serde(default = "default_true")]
+    pub(crate) auto_check_update: bool,
 }
 
 fn default_true() -> bool {
@@ -215,6 +220,7 @@ impl Default for Settings {
             org: None,
             hide_balances: false,
             priority_fee: default_priority_fee(),
+            auto_check_update: true,
         }
     }
 }

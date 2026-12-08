@@ -22,6 +22,7 @@ import { HelpProvider } from "@/components/HelpTip";
 import { notifySync } from "@/lib/sync";
 import { useBalances } from "@/lib/useBalances";
 import { useBusinessMode, useVaultConfig } from "@/lib/vault";
+import { useBootUpdateCheck } from "@/lib/useUpdater";
 import { HISTORY_PAGE, useHistory } from "@/lib/useHistory";
 import { useWalletPolling } from "./wallet/useWalletPolling";
 import { useWalletNav } from "./wallet/useWalletNav";
@@ -46,6 +47,7 @@ export function WalletScreen({
   onWalletChange: (next: WalletStatus) => void;
 }) {
   const [mode, setMode] = useState<Mode>("balance");
+  useBootUpdateCheck(isWindow);
   // 활성 계정 객체 — 목록에 없으면(있을 수 없지만) 주소만으로 만든다.
   const account: Account =
     accounts.find((a) => a.index === active) ?? { index: active, address, label: "" };

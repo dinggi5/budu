@@ -42,6 +42,7 @@ jobs:
     outputs:
       version: ${{ steps.ver.outputs.version }}
       release_tag: ${{ steps.meta.outputs.release_tag }}
+      checkout_ref: ${{ steps.meta.outputs.checkout_ref }}
     steps:
       - name: Resolve checkout ref
         id: meta
@@ -157,6 +158,7 @@ jobs:
     if: >-
       (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
       && needs.build.outputs.release_tag != ''
+    environment: release
     concurrency:
       group: publish-windows-release-${{ needs.build.outputs.release_tag }}
       cancel-in-progress: false
@@ -165,13 +167,28 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.checkout_ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked Tauri CLI (secret-free)
+        run: npm ci --ignore-scripts
+
       - name: Download Windows installer artifact
         uses: actions/download-artifact@v4
         with:
           name: budu-windows-nsis
           path: dist-windows
 
-      - name: Verify checksum and upload to GitHub Release
+      - name: Verify checksum and check existing release signature
+        id: prep
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
@@ -179,40 +196,87 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
-            echo "Invalid version: $VERSION" >&2
-            exit 1
+            echo "Invalid version: $VERSION" >&2; exit 1
           fi
           if [[ "$RELEASE_TAG" != "v$VERSION" ]]; then
-            echo "Release tag ($RELEASE_TAG) does not match version (v$VERSION)" >&2
-            exit 1
+            echo "Release tag ($RELEASE_TAG) does not match version (v$VERSION)" >&2; exit 1
           fi
-
-          cd dist-windows
           EXE="Budu-${VERSION}-x64-setup.exe"
           SHA="${EXE}.sha256"
-          [[ -f "$EXE" && -f "$SHA" ]] || { echo "Missing expected files: $EXE / $SHA" >&2; exit 1; }
-          if [[ "$(wc -l < "$SHA")" -ne 1 ]]; then
-            echo "Expected single-line checksum file: $SHA" >&2
-            exit 1
+          SIG="${EXE}.sig"
+          (
+            cd dist-windows
+            [[ -f "$EXE" && -f "$SHA" ]] || { echo "Missing expected files: $EXE / $SHA" >&2; exit 1; }
+            [[ "$(wc -l < "$SHA")" -eq 1 ]] || { echo "Expected single-line checksum file: $SHA" >&2; exit 1; }
+            expected_re="^[0-9a-f]{64}  ${EXE//./\\.}$"
+            [[ "$(cat "$SHA")" =~ $expected_re ]] || { echo "Unexpected checksum format in $SHA" >&2; exit 1; }
+            sha256sum -c "$SHA"
+          )
+          existing="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          need_sign="true"
+          if grep -qxF "$EXE" <<<"$existing"; then
+            gh release download "$RELEASE_TAG" --pattern "$EXE" --dir "$tmp" --repo "$GITHUB_REPOSITORY"
+            old_hash="$(sha256sum "$tmp/$EXE" | awk '{print $1}')"
+            new_hash="$(sha256sum "dist-windows/$EXE" | awk '{print $1}')"
+            if [[ "$old_hash" != "$new_hash" ]]; then
+              echo "Asset $EXE already exists on $RELEASE_TAG with different SHA-256 ($old_hash != $new_hash); refusing overwrite." >&2
+              exit 1
+            fi
           fi
-          expected_re="^[0-9a-f]{64}  ${EXE//./\\.}$"
-          if [[ ! "$(cat "$SHA")" =~ $expected_re ]]; then
-            echo "Unexpected checksum format in $SHA" >&2
-            exit 1
+          # .sig 만 먼저 올라간 부분 실패도 재시도 시 기존 서명을 로컬 EXE·버전으로 독립 검증해 재사용한다.
+          if grep -qxF "$SIG" <<<"$existing"; then
+            gh release download "$RELEASE_TAG" --pattern "$SIG" --dir "$tmp" --repo "$GITHUB_REPOSITORY"
+            node scripts/verify-updater-sig.mjs "dist-windows/$EXE" "$tmp/$SIG" "$VERSION"
+            cp "$tmp/$SIG" "dist-windows/$SIG"
+            need_sign="false"
+            echo "Reusing verified existing signature $SIG on $RELEASE_TAG."
           fi
-          sha256sum -c "$SHA"
+          echo "need_sign=$need_sign" >> "$GITHUB_OUTPUT"
 
-          # 기존 릴리스 에셋을 파괴적으로 덮어쓰지 않는다(--clobber 미사용):
-          # 같은 이름 에셋이 있으면 해시가 동일할 때만 건너뛰고, 다르면 중단한다.
+      - name: Sign updater artifact (isolated key, no GH_TOKEN)
+        if: steps.prep.outputs.need_sign == 'true'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          set -euo pipefail
+          EXE="dist-windows/Budu-${VERSION}-x64-setup.exe"
+          SIG="${EXE}.sig"
+          if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
+            echo "Missing TAURI_SIGNING_PRIVATE_KEY secret in release environment." >&2
+            exit 1
+          fi
+          ./node_modules/.bin/tauri signer sign --app-version "$VERSION" "$EXE"
+          [[ -s "$SIG" ]] || { echo "Missing updater signature: $SIG" >&2; exit 1; }
+          node scripts/verify-updater-sig.mjs "$EXE" "$SIG" "$VERSION"
+
+      - name: Upload assets and merge latest.json (no signing key)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          EXE="Budu-${VERSION}-x64-setup.exe"
+          SHA="${EXE}.sha256"
+          SIG="${EXE}.sig"
+          UPLOAD_FILES=("$EXE" "$SHA")
+          if [[ -s "dist-windows/$SIG" ]]; then
+            node scripts/verify-updater-sig.mjs "dist-windows/$EXE" "dist-windows/$SIG" "$VERSION"
+            UPLOAD_FILES+=("$SIG")
+          fi
           existing="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           to_upload=()
-          for name in "$EXE" "$SHA"; do
+          for name in "${UPLOAD_FILES[@]}"; do
             if grep -qxF "$name" <<<"$existing"; then
               gh release download "$RELEASE_TAG" --pattern "$name" --dir "$tmp" --repo "$GITHUB_REPOSITORY"
               old_hash="$(sha256sum "$tmp/$name" | awk '{print $1}')"
-              new_hash="$(sha256sum "$name" | awk '{print $1}')"
+              new_hash="$(sha256sum "dist-windows/$name" | awk '{print $1}')"
               if [[ "$old_hash" == "$new_hash" ]]; then
                 echo "Asset $name already present with identical SHA-256 — skipping."
               else
@@ -220,10 +284,52 @@ jobs:
                 exit 1
               fi
             else
-              to_upload+=("$name")
+              to_upload+=("dist-windows/$name")
             fi
           done
-
           if [[ ${#to_upload[@]} -gt 0 ]]; then
             gh release upload "$RELEASE_TAG" "${to_upload[@]}" --repo "$GITHUB_REPOSITORY"
+          fi
+          if [[ -s "dist-windows/$SIG" ]]; then
+            MAC_TAR="Budu-${VERSION}-aarch64.app.tar.gz"
+            MAC_SIG="${MAC_TAR}.sig"
+            if grep -qxF "latest.json" <<<"$existing"; then
+              gh release download "$RELEASE_TAG" --pattern "latest.json" --dir "$tmp" --repo "$GITHUB_REPOSITORY"
+            elif grep -qxF "$MAC_TAR" <<<"$existing" && grep -qxF "$MAC_SIG" <<<"$existing"; then
+              gh release download "$RELEASE_TAG" --pattern "$MAC_SIG" --dir "$tmp" --repo "$GITHUB_REPOSITORY"
+            fi
+            node -e '
+              const fs = require("node:fs");
+              const [existingPath, macSigPath, outPath, version, sigPath, repo, exeName, macTar] = process.argv.slice(1);
+              let manifest = { version, notes: `Budu ${version}`, pub_date: new Date().toISOString(), platforms: {} };
+              let hadDarwin = false;
+              if (fs.existsSync(existingPath)) {
+                manifest = JSON.parse(fs.readFileSync(existingPath, "utf8"));
+                manifest.platforms = manifest.platforms || {};
+                hadDarwin = Boolean(manifest.platforms["darwin-aarch64"]);
+              } else if (fs.existsSync(macSigPath)) {
+                manifest.platforms["darwin-aarch64"] = {
+                  signature: fs.readFileSync(macSigPath, "utf8").trim(),
+                  url: `https://github.com/${repo}/releases/download/v${version}/${macTar}`,
+                };
+                hadDarwin = true;
+              }
+              manifest.version = version;
+              manifest.platforms["windows-x86_64"] = {
+                signature: fs.readFileSync(sigPath, "utf8").trim(),
+                url: `https://github.com/${repo}/releases/download/v${version}/${exeName}`,
+              };
+              if (hadDarwin && !manifest.platforms["darwin-aarch64"]) {
+                throw new Error("Refusing to drop darwin-aarch64 from latest.json");
+              }
+              fs.writeFileSync(outPath, JSON.stringify(manifest, null, 2) + "\n");
+            ' "$tmp/latest.json" "$tmp/$MAC_SIG" "$tmp/latest-merged.json" "$VERSION" "dist-windows/$SIG" "$GITHUB_REPOSITORY" "$EXE" "$MAC_TAR"
+            mv "$tmp/latest-merged.json" "$tmp/latest.json"
+            for attempt in 1 2 3; do
+              if gh release upload "$RELEASE_TAG" "$tmp/latest.json" --clobber --repo "$GITHUB_REPOSITORY"; then
+                break
+              fi
+              [[ "$attempt" -eq 3 ]] && exit 1
+              sleep 3
+            done
           fi

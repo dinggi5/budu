@@ -72,6 +72,7 @@ mod svm_x402;
 mod tokens;
 mod tray;
 mod trusted;
+mod updater;
 mod vault;
 mod wallet;
 mod x402;
@@ -163,9 +164,12 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_ARG]),
         ))
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(SessionKey::default())
         .manage(tray::PopoverState::default())
         .manage(appwin::ApprovalState::default())
+        .manage(updater::UpdaterState::default())
         .setup(|app| {
             platform::acquire_app_lock_in_setup(app.handle());
             let _ = APP.set(app.handle().clone());
@@ -318,6 +322,10 @@ pub fn run() {
             settings::get_theme,
             settings::set_theme,
             settings::set_hide_balances,
+            settings::get_auto_check_update,
+            settings::set_auto_check_update,
+            updater::check_for_update,
+            updater::install_update,
             rates::get_fiat,
             rates::get_display_currency,
             rates::set_display_currency,

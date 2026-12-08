@@ -56,5 +56,14 @@
       "hardenedRuntime": true,
       "minimumSystemVersion": "11.0"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFDQzkwRDMzMTY1RkQxMUEKUldRYTBWOFdNdzNKSEFhdldKanNsb3BaL2wrTXY0S3B0Y2YxRWJjWVY3R1RzZFA1aHhMcWV2aFQK",
+      "requireSignedVersion": true,
+      "endpoints": [
+        "https://github.com/dinggi5/budu/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

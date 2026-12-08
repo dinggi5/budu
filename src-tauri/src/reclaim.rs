@@ -118,6 +118,7 @@ pub(crate) async fn close_empty_token_accounts(
     if read_lock() {
         return Err(lock_msg());
     }
+    let _fin = crate::updater::try_enter_finance()?;
     let _one = CLOSE_LOCK.lock().await;
     if active_chain().chain_id != expected_chain_id {
         return Err(ts!(

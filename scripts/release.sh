@@ -100,7 +100,20 @@ CRED_IDENTITY="${APPLE_SIGNING_IDENTITY:-}"
 CRED_API_KEY="${APPLE_API_KEY:-}"
 CRED_API_ISSUER="${APPLE_API_ISSUER:-}"
 CRED_API_KEY_PATH="${APPLE_API_KEY_PATH:-}"
+CRED_UPDATER_KEY_PATH="${TAURI_SIGNING_PRIVATE_KEY_PATH:-$HOME/.tauri/budu-updater.key}"
+CRED_UPDATER_KEY_PASS="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
 unset APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PATH TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+
+HAS_UPDATER_KEY=0
+if [[ -f "$CRED_UPDATER_KEY_PATH" ]]; then
+  HAS_UPDATER_KEY=1
+  info "업데이터 서명 키 있음 ($CRED_UPDATER_KEY_PATH)"
+elif [[ $PUBLISH -eq 1 ]]; then
+  die "업데이터 서명 키가 없다: $CRED_UPDATER_KEY_PATH (npm run tauri -- signer generate -w \"$CRED_UPDATER_KEY_PATH\" --ci -p '')"
+else
+  warn "업데이터 서명 키 없음 — DMG 만 생성합니다"
+fi
 
 [[ "$CRED_IDENTITY" == "Developer ID Application:"* ]] || die \
   "APPLE_SIGNING_IDENTITY 는 'Developer ID Application: …' 이어야 한다 (security find-identity -v -p codesigning)"
@@ -111,14 +124,12 @@ grep -qF "\"$CRED_IDENTITY\"" <<<"$IDENTITIES" || die \
 info "서명 인증서 있음"
 
 NOTARY_AUTH=()
-BUNDLE_ENV=("APPLE_SIGNING_IDENTITY=$CRED_IDENTITY")
 if [[ $NOTARIZE -eq 1 ]]; then
   xcrun notarytool --version >/dev/null 2>&1 || die "notarytool 이 없다 (Xcode 14 이상)"
   if [[ -n "$CRED_API_KEY" ]]; then
     [[ -n "$CRED_API_ISSUER" && -f "$CRED_API_KEY_PATH" ]] || die \
       "API 키 방식은 APPLE_API_KEY · APPLE_API_ISSUER · APPLE_API_KEY_PATH(있는 파일) 셋이 다 있어야 한다"
     NOTARY_AUTH=(--key "$CRED_API_KEY_PATH" --key-id "$CRED_API_KEY" --issuer "$CRED_API_ISSUER")
-    BUNDLE_ENV+=("APPLE_API_KEY=$CRED_API_KEY" "APPLE_API_ISSUER=$CRED_API_ISSUER" "APPLE_API_KEY_PATH=$CRED_API_KEY_PATH")
     info "공증: App Store Connect API 키"
   else
     # 앱 전용 암호 방식은 받지 않는다 — notarytool·번들러가 암호를 프로세스 인자로 넘겨, 공증 대기 수 분 동안 `ps` 에 보인다.
@@ -141,12 +152,16 @@ npm run tauri build -- --no-bundle
 
 # ── 4. 번들 · 서명 · 공증 — 자격증명은 여기서만 ─────────────────────────────
 step "번들 · 서명$([[ $NOTARIZE -eq 1 ]] && echo ' · 공증')"
-# 아래에서 beforeBuildCommand 를 껐으니 사이드카 스크립트는 다시 돌지 않는다. STRICT 는 혹시 불려도
-# 이미 만든 산출물을 확인만 하고, cargo 를 자격증명 실린 환경에서 새로 돌리지 않는다.
-# 훅 자체도 끈다 — 프런트(dist)와 사이드카는 위에서 이미 만들었고, 자격증명이 실린 환경에서
-# tsc·vite·npm 플러그인을 다시 돌릴 까닭이 없다.
-BUNDLE_ENV+=("BUDU_SIDECARS_STRICT=1")
-env "${BUNDLE_ENV[@]}" npm run tauri bundle -- --bundles app --config '{"build":{"beforeBuildCommand":""}}'
+# beforeBuildCommand 를 꺼서 자격증명이 실린 환경에서 cargo·tsc·vite 가 다시 돌지 않게 한다.
+# 키 경로·암호는 외부 env 프로세스 인자로 넘기지 않고 서브셸 내장 export 로만 자식 환경에 주입한다.
+BUNDLE_CFG='{"build":{"beforeBuildCommand":""}}'
+[[ $HAS_UPDATER_KEY -eq 1 ]] && BUNDLE_CFG='{"build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":true}}'
+(
+  export APPLE_SIGNING_IDENTITY="$CRED_IDENTITY" BUDU_SIDECARS_STRICT=1
+  [[ $NOTARIZE -eq 1 ]] && export APPLE_API_KEY="$CRED_API_KEY" APPLE_API_ISSUER="$CRED_API_ISSUER" APPLE_API_KEY_PATH="$CRED_API_KEY_PATH"
+  [[ $HAS_UPDATER_KEY -eq 1 ]] && export TAURI_SIGNING_PRIVATE_KEY="$CRED_UPDATER_KEY_PATH" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$CRED_UPDATER_KEY_PASS"
+  npm run tauri bundle -- --bundles app --config "$BUNDLE_CFG"
+)
 
 [[ "$(git rev-parse HEAD)" == "$HEAD_BEFORE" && -z "$(git status --porcelain)" ]] || die \
   "빌드 도중 HEAD 나 작업 트리가 바뀌었다. 이 산출물이 어느 소스에서 나왔는지 보증할 수 없다"
@@ -173,6 +188,11 @@ check_sig "$APP_PATH" "앱"
 SIDECAR="$APP_PATH/Contents/MacOS/budu-mcp"
 [[ -x "$SIDECAR" ]] || die "사이드카가 번들에 없다: $SIDECAR (tauri.conf.json externalBin 확인)"
 check_sig "$SIDECAR" "사이드카 budu-mcp"
+APP_EXEC="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Contents/Info.plist")"
+APP_ARCH="$(lipo -archs "$APP_PATH/Contents/MacOS/$APP_EXEC")"
+SC_ARCH="$(lipo -archs "$SIDECAR")"
+[[ "$APP_ARCH" == "arm64" && "$SC_ARCH" == "arm64" ]] || die "Apple Silicon(arm64) 전용 빌드여야 한다 (app=$APP_ARCH, sidecar=$SC_ARCH)"
+info "아키텍처: arm64 (앱 · 사이드카)"
 
 # 하드닝 런타임 아래에서 사이드카가 실제로 뜨는지. 라이브러리 검증·서명 문제면 커널이
 # 시그널로 죽인다(종료 코드 128 이상). stdin 을 막아 두면 MCP 악수가 바로 실패해 1 로 끝난다 —
@@ -301,6 +321,44 @@ fi
 
 SHA="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
 SIZE="$(du -h "$DMG_PATH" | cut -f1 | tr -d ' ')"
+
+TAR_PATH=""
+SIG_PATH=""
+LATEST_JSON=""
+if [[ $HAS_UPDATER_KEY -eq 1 ]]; then
+  step "업데이터 패키지 (.app.tar.gz · .sig · latest.json)"
+  RAW_TAR="src-tauri/target/release/bundle/macos/$APP_NAME.app.tar.gz"
+  RAW_SIG="$RAW_TAR.sig"
+  [[ -s "$RAW_TAR" && -s "$RAW_SIG" ]] || die "업데이터 산출물이 안 나왔다: $RAW_TAR / $RAW_SIG"
+  TAR_PATH="$OUT_DIR/$APP_NAME-$VERSION-aarch64.app.tar.gz"
+  SIG_PATH="$TAR_PATH.sig"
+  LATEST_JSON="$OUT_DIR/latest.json"
+  cp -f "$RAW_TAR" "$TAR_PATH"
+  cp -f "$RAW_SIG" "$SIG_PATH"
+  node scripts/verify-updater-sig.mjs "$TAR_PATH" "$SIG_PATH" "$VERSION" \
+    || die "업데이터 서명 검증 실패 — tauri.conf.json 의 공개키와 서명 키가 일치하는지 확인하십시오"
+  UPDATER_NOTES="${NOTES_UPDATES:-Budu $VERSION}"
+  node -e '
+    const fs = require("node:fs");
+    const [version, notes, sigPath, repo, tarName, outPath] = process.argv.slice(1);
+    const sig = fs.readFileSync(sigPath, "utf8").trim();
+    const manifest = {
+      version,
+      notes: notes.trim(),
+      pub_date: new Date().toISOString(),
+      platforms: {
+        "darwin-aarch64": {
+          signature: sig,
+          url: `https://github.com/${repo}/releases/download/v${version}/${tarName}`,
+        },
+      },
+    };
+    fs.writeFileSync(outPath, JSON.stringify(manifest, null, 2) + "\n");
+  ' "$VERSION" "$UPDATER_NOTES" "$SIG_PATH" "$GH_REPO_SLUG" "$(basename "$TAR_PATH")" "$LATEST_JSON"
+  info "$TAR_PATH"
+  info "$LATEST_JSON"
+fi
+
 step "완료"
 info "$DMG_PATH  ($SIZE)"
 info "SHA-256 $SHA"
@@ -308,9 +366,6 @@ info "SHA-256 $SHA"
 # ── 7. 배포 ─────────────────────────────────────────────────────────────────
 if [[ $PUBLISH -eq 1 ]]; then
   step "GitHub 릴리스 v$VERSION"
-  # 태그 만들기까지 gh 에 맡긴다(--target) — 태그를 먼저 푸시하고 업로드가 실패하면 원격에 태그만 남아
-  # 다음 실행이 «태그가 이미 있다» 로 막혔다.
-  # 노트 모양은 지난 릴리스(1.1.x)와 같다: 제목 · 소개 · «업데이트» · «설치». 업데이트·추가 설치 안내만 --notes 에서 온다.
   NOTES="$(mktemp)"
   {
     printf '부두(Budu) %s\n\n' "$VERSION"
@@ -323,7 +378,9 @@ if [[ $PUBLISH -eq 1 ]]; then
     printf -- '- 자세한 안내는 [README](https://github.com/%s#readme).\n' "$GH_REPO_SLUG"
     printf -- '- SHA-256 `%s`\n' "$SHA"
   } > "$NOTES"
-  gh release create "v$VERSION" "$DMG_PATH" --repo "$GH_REPO_SLUG" --target "$HEAD_BEFORE" \
+  RELEASE_ASSETS=("$DMG_PATH")
+  [[ -n "$TAR_PATH" ]] && RELEASE_ASSETS+=("$TAR_PATH" "$SIG_PATH" "$LATEST_JSON")
+  gh release create "v$VERSION" "${RELEASE_ASSETS[@]}" --repo "$GH_REPO_SLUG" --target "$HEAD_BEFORE" \
     --title "$APP_NAME $VERSION" --notes-file "$NOTES" --latest \
     || { rm -f "$NOTES"; die "릴리스를 못 만들었다. 남은 것(draft 릴리스·태그)을 확인:  gh release view v$VERSION --repo $GH_REPO_SLUG
      남아 있으면 지운 뒤 다시:  gh release delete v$VERSION --repo $GH_REPO_SLUG --cleanup-tag --yes"; }
