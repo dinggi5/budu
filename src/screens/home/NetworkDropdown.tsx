@@ -163,10 +163,10 @@ export function NetworkDropdown({
         title={t("네트워크 전환", "Switch network")}
         aria-label={t(`${chain.name} — 네트워크 전환`, `${chain.name} — switch network`)}
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 -mx-2",
+          "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 -mx-2",
           "transition-colors duration-[var(--duration-fast)] disabled:opacity-50",
           !chain.testnet
-            ? "bg-[var(--color-ok)]/10 text-[var(--color-ok)] font-semibold hover:bg-[var(--color-ok)]/15"
+            ? "text-[var(--color-ok)] font-semibold hover:bg-[var(--color-ok)]/10"
             : cn(
                 muted,
                 "hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)]",

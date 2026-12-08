@@ -28,7 +28,7 @@ export function JobBar({ job, ended, onEnd, onResume }: { job: JobView; ended: b
         <p className="text-sm leading-snug text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] truncate" title={job.job}>
           {names.label(job.job)}
         </p>
-        <p className="mt-0.5 text-sm text-[var(--color-ink-300)] num">
+        <p className="mt-0.5 text-sm text-[var(--color-ink-500)] num">
           {ended
             ? t("끝냈습니다", "Ended")
             : t(

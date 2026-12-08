@@ -39,24 +39,25 @@
 
 /* ---------------------------------------------------------------
    Budu 디자인 토큰
-   - 순백/순흑 대신 미색 / 거의 무채색 잉크 (예전에 노란 기를 뺐다 — 아이보리가 「누렇다」는 지적)
+   - 라이트: 순백 3단계(#FFFFFF 바탕 · #F5F5F7 면 · #E5E5EA 선) + 뉴트럴 그레이 잉크
+   - 다크: 선 없는 어두운 톤(night-*) 유지
    - 코다와리: 한글 자간 -0.01em, 그림자/모션 픽셀 단위 조율
    - 마(間): 간격 한 단계 더 넓게
 --------------------------------------------------------------- */
 
 @theme {
-  /* 색 — 라이트 (미색: 거의 무채색, 노란 기 빼고 아주 살짝만 따뜻하게) */
-  --color-ivory-50:  #FDFDFC;  /* 가장 옅은 미색, 배경 하이라이트 */
-  --color-ivory-100: #FAFAF9;  /* 기본 배경 */
-  --color-ivory-200: #F3F3F1;  /* 카드 표면 */
-  --color-ivory-300: #E9E9E6;  /* 보더 진함 */
-  --color-ivory-400: #E4E4E0;  /* 보더 기본 */
+  /* 색 — 라이트 (순백 3단계: 바탕 #FFFFFF · 면 #F5F5F7 · 선 #E5E5EA) */
+  --color-ivory-50:  #FFFFFF;  /* 순백, 팝오버·내부 카드 표면 */
+  --color-ivory-100: #FFFFFF;  /* 기본 바탕 */
+  --color-ivory-200: #F5F5F7;  /* 카드·사이드바 면 */
+  --color-ivory-300: #E5E5EA;  /* 보더·구분선 */
+  --color-ivory-400: #E5E5EA;  /* 입력·버튼 보더 */
 
-  /* 잉크 — 순흑 X, 거의 무채색 */
-  --color-ink-900: #1A1A19;
-  --color-ink-700: #4A4A47;
-  --color-ink-500: #8A8A85;
-  --color-ink-300: #B4B4AF;
+  /* 잉크 — 순흑 X, 노란 기 없는 뉴트럴 그레이 */
+  --color-ink-900: #1D1D1F;
+  --color-ink-700: #48484A;
+  --color-ink-500: #6E6E73;
+  --color-ink-300: #AEAEB2;
 
   /* 색은 회색 + 두 가지뿐이다(PLAN §5). 각 색은 뜻 하나만 싣는다 — 장식 색은 없다.
      파랑(1995–2023 구 부산기 블루 #004B95) = 괜찮다·실사용 활성(주요 단추·게이지·연결됨·정산 완료·메인넷 표시) / 빨강 = 멈춰·확인해(차단·실패·잠금·메인넷 실자금 경고·백업 안 함).
@@ -102,10 +103,10 @@
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo, monospace;
 
   /* 그림자 — 2단, 부드럽게 */
-  --shadow-soft: 0 1px 2px rgba(24, 24, 22, 0.04),
-                 0 2px 6px rgba(24, 24, 22, 0.03);
-  --shadow-lift: 0 4px 12px rgba(24, 24, 22, 0.06),
-                 0 12px 32px rgba(24, 24, 22, 0.04);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.04),
+                 0 2px 6px rgba(0, 0, 0, 0.03);
+  --shadow-lift: 0 4px 12px rgba(0, 0, 0, 0.06),
+                 0 12px 32px rgba(0, 0, 0, 0.04);
 
   /* 모션 — 통일된 easing */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
@@ -138,6 +139,9 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color: var(--color-night-ink);
+    /* 다크 모드의 보조 텍스트(muted·faint)는 기존 가독성 톤을 그대로 유지한다. */
+    --color-ink-500: #8A8A85;
+    --color-ink-300: #B4B4AF;
     --color-ok: #5B9EEB;
     --color-ok-hover: #70ACEF;
     --color-ok-tint: rgba(91, 158, 235, 0.16);
