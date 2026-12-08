@@ -7,9 +7,31 @@ import type { Args } from "./operations";
 import { fmtMinor, parseDemoFx, pickGroupKey, renderDemoReport, toMinorUnits, type DemoRow } from "./tradeFormats";
 
 const metaByChain = new Map<number, Map<string, JobTradeMeta>>();
+const DEMO_CURRENCY_KEY = "budu.demo.displayCurrency";
+
+function loadDemoCurrency(): "OFF" | "KRW" | "USD" {
+  try {
+    const saved = sessionStorage.getItem(DEMO_CURRENCY_KEY);
+    if (saved === "KRW" || saved === "USD" || saved === "OFF") return saved;
+  } catch {
+    /* ignore */
+  }
+  return "OFF";
+}
+
+function saveDemoCurrency(next: "OFF" | "KRW" | "USD") {
+  demoDisplayCurrency = next;
+  try {
+    sessionStorage.setItem(DEMO_CURRENCY_KEY, next);
+  } catch {
+    /* ignore */
+  }
+}
+
 let demoOrgWallet = OWNER;
 let demoBizRegNo = "601-81-12345";
 let demoLei = "5493001KJTIIGC8Y1R12";
+let demoDisplayCurrency: "OFF" | "KRW" | "USD" = loadDemoCurrency();
 
 function metaMap(chainId: number): Map<string, JobTradeMeta> {
   let m = metaByChain.get(chainId);
@@ -102,7 +124,8 @@ export function dispatchTradeCommand(cmd: string, a: Args): { handled: true; val
       const job = req.job ? String(req.job) : null;
       const format = String(req.format ?? "budu-csv").trim();
       const groupBy = String(req.group_by ?? "project").trim();
-      const fx = parseDemoFx(req.fx_currency, req.fx_rate, req.fx_source);
+      const fxSource = String(req.fx_source ?? "").trim() === "coingecko" ? "demo-reference" : req.fx_source;
+      const fx = parseDemoFx(req.fx_currency, req.fx_rate, fxSource);
       const metas = metaMap(activeChainId);
       const names = network().names;
       const raw = wallet().history.filter((r) => r.status === "settled" && (!job || r.job === job));
@@ -174,10 +197,35 @@ export function dispatchTradeCommand(cmd: string, a: Args): { handled: true; val
         },
       };
     }
-    case "get_fiat":
-      return { handled: true, value: { currency: "OFF", status: "testnet", usdc: null, sol: null } };
+    case "get_fiat": {
+      if (demoDisplayCurrency === "OFF") {
+        return { handled: true, value: { currency: "OFF", status: "off", usdc: null, sol: null, age_secs: null, retry: false } };
+      }
+      if (activeChainId !== 101) {
+        return { handled: true, value: { currency: demoDisplayCurrency, status: "testnet", usdc: null, sol: null, age_secs: null, retry: false } };
+      }
+      return {
+        handled: true,
+        value: {
+          currency: demoDisplayCurrency,
+          status: "ok",
+          usdc: demoDisplayCurrency === "KRW" ? 1400 : 1,
+          sol: demoDisplayCurrency === "KRW" ? 210000 : 150,
+          age_secs: 0,
+          retry: false,
+        },
+      };
+    }
     case "get_display_currency":
-      return { handled: true, value: "OFF" };
+      return { handled: true, value: demoDisplayCurrency };
+    case "set_display_currency": {
+      const next = str("currency");
+      if (next !== "OFF" && next !== "KRW" && next !== "USD") {
+        throw new Error("알 수 없는 통화입니다");
+      }
+      saveDemoCurrency(next);
+      return { handled: true, value: undefined };
+    }
     default:
       return { handled: false };
   }

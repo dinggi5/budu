@@ -5,20 +5,20 @@ fn sample() -> Rates {
 }
 
 #[test]
-fn currency_follows_language_until_chosen() {
+fn currency_defaults_off_until_chosen() {
     let mut s = Settings::default();
-    assert_eq!(currency_of(&s, Lang::Ko), Currency::Krw);
-    assert_eq!(currency_of(&s, Lang::En), Currency::Usd);
+    assert_eq!(currency_of(&s), Currency::Off);
     s.display_currency = Some("OFF".into());
-    assert_eq!(currency_of(&s, Lang::Ko), Currency::Off);
-    assert_eq!(currency_of(&s, Lang::En), Currency::Off);
+    assert_eq!(currency_of(&s), Currency::Off);
     s.display_currency = Some("USD".into());
-    assert_eq!(currency_of(&s, Lang::Ko), Currency::Usd);
+    assert_eq!(currency_of(&s), Currency::Usd);
     s.display_currency = Some("KRW".into());
-    assert_eq!(currency_of(&s, Lang::En), Currency::Krw);
-    // 모르는 값은 고르지 않은 것과 같다.
+    assert_eq!(currency_of(&s), Currency::Krw);
+    // 모르는 값이나 빈 값은 기본 꺼짐(OFF)으로 처리한다.
     s.display_currency = Some("JPY".into());
-    assert_eq!(currency_of(&s, Lang::En), Currency::Usd);
+    assert_eq!(currency_of(&s), Currency::Off);
+    s.display_currency = Some(String::new());
+    assert_eq!(currency_of(&s), Currency::Off);
 }
 
 #[test]
