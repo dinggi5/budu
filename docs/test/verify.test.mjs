@@ -66,20 +66,35 @@ const FEE = "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5";
 const SRC = "So11111111111111111111111111111111111111112";
 const DST = "Sysvar1111111111111111111111111111111111111";
 
-function rpcTx({ memo = vec.memo, payer = m.from, amount = r.amount, mint = chain.usdc, payTo = r.pay_to, time = 1500, err = null, extra = null, inner = null } = {}) {
+function rpcTx({ memo = vec.memo, payer = m.from, amount = r.amount, mint = chain.usdc, payTo = r.pay_to, time = 1500, err = null, extra = null, inner = null, source = SRC, destination = DST, preTokenBalances = null, postTokenBalances = null } = {}) {
   const ixs = [
     { programId: "ComputeBudget111111111111111111111111111111", accounts: [], data: "x" },
     {
       program: "spl-token",
       programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-      parsed: { type: "transferChecked", info: { source: SRC, mint, destination: DST, authority: payer, tokenAmount: { amount } } },
+      parsed: { type: "transferChecked", info: { source, mint, destination, authority: payer, tokenAmount: { amount } } },
     },
   ];
   if (extra) ixs.push(extra);
   if (memo !== null) ixs.push({ program: "spl-memo", programId: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", parsed: memo });
+  const amtBig = /^\d+$/.test(String(amount)) ? BigInt(amount) : 0n;
+  const srcStart = amtBig + 1_000_000n;
+  const defaultPre = [
+    { accountIndex: 2, mint, owner: payer, uiTokenAmount: { amount: srcStart.toString() } },
+    { accountIndex: 3, mint, owner: payTo, uiTokenAmount: { amount: "0" } },
+  ];
+  const defaultPost = [
+    { accountIndex: 2, mint, owner: payer, uiTokenAmount: { amount: (srcStart - amtBig).toString() } },
+    { accountIndex: 3, mint, owner: payTo, uiTokenAmount: { amount: amtBig.toString() } },
+  ];
   return {
     blockTime: time,
-    meta: { err, innerInstructions: inner ?? [], postTokenBalances: [{ accountIndex: 3, mint, owner: payTo }] },
+    meta: {
+      err,
+      innerInstructions: inner ?? [],
+      preTokenBalances: preTokenBalances ?? defaultPre,
+      postTokenBalances: postTokenBalances ?? defaultPost,
+    },
     transaction: {
       signatures: ["TXID", r.payment_sig],
       message: { accountKeys: [FEE, payer, SRC, DST].map((pubkey) => ({ pubkey })), instructions: ixs },
@@ -375,6 +390,56 @@ await t("biz-x25519-rust-cross-vector-and-judge", async () => {
   assert.equal(why(await run({ tx: { memo: `budu:${vec.mandate_hash}:${nonce}:x:` }, bundle: { m: null, r: null, o: "" } }), "biz"), "format");
   assert.equal(why(await run({ tx: { memo: memoH }, bundle: { ...full, b: ct } }), "biz"), "unexpected-bundle");
   assert.equal(why(await run({ tx: { memo: memoX }, bundle: { ...full, b: ct } }), "biz"), "unexpected-bundle");
+});
+
+await t("self-transfer-and-zero-balance-delta-rejected", async () => {
+  const selfTx = await run({ tx: { source: SRC, destination: SRC }, bundle: null });
+  assert.equal(states(selfTx).payment, "fail");
+  assert.equal(why(selfTx, "payment"), "self");
+
+  // 같은 지갑이 소유한 서로 다른 두 토큰 계정(SRC != DST, postDst.owner === payer) 간 이체도 자기 이체로 거부
+  const sameWalletTwoAta = await run({ tx: { payTo: m.from }, bundle: null });
+  assert.equal(states(sameWalletTwoAta).payment, "fail");
+  assert.equal(why(sameWalletTwoAta, "payment"), "self");
+
+  const zeroTx = await run({ tx: { amount: "0" }, bundle: null });
+  assert.equal(states(zeroTx).payment, "fail");
+  assert.equal(why(zeroTx, "payment"), "amount");
+
+  const noDeltaTx = await run({
+    tx: {
+      preTokenBalances: [
+        { accountIndex: 2, mint: chain.usdc, owner: m.from, uiTokenAmount: { amount: "1000000" } },
+        { accountIndex: 3, mint: chain.usdc, owner: r.pay_to, uiTokenAmount: { amount: "0" } },
+      ],
+      postTokenBalances: [
+        { accountIndex: 2, mint: chain.usdc, owner: m.from, uiTokenAmount: { amount: "1000000" } },
+        { accountIndex: 3, mint: chain.usdc, owner: r.pay_to, uiTokenAmount: { amount: "0" } },
+      ],
+    },
+    bundle: null,
+  });
+  assert.equal(states(noDeltaTx).payment, "fail");
+  assert.equal(why(noDeltaTx, "payment"), "balance");
+});
+
+await t("receipt-settle-tx-mismatch-rejected", async () => {
+  const kp = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+  const pubRaw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+  const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  const b58 = (bytes) => {
+    let x = 0n, out = "";
+    for (const b of bytes) x = (x << 8n) | BigInt(b);
+    for (; x > 0n; x /= 58n) out = B58[Number(x % 58n)] + out;
+    for (const b of bytes) { if (b === 0) out = "1" + out; else break; }
+    return out || "1";
+  };
+  const msg = JSON.stringify({ ...r, settle_tx: "DIFFERENT_SETTLE_TX" });
+  const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", kp.privateKey, V.offchainMessage(enc.encode(msg))));
+  const badReceipt = { message: msg, signer: b58(pubRaw), sig: b58(sig) };
+  const j = await run({ bundle: { m: null, r: badReceipt, o: "" } });
+  assert.equal(states(j).receipt, "fail");
+  assert.equal(why(j, "receipt"), "tx");
 });
 
 console.log(`verify ok (${n})`);

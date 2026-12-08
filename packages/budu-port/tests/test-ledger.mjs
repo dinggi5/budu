@@ -359,7 +359,12 @@ try {
     getGenesisHash: () => ({ send: async () => meta.genesis }),
     getTransaction: () => ({
       send: async () => ({
-        meta: { err: null, innerInstructions: [], postTokenBalances: [] },
+        meta: {
+          err: null,
+          innerInstructions: [],
+          preTokenBalances: [{ accountIndex: 2, mint: meta.usdcMint, owner: PARTNER_WALLET, uiTokenAmount: { amount: "0" } }],
+          postTokenBalances: [{ accountIndex: 2, mint: meta.usdcMint, owner: PARTNER_WALLET, uiTokenAmount: { amount: "5000000" } }],
+        },
         transaction: {
           message: {
             accountKeys: [GATEWAY_WALLET, srcAta, dstAta],
@@ -579,6 +584,183 @@ try {
   });
   // 수동 예약을 execute 모드로 재시도하면 차단되어야 한다(자동 확정 경로 우회 불가)
   await assert.rejects(() => modeRunner({ supplierId: "partner-b", batchId: "manual-pending-1", amountUnits: 1_000_000n }));
+
+  // 12. 정산 확정·만료·복구 회귀 방지: processed+err 보류 · minimumLedgerSlot 만료 가드 · RPC owner 누락 비확정 · 접두사 정확 일치 · 다중 공급사 복구+잔여 처리
+  const { broadcastAndConfirmPayout } = await import("../lib/payout-chain.mjs");
+  const processedErrRpc = {
+    getGenesisHash: () => ({ send: async () => meta.genesis }),
+    getSignatureStatuses: () => ({ send: async () => ({ context: { slot: 200 }, value: [{ err: { InstructionError: [0, "Custom"] }, confirmationStatus: "processed" }] }) }),
+  };
+  const procRes = await broadcastAndConfirmPayout({
+    networkKey: "devnet",
+    rpc: processedErrRpc,
+    tx: SIG_PAYOUT,
+    confirmDeadlineMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal(procRes.state, "pending");
+
+  // RPC 이력 보관 슬롯(minimumLedgerSlot=150)이 signSlot(100)보다 크면 만료로 확정하지 않고 pending 유지
+  const prunedRpc = {
+    getGenesisHash: () => ({ send: async () => meta.genesis }),
+    getSignatureStatuses: () => ({ send: async () => ({ context: { slot: 500 }, value: [null] }) }),
+    getBlockHeight: () => ({ send: async () => 999 }),
+    getEpochInfo: () => ({ send: async () => ({ blockHeight: 999, absoluteSlot: 490 }) }),
+    minimumLedgerSlot: () => ({ send: async () => 150 }),
+  };
+  const prunedRes = await broadcastAndConfirmPayout({
+    networkKey: "devnet",
+    rpc: prunedRpc,
+    tx: SIG_PAYOUT,
+    lastValidBlockHeight: 500,
+    signSlot: 100,
+    confirmDeadlineMs: 20,
+    pollIntervalMs: 5,
+  });
+  assert.equal(prunedRes.state, "pending");
+
+  // 수동 TX 검증: owner 메타데이터 누락은 비확정(definitive !== true) 오류로 예약 보존
+  const noOwnerRpc = {
+    getGenesisHash: () => ({ send: async () => meta.genesis }),
+    getTransaction: () => ({
+      send: async () => ({
+        meta: {
+          err: null,
+          innerInstructions: [],
+          preTokenBalances: [{ accountIndex: 2, mint: meta.usdcMint, uiTokenAmount: { amount: "0" } }],
+          postTokenBalances: [{ accountIndex: 2, mint: meta.usdcMint, uiTokenAmount: { amount: "5000000" } }],
+        },
+        transaction: {
+          message: {
+            accountKeys: [GATEWAY_WALLET, srcAta, dstAta],
+            instructions: [
+              {
+                program: "spl-token",
+                parsed: {
+                  type: "transferChecked",
+                  info: { source: srcAta, destination: dstAta, mint: meta.usdcMint, authority: GATEWAY_WALLET, tokenAmount: { amount: "5000000" } },
+                },
+              },
+            ],
+          },
+        },
+      }),
+    }),
+  };
+  await assert.rejects(
+    () =>
+      verifyOnChainUsdcTransfer({
+        networkKey: "devnet",
+        rpc: noOwnerRpc,
+        tx: SIG_PAYOUT,
+        expectedGatewayAddress: GATEWAY_WALLET,
+        recipientAddress: PARTNER_WALLET,
+        amountUnits: 5_000_000n,
+      }),
+    (err) => err?.definitive !== true,
+  );
+
+  // 배치 접두사 정확 일치(settle != settle:daily:partner-b) 및 다중 공급사 재시도 금액 검증 + 잔여 공급사 완료
+  const multiLedger = createRevenueLedger({ registry: reg, networkId: net.id, gatewayPayTo: GATEWAY_WALLET, nowFn: () => t0 + 86_400_000 });
+  multiLedger.recordSale({ tx: SIG_1, path: "/partner/ais", grossUnits: parseUsdcUnits("3") });
+  multiLedger.recordSale({ tx: SIG_2, path: "/partner/b", grossUnits: parseUsdcUnits("3") });
+  multiLedger.reservePayout({
+    batchId: "settle:daily:partner-b",
+    supplierId: "partner-b",
+    payoutWallet: PARTNER2_WALLET,
+    amountUnits: 500_000n,
+  });
+  assert.equal(multiLedger.getPendingByBatchPrefix("settle").length, 0);
+  assert.equal(multiLedger.getPendingByBatchPrefix("settle:daily").length, 1);
+  multiLedger.releasePendingPayout({ batchId: "settle:daily:partner-b" });
+
+  let firstPending = true;
+  const multiRetryRunner = createPayoutRunner({
+    ledger: multiLedger,
+    net,
+    gatewayPayTo: GATEWAY_WALLET,
+    prepareTransferFn: async ({ supplierId }) => ({
+      tx: supplierId === "partner-ais" ? SIG_PAYOUT : SIG_PAYOUT2,
+      signedWireBase64: "AA==",
+      lastValidBlockHeight: 500,
+      signSlot: 100,
+    }),
+    broadcastTransferFn: async ({ supplierId, tx }) => {
+      if (supplierId === "partner-ais" && firstPending) {
+        firstPending = false;
+        return { state: "pending", tx };
+      }
+      return { state: "confirmed", tx };
+    },
+  });
+  await assert.rejects(() => multiRetryRunner({ batchId: "batch-both", amountUnits: 2_000_000n, force: true }));
+  // 재시도 시 요청 금액 불일치는 송금 전 거부
+  await assert.rejects(() => multiRetryRunner({ batchId: "batch-both", amountUnits: 1_000_000n, force: true }));
+  // 일치 금액으로 재시도하면 pending 공급사 복구 + 남은 공급사까지 모두 처리
+  const bothRes = await multiRetryRunner({ batchId: "batch-both", amountUnits: 2_000_000n, force: true });
+  assert.equal(bothRes.count, 2);
+  assert.deepEqual(bothRes.items.map((x) => x.supplier_id).sort(), ["partner-ais", "partner-b"]);
+
+  // 13. RPC 불완전 응답 및 형제 배치 검증: value:[] / minimumLedgerSlot:null 만료 금지 · preTokenBalances 누락 보류 · 완료된 형제 배치 금액 충돌 거부
+  const emptyValsRpc = {
+    getGenesisHash: () => ({ send: async () => meta.genesis }),
+    getSignatureStatuses: () => ({ send: async () => ({ context: { slot: 500 }, value: [] }) }),
+    getBlockHeight: () => ({ send: async () => 999 }),
+    getEpochInfo: () => ({ send: async () => ({ blockHeight: 999, absoluteSlot: 490 }) }),
+    minimumLedgerSlot: () => ({ send: async () => 50 }),
+  };
+  assert.equal(
+    (await broadcastAndConfirmPayout({ networkKey: "devnet", rpc: emptyValsRpc, tx: SIG_PAYOUT, lastValidBlockHeight: 500, signSlot: 100, confirmDeadlineMs: 20, pollIntervalMs: 5 })).state,
+    "pending",
+  );
+  const nullMinLedgerRpc = {
+    ...emptyValsRpc,
+    getSignatureStatuses: () => ({ send: async () => ({ context: { slot: 500 }, value: [null] }) }),
+    minimumLedgerSlot: () => ({ send: async () => null }),
+  };
+  assert.equal(
+    (await broadcastAndConfirmPayout({ networkKey: "devnet", rpc: nullMinLedgerRpc, tx: SIG_PAYOUT, lastValidBlockHeight: 500, signSlot: 100, confirmDeadlineMs: 20, pollIntervalMs: 5 })).state,
+    "pending",
+  );
+  const noPreBalRpc = {
+    getGenesisHash: () => ({ send: async () => meta.genesis }),
+    getTransaction: () => ({
+      send: async () => ({
+        meta: {
+          err: null,
+          innerInstructions: [],
+          postTokenBalances: [{ accountIndex: 2, mint: meta.usdcMint, owner: PARTNER_WALLET, uiTokenAmount: { amount: "4000000" } }],
+        },
+        transaction: {
+          message: {
+            accountKeys: [GATEWAY_WALLET, srcAta, dstAta],
+            instructions: [{ program: "spl-token", parsed: { type: "transferChecked", info: { source: srcAta, destination: dstAta, mint: meta.usdcMint, authority: GATEWAY_WALLET, tokenAmount: { amount: "1000000" } } } }],
+          },
+        },
+      }),
+    }),
+  };
+  await assert.rejects(
+    () => verifyOnChainUsdcTransfer({ networkKey: "devnet", rpc: noPreBalRpc, tx: SIG_PAYOUT, expectedGatewayAddress: GATEWAY_WALLET, recipientAddress: PARTNER_WALLET, amountUnits: 1_000_000n }),
+    (err) => err?.definitive !== true,
+  );
+  // 완료된 형제 배치(partner-ais: 1 USDC)가 있는 상태에서 같은 batch_id로 다른 금액(2 USDC) 재시도 시 거부
+  const siblingLedger = createRevenueLedger({ registry: reg, networkId: net.id, gatewayPayTo: GATEWAY_WALLET, nowFn: () => t0 + 86_400_000 });
+  siblingLedger.recordSale({ tx: SIG_1, path: "/partner/ais", grossUnits: parseUsdcUnits("3") });
+  siblingLedger.recordSale({ tx: SIG_2, path: "/partner/b", grossUnits: parseUsdcUnits("3") });
+  let failB = true;
+  const siblingRunner = createPayoutRunner({
+    ledger: siblingLedger,
+    net,
+    gatewayPayTo: GATEWAY_WALLET,
+    prepareTransferFn: async ({ supplierId }) => {
+      if (supplierId === "partner-b" && failB) { failB = false; throw new Error("prep fail"); }
+      return { tx: supplierId === "partner-ais" ? SIG_PAYOUT : SIG_PAYOUT2, signedWireBase64: "AA==", lastValidBlockHeight: 500, signSlot: 100 };
+    },
+    broadcastTransferFn: async ({ tx }) => ({ state: "confirmed", tx }),
+  });
+  await assert.rejects(() => siblingRunner({ batchId: "sib-batch", amountUnits: 1_000_000n, force: true }));
+  await assert.rejects(() => siblingRunner({ batchId: "sib-batch", amountUnits: 2_000_000n, force: true }));
 
   console.log("fee-ledger & supplier-payout ok");
 } finally {

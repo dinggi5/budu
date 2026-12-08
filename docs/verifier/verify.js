@@ -90,16 +90,48 @@ export function readTx(res, chain) {
     return out;
   }
   const amt = info.tokenAmount?.amount;
-  if (typeof amt !== "string" || !/^\d+$/.test(amt)) {
+  if (typeof amt !== "string" || !/^\d+$/.test(amt) || BigInt(amt) <= 0n) {
     out.shape = "amount";
     return out;
   }
   out.amount = BigInt(amt);
-  // 받는 «주소»(payTo)는 받는 토큰 계정의 주인 — 정산 뒤 잔액 목록에 적혀 있다(ATA 를 다시 유도하지 않는다).
+  if (!info.source || !info.destination || info.source === info.destination) {
+    out.shape = "self";
+    return out;
+  }
+  const si = keys.indexOf(info.source);
   const di = keys.indexOf(info.destination);
-  const bal = (res?.meta?.postTokenBalances ?? []).find((b) => b.accountIndex === di && b.mint === chain.usdc);
-  out.payTo = bal?.owner ?? "";
+  const preBals = res?.meta?.preTokenBalances ?? [];
+  const postBals = res?.meta?.postTokenBalances ?? [];
+  const preSrc = preBals.find((b) => b.accountIndex === si && b.mint === chain.usdc);
+  const postSrc = postBals.find((b) => b.accountIndex === si && b.mint === chain.usdc);
+  const preDst = preBals.find((b) => b.accountIndex === di && b.mint === chain.usdc);
+  const postDst = postBals.find((b) => b.accountIndex === di && b.mint === chain.usdc);
+  const rawBal = (b) => {
+    const s = b?.uiTokenAmount?.amount;
+    return typeof s === "string" && /^\d+$/.test(s) ? BigInt(s) : null;
+  };
+  const srcPre = rawBal(preSrc);
+  const srcPost = rawBal(postSrc);
+  const dstPre = preDst ? rawBal(preDst) : 0n;
+  const dstPost = rawBal(postDst);
+  out.payTo = postDst?.owner ?? "";
   if (!out.payTo) out.shape = "payTo";
+  else if (out.payTo === out.payer) out.shape = "self";
+  else if (
+    !out.failed &&
+    (srcPre === null ||
+      srcPost === null ||
+      dstPre === null ||
+      dstPost === null ||
+      preSrc?.owner !== out.payer ||
+      postSrc?.owner !== out.payer ||
+      (preDst && preDst.owner !== out.payTo) ||
+      srcPre - srcPost !== out.amount ||
+      dstPost - dstPre !== out.amount)
+  ) {
+    out.shape = "balance";
+  }
   if (memos.length === 1) out.memo = typeof memos[0].parsed === "string" ? memos[0].parsed : null;
   return out;
 }
@@ -191,10 +223,13 @@ export async function judge({ tx, chain, finalized, bundle, org }) {
   else {
     let why = "";
     if (r.payment_sig !== tx.paySig) why = "payment";
+    else if (r.settle_tx && r.settle_tx !== tx.txid) why = "tx";
     else if (r.pay_to !== tx.payTo || tx.amount === null || r.amount !== tx.amount.toString()) why = "terms";
     else if (r.chain_id !== chain.id) why = "chain";
     else if (m && (b.r.signer !== m.agent_key || r.agent !== m.agent)) why = "agent";
     else if (m && r.mandate !== m.id) why = "mandate";
+    else if (m && r.received_at + EXPIRY_SLACK < m.issued_at) why = "before";
+    else if (m && m.expires_at > 0 && r.received_at > m.expires_at + EXPIRY_SLACK) why = "expired";
     receiptOk = !why;
     // 위임장이 없으면 영수증 서명 키가 누구 것인지 묶을 근거가 없다 — 아무 키나 같은 내용을 서명할 수 있다.
     if (!why && !m) rows.push(row("receipt", "warn", { why: "signer-unknown", r }));
@@ -291,8 +326,33 @@ export async function fetchOrg(org) {
     const res = await fetch(orgUrl(org), { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return { error: "missing" };
     if (Number(res.headers.get("content-length") || 0) > 65_536) return { error: "format" };
-    const text = await res.text();
-    if (text.length > 65_536) return { error: "format" };
+    let text;
+    if (res.body && typeof res.body.getReader === "function") {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > 65_536) {
+          await reader.cancel().catch(() => {});
+          return { error: "format" };
+        }
+        chunks.push(value);
+      }
+      const joined = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) {
+        joined.set(c, off);
+        off += c.byteLength;
+      }
+      text = new TextDecoder().decode(joined);
+    } else {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.byteLength > 65_536) return { error: "format" };
+      text = new TextDecoder().decode(buf);
+    }
     const f = parseOrgFile(text);
     return f ?? { error: "format" };
   } catch {

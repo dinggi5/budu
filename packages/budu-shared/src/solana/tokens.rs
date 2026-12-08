@@ -237,10 +237,61 @@ pub(super) fn collect_owner_token_balances(
             .map(str::to_string);
         let slot = by_mint.entry(mint.to_string()).or_insert((0, None, 0));
         slot.0 = slot.0.saturating_add(raw);
-        slot.2 += 1;
-        slot.1 = if slot.2 == 1 { ui_str } else { None };
+        if raw > 0 {
+            slot.1 = if slot.2 == 0 {
+                ui_str
+            } else {
+                match (&slot.1, &ui_str) {
+                    (Some(a), Some(b)) => add_decimal_str(a, b),
+                    _ => None,
+                }
+            };
+            slot.2 += 1;
+        }
     }
     Ok(())
+}
+
+/// 음이 아닌 유한 십진 문자열 두 개를 정확히 더한다(Token-2022 `ScaledUiAmount` 복수 계정 합산용).
+fn add_decimal_str(a: &str, b: &str) -> Option<String> {
+    fn split_dec(s: &str) -> Option<(&str, &str)> {
+        let s = s.trim();
+        let (i, f) = match s.split_once('.') {
+            Some((i, f)) => (i, f),
+            None => (s, ""),
+        };
+        if i.is_empty() || !i.bytes().all(|c| c.is_ascii_digit()) || !f.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        Some((i, f))
+    }
+    let (ai, af) = split_dec(a)?;
+    let (bi, bf) = split_dec(b)?;
+    let scale = af.len().max(bf.len());
+    if scale > 18 {
+        return None;
+    }
+    let to_u128 = |i: &str, f: &str| -> Option<u128> {
+        let mut digits = String::with_capacity(i.len() + scale);
+        digits.push_str(i);
+        digits.push_str(f);
+        for _ in f.len()..scale {
+            digits.push('0');
+        }
+        digits.parse::<u128>().ok()
+    };
+    let sum = to_u128(ai, af)?.checked_add(to_u128(bi, bf)?)?;
+    if scale == 0 {
+        return Some(sum.to_string());
+    }
+    let base = 10u128.pow(scale as u32);
+    let frac = format!("{:0width$}", sum % base, width = scale);
+    let trimmed = frac.trim_end_matches('0');
+    if trimmed.is_empty() {
+        Some((sum / base).to_string())
+    } else {
+        Some(format!("{}.{trimmed}", sum / base))
+    }
 }
 
 /// 정수 base unit (u128) → 십진 문자열.

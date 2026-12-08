@@ -93,7 +93,8 @@ pub(super) fn write_request(
 
     // 옛 결과 파일은 치우지 않는다 — 받는 쪽(`take_result`)이 id 로 거르니 남아 있어도 잡히지 않는다.
     // 여기서 지우면 앞 MCP 가 읽기 전에 **앞 요청의 결과를 지워** 그 결제가 «나갔을 수 있음» 이 된다.
-    Ok(WrittenRequest { id, account })
+    let agent_pubkey = req.agent.as_ref().map(|a| a.pubkey.clone());
+    Ok(WrittenRequest { id, account, agent_pubkey })
 }
 
 /// 요청 파일을 create_new(O_EXCL)로 원자적으로 만들어 single-flight 슬롯을 획득한다.

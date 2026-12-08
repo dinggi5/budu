@@ -248,6 +248,7 @@ export function createRevenueLedger({
       tx: cleanManualTx,
       signed_wire_base64: "",
       last_valid_block_height: null,
+      sign_slot: null,
     };
     assertCapacityForAddition(reservation);
     pendingByBatch.set(cleanBatch, reservation);
@@ -256,7 +257,7 @@ export function createRevenueLedger({
     return { state: "reserved", reservation: structuredClone(reservation), flush: enqueueFlush() };
   }
 
-  function attachPayoutBroadcast({ batchId, tx, signedWireBase64 = "", lastValidBlockHeight = null }) {
+  function attachPayoutBroadcast({ batchId, tx, signedWireBase64 = "", lastValidBlockHeight = null, signSlot = null }) {
     const cleanBatch = String(batchId ?? "").trim();
     const pending = pendingByBatch.get(cleanBatch);
     if (!pending) throw new Error(`진행 중인 정산 예약(${cleanBatch})을 찾을 수 없습니다.`);
@@ -269,11 +270,12 @@ export function createRevenueLedger({
     if ((existingOwner && existingOwner !== cleanBatch) || salesByTx.has(cleanTx)) {
       throw new Error(`정산 TX(${cleanTx})가 이미 다른 원장 기록에 사용되었습니다.`);
     }
-    const nextMeta = { tx: cleanTx, signed_wire_base64: String(signedWireBase64 ?? ""), last_valid_block_height: lastValidBlockHeight };
+    const nextMeta = { tx: cleanTx, signed_wire_base64: String(signedWireBase64 ?? ""), last_valid_block_height: lastValidBlockHeight, sign_slot: signSlot };
     assertCapacityForAddition(nextMeta);
     pending.tx = cleanTx;
     pending.signed_wire_base64 = nextMeta.signed_wire_base64;
     pending.last_valid_block_height = lastValidBlockHeight;
+    pending.sign_slot = signSlot;
     payoutsByTx.set(cleanTx, cleanBatch);
     return { reservation: structuredClone(pending), flush: enqueueFlush() };
   }
@@ -365,6 +367,10 @@ export function createRevenueLedger({
     getPendingByBatch: (batchId) => {
       const r = pendingByBatch.get(String(batchId ?? "").trim());
       return r ? structuredClone(r) : null;
+    },
+    getPendingByBatchPrefix: (prefix) => {
+      const p = `${String(prefix ?? "").trim()}:`;
+      return pendingPayouts.filter((r) => r.batch_id === `${p}${r.supplier_id}`).map((r) => structuredClone(r));
     },
     isHealthy: () => persistenceHealthy,
     markUnhealthy: (reason = "persistence_error") => {

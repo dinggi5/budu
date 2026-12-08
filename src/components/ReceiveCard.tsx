@@ -1,20 +1,24 @@
 // 받기 카드 — 주소 QR + 복사 + (테스트넷) 테스트 코인 Faucet / (메인넷) 거래소 입금 안내 + (브릿지가 있는 체인) 공식 브릿지 한 줄.
 
 import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { motion } from "framer-motion";
 import { Check, Copy, Droplets, Fuel } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
+import { notifySync } from "@/lib/sync";
 import { useCopy } from "@/lib/useCopy";
-import { cardBase, enter, secondaryBtn, CloseButton, FaucetButton } from "@/components/ui";
+import { cardBase, enter, primaryBtn, secondaryBtn, CloseButton, FaucetButton } from "@/components/ui";
 import { t } from "@/lib/i18n";
 
 export function ReceiveCard({ address, onClose }: { address: string; onClose: () => void }) {
   const chain = useChain();
   const [copied, copy, copiedText] = useCopy();
   const [copyWarn, setCopyWarn] = useState(false);
+  const [demoTopped, setDemoTopped] = useState(false);
+  const isDemo = Boolean(import.meta.env.BUDU_BROWSER_DEMO);
 
   async function openFaucet(url: string) {
     const ok = await copy(address);
@@ -24,6 +28,47 @@ export function ReceiveCard({ address, onClose }: { address: string; onClose: ()
     } catch {
       /* opener 실패는 조용히 무시 */
     }
+  }
+
+  async function demoFaucet() {
+    try {
+      await invoke("demo_faucet", { address });
+      notifySync();
+      setDemoTopped(true);
+    } catch {
+      /* 무시 */
+    }
+  }
+
+  if (isDemo) {
+    return (
+      <motion.section {...enter} className={cn(cardBase, "relative px-6 py-8")}>
+        <CloseButton onClose={onClose} />
+        <p className="text-sm text-[var(--color-ink-500)]">{t("체험 전용 모의 주소", "Demo-only mock address")}</p>
+        <p className="mt-5 text-sm font-mono tracking-tight text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] break-all leading-relaxed text-center">
+          {address}
+        </p>
+        <p className="mt-4 rounded-[10px] bg-[var(--color-danger)]/10 px-3.5 py-2.5 text-sm leading-relaxed text-[var(--color-danger)]">
+          {t(
+            "웹 체험하기용 모의 주소이며 서명 키가 없습니다. 거래소나 외부 지갑에서 실제 USDC·SOL을 보내지 마십시오.",
+            "This is a mock address for the browser demo with no signing key. Never send real USDC or SOL here.",
+          )}
+        </p>
+        <button type="button" onClick={() => void demoFaucet()} className={cn(primaryBtn, "mt-5 h-10 w-full")}>
+          {demoTopped ? (
+            <>
+              <Check size={14} />
+              {t("모의 +10 USDC 충전됨", "Added +10 mock USDC")}
+            </>
+          ) : (
+            <>
+              <Droplets size={14} />
+              {t("모의 +10 USDC 충전", "Add +10 mock USDC")}
+            </>
+          )}
+        </button>
+      </motion.section>
+    );
   }
 
   return (

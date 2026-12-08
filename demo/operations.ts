@@ -23,8 +23,10 @@ export const sendRules = { fee_lamports: Number(fee), usdc_fee_lamports: Number(
 export const sendQuote = { ata_exists: true, sol_need: Number(fee), fee_lamports: Number(fee), rent_exempt_min: sendRules.rent_exempt_min };
 const DEMO_USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
 const demoUsdtBalances = new Map<string, bigint>();
-const demoUsdtKey = () => `${state.settings.chain_id}:${address()}`;
-const demoUsdtGet = () => demoUsdtBalances.get(demoUsdtKey()) ?? 25_000_000n;
+const demoUsdtKeyFor = (addr: string) => `${state.settings.chain_id}:${addr}`;
+const demoUsdtGetFor = (addr: string) => demoUsdtBalances.get(demoUsdtKeyFor(addr)) ?? 25_000_000n;
+const demoUsdtKey = () => demoUsdtKeyFor(address());
+const demoUsdtGet = () => demoUsdtGetFor(address());
 
 export function sendableTokens() {
   const raw = demoUsdtGet();
@@ -115,6 +117,7 @@ export function connectVault(a: Args) {
 }
 
 export function createDevnetVault(a: Args) {
+  if (state.locked) throw new Error("긴급 잠금 중입니다.");
   const net = network();
   const w = wallet();
   requirePassword(a.password);
@@ -171,6 +174,7 @@ export function vaultView(): VaultStatusView {
 }
 
 export function topup(a: Args) {
+  if (state.locked) throw new Error("긴급 잠금 중입니다.");
   const net = network();
   const w = wallet();
   requirePassword(a.password);
@@ -214,6 +218,7 @@ export function topup(a: Args) {
 }
 
 export function send(a: Args) {
+  if (state.locked) throw new Error("긴급 잠금 중입니다.");
   requirePassword(a.password);
   const mint = typeof a.mint === "string" ? a.mint.trim() : "";
   const isSpl = mint.length > 0;
@@ -249,17 +254,66 @@ export function send(a: Args) {
     status: "confirmed",
     detail: "",
   } as const;
+  const net = network();
+  const destIdx = state.accounts.findIndex((acc) => acc.address === to);
+  const destWallet = destIdx >= 0 ? net.wallets[destIdx] : null;
   w.sol -= solCost;
+  if (token === "SOL" && destWallet) destWallet.sol += value;
   if (token === "USDC") {
     w.usdc -= value;
-    const net = network();
-    if (net.vaultBalances.has(to)) {
+    if (destWallet) destWallet.usdc += value;
+    else if (net.vaultBalances.has(to)) {
       net.vaultBalances.set(to, (net.vaultBalances.get(to) ?? 0n) + value);
     }
   }
-  if (isSpl) demoUsdtBalances.set(demoUsdtKey(), usdtHave - value);
+  if (isSpl) {
+    demoUsdtBalances.set(demoUsdtKey(), usdtHave - value);
+    if (destWallet) {
+      demoUsdtBalances.set(demoUsdtKeyFor(to), demoUsdtGetFor(to) + value);
+    }
+  }
   w.sends.unshift(record);
   return record;
+}
+
+function effectiveIdleSecs(lockedIn: number): number {
+  const live = Math.max(0, Number(state.settings.auto_lock_mins) * 60);
+  if (lockedIn <= 0) return live;
+  if (live <= 0) return lockedIn;
+  return Math.min(lockedIn, live);
+}
+
+export function syncJobIdle(): number {
+  const net = network();
+  if (!net.job) return 0;
+  const idle = effectiveIdleSecs(net.jobIdleSecs);
+  if (idle <= 0) {
+    net.job.secs_left = 0;
+    return 0;
+  }
+  const elapsed = now() - net.jobUpdatedAt;
+  if (elapsed > idle) {
+    net.job = null;
+    net.jobIdleSecs = 0;
+    return 0;
+  }
+  net.job.secs_left = idle - elapsed;
+  return net.job.secs_left;
+}
+
+export function sessionRemaining(): number {
+  syncJobIdle();
+  if (!state.unlocked) return 0;
+  const idle = effectiveIdleSecs(state.unlockedIdleSecs);
+  if (idle <= 0) return 0;
+  const elapsed = now() - state.unlockedAt;
+  if (elapsed > idle) {
+    state.unlocked = false;
+    state.unlockedIdleSecs = 0;
+    network().job = null;
+    return 0;
+  }
+  return idle - elapsed;
 }
 
 export function checkSimilarAddress(raw: unknown) {

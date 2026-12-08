@@ -109,7 +109,12 @@ pub(super) fn last_same_payment(
         // 작업 예산: 앞의 같은 결제가 **체인에서 확정됐고(`checked`) 내용도 받았으면** 재시도가 아니라 새로 사는 것이다.
         // 판매자가 임의의 tx id 를 돌려준 것만으로는 중복 확인을 풀지 않는다 — `confirm/mod.rs` 가 체인에서 우리 서명을 확인한 뒤에만.
         .filter(|e| {
-            !(job_path && e.status == "settled" && e.checked && e.delivered && !e.undelivered)
+            let receipt_ok = e.agent.is_empty()
+                || e.receipt.as_ref().is_some_and(|n| {
+                    crate::agent_shared::parse_receipt(n)
+                        .is_some_and(|r| e.settle_tx.is_empty() || r.settle_tx == e.settle_tx)
+                });
+            !(job_path && e.status == "settled" && e.checked && e.delivered && !e.undelivered && receipt_ok)
         })
         .filter(|e| {
             resource

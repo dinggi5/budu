@@ -1,13 +1,14 @@
 // 비즈니스 데이터 암호화 첨부 설정 — SHA-256 해시 또는 X25519 공개키 암호화.
 // 선박명·B/L·인보이스·API 파라미터 등 기밀 메타데이터가 온체인 평문 Memo 로 노출되는 문제를 방지한다.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Lock } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { inputBase } from "@/components/ui";
 import { HelpTip } from "@/components/HelpTip";
 import { t } from "@/lib/i18n";
+import { useClearOnHidden } from "@/lib/privacy";
 import { useCopy } from "@/lib/useCopy";
 import { Section } from "./Section";
 
@@ -21,6 +22,23 @@ export function BizPrivacySection({ group }: { group?: string }) {
   const [mode, setMode] = useState<"sha256" | "x25519">("sha256");
   const [pubkey, setPubkey] = useState("");
   const [freshSecret, setFreshSecret] = useState("");
+  const genSeq = useRef(0);
+  const viewRef = useRef<BizPrivacyView | null>(null);
+  const freshSecretRef = useRef("");
+  viewRef.current = view;
+  freshSecretRef.current = freshSecret;
+  useClearOnHidden(() => {
+    genSeq.current += 1;
+    setBusy(false);
+    if (freshSecretRef.current) {
+      freshSecretRef.current = "";
+      setFreshSecret("");
+      if (viewRef.current) {
+        setMode(viewRef.current.mode === "x25519" ? "x25519" : "sha256");
+        setPubkey(viewRef.current.pubkey);
+      }
+    }
+  });
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
@@ -48,18 +66,20 @@ export function BizPrivacySection({ group }: { group?: string }) {
   const dirty = !!view && (mode !== view.mode || pubkey.trim() !== view.pubkey);
 
   async function generate() {
+    const seq = ++genSeq.current;
     setBusy(true);
     setError("");
     setSaved(false);
     try {
       const pair = await invoke<GeneratedBizKeypair>("generate_biz_keypair");
+      if (genSeq.current !== seq || document.hidden) return;
       setMode("x25519");
       setPubkey(pair.pubkey);
       setFreshSecret(pair.seckey);
     } catch (e) {
-      setError(String(e));
+      if (genSeq.current === seq) setError(String(e));
     } finally {
-      setBusy(false);
+      if (genSeq.current === seq) setBusy(false);
     }
   }
 

@@ -51,5 +51,21 @@ pub fn cluster_name_of(genesis: &str) -> Option<&'static str> {
     }
 }
 
+/// `getEpochInfo(finalized)` 한 응답에서 `(blockHeight, absoluteSlot)` 을 함께 읽는다.
+/// 두 값을 별도 RPC 로 읽으면 로드밸런서 뒤 노드 간 슬롯 차이로 거짓 만료 판정이 날 수 있다.
+pub async fn finalized_epoch_info(client: &reqwest::Client, rpc_url: &str) -> Option<(u64, u64)> {
+    let v = rpc_call(
+        client,
+        rpc_url,
+        "getEpochInfo",
+        serde_json::json!([{"commitment": "finalized"}]),
+    )
+    .await
+    .ok()?;
+    let height = v.get("blockHeight").and_then(serde_json::Value::as_u64)?;
+    let slot = v.get("absoluteSlot").and_then(serde_json::Value::as_u64)?;
+    (slot > 0).then_some((height, slot))
+}
+
 #[cfg(test)]
 mod tests;

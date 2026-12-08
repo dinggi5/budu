@@ -172,6 +172,7 @@ pub(super) async fn job_approve(req: crate::ipc::PaymentRequest) -> Result<Payme
 pub(super) async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<PaymentResult, String> {
     let terms = req.svm.clone().ok_or(NEEDS_PASSWORD)?;
     let who = crate::agents::who(req)?;
+    let gen = lock_gen();
     // 예산을 **먼저 뗀다** — 겹친 두 결제가 둘 다 「남은 예산 안」 으로 보고 예산을 넘지 않게.
     let (phrase, claim) = crate::job::claim(req).ok_or(NEEDS_PASSWORD)?;
     let signed = async {
@@ -184,6 +185,9 @@ pub(super) async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<Payment
             )
             .to_string());
         }
+        if lock_gen() != gen {
+            return Err(NEEDS_PASSWORD.into());
+        }
         do_sign_x402(
             &signer,
             req.to.clone(),
@@ -193,6 +197,7 @@ pub(super) async fn job_work(req: &crate::ipc::PaymentRequest) -> Result<Payment
             req.job.clone(),
             req.biz_meta.clone(),
             &who,
+            Some(gen),
         )
         .await
     }
@@ -263,6 +268,7 @@ async fn auto_work(
                 req.job.clone(),
                 req.biz_meta.clone(),
                 &who,
+                Some(gen),
             )
             .await?;
             Ok(PaymentResult {

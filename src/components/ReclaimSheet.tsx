@@ -12,6 +12,7 @@ import { ArrowUpRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { chainFromId } from "@/lib/chain";
 import { holdLangReload, t } from "@/lib/i18n";
+import { useClearOnHidden } from "@/lib/privacy";
 import type { EmptyAccountsScope } from "@/lib/reclaim";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { fromUnits } from "@/components/send/sendParts";
@@ -46,6 +47,7 @@ export function ReclaimSheet({
   const dialogRef = useRef<HTMLElement>(null);
   const busyRef = useRef(false);
   const [pw, setPw] = useState("");
+  useClearOnHidden(() => setPw(""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CloseResult | null>(null);

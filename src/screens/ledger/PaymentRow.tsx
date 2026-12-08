@@ -15,6 +15,8 @@ import { Addr, FactRow, Selectable, Tag, faint, hairline, ink, muted, sunken } f
 import { buildHistoryStepper, PaymentStepper } from "@/components/approval/PaymentStepper";
 
 /** 결제 한 줄 — 무엇 + 금액 / 두 줄 미리보기 / 꼬리표. 누르면 그 줄 바로 아래에 세부가 펼쳐진다(옆 패널 없음). */
+const maskAmounts = (s: string) => s.replace(/\d[\d,]*(?:\.\d+)?\s*(?:USDC|SOL|USDT|KRW|USD|원)/gi, MASK);
+
 export function PaymentRow({
   entry,
   chainId,
@@ -32,7 +34,8 @@ export function PaymentRow({
   const { hideBalances } = usePrivacy();
   const f = entryFacts(entry);
   // 미리보기는 짧게 — 사유는 앞머리를 떼고, 주소·포트는 세부에만.
-  const preview = f.undelivered || f.tone === "bad" ? shortReason(f.why) : hhmm(entry.ts);
+  const rawPreview = f.undelivered || f.tone === "bad" ? shortReason(f.why) : hhmm(entry.ts);
+  const preview = hideBalances && (f.undelivered || f.tone === "bad") ? maskAmounts(rawPreview) : rawPreview;
   return (
     <li className={cn("border-b last:border-b-0", hairline)}>
       <Selectable on={on} onClick={onPick} className="px-3 py-3 my-0.5">
@@ -109,6 +112,7 @@ function parseSourceEvidence(entry: HistoryEntry): {
 
 /** 줄 아래에 펼쳐지는 세부 — 고른 결제 하나의 모든 사실. 금액·무엇·상태는 위 줄에 이미 있어 되풀이하지 않는다. */
 export function PaymentDetail({ entry, chainId }: { entry: HistoryEntry; chainId?: number }) {
+  const { hideBalances } = usePrivacy();
   const activeChain = useChain();
   const chain = chainId !== undefined ? chainFromId(chainId) : activeChain;
   const names = useJobNames();
@@ -126,12 +130,13 @@ export function PaymentDetail({ entry, chainId }: { entry: HistoryEntry; chainId
     hour12: false,
   });
   const stepper = buildHistoryStepper(entry);
+  const stepNote = hideBalances && stepper.note ? maskAmounts(stepper.note) : stepper.note;
   return (
     <div className="px-3 pb-4 pt-1" aria-label={t("결제 상세", "Payment details")}>
-      <PaymentStepper steps={stepper.steps} note={stepper.note} noteTone={stepper.noteTone} className="mb-2.5" />
+      <PaymentStepper steps={stepper.steps} note={stepNote} noteTone={stepper.noteTone} className="mb-2.5" />
       {(f.undelivered || reason) && (
         <p className="mb-2 rounded-[10px] bg-[var(--color-danger-tint)] px-3 py-2.5 text-sm leading-relaxed text-[var(--color-danger)]">
-          {f.undelivered ? f.why : reason}
+          {hideBalances ? maskAmounts(f.undelivered ? f.why : reason) : f.undelivered ? f.why : reason}
         </p>
       )}
       <dl className={cn("rounded-[12px] px-4 py-2", sunken)}>

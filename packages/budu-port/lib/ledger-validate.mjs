@@ -119,6 +119,10 @@ export function validateLoadedPendingPayout(raw) {
   if (lastValid !== null && (!Number.isSafeInteger(lastValid) || lastValid <= 0)) {
     throw new Error(`원장 pending_payout(${batchId}) last_valid_block_height 가 올바르지 않습니다.`);
   }
+  const signSlot = raw.sign_slot !== undefined && raw.sign_slot !== null ? Number(raw.sign_slot) : null;
+  if (signSlot !== null && (!Number.isSafeInteger(signSlot) || signSlot <= 0)) {
+    throw new Error(`원장 pending_payout(${batchId}) sign_slot 이 올바르지 않습니다.`);
+  }
   return {
     batch_id: batchId,
     ts: String(raw.ts ?? ""),
@@ -129,6 +133,7 @@ export function validateLoadedPendingPayout(raw) {
     tx,
     signed_wire_base64: wire,
     last_valid_block_height: lastValid,
+    sign_slot: signSlot,
   };
 }
 

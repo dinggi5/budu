@@ -10,38 +10,24 @@ import crypto from "node:crypto";
 import { isValidSolanaAddress, isValidSolanaSignature } from "./config.mjs";
 import { BATCH_ID_RE } from "./ledger-validate.mjs";
 import {
-  broadcastAndConfirmPayout,
-  buildSignedUsdcPayout,
-  CLUSTER_META,
-  executeUsdcPayout,
-  explorerTxUrl,
-  verifyOnChainUsdcTransfer,
+  broadcastAndConfirmPayout, buildSignedUsdcPayout, CLUSTER_META, executeUsdcPayout, explorerTxUrl, verifyOnChainUsdcTransfer,
 } from "./payout-chain.mjs";
 import { formatUsdcUnits, parseMicroUnits } from "./suppliers.mjs";
 
 export {
-  broadcastAndConfirmPayout,
-  buildSignedUsdcPayout,
-  CLUSTER_META,
-  executeUsdcPayout,
-  explorerTxUrl,
-  verifyOnChainUsdcTransfer,
+  broadcastAndConfirmPayout, buildSignedUsdcPayout, CLUSTER_META, executeUsdcPayout, explorerTxUrl, verifyOnChainUsdcTransfer,
 };
 
 /** 가용 미정산 잔액이 임계액에 도달한 공급사(또는 지정 공급사)의 정산 계획을 생성한다. */
 export function planSupplierPayouts({
-  ledger,
-  gatewayPayTo = "",
-  supplierId = "",
-  amountUnits = null,
-  force = false,
-  includeSelfWallet = false,
-  nowMs = Date.now(),
+  ledger, gatewayPayTo = "", supplierId = "", excludeSupplierIds = null,
+  amountUnits = null, force = false, includeSelfWallet = false, nowMs = Date.now(),
 }) {
   const summary = ledger.getSummary(nowMs);
   const items = [];
   for (const row of summary.suppliers) {
     if (supplierId && row.supplier_id !== supplierId) continue;
+    if (excludeSupplierIds?.has(row.supplier_id)) continue;
     if (row.billing_mode === "public_raw_free" || row.gateway_owned) continue;
     if (!isValidSolanaAddress(row.payout_wallet)) continue;
     if (!includeSelfWallet && gatewayPayTo && row.payout_wallet === gatewayPayTo) continue;
@@ -89,38 +75,19 @@ function deriveBatchId(baseBatchId, supplierId, scopedToSingleSupplier, nowMs) {
  * `prepareTransferFn` + `broadcastTransferFn` 으로 브로드캐스트 전 복구 기록 영속화를 지원한다.
  */
 export function createPayoutRunner({
-  ledger,
-  net,
-  gatewayPayTo = "",
-  rpcUrl = "",
-  prepareTransferFn = null,
-  broadcastTransferFn = null,
-  transferFn = null,
-  verifyManualTxFn = null,
+  ledger, net, gatewayPayTo = "", rpcUrl = "",
+  prepareTransferFn = null, broadcastTransferFn = null, transferFn = null, verifyManualTxFn = null,
 }) {
   const inFlight = new Set();
   const hasTwoPhase = typeof prepareTransferFn === "function" && typeof broadcastTransferFn === "function";
-  const manualVerifier =
-    verifyManualTxFn ??
-    ((p) =>
-      verifyOnChainUsdcTransfer({
-        networkKey: net.key,
-        rpcUrl,
-        tx: p.tx,
-        expectedGatewayAddress: gatewayPayTo,
-        recipientAddress: p.recipientAddress,
-        amountUnits: p.amountUnits,
-      }));
+  const manualVerifier = verifyManualTxFn ?? ((p) => verifyOnChainUsdcTransfer({
+    networkKey: net.key, rpcUrl, tx: p.tx, expectedGatewayAddress: gatewayPayTo,
+    recipientAddress: p.recipientAddress, amountUnits: p.amountUnits,
+  }));
 
   return async function runPayout({
-    supplierId = "",
-    batchId = "",
-    amountUnits = null,
-    dryRun = false,
-    force = false,
-    includeSelfWallet = false,
-    manualTx = "",
-    nowMs = Date.now(),
+    supplierId = "", batchId = "", amountUnits = null, dryRun = false,
+    force = false, includeSelfWallet = false, manualTx = "", nowMs = Date.now(),
   } = {}) {
     const cleanBatch = String(batchId ?? "").trim();
     const cleanSup = String(supplierId ?? "").trim();
@@ -142,10 +109,10 @@ export function createPayoutRunner({
     const requestedMode = cleanManualTx ? "manual_recorded" : "onchain_transfer";
 
     // 기존 완료·예약 배치의 멱등 재시도(잔액이 이미 0 이어도 동일 batchId 로 재호출 가능)를 먼저 처리한다.
+    let recoveredTargets = [];
     if (!dryRun && cleanBatch) {
-      const lookupBatch = cleanSup ? cleanBatch : null;
-      const existingDone = lookupBatch ? ledger.getPayoutByBatch(lookupBatch) : ledger.getPayoutByBatch(cleanBatch);
-      const existingPending = lookupBatch ? ledger.getPendingByBatch(lookupBatch) : ledger.getPendingByBatch(cleanBatch);
+      const existingDone = ledger.getPayoutByBatch(cleanBatch);
+      const existingPending = ledger.getPendingByBatch(cleanBatch);
       if (existingDone || existingPending) {
         const ref = existingDone ?? existingPending;
         if (cleanSup && ref.supplier_id !== cleanSup) {
@@ -173,27 +140,58 @@ export function createPayoutRunner({
             }],
           };
         }
-        // 진행 중(pending) 배치 복구 경로: 저장된 mode 그대로 단일 항목을 복구한다.
         return await executeTargets(
-          [{ supplier_id: ref.supplier_id, payout_wallet: ref.payout_wallet, recover_pending: true, amount_units: ref.amount_units }],
+          [{ supplier_id: ref.supplier_id, payout_wallet: ref.payout_wallet, recover_pending: true, amount_units: ref.amount_units, batch_id: ref.batch_id }],
           { cleanBatch, scopedToSingle: true, explicitAmount: BigInt(ref.amount_units), force: true, cleanManualTx, nowMs },
         );
       }
+      if (!cleanSup && typeof ledger.getPendingByBatchPrefix === "function") {
+        const grouped = ledger.getPendingByBatchPrefix(cleanBatch);
+        for (const ref of grouped) {
+          if (ref.mode !== requestedMode) throw new Error(`batch_id("${ref.batch_id}") 정산 모드(${ref.mode})가 요청 모드(${requestedMode})와 다릅니다.`);
+          if (explicitAmount !== null && explicitAmount.toString() !== ref.amount_units) {
+            throw new Error(`batch_id("${ref.batch_id}") 요청 금액이 기존 기록(${ref.amount_units})과 다릅니다.`);
+          }
+        }
+        recoveredTargets = grouped.map((r) => ({
+          supplier_id: r.supplier_id,
+          payout_wallet: r.payout_wallet,
+          recover_pending: true,
+          amount_units: r.amount_units,
+          batch_id: r.batch_id,
+        }));
+      }
     }
 
+    const excludeIds = new Set(recoveredTargets.map((r) => r.supplier_id));
+    if (!dryRun && cleanBatch && !cleanSup) {
+      for (const row of ledger.getSummary(nowMs).suppliers) {
+        const done = ledger.getPayoutByBatch(`${cleanBatch}:${row.supplier_id}`);
+        if (!done) continue;
+        if (done.mode !== requestedMode) {
+          throw new Error(`batch_id("${done.batch_id}") 정산 모드(${done.mode})가 요청 모드(${requestedMode})와 다릅니다.`);
+        }
+        if (explicitAmount !== null && explicitAmount.toString() !== done.amount_units) {
+          throw new Error(`batch_id("${done.batch_id}") 요청 금액이 기존 완료 기록(${done.amount_units})과 다릅니다.`);
+        }
+        excludeIds.add(row.supplier_id);
+      }
+    }
     const plan = planSupplierPayouts({
       ledger,
       gatewayPayTo,
       supplierId: cleanSup,
+      excludeSupplierIds: excludeIds,
       amountUnits: explicitAmount,
       force,
       includeSelfWallet,
       nowMs,
     });
-    if (dryRun || plan.length === 0) {
-      return { dry_run: true, count: plan.length, items: plan };
+    const targets = [...recoveredTargets, ...plan];
+    if (dryRun || targets.length === 0) {
+      return { dry_run: true, count: targets.length, items: targets };
     }
-    if (cleanManualTx && plan.length > 1) {
+    if (cleanManualTx && targets.length > 1) {
       throw new Error("수동 TX 증빙 기록(manual_tx)은 공급사 한 곳(supplier_id)만 지정해야 합니다.");
     }
     if (!cleanManualTx && !hasTwoPhase && typeof transferFn !== "function") {
@@ -202,11 +200,11 @@ export function createPayoutRunner({
 
     // supplier_id 를 명시하지 않은 다중 공급사 배치는 남은 대상이 1곳이어도 항상 `batch:supplier_id` 로 안정 파생한다.
     const scopedToSingle = Boolean(cleanSup);
-    for (const item of plan) {
-      deriveBatchId(cleanBatch, item.supplier_id, scopedToSingle, nowMs);
+    for (const item of targets) {
+      if (!item.batch_id) deriveBatchId(cleanBatch, item.supplier_id, scopedToSingle, nowMs);
     }
 
-    return await executeTargets(plan, { cleanBatch, scopedToSingle, explicitAmount, force, cleanManualTx, nowMs });
+    return await executeTargets(targets, { cleanBatch, scopedToSingle, explicitAmount, force, cleanManualTx, nowMs });
   };
 
   async function executeTargets(targets, { cleanBatch, scopedToSingle, explicitAmount, force, cleanManualTx, nowMs }) {
@@ -219,7 +217,7 @@ export function createPayoutRunner({
       }
       inFlight.add(supId);
       try {
-        const effectiveBatch = deriveBatchId(cleanBatch, supId, scopedToSingle, nowMs);
+        const effectiveBatch = target.batch_id || deriveBatchId(cleanBatch, supId, scopedToSingle, nowMs);
         const liveRow = ledger.getSupplier(supId, nowMs);
         let units;
         if (target.recover_pending) {
@@ -244,7 +242,7 @@ export function createPayoutRunner({
         const reserved = ledger.reservePayout({
           batchId: effectiveBatch,
           supplierId: supId,
-          payoutWallet: liveRow.payout_wallet || target.payout_wallet,
+          payoutWallet: target.recover_pending ? target.payout_wallet : (liveRow.payout_wallet || target.payout_wallet),
           amountUnits: units,
           mode,
           manualTx: cleanManualTx,
@@ -280,8 +278,10 @@ export function createPayoutRunner({
               networkKey: net.key,
             });
           } catch (err) {
-            const rel = ledger.releasePendingPayout({ batchId: effectiveBatch });
-            await rel.flush.catch(() => {});
+            if (err?.definitive === true) {
+              const rel = ledger.releasePendingPayout({ batchId: effectiveBatch });
+              await rel.flush.catch(() => {});
+            }
             throw err;
           }
           finalTx = verifyTx;
@@ -289,6 +289,7 @@ export function createPayoutRunner({
           let tx = reservation.tx;
           let wire = reservation.signed_wire_base64;
           let lastValid = reservation.last_valid_block_height;
+          let signSlot = reservation.sign_slot ?? null;
           if (!tx) {
             let prepared;
             try {
@@ -307,11 +308,13 @@ export function createPayoutRunner({
             tx = String(prepared?.tx ?? "").trim();
             wire = String(prepared?.signedWireBase64 ?? "");
             lastValid = prepared?.lastValidBlockHeight ?? null;
+            signSlot = prepared?.signSlot ?? null;
             const attached = ledger.attachPayoutBroadcast({
               batchId: effectiveBatch,
               tx,
               signedWireBase64: wire,
               lastValidBlockHeight: lastValid,
+              signSlot,
             });
             await attached.flush;
           }
@@ -324,6 +327,7 @@ export function createPayoutRunner({
             tx,
             signedWireBase64: wire,
             lastValidBlockHeight: lastValid,
+            signSlot,
           });
           if (outcome?.state === "confirmed") {
             finalTx = tx;

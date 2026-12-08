@@ -49,7 +49,23 @@ pub fn sign_request(f: &a::ReqFields) -> Option<a::AgentSig> {
     })
 }
 
+/// 문서 한 장(영수증)에 서명 — 요청 서명 때 쓴 공개키가 지금 키와 일치할 때만 서명한다(도중 키 교체 차단).
+pub fn sign_note_for_pubkey(body: &str, expected_pubkey: &str) -> Option<a::SignedNote> {
+    let (_, k) = current()?;
+    let pk = pubkey(&k);
+    if pk != expected_pubkey {
+        return None;
+    }
+    let msg = a::offchain_message(body.as_bytes())?;
+    Some(a::SignedNote {
+        message: body.to_string(),
+        signer: pk,
+        sig: bs58::encode(k.sign(&msg).to_bytes()).into_string(),
+    })
+}
+
 /// 문서 한 장(영수증)에 서명. 키가 없으면 None.
+#[cfg(test)]
 pub fn sign_note(body: &str) -> Option<a::SignedNote> {
     let (_, k) = current()?;
     let msg = a::offchain_message(body.as_bytes())?;

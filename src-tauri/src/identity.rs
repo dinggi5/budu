@@ -293,7 +293,10 @@ pub(crate) fn verify_link_for_entry(
             .or_insert_with(|| crate::agents::mandate_note(chain_id, &e.mandate))
             .as_ref()
     };
-    link_for(&e.settle_tx, &e.detail, chain_id, mandate, e.receipt.as_ref(), org_domain, &e.biz_cipher)
+    let receipt = e.receipt.as_ref().filter(|n| {
+        crate::agent_shared::parse_receipt(n).is_some_and(|r| r.settle_tx == e.settle_tx)
+    });
+    link_for(&e.settle_tx, &e.detail, chain_id, mandate, receipt, org_domain, &e.biz_cipher)
 }
 
 /// 결제 내역의 한 줄(지갑 서명 = `detail`) → 웹 검증 링크. 체인에서 정산된 결제만.
@@ -322,7 +325,10 @@ pub(crate) fn verify_link(signature: String) -> Result<String, String> {
         .filter(|o| !o.wallet.is_empty() && o.wallet == addr)
         .map(|o| o.domain)
         .unwrap_or_default();
-    Ok(link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), e.receipt.as_ref(), &org, &e.biz_cipher))
+    let receipt = e.receipt.as_ref().filter(|n| {
+        crate::agent_shared::parse_receipt(n).is_some_and(|r| r.settle_tx == e.settle_tx)
+    });
+    Ok(link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), receipt, &org, &e.biz_cipher))
 }
 
 #[cfg(test)]

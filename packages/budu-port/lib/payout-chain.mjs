@@ -128,7 +128,9 @@ export async function buildSignedUsdcPayout({
     }),
   );
 
-  const { value: latest } = await sendRpc(rpc.getLatestBlockhash());
+  const { context: bhCtx, value: latest } = await sendRpc(rpc.getLatestBlockhash());
+  const rawSignSlot = Number(bhCtx?.slot ?? 0);
+  const signSlot = Number.isSafeInteger(rawSignSlot) && rawSignSlot > 0 ? rawSignSlot : null;
   const msg = pipe(
     createTransactionMessage({ version: 0 }),
     (m) => setTransactionMessageFeePayerSigner(signer, m),
@@ -144,6 +146,7 @@ export async function buildSignedUsdcPayout({
     tx,
     signedWireBase64: getBase64EncodedWireTransaction(signed),
     lastValidBlockHeight: Number(latest.lastValidBlockHeight),
+    signSlot,
     source_ata: sourceAta,
     destination_ata: destAta,
     amount_units: units.toString(),
@@ -155,30 +158,66 @@ export async function buildSignedUsdcPayout({
  * 2단계: 이미 영속화된 서명 트랜잭션을 브로드캐스트(또는 재전송/상태 대사)하고 확정·실패·만료를 판정한다.
  * 반환 `state`: `"confirmed"` | `"failed"` | `"expired"` | `"pending"` (pending 은 예약을 유지해 이중 송금 방지).
  */
+function stringifyRpcErr(err) {
+  try {
+    return JSON.stringify(err, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
+  } catch {
+    return String(err);
+  }
+}
+
+function definitiveError(message) {
+  const err = new Error(message);
+  err.definitive = true;
+  return err;
+}
+
+function classifyStatus(st, tx, networkKey) {
+  if (!st || (st.confirmationStatus !== "confirmed" && st.confirmationStatus !== "finalized")) return null;
+  if (st.err) return { state: "failed", tx, reason: stringifyRpcErr(st.err) };
+  return { state: "confirmed", tx, explorer_url: explorerTxUrl(tx, networkKey) };
+}
+
+async function isDefinitivelyExpired(rpc, sendRpc, lastValidBlockHeight, signSlot, statusRes) {
+  if (!statusRes?.absent || lastValidBlockHeight == null || !signSlot) return false;
+  if (typeof rpc.getEpochInfo !== "function" || typeof rpc.minimumLedgerSlot !== "function") return false;
+  try {
+    const [epoch, minLedger] = await Promise.all([
+      sendRpc(rpc.getEpochInfo({ commitment: "finalized" })),
+      sendRpc(rpc.minimumLedgerSlot()),
+    ]);
+    const finHeight = Number(epoch?.blockHeight ?? 0);
+    const finSlot = Number(epoch?.absoluteSlot ?? 0);
+    const validMin = typeof minLedger === "number" || typeof minLedger === "bigint" || (typeof minLedger === "string" && /^\d+$/.test(minLedger));
+    if (!validMin) return false;
+    const minSlot = Number(minLedger);
+    return finHeight > lastValidBlockHeight && finSlot > 0 && statusRes.ctxSlot >= finSlot && Number.isSafeInteger(minSlot) && minSlot >= 0 && minSlot <= signSlot;
+  } catch {
+    return false;
+  }
+}
+
 export async function broadcastAndConfirmPayout({
-  networkKey = "devnet",
-  rpcUrl = "",
-  rpc: rpcOverride = null,
-  tx,
-  signedWireBase64 = "",
-  lastValidBlockHeight = null,
-  confirmDeadlineMs = CONFIRM_DEADLINE_MS,
-  pollIntervalMs = 1000,
+  networkKey = "devnet", rpcUrl = "", rpc: rpcOverride = null, tx,
+  signedWireBase64 = "", lastValidBlockHeight = null, signSlot = null,
+  confirmDeadlineMs = CONFIRM_DEADLINE_MS, pollIntervalMs = 1000,
 }) {
   if (!isValidSolanaSignature(tx)) throw new Error("브로드캐스트할 TX 서명이 올바르지 않습니다.");
   const { meta, rpc, sendRpc } = makeRpc(networkKey, rpcUrl, rpcOverride);
   await assertGenesis(rpc, sendRpc, meta);
 
   const checkStatus = async () => {
-    const { value } = await sendRpc(rpc.getSignatureStatuses([tx], { searchTransactionHistory: true }));
-    return value?.[0] ?? null;
+    const res = await sendRpc(rpc.getSignatureStatuses([tx], { searchTransactionHistory: true }));
+    const vals = Array.isArray(res?.value) ? res.value : null;
+    return {
+      status: vals && vals.length === 1 ? vals[0] : null,
+      absent: Boolean(vals && vals.length === 1 && vals[0] === null),
+      ctxSlot: Number(res?.context?.slot ?? 0),
+    };
   };
 
-  const initial = await checkStatus();
-  if (initial?.err) return { state: "failed", tx, reason: JSON.stringify(initial.err) };
-  if (initial?.confirmationStatus === "confirmed" || initial?.confirmationStatus === "finalized") {
-    return { state: "confirmed", tx, explorer_url: explorerTxUrl(tx, networkKey) };
-  }
+  const initialVerdict = classifyStatus((await checkStatus()).status, tx, networkKey);
+  if (initialVerdict) return initialVerdict;
 
   if (signedWireBase64) {
     const height = lastValidBlockHeight != null ? Number(await sendRpc(rpc.getBlockHeight())) : 0;
@@ -193,15 +232,17 @@ export async function broadcastAndConfirmPayout({
       } catch (err) {
         const msg = String(err?.message ?? err);
         if (!/AlreadyProcessed|already been processed/i.test(msg)) {
-          // 전송 오류가 네트워크 단절일 수도 있으므로 상태·블록높이를 한 번 더 대사한다.
-          const afterErr = await checkStatus().catch(() => null);
-          if (afterErr?.err) return { state: "failed", tx, reason: JSON.stringify(afterErr.err) };
-          if (afterErr?.confirmationStatus === "confirmed" || afterErr?.confirmationStatus === "finalized") {
-            return { state: "confirmed", tx, explorer_url: explorerTxUrl(tx, networkKey) };
+          // 전송 오류가 네트워크 단절일 수도 있으므로 상태 조회 실패는 절대 null(만료)로 바꾸지 않고 pending 을 유지한다.
+          let afterRes;
+          try {
+            afterRes = await checkStatus();
+          } catch {
+            return { state: "pending", tx, reason: "broadcast_uncertain" };
           }
-          if (/BlockhashNotFound|Blockhash not found/i.test(msg) && lastValidBlockHeight != null) {
-            const h2 = Number(await sendRpc(rpc.getBlockHeight()).catch(() => 0));
-            if (h2 > lastValidBlockHeight) return { state: "expired", tx, reason: "blockhash_expired" };
+          const afterVerdict = classifyStatus(afterRes.status, tx, networkKey);
+          if (afterVerdict) return afterVerdict;
+          if (/BlockhashNotFound|Blockhash not found/i.test(msg) && (await isDefinitivelyExpired(rpc, sendRpc, lastValidBlockHeight, signSlot, afterRes))) {
+            return { state: "expired", tx, reason: "blockhash_expired" };
           }
           return { state: "pending", tx, reason: "broadcast_uncertain" };
         }
@@ -211,30 +252,29 @@ export async function broadcastAndConfirmPayout({
 
   const deadline = Date.now() + confirmDeadlineMs;
   while (Date.now() < deadline) {
-    const st = await checkStatus();
-    if (st?.err) return { state: "failed", tx, reason: JSON.stringify(st.err) };
-    if (st?.confirmationStatus === "confirmed" || st?.confirmationStatus === "finalized") {
-      return { state: "confirmed", tx, explorer_url: explorerTxUrl(tx, networkKey) };
-    }
-    if (lastValidBlockHeight != null) {
+    const stRes = await checkStatus();
+    const verdict = classifyStatus(stRes.status, tx, networkKey);
+    if (verdict) return verdict;
+    if (lastValidBlockHeight != null && stRes.absent) {
       let h;
       try {
-        h = Number(await sendRpc(rpc.getBlockHeight()));
+        h = Number(await sendRpc(rpc.getBlockHeight({ commitment: "finalized" })));
       } catch {
         return { state: "pending", tx, reason: "block_height_unavailable" };
       }
       if (h > lastValidBlockHeight) {
-        let finalSt;
+        let finalRes;
         try {
-          finalSt = await checkStatus();
+          finalRes = await checkStatus();
         } catch {
           return { state: "pending", tx, reason: "status_check_unavailable" };
         }
-        if (finalSt?.err) return { state: "failed", tx, reason: JSON.stringify(finalSt.err) };
-        if (finalSt?.confirmationStatus === "confirmed" || finalSt?.confirmationStatus === "finalized") {
-          return { state: "confirmed", tx, explorer_url: explorerTxUrl(tx, networkKey) };
+        const finalVerdict = classifyStatus(finalRes.status, tx, networkKey);
+        if (finalVerdict) return finalVerdict;
+        if (await isDefinitivelyExpired(rpc, sendRpc, lastValidBlockHeight, signSlot, finalRes)) {
+          return { state: "expired", tx, reason: "blockhash_expired" };
         }
-        return { state: "expired", tx, reason: "blockhash_expired" };
+        return { state: "pending", tx, reason: "expiry_unconfirmed" };
       }
     }
     await new Promise((r) => setTimeout(r, pollIntervalMs));
@@ -252,6 +292,7 @@ export async function executeUsdcPayout(params) {
     tx: prepared.tx,
     signedWireBase64: prepared.signedWireBase64,
     lastValidBlockHeight: prepared.lastValidBlockHeight,
+    signSlot: prepared.signSlot,
   });
   if (res.state !== "confirmed") {
     throw new Error(`정산 트랜잭션 미확정(state=${res.state}, tx=${prepared.tx})`);
@@ -273,12 +314,12 @@ export async function verifyOnChainUsdcTransfer({
   recipientAddress,
   amountUnits,
 }) {
-  if (!isValidSolanaSignature(tx)) throw new Error("검증할 정산 TX 서명이 올바르지 않습니다.");
+  if (!isValidSolanaSignature(tx)) throw definitiveError("검증할 정산 TX 서명이 올바르지 않습니다.");
   if (!isValidSolanaAddress(expectedGatewayAddress) || !isValidSolanaAddress(recipientAddress)) {
-    throw new Error("게이트웨이 또는 수취 지갑 주소가 올바르지 않습니다.");
+    throw definitiveError("게이트웨이 또는 수취 지갑 주소가 올바르지 않습니다.");
   }
   const units = parseMicroUnits(amountUnits, "amountUnits");
-  if (units <= 0n) throw new Error("정산 검증 금액은 0보다 커야 합니다.");
+  if (units <= 0n) throw definitiveError("정산 검증 금액은 0보다 커야 합니다.");
 
   const { meta, rpc, sendRpc } = makeRpc(networkKey, rpcUrl, rpcOverride);
   await assertGenesis(rpc, sendRpc, meta);
@@ -291,10 +332,10 @@ export async function verifyOnChainUsdcTransfer({
     }),
   );
   if (!txInfo || !txInfo.meta) {
-    throw new Error(`온체인에서 확정된 정산 TX(${tx})를 찾을 수 없습니다.`);
+    throw new Error(`온체인에서 확정된 정산 TX(${tx})를 아직 찾지 못했습니다(일시적 미인덱싱 또는 RPC 지연).`);
   }
   if (txInfo.meta.err !== null && txInfo.meta.err !== undefined) {
-    throw new Error(`정산 TX(${tx})가 온체인에서 실패한 거래입니다.`);
+    throw definitiveError(`정산 TX(${tx})가 온체인에서 실패한 거래입니다.`);
   }
 
   const [sourceAta] = await findAssociatedTokenPda({
@@ -313,11 +354,7 @@ export async function verifyOnChainUsdcTransfer({
   const allIxs = [...topIxs, ...innerIxs];
   const accountKeys = (txInfo.transaction?.message?.accountKeys ?? []).map(extractAccountKey);
 
-  const hasDestMintMeta = (txInfo.meta.postTokenBalances ?? []).some(
-    (b) => accountKeys[b.accountIndex] === destAta && b.mint === meta.usdcMint,
-  );
-
-  const matched = allIxs.some((ix) => {
+  const ixMatched = allIxs.some((ix) => {
     const isTokenProg = ix?.program === "spl-token" || ix?.programId === TOKEN_PROGRAM_ADDRESS;
     if (!isTokenProg || !ix?.parsed || typeof ix.parsed !== "object") return false;
     const { type, info } = ix.parsed;
@@ -328,14 +365,31 @@ export async function verifyOnChainUsdcTransfer({
       return info.mint === meta.usdcMint && String(info.tokenAmount?.amount ?? "") === units.toString();
     }
     if (type === "transfer") {
-      return hasDestMintMeta && String(info.amount ?? "") === units.toString();
+      return String(info.amount ?? "") === units.toString();
     }
     return false;
   });
-
-  if (!matched) {
-    throw new Error(
+  const destIdx = accountKeys.indexOf(destAta);
+  if (!ixMatched || destIdx < 0) {
+    throw definitiveError(
       `정산 TX(${tx})에서 게이트웨이(${sourceAta}) → 공급사(${destAta}) ${formatUsdcUnits(units)} USDC 전송을 확인하지 못했습니다.`,
+    );
+  }
+  if (!Array.isArray(txInfo.meta.preTokenBalances) || !Array.isArray(txInfo.meta.postTokenBalances)) {
+    throw new Error(`정산 TX(${tx})의 토큰 잔액 배열이 RPC 응답에 누락되어 검증을 보류합니다.`);
+  }
+  const preDest = txInfo.meta.preTokenBalances.find((b) => b.accountIndex === destIdx && b.mint === meta.usdcMint);
+  const postDest = txInfo.meta.postTokenBalances.find((b) => b.accountIndex === destIdx && b.mint === meta.usdcMint);
+  const missingMeta = !postDest || !postDest.owner || (preDest && !preDest.owner)
+    || typeof postDest.uiTokenAmount?.amount !== "string" || (preDest && typeof preDest.uiTokenAmount?.amount !== "string");
+  if (missingMeta) {
+    throw new Error(`정산 TX(${tx})의 토큰 잔액·소유자 증빙이 RPC 응답에 누락되어 검증을 보류합니다.`);
+  }
+  const preUnits = preDest ? BigInt(preDest.uiTokenAmount.amount) : 0n;
+  const postUnits = BigInt(postDest.uiTokenAmount.amount);
+  if (postDest.owner !== recipientAddress || (preDest && preDest.owner !== recipientAddress) || postUnits - preUnits !== units) {
+    throw definitiveError(
+      `정산 TX(${tx})의 수취 소유자 또는 순증가(${formatUsdcUnits(postUnits - preUnits)} USDC)가 요청(${formatUsdcUnits(units)} USDC)과 다릅니다.`,
     );
   }
   return { ok: true, tx, source_ata: sourceAta, destination_ata: destAta };

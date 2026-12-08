@@ -134,6 +134,9 @@ if (existsSync(path.join(portDir, "node_modules"))) {
   step("budu-port: test");
   run(process.execPath, [path.join("tests", "test-parse.mjs")], { cwd: portDir });
   run(process.execPath, [path.join("tests", "test-ledger.mjs")], { cwd: portDir });
+} else if (process.env.BUDU_CHECK_STRICT === "1") {
+  console.error("budu-port: node_modules 없음 — 릴리스 검사에서는 건너뛸 수 없습니다 (cd packages/budu-port && npm ci)");
+  process.exit(1);
 } else {
   step("budu-port: node_modules 없음 — 건너뜀 (cd packages/budu-port && npm ci)");
 }

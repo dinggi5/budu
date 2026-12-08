@@ -5,7 +5,7 @@ use super::*;
 mod config;
 pub(crate) use config::{codex_toml_budu_command, codex_toml_budu_keyed};
 pub(super) use config::registered_codex_command;
-use config::{codex_toml_has_budu_section, CODEX_TOML_MAX_BYTES};
+use config::{codex_toml_budu_extra_env, codex_toml_has_budu_section, CODEX_TOML_MAX_BYTES};
 
 // ── Codex ──────────────────────────────────────────────────────────────────────────────
 //
@@ -202,7 +202,7 @@ pub(super) fn connect_codex_blocking() -> Result<(), ConnectError> {
             ))
         }
     };
-    let (old, old_keyed) = if let Some(cfg) = codex_home().map(|h| h.join("config.toml")) {
+    let (old, old_keyed, extra_env) = if let Some(cfg) = codex_home().map(|h| h.join("config.toml")) {
         match crate::store::read_to_string_limited(&cfg, CODEX_TOML_MAX_BYTES) {
             Ok(text) => {
                 let cmd = codex_toml_budu_command(&text);
@@ -215,9 +215,9 @@ pub(super) fn connect_codex_blocking() -> Result<(), ConnectError> {
                         .into(),
                     ));
                 }
-                (cmd, codex_toml_budu_keyed(&text))
+                (cmd, codex_toml_budu_keyed(&text), codex_toml_budu_extra_env(&text))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, false, Vec::new()),
             Err(e) => {
                 return Err(bare(tf!(
                     "Codex 설정(config.toml)을 읽지 못해 등록을 중단했습니다: {e}",
@@ -226,19 +226,25 @@ pub(super) fn connect_codex_blocking() -> Result<(), ConnectError> {
             }
         }
     } else {
-        (None, false)
+        (None, false, Vec::new())
     };
-    let run = |args: &[&str], last: &std::path::Path| {
+    let run_add = |include_agent: bool, last: &std::path::Path| {
         let mut c = codex_command(&cli);
-        c.args(args).arg(last);
+        c.args(["mcp", "add", "budu"]);
+        if include_agent {
+            c.args(["--env", &format!("{}=codex", crate::agent_shared::AGENT_ENV)]);
+        }
+        for (k, v) in &extra_env {
+            c.args(["--env", &format!("{k}={v}")]);
+        }
+        c.arg("--").arg(last);
         output_within(c, 30)
     };
     crate::agents::ensure_key("codex").map_err(bare)?;
     let mut rm = codex_command(&cli);
     rm.args(["mcp", "remove", "budu"]);
     let _ = output_within(rm, 30);
-    let env_arg = format!("{}=codex", crate::agent_shared::AGENT_ENV);
-    let failure = match run(&["mcp", "add", "budu", "--env", &env_arg, "--"], &mcp) {
+    let failure = match run_add(true, &mcp) {
         Ok(out) if out.status.success() => return Ok(()),
         Ok(out) => tf!(
             "등록 실패: {}",
@@ -248,15 +254,22 @@ pub(super) fn connect_codex_blocking() -> Result<(), ConnectError> {
         Err(e) => tf!("codex 실행 실패: {e}", "Couldn't run codex: {e}"),
     };
     let restore_command = old.and_then(|cmd| {
-        if old_keyed {
-            let _ = run(&["mcp", "add", "budu", "--env", &env_arg, "--"], std::path::Path::new(&cmd));
-            cli_cmd_head(&cli, "codex").map(|head| {
-                format!("{head} mcp add budu --env {env_arg} -- {}", shell_quote_arg(&cmd))
-            })
-        } else {
-            let _ = run(&["mcp", "add", "budu", "--"], std::path::Path::new(&cmd));
-            cli_cmd_head(&cli, "codex").map(|head| format!("{head} mcp add budu -- {}", shell_quote_arg(&cmd)))
-        }
+        let _ = run_add(old_keyed, std::path::Path::new(&cmd));
+        cli_cmd_head(&cli, "codex").map(|head| {
+            let mut flags = String::new();
+            if old_keyed {
+                flags.push_str(&format!(" --env {}=codex", crate::agent_shared::AGENT_ENV));
+            }
+            for (k, v) in &extra_env {
+                let shown = if k == "BUDU_CHAIN_ID" {
+                    format!("{k}={v}")
+                } else {
+                    format!("{k}=<VALUE>")
+                };
+                flags.push_str(&format!(" --env {}", shell_quote_arg(&shown)));
+            }
+            format!("{head} mcp add budu{flags} -- {}", shell_quote_arg(&cmd))
+        })
     });
     Err(ConnectError { message: failure, restore_command })
 }

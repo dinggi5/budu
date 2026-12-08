@@ -97,24 +97,9 @@ pub async fn run_x402(
             });
         }
     }
-    // 인자 없는 GET 만 예전처럼 리다이렉트를 따라간다(위 `http_client_tracking_redirects` 주석).
+    // 1) 먼저 그냥 보내 본다(인자 없는 GET 만 SSRF·Referer 가드 아래 리다이렉트 추적). 402 가 아니면 그대로 반환.
     let follow = request.is_plain_get();
-    let (client, redirect_hops) = if follow {
-        let (c, h) = http_client_tracking_redirects()?;
-        (c, Some(h))
-    } else {
-        (http_client_no_redirect()?, None)
-    };
-
-    // 1) 먼저 그냥 보내 본다. 402가 아니면 결제 불필요 → 본문 그대로 반환.
-    let resp = request
-        .apply(&client, &url)
-        .send()
-        .await
-        .map_err(|e| tf!("요청 실패: {e}", "The request failed: {e}"))?;
-    let hops: Vec<reqwest::Url> = redirect_hops
-        .and_then(|h| h.lock().ok().map(|g| g.clone()))
-        .unwrap_or_default();
+    let (resp, hops) = send_probe(request, &parsed_url, follow).await?;
     let http_status = resp.status().as_u16();
     if !follow && matches!(http_status, 301 | 302 | 303 | 307 | 308) {
         // 상대 경로면 요청한 주소 기준으로 풀어서 알려 준다.
@@ -145,14 +130,9 @@ pub async fn run_x402(
         return Ok(X402Outcome::NotPaid { http_status, body });
     }
 
-    // probe 가 리다이렉트를 따라갔을 수 있으니 402 를 실제로 낸 "최종" URL 을 잡아둔다 —
-    // 결제 재요청(서명 헤더 포함)은 이 최종 URL 에만 보낸다(원본 URL 로 보내면 다시 리다이렉트).
     let final_url = resp.url().clone();
-    // 402 를 받은 시각 — 승인이 판매자의 `maxTimeoutSeconds` 를 넘기면 제출 전에 다시 확인한다.
-    let challenged_at = std::time::Instant::now();
-    // 🔴 **평문 HTTP 로는 결제하지 않는다**. 결제 헤더(서명된 인가)·호출자 헤더·본문이 그대로
-    // 보이고 바뀔 수 있다 — 서명한 트랜잭션은 받는 사람·금액만 묶고 method·본문은 안 묶어서, 중간자가 그걸 먼저 내 버리거나
-    // 다른 걸 사게 만들 수 있다. HTTPS → HTTP 로 내려간 리다이렉트도 여기서 걸린다(최종 주소를 본다). 로컬 개발 서버만 예외.
+    let mut challenged_at = std::time::Instant::now();
+    // 평문 HTTP 로는 결제하지 않는다(로컬 개발 서버만 예외). HTTPS → HTTP 다운그레이드도 여기서 차단.
     if !payment_url_ok(&final_url) {
         return Err(tf!(
             "이 주소는 암호화되지 않은 http 라 결제하지 않았어요: {}",
@@ -306,10 +286,25 @@ pub async fn run_x402(
     let elapsed = challenged_at.elapsed();
     if elapsed >= std::time::Duration::from_secs(req.max_timeout_secs) {
         let waited = elapsed.as_secs();
+        if request.method != reqwest::Method::GET {
+            return Ok(X402Outcome::Declined {
+                status: "failed".into(),
+                detail: tf!(
+                    "승인에 {waited}초가 걸려 판매자의 결제 유효 시간({}초)을 넘겼습니다. 중복 실행을 막기 위해 비멱등 요청을 다시 보내지 않았고 서명도 전송하지 않아 아무것도 결제되지 않았습니다.",
+                    "Approval took {waited}s, past the seller's {}s payment window. To avoid duplicate side effects, the non-idempotent request wasn't resent and nothing was paid.",
+                    req.max_timeout_secs
+                ),
+            });
+        }
         match reconfirm_offer(request, &final_url, &req.raw).await {
-            Ok((fresh_pr, fresh_offer)) => {
+            Ok(ReconfirmOutcome::Challenge(fresh_pr, fresh_offer, received_at)) => {
                 required = fresh_pr;
                 req.raw = fresh_offer;
+                challenged_at = received_at;
+            }
+            Ok(ReconfirmOutcome::Free { http_status, body }) => {
+                taint_or_err(crate::taint::record_response(&final_url, &body))?;
+                return Ok(X402Outcome::NotPaid { http_status, body });
             }
             Err(why) => {
                 return Ok(X402Outcome::Declined {
@@ -323,37 +318,34 @@ pub async fn run_x402(
             }
         }
     }
-    // 5-2) 모든 대기·재확인이 끝난 직후 제출 전에 블록해시가 아직 유효한지 확인한다.
-    if blockhash_expired(payment.last_valid_block_height).await {
+    if blockhash_expired(&picked, payment.last_valid_block_height).await {
         return Ok(X402Outcome::Declined {
             status: "failed".into(),
             detail: ts!(
                 "승인 결과를 받는 사이 서명 블록해시가 이미 만료되어 전송하지 않았습니다. 아무것도 결제되지 않았습니다 — 다시 시도하세요.",
                 "The signed blockhash had already expired before submission, so nothing was sent or paid — try again."
-            )
-            .into(),
+            ).into(),
+        });
+    }
+    if challenged_at.elapsed() >= std::time::Duration::from_secs(req.max_timeout_secs) {
+        return Ok(X402Outcome::Declined {
+            status: "failed".into(),
+            detail: ts!(
+                "제출 직전 판매자의 결제 유효 시간이 만료되어 서명을 보내지 않았습니다. 아무것도 결제되지 않았습니다 — 다시 시도하세요.",
+                "The seller's payment window expired just before submission, so nothing was sent or paid — try again."
+            ).into(),
         });
     }
     let sub = required.build_submission(&req, &payment)?;
     let outcome = deliver(Delivery {
-        sub,
-        url: final_url.as_str(),
-        request,
-        signed: payment,
-        explorer: picked_explorer,
-        chain_id: picked_chain,
-        network_caip2: picked.x402_network_caip2,
-        payer: written.account.address,
-        account_index: Some(written.account.index),
-        amount: amount_usdc,
-        pay_to: req.pay_to,
-        resource: display_safe_url(&resource),
-        mandate_id,
+        sub, url: final_url.as_str(), request, signed: payment, explorer: picked_explorer,
+        chain_id: picked_chain, network_caip2: picked.x402_network_caip2,
+        payer: written.account.address, account_index: Some(written.account.index),
+        amount: amount_usdc, pay_to: req.pay_to, resource: display_safe_url(&resource),
+        mandate_id, agent_pubkey: written.agent_pubkey,
         job: crate::policy::clip_job(job.unwrap_or_default()),
-        units: req.terms.amount.clone(),
-        cache_key,
-    })
-    .await?;
+        units: req.terms.amount.clone(), cache_key,
+    }).await?;
     if let X402Outcome::Paid { body, .. } = &outcome {
         crate::taint::record_response(&final_url, body);
     }
@@ -384,6 +376,8 @@ struct Delivery<'a> {
     resource: String,
     /// 이 결제를 덮은 위임장 id — 판매자에게는 보내지 않고 로컬 조달 영수증에 id 만 적는다.
     mandate_id: String,
+    /// 요청 서명 시 사용한 에이전트 공개키 — 영수증 서명 직전 키 교체 여부를 대조한다.
+    agent_pubkey: Option<String>,
     job: String,
     /// 결제 금액 base unit(영수증용).
     units: String,

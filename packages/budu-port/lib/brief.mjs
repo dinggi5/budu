@@ -238,6 +238,7 @@ function assessCongestion(congestion) {
   const anchorage = typeof s?.anchorage_vessels === "number" && Number.isFinite(s.anchorage_vessels) ? s.anchorage_vessels : null;
   const inPort = typeof s?.in_port_vessels === "number" && Number.isFinite(s.in_port_vessels) ? s.in_port_vessels : null;
   const scheduled = typeof s?.scheduled_arrivals === "number" && Number.isFinite(s.scheduled_arrivals) ? s.scheduled_arrivals : null;
+  const unclassified = typeof s?.unclassified_vessels === "number" && Number.isFinite(s.unclassified_vessels) ? s.unclassified_vessels : 0;
   const terms = Array.isArray(congestion?.terminals) ? congestion.terminals : [];
   const busiest = terms[0]?.name ?? null;
   if (anchorage == null && inPort == null) {
@@ -253,32 +254,30 @@ function assessCongestion(congestion) {
       summary: "항만 정박지·재항 선박 집계 수치가 누락되어 혼잡도를 판정할 수 없습니다.",
     };
   }
+  const unclassifiedUncertain =
+    unclassified > 0 && ((anchorage != null && anchorage + unclassified >= 4) || (inPort != null && inPort + unclassified >= 25));
+  const unclassifiedHigh =
+    unclassified > 0 && ((anchorage != null && anchorage + unclassified >= 10) || (inPort != null && inPort + unclassified >= 60));
   let level;
   if ((anchorage != null && anchorage >= 10) || (inPort != null && inPort >= 60)) level = "high";
   else if ((anchorage != null && anchorage >= 4) || (inPort != null && inPort >= 25)) level = "moderate";
-  else if (anchorage == null || inPort == null || truncated) level = "unknown";
+  else if (anchorage == null || inPort == null || truncated || unclassifiedUncertain) level = "unknown";
   else level = "low";
   const countParts = [];
   if (anchorage != null) countParts.push(`정박지 ${anchorage}척`);
   if (inPort != null) countParts.push(`재항 ${inPort}척`);
   if (scheduled != null) countParts.push(`입항 예정 ${scheduled}척`);
+  if (unclassified > 0 && (unclassifiedHigh || (level === "unknown" && unclassifiedUncertain))) countParts.push(`미분류 ${unclassified}척`);
   const topNote = busiest ? ` · 최다 재항 ${busiest}` : "";
-  const extraNote =
-    truncated && level === "unknown"
-      ? " (Port-MIS 조회가 일부 절단되어 혼잡 낮음을 단정할 수 없음)"
-      : truncated
-        ? " (Port-MIS 일부 절단 — 실제 혼잡이 더 높을 수 있음)"
-        : anchorage == null || inPort == null
-          ? " (일부 집계 항목 누락)"
-          : "";
+  const mayBeHigher = level === "moderate" && unclassifiedHigh;
+  const extraNote = truncated && level === "unknown"
+    ? " (Port-MIS 조회가 일부 절단되어 혼잡 낮음을 단정할 수 없음)"
+    : truncated ? " (Port-MIS 일부 절단 — 실제 혼잡이 더 높을 수 있음)"
+      : mayBeHigher ? ` (미분류 ${unclassified}척 포함 시 혼잡 높음 가능)`
+        : anchorage == null || inPort == null ? " (일부 집계 항목 누락)" : "";
   return {
-    level,
-    label: LEVEL_LABELS[level],
-    anchorage_vessels: anchorage,
-    in_port_vessels: inPort,
-    scheduled_arrivals: scheduled,
-    busiest_terminal: busiest,
-    truncated,
+    level, label: LEVEL_LABELS[level], anchorage_vessels: anchorage, in_port_vessels: inPort,
+    scheduled_arrivals: scheduled, busiest_terminal: busiest, truncated, may_be_higher: mayBeHigher,
     is_sample: false,
     summary: `${countParts.join(" · ")}${topNote} — 혼잡 ${LEVEL_LABELS[level]}${extraNote}.`,
   };
@@ -297,6 +296,9 @@ function assessDemurrage(weather, tide, congestion, hasSample) {
   }
   if (congestion.truncated && congestion.level !== "unknown") {
     factors.push("Port-MIS 페이지 상한으로 일부 선박이 누락되었을 수 있음");
+  }
+  if (congestion.may_be_higher) {
+    factors.push("미분류 선박 포함 시 항만 혼잡이 높음 단계에 도달할 수 있음");
   }
 
   const nearLowTide = tide.next_event?.type === "low" && tide.next_event.minutes_until <= 90;

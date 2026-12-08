@@ -2,24 +2,35 @@
 
 use super::*;
 
-/// 유효 시간이 지난 요구를 다시 확인한다 — 같은 요청을 결제 헤더 없이 다시 보내 402 를 받고, 우리가 서명한 것과
-/// 같은 요구(힌트 제외)가 아직 있으면 새 402 전체와 그 요구 원본을 돌려준다.
+pub(super) enum ReconfirmOutcome {
+    Challenge(x402::PaymentRequired, serde_json::Value, std::time::Instant),
+    Free { http_status: u16, body: fetch::FetchedBody },
+}
+
+/// 유효 시간이 지난 요구를 다시 확인한다 — 인자 없는 GET 만 다시 보내 402 조건 일치를 확인하고,
+/// 그사이 판매자가 결제 없이 2xx 를 주면 본문을 버리지 않고 그대로 돌려준다.
 pub(super) async fn reconfirm_offer(
     request: &FetchRequest,
     final_url: &reqwest::Url,
     picked: &serde_json::Value,
-) -> Result<(x402::PaymentRequired, serde_json::Value), String> {
+) -> Result<ReconfirmOutcome, String> {
     let client = http_client_no_redirect()?;
     let resp = request
         .apply(&client, final_url.as_str())
         .send()
         .await
         .map_err(|_| ts!("판매자에게 다시 연결하지 못했어요", "the seller couldn't be reached").to_string())?;
-    if resp.status().as_u16() != 402 {
+    let received_at = std::time::Instant::now();
+    let status = resp.status().as_u16();
+    if (200..300).contains(&status) {
+        let body = fetch::read_response(resp).await;
+        return Ok(ReconfirmOutcome::Free { http_status: status, body });
+    }
+    if status != 402 {
         return Err(tf!(
             "판매자가 결제 요구 대신 HTTP {} 로 답했어요",
             "the seller answered HTTP {} instead of a payment challenge",
-            resp.status().as_u16()
+            status
         ));
     }
     let header = resp
@@ -39,7 +50,7 @@ pub(super) async fn reconfirm_offer(
         )
         .to_string()
     })?;
-    Ok((pr, offer))
+    Ok(ReconfirmOutcome::Challenge(pr, offer, received_at))
 }
 
 /// 서명 갈래에서 판매자가 정산 증빙에 적은 tx 와 탐색기 링크 — 명시적 `success:true` · 네트워크/결제자 일치 ·
@@ -131,6 +142,7 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
         pay_to,
         resource,
         mandate_id,
+        agent_pubkey,
         job,
         units,
         cache_key,
@@ -215,20 +227,25 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
             } else if x402::settlement_matches_success(sr, expected_net, expected_payer) {
                 let full = !body.incomplete && !body.save_failed;
                 let receipt = if full {
-                    crate::agent::agent_id().and_then(|agent| {
-                        crate::agent::sign_note(&receipt_body(
-                            chain_id,
-                            &signed,
-                            &sr.transaction,
-                            &pay_to,
-                            &units,
-                            request.method.as_str(),
-                            &safe_url,
-                            &body,
-                            &job,
-                            &mandate_id,
-                            &agent,
-                        ))
+                    agent_pubkey.as_deref().and_then(|pk| {
+                        crate::agent::agent_id().and_then(|agent| {
+                            crate::agent::sign_note_for_pubkey(
+                                &receipt_body(
+                                    chain_id,
+                                    &signed,
+                                    &sr.transaction,
+                                    &pay_to,
+                                    &units,
+                                    request.method.as_str(),
+                                    &safe_url,
+                                    &body,
+                                    &job,
+                                    &mandate_id,
+                                    &agent,
+                                ),
+                                pk,
+                            )
+                        })
                     })
                 } else {
                     None

@@ -7,6 +7,8 @@ use super::*;
 pub(crate) fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .referer(false)
         .build()
         .map_err(|e| e.to_string())
 }
@@ -171,19 +173,29 @@ pub(super) fn status_with_slot(v: &Value) -> (SigStatus, Option<u64>) {
     (st, ctx_slot)
 }
 
-pub(crate) async fn signature_status(
+pub(crate) async fn signature_status_with(
     c: &reqwest::Client,
     rpc: &str,
     sig: &str,
+    search_history: bool,
 ) -> Result<(SigStatus, Option<u64>), RpcError> {
     let v = rpc_call(
         c,
         rpc,
         "getSignatureStatuses",
-        json!([[sig], {"searchTransactionHistory": true}]),
+        json!([[sig], {"searchTransactionHistory": search_history}]),
     )
     .await?;
     Ok(status_with_slot(&v))
+}
+
+/// 방금 제출한 거래의 최근 캐시 조회(이력 검색이 꺼진 RPC 에서도 동작).
+pub(crate) async fn signature_status(
+    c: &reqwest::Client,
+    rpc: &str,
+    sig: &str,
+) -> Result<(SigStatus, Option<u64>), RpcError> {
+    signature_status_with(c, rpc, sig, false).await
 }
 
 /// «체인에 없음» 을 믿어도 되나 — RPC 의 가장 오래된 슬롯이 송금 슬롯 이하일 때만.
@@ -212,21 +224,20 @@ pub(super) async fn check_inner() -> bool {
         Ok(g) if g.as_str() == Some(chain.genesis_hash) => {}
         _ => return false,
     }
-    // 높이를 **먼저** 읽는다 — 그 뒤에 서명 상태가 «없음» 이면, 그 높이까지 확정된 블록 어디에도 없다는 뜻이다.
-    let Some(finalized) = rpc_call(&c, &rpc, "getBlockHeight", json!([{"commitment": "finalized"}]))
-        .await
-        .ok()
-        .and_then(|v| v.as_u64())
-    else {
-        return false;
-    };
+    // `getEpochInfo(finalized)` 가 실패해도 이미 확정된 송금의 성공·실패는 계속 반영한다(만료 판정 시에만 필수).
+    let epoch_info = crate::solana::finalized_epoch_info(&c, &rpc).await;
     let min_ledger = rpc_call(&c, &rpc, "minimumLedgerSlot", json!([]))
         .await
         .ok()
         .and_then(|v| v.as_u64());
     let mut changed = false;
     for r in pending {
-        let res = match signature_status(&c, &rpc, &r.signature).await {
+        let (st_res, searched_history) = match signature_status_with(&c, &rpc, &r.signature, true).await {
+            Ok(v) => (Ok(v), true),
+            Err(RpcError::Rpc { .. }) => (signature_status_with(&c, &rpc, &r.signature, false).await, false),
+            Err(e) => (Err(e), false),
+        };
+        let res = match st_res {
             Ok((SigStatus::FinalizedOk, _)) => update(&r.signature, "confirmed", "", true),
             Ok((SigStatus::ConfirmedOk, _)) => update(&r.signature, "confirmed", "", false),
             Ok((SigStatus::FinalizedFailed, _)) => update(&r.signature, "failed", "", true),
@@ -234,10 +245,12 @@ pub(super) async fn check_inner() -> bool {
                 if (r.status == "sending"
                     || r.status == "unknown"
                     || (r.status == "confirmed" && !r.finalized))
-                    && finalized > r.valid_until.saturating_add(EXPIRY_MARGIN) =>
+                    && epoch_info.is_some_and(|(fin, _)| fin > r.valid_until.saturating_add(EXPIRY_MARGIN)) =>
             {
-                let ctx_ok = ctx_slot.is_some_and(|cs| r.slot.is_some_and(|s| s > 0 && cs >= s));
-                if ctx_ok && ledger_covers(min_ledger, r.slot) {
+                let finalized_slot = epoch_info.map(|(_, s)| s).unwrap_or(u64::MAX);
+                let ctx_ok = ctx_slot
+                    .is_some_and(|cs| cs >= finalized_slot && r.slot.is_some_and(|s| s > 0 && cs >= s));
+                if searched_history && ctx_ok && ledger_covers(min_ledger, r.slot) {
                     update(&r.signature, "expired", "", true)
                 } else {
                     update(&r.signature, "unknown", "", false)

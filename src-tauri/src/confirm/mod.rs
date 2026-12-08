@@ -122,12 +122,16 @@ async fn list_ata(
     ata: &str,
     since_slot: u64,
     commitment: &str,
+    min_context_slot: Option<u64>,
 ) -> Result<(Vec<String>, Seen), ()> {
     let mut out = Vec::new();
     let mut before: Option<String> = None;
     let mut prev_slot: Option<u64> = None;
     for _ in 0..MAX_PAGES {
         let mut cfg = json!({"limit": PAGE, "commitment": commitment});
+        if let Some(slot) = min_context_slot {
+            cfg["minContextSlot"] = json!(slot);
+        }
         if let Some(b) = &before {
             cfg["before"] = json!(b);
         }
@@ -238,17 +242,18 @@ async fn verdict_checked(
 }
 
 /// 기록 하나의 결말을 찾는다. None = 아직 모름(다음 차례에 다시).
+#[allow(clippy::too_many_arguments)]
 async fn judge(
     c: &reqwest::Client,
     rpc: &str,
     genesis: &str,
     mint: &str,
     e: &HistoryEntry,
-    finalized: u64,
+    epoch: Option<(u64, u64)>,
     min_ledger: Option<u64>,
 ) -> Option<Verdict> {
     let ours = e.detail.as_str();
-    let expired = finalized > e.valid_until.saturating_add(EXPIRY_MARGIN);
+    let expired = epoch.is_some_and(|(fin, _)| fin > e.valid_until.saturating_add(EXPIRY_MARGIN));
     // ① 판매자가 준 tx id — 만료 높이를 넘긴 뒤에는 finalized 로 직접 확인해 갈래 탈락 tx 가 굳지 않게 한다.
     if solana::is_signature(&e.settle_tx) {
         let hint_commit = if expired { "finalized" } else { "confirmed" };
@@ -262,9 +267,10 @@ async fn judge(
     }
     // ② 내 USDC 계정의 서명 목록에서 우리 서명이 든 tx 를 찾는다.
     let ata = solana::associated_token_address(&e.from, mint)?;
-    // 만료가 확정됐으면 finalized 기준으로 끝까지 본다 — 「없음」 을 말하려면 그래야 한다.
+    // 만료가 확정됐으면 finalized + minContextSlot 기준으로 끝까지 본다 — 뒤처진 노드에서 거짓 만료를 내지 않게.
     let commitment = if expired { "finalized" } else { "confirmed" };
-    let (txs, seen) = list_ata(c, rpc, &ata, e.sign_slot, commitment).await.ok()?;
+    let min_ctx = expired.then(|| epoch.map(|(_, slot)| slot)).flatten();
+    let (txs, seen) = list_ata(c, rpc, &ata, e.sign_slot, commitment, min_ctx).await.ok()?;
     match find_ours(c, rpc, genesis, &txs, ours, commitment).await {
         Ok(Some((tx, failed))) => verdict_checked(c, rpc, genesis, ours, tx, failed, commitment, expired).await,
         // 「없음」 의 증거: 서명 슬롯보다 이른 tx 까지 내려갔거나(Cutoff — 아카이브 노드도 이걸로 닫힌다), 목록이 그냥 끝났으면
@@ -293,6 +299,8 @@ pub(crate) async fn tick() {
         }
         let Ok(c) = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
+            .referer(false)
             .build()
         else {
             return;
@@ -303,17 +311,11 @@ pub(crate) async fn tick() {
             Ok(Value::String(g)) if g == chain.genesis_hash => {}
             _ => return,
         }
-        let Some(finalized) = rpc_call(&c, &rpc, "getBlockHeight", json!([{"commitment": "finalized"}]))
-            .await
-            .ok()
-            .and_then(|v| v.as_u64())
-        else {
-            return;
-        };
+        let epoch = solana::finalized_epoch_info(&c, &rpc).await;
         let min_ledger = rpc_call(&c, &rpc, "minimumLedgerSlot", json!([])).await.ok().and_then(|v| v.as_u64());
         let mut by_account: HashMap<u32, Vec<(String, Verdict)>> = HashMap::new();
         for (index, e) in &candidates {
-            if let Some(v) = judge(&c, &rpc, chain.genesis_hash, chain.usdc_mint, e, finalized, min_ledger).await {
+            if let Some(v) = judge(&c, &rpc, chain.genesis_hash, chain.usdc_mint, e, epoch, min_ledger).await {
                 by_account.entry(*index).or_default().push((e.detail.clone(), v));
             }
         }

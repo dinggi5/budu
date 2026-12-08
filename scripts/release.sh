@@ -140,7 +140,7 @@ fi
 # ── 2. 검사 ─────────────────────────────────────────────────────────────────
 if [[ $RUN_CHECK -eq 1 ]]; then
   step "npm run check"
-  npm run check
+  BUDU_CHECK_STRICT=1 npm run check
 else
   warn "검사를 건너뛴다 (--skip-check)"
 fi

@@ -3,26 +3,15 @@ import { SOL_ADDR_RE, unitsToDecimal } from "@/lib/vault";
 import { version } from "../package.json";
 import { applyTheme } from "./bridge";
 import {
-  network,
-  addAccount,
-  address,
-  agentReg,
-  agentView,
-  amount,
-  connectAgent,
-  decimal,
-  mandate,
-  now,
-  prepareAgentKey,
-  requireIdleWallet,
-  requirePassword,
-  revokeAgentKey,
-  spent,
-  state,
-  verifierUrl,
-  wallet,
+  network, addAccount, address, agentReg, agentView, amount, chainSpent, connectAgent, decimal,
+  mandate, now, prepareAgentKey, requireIdleWallet, requirePassword, revokeAgentKey, state, verifierUrl, wallet,
 } from "./model";
-import { checkSimilarAddress, connectVault, createDevnetVault, discoverVaultLimits, exportReceipt, requireVaultScope, saveSettings, send, sendableTokens, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
+import {
+  checkSimilarAddress, connectVault, createDevnetVault, discoverVaultLimits, exportReceipt,
+  requireVaultScope, saveSettings, send, sendableTokens, sendQuote, sendRules, sessionRemaining,
+  syncJobIdle, topup, vaultView, type Args,
+} from "./operations";
+import { generateDemoX25519, hasRecentSame, setDemoBizPrivacy } from "./privacy";
 import { dispatchDirectoryCommand } from "./directory";
 import { dispatchTradeCommand } from "./trade";
 import { approve, pendingRequest, reject, room, simulateSend, simulateVaultTopup, simulateX402 } from "./payments";
@@ -67,6 +56,7 @@ function connectStatus() {
 
 // Mirror IPC's snapshot semantics. React never holds a mutable simulator record.
 export async function invoke<T>(command: string, args: Args = {}): Promise<T> {
+  if (command === "generate_biz_keypair") return structuredClone(await generateDemoX25519()) as T;
   return structuredClone(dispatch(command, args)) as T;
 }
 function dispatch(cmd: string, a: Args): unknown {
@@ -90,8 +80,17 @@ function dispatch(cmd: string, a: Args): unknown {
         network: state.settings.chain_id === 103 ? "devnet" : "mainnet-beta",
         address: address(),
       };
+    case "demo_faucet": {
+      const target = str("address").trim();
+      if (target && net.vaultBalances.has(target)) {
+        net.vaultBalances.set(target, (net.vaultBalances.get(target) ?? 0n) + 10_000_000n);
+      } else {
+        w.usdc += 10_000_000n;
+      }
+      return;
+    }
     case "get_today_spend":
-      return { usdc: decimal(spent()) };
+      return { usdc: decimal(chainSpent()) };
     case "get_history":
       return w.history.slice(0, Number(a.limit));
     case "get_savings":
@@ -116,19 +115,28 @@ function dispatch(cmd: string, a: Args): unknown {
       return last ? now() - last.ts : null;
     }
     case "auto_approve_payment": {
+      sessionRemaining();
       const req = pendingRequest();
       const job = net.job;
-      const allowed =
+      const jobOk = Boolean(
         req &&
-        ((job?.from === address() &&
+          job?.from === address() &&
           job.job === req.job &&
           job.agent_key === req.agent?.pubkey &&
           job.seller_addrs.includes(req.to) &&
-          amount(job.left) >= amount(req.amount)) ||
-          (state.unlocked &&
-            amount(state.settings.auto_approve_usdc) >= amount(req.amount) &&
-            (!state.settings.auto_trusted_only || net.trusted.includes(req.to))));
-      if (!allowed) throw "NEEDS_PASSWORD";
+          amount(job.left) >= amount(req.amount) &&
+          !hasRecentSame(req, true),
+      );
+      const sessionOk = Boolean(
+        req &&
+          state.unlocked &&
+          !hasRecentSame(req, false) &&
+          amount(state.settings.auto_approve_usdc) >= amount(req.amount) &&
+          (!state.settings.auto_trusted_only || net.trusted.includes(req.to)),
+      );
+      if (!jobOk && !sessionOk) throw "NEEDS_PASSWORD";
+      if (state.unlocked) state.unlockedAt = now();
+      if (jobOk) net.jobUpdatedAt = now();
       return approve(str("id"));
     }
     case "approve_payment":
@@ -139,27 +147,29 @@ function dispatch(cmd: string, a: Args): unknown {
     case "verify_link":
       return verifierUrl();
     case "get_biz_privacy":
-      return { mode: "sha256", pubkey: "" };
+      return state.bizPrivacy;
     case "set_biz_privacy":
-      return { mode: str("mode") === "x25519" ? "x25519" : "sha256", pubkey: str("pubkey") };
-    case "generate_biz_keypair":
-      return {
-        pubkey: "budu-x25519-pub:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-        seckey: "budu-x25519-sec:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-      };
+      return setDemoBizPrivacy(str("mode"), str("pubkey"));
     case "export_job_receipt":
       return exportReceipt(str("job"));
     case "job_status":
+      syncJobIdle();
       return net.job;
     case "end_job":
       net.ended = net.job;
       net.job = null;
+      net.jobIdleSecs = 0;
       return;
     case "can_resume_job":
       return Boolean(net.ended);
     case "resume_job":
       net.job = net.ended;
       net.ended = null;
+      if (net.job) {
+        net.jobUpdatedAt = now();
+        net.jobIdleSecs = Math.max(0, Number(state.settings.auto_lock_mins) * 60);
+        net.job.secs_left = net.jobIdleSecs;
+      }
       return Boolean(net.job);
     case "is_locked":
       return state.locked;
@@ -170,19 +180,25 @@ function dispatch(cmd: string, a: Args): unknown {
         state.unlocked = false;
       }
       return;
-    case "session_status":
+    case "session_status": {
+      const remaining_secs = sessionRemaining();
       return {
         unlocked: state.unlocked,
-        remaining_secs: state.unlocked ? Number(state.settings.auto_lock_mins) * 60 : 0,
+        remaining_secs,
         auto_limit: state.settings.auto_approve_usdc,
       };
+    }
     case "unlock_session":
       requirePassword(a.password);
       state.unlocked = true;
+      state.unlockedAt = now();
+      state.unlockedIdleSecs = Math.max(0, Number(state.settings.auto_lock_mins) * 60);
       return;
     case "lock_session":
       state.unlocked = false;
+      state.unlockedIdleSecs = 0;
       net.job = net.ended = null;
+      net.jobIdleSecs = 0;
       return;
     case "get_settings":
       return state.settings;
@@ -265,7 +281,14 @@ function dispatch(cmd: string, a: Args): unknown {
         Number(a.expiresDays),
         address(),
       );
-      w.mandateIds[reg.id] = w.mandates[reg.id] ? [...w.mandateIds[reg.id], next.id] : [next.id];
+      const prev = w.mandates[reg.id];
+      if (a.preserveExpiresAt !== undefined && a.preserveExpiresAt !== null) {
+        if (typeof a.preserveExpiresAt !== "number" || !prev || prev.expires_at !== a.preserveExpiresAt) {
+          throw new Error("기존 AI 예산이 바뀌었거나 끝났습니다. 화면을 새로 고쳐 다시 시도해 주세요.");
+        }
+        next.expires_at = a.preserveExpiresAt;
+      }
+      w.mandateIds[reg.id] = prev ? [...w.mandateIds[reg.id], next.id] : [next.id];
       w.mandates[reg.id] = next;
       return;
     }

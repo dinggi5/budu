@@ -72,25 +72,44 @@ pub(super) fn apply_verdict(
     match v {
         Verdict::SettledConfirmed { tx } => {
             // confirmed 단계는 잠정 성공만 표시하고 finalized 까지 계속 추적한다.
-            if e.status == "settled" && e.settle_tx == *tx {
+            let stale_receipt = e
+                .receipt
+                .as_ref()
+                .is_some_and(|n| crate::agent_shared::parse_receipt(n).is_none_or(|r| r.settle_tx != *tx));
+            if e.status == "settled" && e.settle_tx == *tx && !stale_receipt {
                 return None;
             }
             e.status = "settled".into();
             e.settle_tx = tx.clone();
+            if stale_receipt {
+                e.receipt = None;
+                e.delivered = false;
+            }
             return Some(e.clone());
         }
         Verdict::Settled { tx } => {
             e.status = "settled".into();
             e.settle_tx = tx.clone();
+            if e.receipt
+                .as_ref()
+                .is_some_and(|n| crate::agent_shared::parse_receipt(n).is_none_or(|r| r.settle_tx != *tx))
+            {
+                e.receipt = None;
+                e.delivered = false;
+            }
         }
         Verdict::Reverted { tx } => {
             e.status = "reverted".into();
             e.settle_tx = tx.clone();
+            e.receipt = None;
+            e.delivered = false;
         }
         Verdict::Expired => {
             e.status = "expired".into();
-            // 만료 확정 시 판매자가 임의로 적어 둔 tx 힌트를 비운다.
+            // 만료 확정 시 판매자가 임의로 적어 둔 tx 힌트와 영수증을 비운다.
             e.settle_tx.clear();
+            e.receipt = None;
+            e.delivered = false;
         }
     }
     e.checked = true;

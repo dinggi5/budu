@@ -74,13 +74,21 @@ export function BackupFlow({
   useEffect(() => holdLangReload(), []);
 
   // 창 숨김(닫기 버튼 · ⌘W) 시 민감한 복구 문구·퀴즈·비밀번호를 즉시 폐기하고 비밀번호 단계로 되돌린다.
+  // 다른 앱으로 포커스가 넘어가면(blur) 표시 중인 복구 단어만 가려 화면 노출을 막는다.
   useEffect(() => {
     const onVis = () => {
       if (document.hidden) clearSecrets(true);
     };
+    const onBlur = () => {
+      setRevealed(false);
+      setChallenges(null);
+      setStep((cur) => (cur === "verify" ? "words" : cur));
+    };
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("blur", onBlur);
     };
   }, [clearSecrets]);
 

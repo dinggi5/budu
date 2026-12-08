@@ -5,6 +5,7 @@ import { AnimatePresence } from "framer-motion";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { useClearOnHidden } from "@/lib/privacy";
 import { notifySync } from "@/lib/sync";
 import { isWindow } from "@/lib/win";
 import { withUnlock } from "@/lib/sealUnlock";
@@ -35,15 +36,41 @@ export function SealAlert({
   const [agentSnap, setAgentSnap] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [pw, setPw] = useState("");
+  useClearOnHidden(() => setPw(""));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const reviewedRef = useRef<{ check: SealCheck; agentSnap: string | null } | null>(null);
 
   const load = useCallback(() => {
     Promise.all([invoke<SealCheck>("seal_check"), readAgentKeysSnap()])
       .then(([c, snap]) => {
-        setCheck(c.state === "ok" ? null : c);
-        setAgentSnap(c.state === "ok" ? null : snap);
+        const nextCheck = c.state === "ok" ? null : c;
+        const nextSnap = c.state === "ok" ? null : snap;
+        const rev = reviewedRef.current;
+        if (rev) {
+          const same =
+            nextCheck !== null &&
+            nextCheck.state === rev.check.state &&
+            (nextCheck.digest ?? null) === (rev.check.digest ?? null) &&
+            JSON.stringify(nextCheck.items) === JSON.stringify(rev.check.items) &&
+            (rev.agentSnap === null || nextSnap === null || rev.agentSnap === nextSnap);
+          if (!same) {
+            reviewedRef.current = null;
+            setAsking(false);
+            setPw("");
+            if (nextCheck !== null) {
+              setErr(
+                t(
+                  "검토하는 사이 설정이나 에이전트 키가 다시 바뀌었습니다. 새 변경 내용을 확인한 뒤 다시 진행해 주십시오.",
+                  "Settings or agent keys changed again while you were reviewing. Check the updated changes and try again.",
+                ),
+              );
+            }
+          }
+        }
+        setCheck(nextCheck);
+        setAgentSnap(nextSnap);
       })
       .catch((e) => {
         setErr(t(`설정 보호 상태를 확인하지 못했습니다: ${String(e)}`, `Couldn't check settings protection: ${String(e)}`));
@@ -118,14 +145,19 @@ export function SealAlert({
   }
 
   function submitAccept() {
-    if (!pw || busyRef.current || !check) return;
+    const rev = reviewedRef.current;
+    if (!pw || busyRef.current || !rev) return;
     const pass = pw;
-    const reviewed = check;
-    const reviewedAgents = agentSnap;
+    const reviewed = rev.check;
+    const reviewedAgents = rev.agentSnap;
     setPw("");
     void act(async () => {
-      if (!(await verifyUnchanged(reviewed, reviewedAgents))) return;
+      if (!(await verifyUnchanged(reviewed, reviewedAgents))) {
+        reviewedRef.current = null;
+        return;
+      }
       await invoke("seal_accept", { password: pass, expectedDigest: reviewed.digest ?? null });
+      reviewedRef.current = null;
     });
   }
 
@@ -218,7 +250,7 @@ export function SealAlert({
               />
               {err && <FieldHint>{err}</FieldHint>}
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { setAsking(false); setPw(""); setErr(null); }}>
+                <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { reviewedRef.current = null; setAsking(false); setPw(""); setErr(null); }}>
                   {t("취소", "Cancel")}
                 </button>
                 <button type="button" className={cn(primaryBtn, "h-10")} disabled={busy || !pw} onClick={submitAccept}>
@@ -235,7 +267,7 @@ export function SealAlert({
                   {busy && <Loader2 size={15} className="animate-spin" />}
                   {t("되돌리기", "Restore")}
                 </button>
-                <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { setAsking(true); setErr(null); }}>
+                <button type="button" className={secondaryBtn} disabled={busy} onClick={() => { reviewedRef.current = { check, agentSnap }; setAsking(true); setErr(null); }}>
                   {t("바뀐 값 사용", "Use new values")}
                 </button>
               </div>
