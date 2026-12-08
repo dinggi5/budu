@@ -19,6 +19,10 @@
 | `DATA_GO_KR_KEY` | 없음(샘플) | 공공데이터포털 인증키 (`/tide`, `/congestion`) |
 | `HOST` | `0.0.0.0` | 바인딩 주소 |
 | `PORT` | `4021` | 리슨 포트 (`0`~`65535`) |
+| `SUPPLIERS_FILE` | 없음 | 입점 민간 공급사 레지스트리 JSON 파일 경로 (등록 무료 · 기본 수수료 10% · 도메인 인증 시 첫 100 USDC/90일 0%) |
+| `LEDGER_FILE` | 없음(메모리) | 성사 거래 수수료 및 공급사 정산 내역 영속 원장 JSON 파일 경로 |
+| `ADMIN_API_TOKEN` | 없음(비활성) | `/settlements` 및 `/settlements/payout` 관리자 API Bearer 토큰 (미설정 시 403 차단) |
+| `GATEWAY_SIGNER_FILE` | 없음 | `npm run payout -- --execute` 온체인 USDC 일괄 정산 시 사용할 게이트웨이 서명 키 JSON 경로 |
 
 ### 메인넷 운영 체크리스트
 - **페이실리테이터(PayAI)**: 기본값 `https://facilitator.payai.network` 는 `x402` v2 `exact` 스킴과 구매자 SOL 가스비 대납(feePayer)을 지원합니다. 초기 무료 크레딧 소진 후에는 PayAI 대시보드에서 키를 발급받아 `PAYAI_API_KEY_ID` 와 `PAYAI_API_KEY_SECRET` 을 설정하세요(단기 Ed25519 JWT 로 자동 서명되며, 비밀키 원문을 Bearer 로 전송하지 않습니다).
@@ -58,4 +62,5 @@ docker run -p 4021:4021 \
 
 - 생존 확인: `GET /health` (무료, `200 { ok: true, network, mode, uptime_secs }`)
 - 결제 준비 확인: `GET /ready` (무료, 페이실리테이터 연결·네트워크·`feePayer` 확인 후 `200` 또는 `503`)
-- 무료 카탈로그: `GET /` · 판매 통계: `GET /stats`
+- 무료 카탈로그 · 디렉터리 · 통계: `GET /` · `GET /directory` · `GET /stats` (공급사별 거래액·부두 수수료·미정산 잔액 포함)
+- 공급사 정산 관리(토큰 필수): `GET /settlements` · `POST /settlements/payout` 또는 `npm run payout -- --dry-run` / `--execute` / `--record-tx <SIG>`
