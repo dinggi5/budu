@@ -1,4 +1,4 @@
-// 디렉터리 공급사 상세 화면 — 단가·도메인 확인·Pay-on-Success·원클릭 화이트리스트 허용·수수료 안내.
+// 디렉터리 공급사 상세 화면 — 단가·도메인 확인·Pay-on-Success·자동 승인 허용·수수료 안내.
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -217,10 +217,10 @@ export function DirectoryDetail({
               : t(`도메인 · ${visibleOrgDomain}`, `Domain · ${visibleOrgDomain}`)}
           </Tag>
         )}
-        {isAllowed && <Tag tone="accent">{t("화이트리스트 허용됨", "Whitelisted")}</Tag>}
+        {isAllowed && <Tag tone="accent">{t("자동 승인 허용됨", "Auto-approve allowed")}</Tag>}
       </div>
 
-      {/* 수취 주소 + 원클릭 화이트리스트 허용·해제 */}
+      {/* 수취 주소 + 자동 승인 허용·해제 */}
       <div className={cn("mt-6 rounded-[var(--radius-card)] p-4", sunken)}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -250,13 +250,14 @@ export function DirectoryDetail({
               type="button"
               onClick={() => void toggleAllow()}
               disabled={busy || removeBusy || !activeAddr || !contactsReady || Boolean(activeSimilar?.unreadable)}
+              title={
+                isAllowed
+                  ? t("이 공급사를 한도 내 자동 결제 허용 목록에서 뺍니다.", "Remove this provider from your auto-approve list.")
+                  : t("이 공급사를 한도 내 자동 결제 허용 목록에 추가합니다.", "Add this provider to your auto-approve list within your limits.")
+              }
               className={cn(isAllowed ? secondaryBtn : primaryBtn, "w-auto h-9 px-4 text-sm font-semibold")}
             >
-              {busy
-                ? t("처리 중…", "Working…")
-                : isAllowed
-                  ? t("허용 해제", "Remove from whitelist")
-                  : t("원클릭 허용", "Allow in one click")}
+              {busy ? t("처리 중…", "Working…") : isAllowed ? t("자동 승인 해제", "Disable auto-approve") : t("자동 승인 허용", "Allow auto-approve")}
             </button>
           </div>
         </div>
@@ -309,7 +310,7 @@ export function DirectoryDetail({
         )}
         {contacts.error && (
           <p className="mt-2.5 text-sm text-[var(--color-danger)] break-words">
-            {t("거래처 주소록을 읽지 못해 허용 상태를 바꿀 수 없습니다: ", "Couldn't read address book, so whitelist changes are paused: ")}
+            {t("거래처 주소록을 읽지 못해 자동 승인 상태를 바꿀 수 없습니다: ", "Couldn't read address book, so auto-approve changes are paused: ")}
             {contacts.error}
           </p>
         )}
@@ -331,7 +332,7 @@ export function DirectoryDetail({
                 ) : (
                   <Copy size={12} />
                 )}
-                {copied && copiedText === visibleBaseUrl ? t("URL 복사됨", "URL copied") : t("엔드포인트 주소 복사", "Copy base URL")}
+                {copied && copiedText === visibleBaseUrl ? t("주소 복사됨", "Address copied") : t("서버 주소 복사", "Copy server URL")}
               </button>
             </>
           ) : (
@@ -378,19 +379,19 @@ export function DirectoryDetail({
         ))}
       </ul>
 
-      {/* 투명한 수수료·공급사 입점 안내 */}
+      {/* 투명한 수수료·민간 데이터 파트너 중계 안내 */}
       <div className={cn("mt-8 rounded-[var(--radius-card)] p-4 space-y-1.5 text-sm leading-relaxed", sunken)}>
-        <div className={cn("font-semibold", ink)}>{t("수수료 및 공급사 입점 안내", "Fee & provider onboarding policy")}</div>
+        <div className={cn("font-semibold", ink)}>{t("수수료 및 민간 데이터 파트너 중계 안내", "Fees & private data partner mediation")}</div>
         <p className={muted}>
           {t(
-            "부두 지갑이 구매자에게 붙이는 추가 수수료는 0원입니다. 최종 청구 금액과 조건은 실제 x402 결제 요청 시 지갑이 한도·시뮬레이션으로 다시 확인합니다.",
-            "Budu charges 0 extra buyer fees. Final price and payment terms are always verified by your wallet limits and pre-sign simulation on each x402 request.",
+            "부두 지갑의 구매자 추가 수수료는 0원이며, 외부 공급사를 로컬 등록 파일(JSON)로 목록에 추가하는 것도 무료입니다(부두 게이트웨이를 거치지 않고 직접 연결하는 공급사에는 부두 중계 수수료가 붙지 않습니다). 실제 청구 금액과 조건은 결제 시 지갑이 한도와 사전 확인으로 다시 검증합니다.",
+            "Budu charges 0 extra buyer fees, and adding external providers locally via JSON is free (direct calls outside Budu gateways incur no Budu mediation fee). Final price and terms are always verified against your limits and pre-sign check on each x402 request.",
           )}
         </p>
         <p className={muted}>
           {t(
-            "공급사 입점 등록은 무료이며, 민간 API 거래가 성사될 때만 기본 10%(공급사별 예외율 설정 가능) 수수료가 적용됩니다. 회사 도메인(/.well-known/budu.json) 인증을 완료하면 첫 100 USDC 거래(최대 90일)까지 수수료 0%가 적용됩니다.",
-            "Provider listing is free. A default 10% gateway fee (with optional partner overrides) applies only to settled private API calls; domain-verified providers (/.well-known/budu.json) get 0% fees on their first 100 USDC (up to 90 days).",
+            "부두 x402 게이트웨이를 통한 민간 데이터 파트너 중계 연동은 초기 연동비가 무료이며, 거래가 성사될 때만 기본 10%(파트너별 예외율 가능) 수수료가 적용됩니다. 회사 도메인(/.well-known/budu.json) 인증 시 첫 100 USDC 거래(최대 90일)까지 수수료 0%가 적용됩니다.",
+            "Onboarding private data APIs through the Budu x402 gateway has no upfront setup fee. A default 10% mediation fee (with optional partner overrides) applies only to settled calls; domain-verified partners (/.well-known/budu.json) get 0% fees on their first 100 USDC (up to 90 days).",
           )}
         </p>
       </div>

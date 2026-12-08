@@ -85,6 +85,7 @@ export function useWalletNav({
       loadLimits();
       notifySync();
     }
+    if (p !== "help") setHelpTopic(undefined);
     setShowBackup(p === "backup");
     setShowSettings(p === "settings");
     setShowVault(p === "vault");
@@ -97,27 +98,30 @@ export function useWalletNav({
     setShowHistory(p === "history");
   };
 
-  const goPage = (p: RailPage) => {
-    if (p === railPage) return;
+  const navigate = (p: RailPage, nextHelpTopic?: string) => {
+    if (p === railPage && (p !== "help" || !nextHelpTopic || nextHelpTopic === helpTopic)) return;
     if (showSettings) {
       const g = settingsGuard.current;
       if (g.busy && Date.now() - g.since < 10_000) return; // 저장이 끝나면 화면이 스스로 닫힌다
       if (settingsGuard.current.dirty) {
+        setHelpTopic(p === "help" ? nextHelpTopic : undefined);
         setLeaveTo(p);
         return;
       }
     }
+    setHelpTopic(p === "help" ? nextHelpTopic : undefined);
     leavePage(p);
   };
 
+  const goPage = (p: RailPage) => navigate(p);
+
   const openJob = (label: string) => {
     setLedgerScope(`job:${label}`);
-    goPage("history");
+    navigate("history");
   };
 
   const openHelp = (topic?: string) => {
-    setHelpTopic(topic);
-    goPage("help");
+    navigate("help", topic);
   };
 
   return {

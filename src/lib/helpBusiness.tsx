@@ -32,9 +32,6 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
             <li>왼쪽 메뉴 <b className={em}>비즈니스</b> 화면에서 Squads <b className={em}>멀티시그 주소(Multisig PDA)</b>를 붙여 넣고 «한도 찾기» → «금고 연결»을 누릅니다.</li>
             <li>연결 뒤에는 홈·비즈니스 화면에서 한도 내로 바로 충전할 수 있습니다. (충전 트랜잭션 수수료용 소량 SOL 필요)</li>
           </ol>
-          <p>
-            <b className={em}>Spending Limits 플랜 안내</b>: <b className={em}>app.squads.so</b> 웹 앱의 Spending Limits 메뉴는 Squads 유료 플랜 기능입니다. 온체인 Squads v4 프로그램 자체는 개방돼 있어, 데브넷에서는 부두의 «데브넷 테스트 금고 만들기»로 무료 체험할 수 있습니다.
-          </p>
         </div>
       </div>,
       <div className="space-y-3">
@@ -58,9 +55,6 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
             <li>Open the <b className={em}>Business</b> tab, paste the Squads <b className={em}>Multisig PDA</b>, and click «Find limits» → «Connect vault».</li>
             <li>Once connected, top up within the limit from Home or Business. (A small amount of SOL is needed for top-up network fees.)</li>
           </ol>
-          <p>
-            <b className={em}>Spending Limits plan note</b>: the Spending Limits UI on <b className={em}>app.squads.so</b> requires a paid Squads plan. Because the on-chain Squads v4 program is open, you can test it free on Devnet using Budu's «Create a Devnet test vault» tool.
-          </p>
         </div>
       </div>,
     ),
@@ -106,38 +100,42 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
     body: t(
       <div className="space-y-2.5">
         <p>
-          선박명·항차·B/L·계약 번호 같은 민감한 업무 정보를 퍼블릭 블록체인에 평문으로 남기지 않으면서도, 거래 증빙과 무결성을 검증할 수
-          있는 기능입니다.
+          선박명·항차·B/L·계약 번호 같은 회사 내부 정보를 외부에 공개하지 않으면서도, 나중에 경비 증빙으로 확인할 수 있게 남기는
+          기능입니다.
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>비공개 확인값만 기록 (기본 · SHA-256)</b>: 온체인 메모에는 원문을 역추적할 수 없는 확인값(해시)만 남아 외부인은
-            내용을 볼 수 없고, 내부 감사 때 원본과 대조해 일치 여부를 증명합니다. 판매자가 자체 메모를 함께 요구하는 결제에서는 이 방식이
-            거부되므로, «감사자 전용 암호화»로 전환하거나 첨부를 빼고 진행하세요.
+            <b className={em}>비공개 확인값만 기록 (기본)</b> — 평소 경비 증빙용: 결제 금액과 지갑 주소는 블록체인에 기록되지만, 첨부한
+            업무 정보(선박명·항차·B/L 등)는 원문 대신 확인값만 남아 바로 읽히지 않습니다. 내부 감사 때 원본 자료와 대조해 같은
+            기록인지 확인하는 용도이며, 유추하기 쉬운 정보까지 감춰야 한다면 아래 «감사자 전용 암호화»를 쓰세요. 판매자가 자체 메모를
+            함께 요구하는 결제에서는 이 방식을 쓸 수 없으므로, «감사자 전용 암호화»로 바꾸거나 첨부를 빼고 결제하세요.
           </li>
           <li>
-            <b className={em}>감사자 전용 암호화 (X25519)</b>: <b className={em}>비즈니스 → 비즈니스 데이터 보호</b>에 암호화용 공개키를
-            등록하면 업무 정보가 암호화되어 기록되며, <b className={em}>Budu Verify</b> 브라우저 안에서 대응하는 복호화 비밀키로 로컬
-            복호화(서버 전송 없음)할 수 있습니다. 복호화 비밀키는 기기에 저장되지 않으므로 생성 시 안전하게 별도 보관해야 합니다.
+            <b className={em}>감사자 전용 암호화</b> — 재무팀·감사자가 내용을 직접 열람해야 할 때:{" "}
+            <b className={em}>비즈니스 → 비즈니스 데이터 보호</b>에 암호화용 공개키를 등록해 두면 업무 정보가 잠겨서 기록됩니다. 대응하는
+            복호화 비밀키를 가진 담당자만 <b className={em}>웹 검증 페이지</b> 브라우저 안에서 바로 풀어 볼 수 있으며(외부 서버 전송 없음),
+            비밀키는 이 기기에 저장되지 않으므로 처음 만들 때 안전하게 따로 보관해야 합니다.
           </li>
         </ul>
       </div>,
       <div className="space-y-2.5">
         <p>
-          Attach sensitive trade metadata such as vessel, voyage, B/L, or contract numbers to payments for auditability without exposing
-          plaintext on a public blockchain.
+          Attach sensitive trade details such as vessel, voyage, B/L, or contract numbers to payments for audit records without making them
+          visible to outsiders.
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>Private checksum only (default · SHA-256)</b>: records only a one-way checksum on-chain so observers cannot
-            read the payload, while auditors can verify the original text later. If a seller supplies its own memo alongside confidential
-            metadata, Budu refuses checksum mode — switch to auditor-only encryption or remove the attachment to continue.
+            <b className={em}>Private checksum only (default)</b> — for everyday expense records: payment amounts and wallet addresses
+            remain on-chain, while attached trade details (vessel, voyage, B/L, etc.) are recorded as a checksum instead of plain text so
+            they are not directly readable. Use this to match against your original record during audits; if values could be guessed by
+            outsiders, use «Auditor-only encryption» below. If a seller requires its own memo alongside confidential details, switch to
+            «Auditor-only encryption» or remove the attachment to continue.
           </li>
           <li>
-            <b className={em}>Auditor-only encryption (X25519)</b>: save an encryption public key under{" "}
-            <b className={em}>Business → Confidential metadata</b> to encrypt metadata, then decrypt it locally inside{" "}
-            <b className={em}>Budu Verify</b> using the matching decryption secret key (never sent to any server). The secret key is shown
-            once and never stored on the device.
+            <b className={em}>Auditor-only encryption</b> — when finance or auditors need to read the details directly: save an encryption
+            public key under <b className={em}>Business → Confidential metadata</b> to lock the attached details. Only someone holding the
+            matching decryption secret key can unlock and read them inside the <b className={em}>web verification page</b> in their browser
+            (never sent to any server). The secret key is shown once and never stored on this device.
           </li>
         </ul>
       </div>,
@@ -149,33 +147,67 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
     title: t("무역 경비 정산서와 ERP 전표는 어떻게 뽑나요?", "How do I export trade statements and ERP vouchers?"),
     body: t(
       <div className="space-y-2.5">
-        <p>
-          <b className={em}>결제 내역</b>에서 각 프로젝트 상단에 선박명 · 항차(Voyage) · B/L 번호 · 프로젝트 코드를 선택 입력해 둘 수
-          있습니다. (이 정보를 수정해도 프로젝트 예산은 바뀌지 않습니다.)
-        </p>
-        <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-          <li><b className={em}>경리 제출용 인쇄·PDF 정산서</b>: 회사 신원(도메인·사업자/LEI), 항차·B/L별 소계, 거래처, 온체인·부두 검증 링크가 담긴 A4 인쇄용 HTML 정산서를 저장해 브라우저에서 바로 PDF로 저장할 수 있습니다.</li>
+        <p>AI가 결제한 무역·항만 데이터 비용을 경리 제출용 정산서나 회계·ERP 전표로 바로 내보낼 수 있습니다.</p>
+        <ol className="space-y-1.5 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>회계·ERP 전표 내보내기</b>: 프로젝트·B/L·선박·항차·프로젝트 코드별로 묶어{" "}
-            <b className={em}>더존(SmartA/WEHAGO)</b> · <b className={em}>QuickBooks</b> 복식 전표 CSV 또는 <b className={em}>CargoWise</b>{" "}
-            CSV/JSON 중 원하는 형식을 한 번에 하나씩 선택해 내보냅니다.
+            <b className={em}>선박·항차·B/L 태그 입력 (선택)</b>: <b className={em}>결제 내역</b>에서 프로젝트를 고른 뒤{" "}
+            <b className={em}>+ 선박·항차·B/L 태그 추가</b>를 눌러 선박명, 항차(Voyage), B/L 번호, 프로젝트 코드를 적어 둡니다.
           </li>
-          <li><b className={em}>환율 환산</b>: 메인넷 표시 통화 시세를 자동 제안하거나, 경리 기준 공식 환율을 직접 입력하거나, USDC 전용으로 출력할 수 있습니다.</li>
+          <li>
+            <b className={em}>정산서·ERP 열기</b>: 전체 결제 내역이나 프로젝트 화면 오른쪽 위의 <b className={em}>정산서·ERP</b> 버튼을
+            누릅니다.
+          </li>
+          <li>
+            <b className={em}>형식·묶기 기준·환율 고르기</b>: 원하는 파일 형식 하나와 묶기 기준(프로젝트·B/L·선박·항차·프로젝트 코드),
+            환율(표시 통화 시세 불러오기·경리 공식 환율 직접 입력·USDC 전용)을 고른 뒤 저장합니다.
+          </li>
+        </ol>
+        <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
+          <li>
+            <b className={em}>경리 제출용 인쇄·PDF 정산서 (HTML)</b>: 회사 신원(도메인·사업자/LEI), 항차·B/L별 소계, 거래처, 검증 링크가
+            담긴 A4 인쇄용 문서로 브라우저에서 바로 PDF로 저장할 수 있습니다.
+          </li>
+          <li>
+            <b className={em}>부두 표준 무역 정산서 (CSV)</b>: 엑셀에서 바로 열리는 표준 표 형식으로, 선박·항차·B/L과 출처·검증 링크를
+            함께 담습니다.
+          </li>
+          <li>
+            <b className={em}>회계·ERP 전표</b>: <b className={em}>더존(SmartA/WEHAGO)</b> · <b className={em}>QuickBooks</b> 복식 전표
+            CSV와 <b className={em}>CargoWise</b> AP Charge CSV/JSON 형식을 지원합니다.
+          </li>
         </ul>
       </div>,
       <div className="space-y-2.5">
-        <p>
-          In <b className={em}>Payments</b>, you can tag any project with optional Vessel, Voyage, B/L number, and Project code references.
-          Editing these details leaves the project budget unchanged.
-        </p>
-        <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-          <li><b className={em}>Printable / PDF statement</b>: exports a self-contained A4 HTML statement with company identity (domain, registration/LEI), subtotals by B/L or voyage, vendors, and on-chain verification links ready to save as PDF.</li>
+        <p>Export AI port and trade data spending as a finance-ready statement or accounting/ERP voucher in three steps.</p>
+        <ol className="space-y-1.5 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>Accounting &amp; ERP vouchers</b>: select one export format per export — balanced journal CSVs for{" "}
-            <b className={em}>Douzone (SmartA/WEHAGO)</b> or <b className={em}>QuickBooks</b>, or AP Charge CSV/JSON for{" "}
-            <b className={em}>CargoWise</b> — grouped by project, B/L, vessel, voyage, or project code.
+            <b className={em}>Tag vessel, voyage, and B/L (optional)</b>: pick a project in <b className={em}>Payments</b> and click{" "}
+            <b className={em}>+ Add vessel / voyage / B/L tags</b> to record Vessel, Voyage, B/L number, and Project code.
           </li>
-          <li><b className={em}>FX conversion</b>: prefill from mainnet Display Currency rates, enter an official accounting FX rate manually, or export in USDC only.</li>
+          <li>
+            <b className={em}>Open Export ERP</b>: click the <b className={em}>Export ERP</b> button at the top right of All payments or
+            any project view.
+          </li>
+          <li>
+            <b className={em}>Choose format, grouping, and FX rate</b>: select one export format, a grouping key (project, B/L, vessel,
+            voyage, or project code), and an FX option (prefill mainnet Display Currency rate, enter an official accounting rate, or export
+            in USDC only), then save.
+          </li>
+        </ol>
+        <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
+          <li>
+            <b className={em}>Printable / PDF statement (HTML)</b>: self-contained A4 report with company identity (domain,
+            registration/LEI), subtotals by B/L or voyage, vendors, and verification links ready to save as PDF.
+          </li>
+          <li>
+            <b className={em}>Budu Trade Expense Statement (CSV)</b>: Excel-ready CSV with vessel, voyage, B/L references, data-source
+            proofs, and verification links.
+          </li>
+          <li>
+            <b className={em}>Accounting &amp; ERP vouchers</b>: supports balanced journal CSVs for{" "}
+            <b className={em}>Douzone (SmartA/WEHAGO)</b> and <b className={em}>QuickBooks</b>, plus AP Charge CSV/JSON for{" "}
+            <b className={em}>CargoWise</b>.
+          </li>
         </ul>
       </div>,
     ),

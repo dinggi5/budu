@@ -88,8 +88,8 @@ export function BizPrivacySection({ group }: { group?: string }) {
     >
       <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
         {t(
-          "선박명·항차·B/L·인보이스 같은 거래 기밀이 블록체인에 평문으로 노출되지 않도록 보호해 기록합니다.",
-          "Protect vessel names, voyages, B/Ls, and invoices from appearing in plaintext on-chain.",
+          "선박명·항차·B/L·인보이스 같은 회사 내부 정보를 외부에 공개하지 않으면서도 거래 증빙으로 남깁니다.",
+          "Keep vessel names, voyages, B/Ls, and invoices private while preserving verifiable payment records.",
         )}
       </p>
 
@@ -124,12 +124,12 @@ export function BizPrivacySection({ group }: { group?: string }) {
       <p className="mt-2.5 text-sm leading-relaxed text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
         {mode === "sha256"
           ? t(
-              "외부에서는 내용을 볼 수 없고, 나중에 원본과 일치하는지만 확인합니다. (단방향 SHA-256)",
-              "Hidden from public view; verifies exact match against the original record later. (One-way SHA-256)",
+              "결제 금액·주소는 블록체인에 남지만 첨부한 업무 정보는 원문 대신 확인값만 기록되며, 내부 감사 때 원본 자료와 일치하는지만 확인합니다.",
+              "Payment amounts and addresses remain on-chain, while attached trade details are stored as a checksum instead of plain text to match against original records during audits.",
             )
           : t(
-              "아래에 암호화용 공개키를 등록해 두면, 대응하는 복호화 비밀키를 가진 재무·감사 담당자만 Budu Verify 브라우저에서 복호화해 볼 수 있습니다. (X25519 암호화)",
-              "Save an encryption public key below; only finance or auditors holding the matching decryption secret key can decrypt locally in Budu Verify. (X25519 encryption)",
+              "아래에 암호화용 공개키를 등록해 두면, 대응하는 복호화 비밀키를 가진 재무·감사 담당자만 웹 검증 페이지 브라우저에서 바로 풀어 볼 수 있습니다.",
+              "Save an encryption public key below; only finance or auditors holding the matching decryption secret key can unlock details in the web verification page.",
             )}
       </p>
 
@@ -180,8 +180,8 @@ export function BizPrivacySection({ group }: { group?: string }) {
               </p>
               <p className="mt-1 text-sm leading-relaxed text-[var(--color-ink-500)]">
                 {t(
-                  "내부 재무팀·감사자에게 안전하게 전달해 보관하세요. Budu Verify에 이 비밀키를 입력하면 암호화된 거래 상세를 브라우저에서 바로 복호화할 수 있습니다.",
-                  "Share securely with your finance or audit team. Entering this secret key in Budu Verify decrypts attached transaction details locally in the browser.",
+                  "내부 재무팀·감사자에게 안전하게 전달해 보관하세요. 웹 검증 페이지에 이 비밀키를 입력하면 암호화된 거래 상세를 브라우저에서 바로 열어 볼 수 있습니다.",
+                  "Share securely with your finance or audit team. Entering this secret key on the web verification page unlocks attached transaction details right in the browser.",
                 )}
               </p>
               <pre className="mt-2 font-mono text-sm break-all whitespace-pre-wrap select-text">

@@ -18,7 +18,9 @@ export function HelpScreen({ initialTopic }: { initialTopic?: string }) {
   const [page, pageW] = useWidth<HTMLDivElement>();
   const wide = pageW >= 690;
   const [id, setId] = useState(() => initialTopic || HELP_SECTIONS[0]?.id);
-  const [openGroups, setOpenGroups] = useState<Set<HelpGroupId>>(() => new Set([groupOf(initialTopic)]));
+  const [openGroups, setOpenGroups] = useState<Set<HelpGroupId>>(() =>
+    initialTopic ? new Set([groupOf(initialTopic)]) : new Set(),
+  );
 
   useEffect(() => {
     if (!initialTopic) return;
@@ -28,6 +30,12 @@ export function HelpScreen({ initialTopic }: { initialTopic?: string }) {
   }, [initialTopic]);
 
   const sec = HELP_SECTIONS.find((s) => s.id === id) ?? HELP_SECTIONS[0];
+  const visibleGroupIds = HELP_GROUPS.filter((g) => HELP_SECTIONS.some((s) => s.group === g.id)).map((g) => g.id);
+  const allOpen = visibleGroupIds.length > 0 && visibleGroupIds.every((gid) => openGroups.has(gid));
+
+  const toggleAll = () => {
+    setOpenGroups(allOpen ? new Set() : new Set(visibleGroupIds));
+  };
 
   const toggleGroup = (gid: HelpGroupId) => {
     setOpenGroups((prev) => {
@@ -109,7 +117,21 @@ export function HelpScreen({ initialTopic }: { initialTopic?: string }) {
     <div ref={page} className="flex h-screen min-w-0 flex-1 bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]">
       {wide && (
         <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-14 win-native:pt-6 pb-6", sunken)}>
-          <div className={cn("px-3 mb-4 text-sm font-semibold", ink)}>{t("도움말", "Help")}</div>
+          <div className="px-3 mb-4 flex items-center justify-between gap-2">
+            <span className={cn("text-sm font-semibold", ink)}>{t("도움말", "Help")}</span>
+            <button
+              type="button"
+              onClick={toggleAll}
+              className={cn(
+                "shrink-0 rounded text-sm transition-colors hover:underline",
+                muted,
+                "hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
+                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-ok)]",
+              )}
+            >
+              {allOpen ? t("모두 접기", "Collapse all") : t("모두 펼치기", "Expand all")}
+            </button>
+          </div>
           {groupedList}
         </nav>
       )}
