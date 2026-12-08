@@ -1,0 +1,229 @@
+# Windows NSIS 설치본(미서명) 빌드 및 GitHub Release 자동 첨부.
+# - release published: v<버전> 릴리스가 게시되면 windows-latest 에서 NSIS 설치본 + SHA-256 을 빌드해 자동 첨부.
+# - workflow_dispatch: 수동 아티팩트 빌드(선택 입력 release_tag 지정 시 해당 릴리스에 첨부).
+# - pull_request: Windows 번들 설정·워크플로·의존성 변경 시 NSIS 빌드가 깨지지 않는지 사전 검증(아티팩트만 업로드).
+name: build-windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "기존 GitHub 릴리스 태그에 첨부할 경우 입력 (예: v1.5.0). 비우면 아티팩트만 빌드"
+        required: false
+        type: string
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'packages/budu-mcp/Cargo.toml'
+      - 'packages/budu-mcp/Cargo.lock'
+      - 'packages/budu-shared/Cargo.toml'
+      - 'packages/budu-shared/Cargo.lock'
+      - 'src-tauri/tauri*.conf.json'
+      - 'src-tauri/Cargo.toml'
+      - 'src-tauri/Cargo.lock'
+      - 'src-tauri/icons/**'
+      - 'scripts/build-sidecars.*'
+      - '.github/workflows/build-windows.yml'
+
+concurrency:
+  group: build-windows-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+    steps:
+      - name: Resolve checkout ref
+        id: meta
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          $tag = ""
+          $ref = ""
+          if ($env:EVENT_NAME -eq "release") {
+            $tag = $env:EVENT_TAG
+            # 릴리스 이벤트는 같은 이름의 브랜치에 속지 않도록 게시 당시 정확한 커밋 SHA 를 체크아웃한다.
+            $ref = $env:EVENT_SHA
+          } elseif ($env:EVENT_NAME -eq "workflow_dispatch" -and -not [string]::IsNullOrWhiteSpace($env:INPUT_TAG)) {
+            $tag = $env:INPUT_TAG.Trim()
+            $ref = "refs/tags/$tag"
+          }
+          if ($tag -ne "" -and $tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$') {
+            throw "Invalid release tag format: $tag"
+          }
+          "release_tag=$tag" >> $env:GITHUB_OUTPUT
+          "checkout_ref=$ref" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.checkout_ref }}
+
+      - name: Verify version consistency
+        id: ver
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          $vPkg = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $vConf = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $vApp = ([regex]::Match((Get-Content -Raw src-tauri/Cargo.toml), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+          $vMcp = ([regex]::Match((Get-Content -Raw packages/budu-mcp/Cargo.toml), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+          $vShr = ([regex]::Match((Get-Content -Raw packages/budu-shared/Cargo.toml), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+          if ($vPkg -ne $vConf -or $vPkg -ne $vApp -or $vPkg -ne $vMcp -or $vPkg -ne $vShr) {
+            throw "Version mismatch: package.json=$vPkg tauri.conf.json=$vConf src-tauri=$vApp budu-mcp=$vMcp budu-shared=$vShr"
+          }
+          if ($env:RELEASE_TAG -ne "" -and $env:RELEASE_TAG -ne "v$vPkg") {
+            throw "Release tag ($env:RELEASE_TAG) does not match package version (v$vPkg)"
+          }
+          "version=$vPkg" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: dtolnay/rust-toolchain@1.95.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            packages/budu-shared
+            packages/budu-mcp
+            src-tauri
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Build sidecar (budu-mcp.exe)
+        shell: pwsh
+        run: |
+          npm run sidecars
+          if (-not (Test-Path "src-tauri/binaries/budu-mcp-x86_64-pc-windows-msvc.exe")) {
+            throw "Missing Windows sidecar binary after npm run sidecars"
+          }
+
+      - name: Build Windows NSIS installer
+        shell: pwsh
+        run: npm run tauri -- build --bundles nsis
+
+      - name: Package installer and SHA-256
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $nsisDir = "src-tauri/target/release/bundle/nsis"
+          $exes = @(Get-ChildItem -Path $nsisDir -Filter "*.exe" -File)
+          if ($exes.Count -ne 1) {
+            throw "Expected exactly 1 NSIS installer in $nsisDir, found $($exes.Count): $($exes.Name -join ', ')"
+          }
+          if (Test-Path "dist-windows") {
+            Remove-Item -Recurse -Force "dist-windows"
+          }
+          New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
+          $outName = "Budu-$($env:VERSION)-x64-setup.exe"
+          $outPath = Join-Path "dist-windows" $outName
+          Copy-Item -Path $exes[0].FullName -Destination $outPath -Force
+          $hash = (Get-FileHash -Path $outPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $shaPath = Join-Path (Resolve-Path "dist-windows").Path "$outName.sha256"
+          [System.IO.File]::WriteAllText($shaPath, "$hash  $outName`n", [System.Text.UTF8Encoding]::new($false))
+          Write-Host "Built $outName ($((Get-Item $outPath).Length) bytes)"
+          Write-Host "SHA-256: $hash"
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: budu-windows-nsis
+          path: dist-windows/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    needs: build
+    if: >-
+      (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+      && needs.build.outputs.release_tag != ''
+    concurrency:
+      group: publish-windows-release-${{ needs.build.outputs.release_tag }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: budu-windows-nsis
+          path: dist-windows
+
+      - name: Verify checksum and upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "Invalid version: $VERSION" >&2
+            exit 1
+          fi
+          if [[ "$RELEASE_TAG" != "v$VERSION" ]]; then
+            echo "Release tag ($RELEASE_TAG) does not match version (v$VERSION)" >&2
+            exit 1
+          fi
+
+          cd dist-windows
+          EXE="Budu-${VERSION}-x64-setup.exe"
+          SHA="${EXE}.sha256"
+          [[ -f "$EXE" && -f "$SHA" ]] || { echo "Missing expected files: $EXE / $SHA" >&2; exit 1; }
+          if [[ "$(wc -l < "$SHA")" -ne 1 ]]; then
+            echo "Expected single-line checksum file: $SHA" >&2
+            exit 1
+          fi
+          expected_re="^[0-9a-f]{64}  ${EXE//./\\.}$"
+          if [[ ! "$(cat "$SHA")" =~ $expected_re ]]; then
+            echo "Unexpected checksum format in $SHA" >&2
+            exit 1
+          fi
+          sha256sum -c "$SHA"
+
+          # 기존 릴리스 에셋을 파괴적으로 덮어쓰지 않는다(--clobber 미사용):
+          # 같은 이름 에셋이 있으면 해시가 동일할 때만 건너뛰고, 다르면 중단한다.
+          existing="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          to_upload=()
+          for name in "$EXE" "$SHA"; do
+            if grep -qxF "$name" <<<"$existing"; then
+              gh release download "$RELEASE_TAG" --pattern "$name" --dir "$tmp" --repo "$GITHUB_REPOSITORY"
+              old_hash="$(sha256sum "$tmp/$name" | awk '{print $1}')"
+              new_hash="$(sha256sum "$name" | awk '{print $1}')"
+              if [[ "$old_hash" == "$new_hash" ]]; then
+                echo "Asset $name already present with identical SHA-256 — skipping."
+              else
+                echo "Asset $name already exists on $RELEASE_TAG with different SHA-256 ($old_hash != $new_hash); refusing overwrite." >&2
+                exit 1
+              fi
+            else
+              to_upload+=("$name")
+            fi
+          done
+
+          if [[ ${#to_upload[@]} -gt 0 ]]; then
+            gh release upload "$RELEASE_TAG" "${to_upload[@]}" --repo "$GITHUB_REPOSITORY"
+          fi

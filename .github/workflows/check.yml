@@ -1,5 +1,5 @@
-# PR·main 푸시마다 `npm run check` 를 돌린다 — 로컬과 같은 한 줄(scripts/check.sh).
-# 앱이 macOS 전용(AppKit·메뉴바)이라 macOS 러너에서 돈다.
+# PR·main 푸시마다 `npm run check` 를 돌린다 — 로컬과 같은 한 줄(scripts/check.mjs).
+# macOS · Windows 두 러너에서 tsc · clippy(-D warnings) · 단위 테스트 · 웹 검증을 모두 확인한다.
 name: check
 
 on:
@@ -18,8 +18,13 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-latest
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -39,13 +44,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
+            packages/budu-shared
             packages/budu-mcp
             src-tauri
 
       - name: npm ci
-        run: |
-          npm ci
-          (cd packages/budu-port && npm ci)
+        run: npm ci
+
+      - name: npm ci (budu-port)
+        working-directory: packages/budu-port
+        run: npm ci
 
       - name: npm run check
         run: npm run check
