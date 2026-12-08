@@ -64,7 +64,7 @@
     </tr>
     <tr>
       <td nowrap><a href="https://github.com/dinggi5/budu/wiki"><strong>개발 과정 · 기술 위키</strong></a></td>
-      <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · 공격 테스트 <strong>B01–B19</strong> · 자동 테스트 <strong>562건</strong> (<code>v1.7.1</code>)</td>
+      <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · 공격 테스트 <strong>B01–B19</strong> · 자동 테스트 <strong>562건</strong></td>
     </tr>
   </tbody>
 </table>
@@ -99,7 +99,7 @@
 
 <br />
 
-### 주요 기능과 구현 현황 (`v1.7.1`)
+### 주요 기능과 구현 현황
 
 <table>
   <thead>
