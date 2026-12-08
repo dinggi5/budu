@@ -47,9 +47,11 @@ export function SellersPage({
   const [importOpen, setImportOpen] = useState(false);
 
   const sellers = useMemo(() => (entries ? sellersOf(entries) : []), [entries]);
+  const effectivePortFilter =
+    portFilter === "ALL" || dir.ports.some((pt) => pt.portCode === portFilter) ? portFilter : "ALL";
   const filteredProviders = useMemo(
-    () => (portFilter === "ALL" ? dir.providers : dir.providers.filter((p) => p.port_code === portFilter)),
-    [dir.providers, portFilter],
+    () => (effectivePortFilter === "ALL" ? dir.providers : dir.providers.filter((p) => p.port_code === effectivePortFilter)),
+    [dir.providers, effectivePortFilter],
   );
 
   const [picked, setPicked] = useState<Selection | null>(null);
@@ -57,10 +59,10 @@ export function SellersPage({
     if (picked?.kind === "dir" && filteredProviders.some((p) => p.id === picked.id)) return picked;
     if (picked?.kind === "seller" && sellers.some((x) => x.key === picked.key)) return picked;
     if (filteredProviders[0]) return { kind: "dir", id: filteredProviders[0].id };
-    if (portFilter !== "ALL") return null;
+    if (effectivePortFilter !== "ALL") return null;
     if (sellers[0]) return { kind: "seller", key: sellers[0].key };
     return null;
-  }, [picked, filteredProviders, portFilter, sellers]);
+  }, [picked, filteredProviders, effectivePortFilter, sellers]);
 
   const activeProvider =
     activeSelection?.kind === "dir" ? filteredProviders.find((p) => p.id === activeSelection.id) ?? null : null;
@@ -101,7 +103,7 @@ export function SellersPage({
             onClick={() => setPortFilter("ALL")}
             className={cn(
               "px-2 py-0.5 rounded-full text-sm transition-colors",
-              portFilter === "ALL"
+              effectivePortFilter === "ALL"
                 ? "bg-[var(--color-ok)] text-[var(--color-ok-fg)] font-semibold"
                 : cn("bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]", muted),
             )}
@@ -115,7 +117,7 @@ export function SellersPage({
               onClick={() => setPortFilter(pt.portCode)}
               className={cn(
                 "px-2 py-0.5 rounded-full text-sm transition-colors",
-                portFilter === pt.portCode
+                effectivePortFilter === pt.portCode
                   ? "bg-[var(--color-ok)] text-[var(--color-ok-fg)] font-semibold"
                   : cn("bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]", muted),
               )}
@@ -176,8 +178,13 @@ export function SellersPage({
         value={activeSelection ? `${activeSelection.kind}:${activeSelection.kind === "dir" ? activeSelection.id : activeSelection.key}` : ""}
         onChange={(e) => {
           const v = e.target.value;
-          if (v.startsWith("dir:")) setPicked({ kind: "dir", id: v.slice(4) });
-          else if (v.startsWith("seller:")) setPicked({ kind: "seller", key: v.slice(7) });
+          if (v.startsWith("dir:")) {
+            const id = v.slice(4);
+            if (!filteredProviders.some((p) => p.id === id)) setPortFilter("ALL");
+            setPicked({ kind: "dir", id });
+          } else if (v.startsWith("seller:")) {
+            setPicked({ kind: "seller", key: v.slice(7) });
+          }
         }}
         aria-label={t("데이터 구매처", "Data sources")}
         className={cn("h-8 max-w-full rounded-full px-3 text-md outline-none bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]", ink)}

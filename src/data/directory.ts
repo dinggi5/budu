@@ -147,12 +147,17 @@ export function providerPayToForChain(provider: DirectoryProvider, chainId: numb
   return (raw ?? "").trim();
 }
 
-/** 메인넷에서는 로컬 데브넷 전용 HTTP 루프백 URL 을 숨긴다. */
+/** 메인넷에서는 파싱된 프로토콜이 `https:` 인 URL 만 표시·복사한다(데브넷 HTTP 루프백 변형 포함 일괄 차단). */
 export function providerBaseUrlForChain(provider: DirectoryProvider, chainId: number): string {
   const raw = provider.base_url.trim();
   if (!raw) return "";
-  if (chainId === 101 && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i.test(raw)) {
-    return "";
+  if (chainId === 101) {
+    try {
+      const u = new URL(raw);
+      return u.protocol === "https:" ? raw : "";
+    } catch {
+      return "";
+    }
   }
   return raw;
 }
