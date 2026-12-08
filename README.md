@@ -124,14 +124,14 @@
 
 ### 앞으로의 확장 (Roadmap)
 
-부두의 지갑·통제·증빙 코어는 부산항에 묶인 전용 앱이 아니라 **범용 무역·물류 x402 인프라**로 설계했습니다. 국제 항만·공항 통합 코드(`UN/LOCODE`) 디렉터리, `CargoWise`·더존·QuickBooks 정산서, 관세청 `UNI-PASS`(해상 `B/L` · 항공 `MAWB`/`HAWB` 통합 조회)를 축으로 **물량 99.7%의 해운(`KRPUS`)에서 검증한 구조를 금액 24%의 항공화물(`KRICN`)과 글로벌 민간 파트너 데이터**로 그대로 확장합니다.
+부두는 **부산항(`KRPUS`)을 기점으로 실전 검증한 무역·물류 AI 공통 인프라**입니다. 국제 항만·공항 통합 코드(`UN/LOCODE`) 디렉터리와 글로벌 ERP(`CargoWise`·더존·QuickBooks) 표준을 따르기 때문에, **싱가포르·로테르담 등 해외 주요 항만부터 인천공항(`KRICN`) 항공화물, 관세·IoT 민간 데이터 생태계까지** 코어를 바꾸지 않고 그대로 확장할 수 있습니다.
 
 | 단계 · 축 | 핵심 계획 |
 | :--- | :--- |
-| **상시 운영 (`v1.7`)** | `budu-port` 클라우드 상시 HTTPS 배포 · 메인넷 운영 `PAY_TO`(Squads v4 금고) 연동 · 입항 지연·체선(Demurrage) 리스크 등급 가공 브리핑 · 공공 API 운영계정 전환 |
-| **복합물류 · 데이터 생태계 (`Phase 2`)** | **무코드 OpenAPI → x402 래퍼 & 공급자 미들웨어**(파트너 원클릭 입점 · 10% 수수료) · **인천공항(`KRICN`) 항공화물 브리핑 및 `B/L · AWB` 통합 정산서** · **관세청 UNI-PASS** · **24h Rule · ISF 10+2** 사전신고 마감 경보(건당 최대 \$5,000 벌금 방어) · **민간 AIS · IoT 스마트 컨테이너**(리퍼 온도·문 개폐·진동) · **운임·적재 계산**(LCL R/T · 항공 부피중량 · 특수 컨테이너 추천) |
-| **Team · Enterprise B2B (`Phase 2`)** | Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) 및 데이터 크레딧 정산 · 전 직원 통합 감사 로그·ERP 연동 |
-| **결제 레일 · 글로벌 AI 표준 (`Phase 2`)** | **MCP 네이티브 x402** 호환(HTTP 브리지를 넘어 타 유료 MCP 서버 직접 결제 통제) · **x402 결제 자산 확장**(Token-2022 규제형·원화 스테이블코인 — 직접 송금은 구현 완료) 및 법인 온램프 연동 · Windows 공식 코드 서명(SignPath Foundation → Azure Artifact Signing) |
+| **상시&nbsp;운영**<br /><code>v1.7</code> | `budu-port` 클라우드 상시 HTTPS 배포 · 메인넷 운영 `PAY_TO`(Squads v4 금고) 연동 · 입항 지연·체선(Demurrage) 리스크 등급 가공 브리핑 · 공공 API 운영계정 전환 |
+| **복합물류&nbsp;·&nbsp;데이터**<br /><code>Phase&nbsp;2</code> | **무코드 OpenAPI → x402 래퍼 & 공급자 미들웨어**(파트너 원클릭 입점 · 10% 수수료) · **해외 항만 · 인천공항(`KRICN`) 항공화물 브리핑 및 `B/L · AWB` 통합 정산서** · **관세청 UNI-PASS** · **24h Rule · ISF 10+2** 사전신고 마감 경보(건당 최대 \$5,000 벌금 방어) · **민간 AIS · IoT 스마트 컨테이너**(리퍼 온도·문 개폐·진동) · **운임·적재 계산**(LCL R/T · 항공 부피중량 · 특수 컨테이너 추천) |
+| **Team&nbsp;·&nbsp;Enterprise**<br /><code>Phase&nbsp;2</code> | Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) 및 데이터 크레딧 정산 · 전 직원 통합 감사 로그·ERP 연동 |
+| **결제&nbsp;·&nbsp;글로벌&nbsp;AI**<br /><code>Phase&nbsp;2</code> | **MCP 네이티브 x402** 호환(HTTP 브리지를 넘어 타 유료 MCP 서버 직접 결제 통제) · **x402 결제 자산 확장**(Token-2022 규제형·원화 스테이블코인 — 직접 송금은 구현 완료) 및 법인 온램프 연동 · Windows 공식 코드 서명(SignPath Foundation → Azure Artifact Signing) |
 
 > 해운→항공 확장 근거·수익 구조·단계별 상세 계획: [**로드맵 및 확장 전략 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap)
 
