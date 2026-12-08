@@ -145,7 +145,7 @@
     </tr>
     <tr>
       <td nowrap><strong>결제 · 온체인 금융</strong></td>
-      <td>MCP 네이티브 x402 호환 · 규제형·원화 스테이블코인 · 법인 온램프 · 크로스체인 무역 에스크로 · 유휴 금고 국채 RWA · Windows 코드 서명 연동(SignPath 승인 후)</td>
+      <td>MCP 네이티브 x402 호환 · 규제형·원화 스테이블코인 · 법인 온램프 · 크로스체인 무역 에스크로 · 유휴 금고 국채 RWA · Windows 공식 코드 서명 연동</td>
     </tr>
   </tbody>
 </table>
@@ -257,8 +257,6 @@ npm run check
 ### 라이선스 및 정책
 
 [MIT](LICENSE) · [서비스 약관](TERMS.md) · [개인정보 처리방침](PRIVACY.md) · [코드 서명 정책](docs/CODE-SIGNING-POLICY.md)
-
-Windows release builds use free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(application pending approval)*.
 
 <br />
 

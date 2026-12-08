@@ -2,28 +2,28 @@
 
 This policy documents how official release binaries of **Budu** (`dinggi5/budu`) are built, verified, and digitally signed.
 
-- **Windows Code Signing Attribution:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). *(Application pending approval for `v1.5`+ Windows release binaries.)*
-- **macOS Code Signing:** Official macOS `.dmg` releases are signed with an Apple Developer ID Application certificate and notarized via Apple `notarytool` (see [docs/RELEASE.md](RELEASE.md)).
-- **License:** 100% open source under the [MIT License](../LICENSE) with no proprietary components and no commercial dual-licensing.
+- **macOS Code Signing:** Official macOS `.dmg` releases are signed with an Apple Developer ID Application certificate (hardened runtime + secure timestamp) and notarized via Apple `notarytool` (see [docs/RELEASE.md](RELEASE.md)).
+- **Windows Releases & Integrity:** Official Windows NSIS installers (`Budu-<version>-x64-setup.exe`) are built exclusively from tagged commits on GitHub-hosted `windows-latest` runners with manual `release` environment approval, and published alongside SHA-256 checksums (`.sha256`) and Ed25519 in-app updater signatures (`.sig`). Official Windows Authenticode code signing (e.g., Azure Artifact Signing) is planned for Phase 2.
+- **License:** 100% open source under the [MIT License](../LICENSE).
 
 ## 1. Team Roles and Responsibilities
 
-All changes to `main` (source code, dependencies, build workflows, and this policy) are submitted via pull requests and validated by automated CI checks (`npm run check`) before rebase-merging.
+Code changes to `main` (source code, dependencies, and build workflows) are validated by automated CI checks (`npm run check`) across macOS and Windows runners.
 
 | Role | Responsibility | GitHub Account(s) |
 | :--- | :--- | :--- |
 | **Committers** | Author code changes, maintain dependencies, and open pull requests. | `@dinggi5`, `@HJTN` |
 | **Reviewers** | Review pull requests, dependency changes, and CI/release workflow changes before merging into `main`. | `@dinggi5`, `@HJTN` |
-| **Signing Approvers** | Review release artifacts and authorize final signing requests in SignPath before publishing a release. | `@dinggi5` |
+| **Release Approvers** | Review release artifacts, sign/notarize macOS builds, and approve the GitHub Actions `release` environment for Windows builds. | `@dinggi5` |
 
-All maintainers enforce Multi-Factor Authentication (MFA) on GitHub and SignPath accounts.
+All maintainers enforce Multi-Factor Authentication (MFA) on GitHub and release signing accounts.
 
 ## 2. Signing Scope and Build Integrity
 
-- **Signed Artifacts (Windows):** Only official, version-tagged Budu Windows release installers and executables (e.g., NSIS `.exe` installer, `budu.exe`, and bundled `budu-mcp.exe` sidecar) built directly from public release tags of `https://github.com/dinggi5/budu` on GitHub-hosted Actions runners.
-- **Not Signed:** Development snapshots, pull-request previews, locally compiled binaries, manually uploaded files, or any external third-party software.
-- **Reproducible CI Pipeline:** Windows release artifacts are built exclusively by the public GitHub Actions release workflow from committed, tagged source code and submitted directly from CI to SignPath.
-- **Key Isolation:** Code signing private keys are stored solely inside SignPath's Hardware Security Module (HSM) and never enter this repository, CI logs, or developer machines.
+- **Official Artifacts:** Only official, version-tagged Budu release installers and executables built from public release tags of `https://github.com/dinggi5/budu` (macOS `.dmg` / `.app.tar.gz`, Windows NSIS `.exe`, bundled `budu-mcp` sidecar, and updater `.sig` / `latest.json`).
+- **Not Signed / Not Official:** Development snapshots, pull-request previews, locally modified trees, or third-party redistributions.
+- **Reproducible CI Pipeline:** Windows release artifacts are built exclusively by [`.github/workflows/build-windows.yml`](../.github/workflows/build-windows.yml) from committed, tagged source code and verified against SHA-256 checksums before attaching to GitHub Releases.
+- **Key Isolation:** Apple Developer ID and Tauri updater Ed25519 private keys never enter this repository or CI logs.
 
 ## 3. Privacy Policy
 
@@ -40,17 +40,22 @@ All user-initiated external network communication is documented in [PRIVACY.md](
 | Solana blockchain | Sender/recipient public addresses, amount, timestamp | On-chain settlement record |
 | CoinGecko price API (optional, mainnet only) | Fixed USDC/SOL rate query every 5 min while app is open and Display Currency is enabled (no wallet address or balance sent; disabled when turned off in Settings) | Approximate KRW/USD balance display |
 
-## 4. Verifying Signatures and Reporting Issues
+## 4. Verifying Releases and Reporting Issues
 
-Once Windows signed releases are published on [GitHub Releases](https://github.com/dinggi5/budu/releases), users can verify the Authenticode signature:
+Official releases are published only on [GitHub Releases](https://github.com/dinggi5/budu/releases).
 
-- **Windows File Properties:** Right-click the installer → **Properties** → **Digital Signatures** → confirm the signer is `SignPath Foundation`.
-- **PowerShell:**
+- **macOS Gatekeeper verification:**
 
-```powershell
-Get-AuthenticodeSignature .\Budu_<version>_x64-setup.exe | Format-List Status, SignerCertificate
+```bash
+spctl --assess --type open --context context:primary-signature --verbose=4 Budu-<version>.dmg
 ```
 
-Expected status: `Valid`.
+- **Windows SHA-256 checksum verification (PowerShell):**
+
+```powershell
+Get-FileHash .\Budu-<version>-x64-setup.exe -Algorithm SHA256
+```
+
+Compare the output against the matching `Budu-<version>-x64-setup.exe.sha256` file attached to the GitHub Release.
 
 If you suspect a release binary has been tampered with or violates this policy, please report it immediately via [GitHub Issues](https://github.com/dinggi5/budu/issues).
