@@ -198,7 +198,7 @@
   </tbody>
 </table>
 
-> 해운→항공 확장 근거·수익 구조·단계별 계획: [**로드맵 및 확장 전략 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap)
+> 단계별 계획·수익 구조 상세: [**로드맵 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap)
 
 <br />
 
