@@ -92,7 +92,7 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 - **메모에 AI 예산 해시**: 판매자가 `extra.memo` 를 정하지 않은 결제가 위임장 아래면 메모를 `budu:<위임장 원문 SHA-256 앞 16바이트 hex>:<16바이트 난수 hex>` 로 쓴다
   (`x402/terms.rs commit_mandate`, 규칙은 `budu-shared/agent_shared.rs` 결제 메모 절). 메모는 지갑이 서명하는 tx 안이라 **영수증 없이 체인만으로** «그 위임장 아래서 낸 결제» 가 묶인다.
   판매자 메모가 있으면 그대로 쓰고(판매자가 글자를 대조한다), 그때 끈은 조달 영수증(`payment_sig` + 위임장 id)이 대신한다. 공식 퍼실리테이터는 `extra.memo` 가 없을 때 메모 내용을 보지 않는다.
-- **웹 검증 페이지**(`docs/index.html` · `docs/verifier/` (`app.js` · `verify.js` · `biz.js` · `biz_ui.js` · `source.js`) → GitHub Pages `https://dinggi5.github.io/budu/`): 서버 없이 브라우저가 솔라나 RPC(제네시스로 네트워크부터 확인)와 회사 도메인을 직접 읽는다.
+- **웹 검증 페이지**(`docs/index.html` · `docs/verifier/` (`app.js` · `verify.js` · `codec.js` · `biz.js` · `biz_ui.js` · `source.js`) → GitHub Pages `https://dinggi5.github.io/budu/`): 서버 없이 브라우저가 솔라나 RPC(제네시스로 네트워크부터 확인)와 회사 도메인을 직접 읽는다.
   외부 스크립트 없음(CSP `script-src 'self'`). 입력은 정산 tx 또는 **검증 링크** — 앱이 위임장·영수증·도메인·암호문 번들을 `#` 뒤 base64url 로 담는다(서버로 안 간다).
   판정 9항목: 정산 · 결제 모양 · AI 예산 서명(서명자 = 결제한 지갑) · 영수증 · 결제↔AI 예산 끈(메모 해시 또는 영수증) · 범위(판매자·기간·건당 금액 — 누적은 한 건으로 알 수 없다) · 회사 도메인 · 원천 API 증빙(`source_hash`·`verify_url`) · 비즈니스 기밀 데이터 보호(솔트 SHA-256 또는 WebCrypto X25519 로컬 복호화).
   판정 규칙은 `verify.js judge` 한 곳이고, Rust 와 같은 결론인지는 `docs/test/vector.json`(Rust 가 뜬 정답)을 양쪽 테스트가 함께 읽어 고정한다(교차 테스트 23건).

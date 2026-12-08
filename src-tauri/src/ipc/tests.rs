@@ -94,7 +94,7 @@ fn watch_tick_respects_dismissal_and_setup() {
     i.dismissal = crate::appwin::Dismissal::Hold;
     let o = watch_tick(&mut st, i);
     assert!(!o.wake && !o.remind);
-    assert_ne!(o.set_pinned, Some(true), "닫아 둔 요청의 숨은 창에 고정을 걸지 않는다(개발 7)");
+    assert_ne!(o.set_pinned, Some(true), "닫아 둔 요청의 숨은 창에 고정을 걸지 않는다");
     assert_eq!(st.wakes_without_poll, 0);
     let mut i = tick_in(301, true, true);
     i.dismissal = crate::appwin::Dismissal::Remind;
