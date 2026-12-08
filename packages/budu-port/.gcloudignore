@@ -1,0 +1,8 @@
+# Google Cloud Run --source 업로드 허용 목록 (로컬 .env · 지갑 키 · 테스트 파일 업로드 차단)
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!server.mjs
+!lib/
+!lib/**

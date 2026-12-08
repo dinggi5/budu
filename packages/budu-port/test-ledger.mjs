@@ -422,6 +422,18 @@ try {
       suppliers: [{ id: "ext-1", billing_mode: "partner_api", payout_wallet: PARTNER_WALLET, routes: ["/busan-arrival-brief"] }],
     }),
   );
+  // 메인넷에서는 allowMemoryLedger=true 여도 외부 공급사 메모리 원장 시작 거부
+  assert.throws(
+    () =>
+      createApp({
+        net: resolveNetwork("mainnet"),
+        payTo: GATEWAY_WALLET,
+        allowMemoryLedger: true,
+        facilitatorClient: mockFac,
+        suppliers: [{ id: "ext-1", billing_mode: "partner_api", payout_wallet: PARTNER_WALLET, routes: ["/busan-arrival-brief"] }],
+      }),
+    /메인넷.*LEDGER_FILE/,
+  );
 
   // 11. HTTP 통합: 쓰기 장애 시 /ready 503 + 신규 정산 차단 + /settlements/flush 복구 + 엄격 JSON 제어 + /directory 미인증 기본
   let failWrite = true;

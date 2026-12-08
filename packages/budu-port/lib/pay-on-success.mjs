@@ -8,7 +8,7 @@
 //   3) Solana blockhash 만료 전에 안전하게 정산되도록 업스트림 전체 대기 시간을 8~10초 이내로 엄격 제한한다.
 
 import { ROUTE_DEADLINE_MS } from "./config.mjs";
-import { isValidCalendarDate } from "./time.mjs";
+import { isValidCalendarDate, parseKstMs } from "./time.mjs";
 
 export const PAY_ON_SUCCESS_POLICY = "budu-gateway-pay-on-success-v1";
 export const PAY_ON_SUCCESS_HEADER = "X-Budu-Pay-On-Success";
@@ -150,14 +150,93 @@ function validateCongestionSchema(obj) {
   );
 }
 
+const RISK_LEVELS = new Set(["low", "moderate", "high", "unknown"]);
+const OFFICIAL_SOURCE_BY_KIND = Object.freeze({ wave: "kma", tide: "khoa", congestion: "mof" });
+const OFFICIAL_SOURCE_IDS = new Set(Object.values(OFFICIAL_SOURCE_BY_KIND));
+
+function validateAttributionItem(a) {
+  if (!isPlainObject(a) || !isNonEmptyString(a.id) || !isNonEmptyString(a.agency) || !isNonEmptyString(a.notice)) {
+    return false;
+  }
+  if (OFFICIAL_SOURCE_IDS.has(a.id) && !isNonEmptyString(a.source_url)) return false;
+  return true;
+}
+
+function expectedAttributionId(kind, source) {
+  const s = String(source ?? "").trim().toLowerCase();
+  return s === OFFICIAL_SOURCE_BY_KIND[kind] ? s : `sample:${kind}`;
+}
+
+function validateAttributionList(list, requiredEntries = null) {
+  if (!Array.isArray(list) || list.length === 0 || !list.every(validateAttributionItem)) return false;
+  if (!requiredEntries) return true;
+  const ids = new Set(list.map((a) => a.id));
+  return requiredEntries.every(({ kind, source }) => ids.has(expectedAttributionId(kind, source)));
+}
+
+function validateTideMoment(ev, expectedType = null) {
+  if (ev === null) return true;
+  if (!isPlainObject(ev)) return false;
+  if (expectedType ? ev.type !== expectedType : ev.type !== "high" && ev.type !== "low") return false;
+  if (typeof ev.time_kst !== "string" || !HHMM_RE.test(ev.time_kst.trim())) return false;
+  if (typeof ev.date_kst !== "string") return false;
+  const dm = ev.date_kst.trim().match(ISO_DATE_RE);
+  if (!dm || !isValidCalendarDate(Number(dm[1]), Number(dm[2]), Number(dm[3]))) return false;
+  if (typeof ev.time_iso !== "string" || parseKstMs(ev.time_iso) == null) return false;
+  return typeof ev.minutes_until === "number" && Number.isFinite(ev.minutes_until) && ev.minutes_until >= 1;
+}
+
 function validateBriefSchema(obj) {
   if (!isPlainObject(obj) || hasExplicitErrorField(obj)) return false;
   if (!isNonEmptyString(obj.port)) return false;
-  return (
-    validateWaveSchema(obj.wave) &&
-    validateTideSchema(obj.tide) &&
-    validateCongestionSchema(obj.congestion)
-  );
+  if (
+    !validateWaveSchema(obj.wave) ||
+    !validateTideSchema(obj.tide) ||
+    !validateCongestionSchema(obj.congestion)
+  ) {
+    return false;
+  }
+  const adv = obj.advisory;
+  if (!isPlainObject(adv)) return false;
+  if (typeof adv.has_sample !== "boolean" || !isNonEmptyString(adv.overall_summary)) return false;
+  const anySubSample =
+    obj.wave.source === "sample" || obj.tide.source === "sample" || obj.congestion.source === "sample";
+  if (adv.has_sample !== anySubSample) return false;
+  if (!isPlainObject(adv.weather_risk) || !RISK_LEVELS.has(adv.weather_risk.level) || !isNonEmptyString(adv.weather_risk.summary)) {
+    return false;
+  }
+  if (
+    !isPlainObject(adv.next_tide) ||
+    !isNonEmptyString(adv.next_tide.summary) ||
+    !validateTideMoment(adv.next_tide.next_event) ||
+    !validateTideMoment(adv.next_tide.next_high, "high") ||
+    !validateTideMoment(adv.next_tide.next_low, "low")
+  ) {
+    return false;
+  }
+  if (
+    !isPlainObject(adv.congestion_assessment) ||
+    !RISK_LEVELS.has(adv.congestion_assessment.level) ||
+    !isNonEmptyString(adv.congestion_assessment.summary)
+  ) {
+    return false;
+  }
+  if (
+    !isPlainObject(adv.demurrage_risk) ||
+    !RISK_LEVELS.has(adv.demurrage_risk.level) ||
+    typeof adv.demurrage_risk.is_sample !== "boolean" ||
+    adv.demurrage_risk.is_sample !== adv.has_sample ||
+    !Array.isArray(adv.demurrage_risk.factors) ||
+    !isNonEmptyString(adv.demurrage_risk.recommendation) ||
+    !isNonEmptyString(adv.demurrage_risk.summary)
+  ) {
+    return false;
+  }
+  return validateAttributionList(obj.attribution, [
+    { kind: "wave", source: obj.wave.source },
+    { kind: "tide", source: obj.tide.source },
+    { kind: "congestion", source: obj.congestion.source },
+  ]);
 }
 
 const ROUTE_VALIDATORS = {

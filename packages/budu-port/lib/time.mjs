@@ -16,6 +16,15 @@ export function kstDate(d = new Date(), offsetDays = 0) {
   return k.toISOString().slice(0, 10).replace(/-/g, "");
 }
 
+/** `YYYYMMDD` KST 날짜의 다음 날 `YYYYMMDD` 를 반환한다. */
+export function kstNextDate(dateYmd) {
+  const y = Number(dateYmd.slice(0, 4));
+  const mo = Number(dateYmd.slice(4, 6));
+  const d = Number(dateYmd.slice(6, 8));
+  const dt = new Date(Date.UTC(y, mo - 1, d + 1));
+  return dt.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
 /** 다음 KST 자정(00:00:00+09:00)까지 남은 초(최소 1초). */
 export function secondsUntilKstMidnight(d = new Date()) {
   const kstMs = d.getTime() + 9 * 3600 * 1000;

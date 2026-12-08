@@ -152,7 +152,7 @@ pub(super) fn normalize_provider(raw: DirectoryProvider) -> Result<DirectoryProv
         let price_usdc = valid_price(&ep.price_usdc)
             .ok_or_else(|| tf!("엔드포인트({p}) price_usdc 형식이 올바르지 않습니다.", "Invalid price_usdc for endpoint ({p})."))?;
         let billing_mode = match ep.billing_mode.trim() {
-            "public_raw_free" | "processed_brief" | "partner_api" => ep.billing_mode.trim().to_string(),
+            "public_raw_free" | "public_raw_paid" | "processed_brief" | "partner_api" => ep.billing_mode.trim().to_string(),
             _ => return Err(tf!("엔드포인트({p}) billing_mode 가 올바르지 않습니다.", "Invalid billing_mode for endpoint ({p}).")),
         };
         endpoints.push(DirectoryEndpoint {

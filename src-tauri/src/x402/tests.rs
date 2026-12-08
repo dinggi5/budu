@@ -98,7 +98,7 @@ async fn resolve_terms_matches_and_rejects() {
 async fn live_devnet_x402_payment() {
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
     use serde_json::{json, Value};
-    let url = std::env::var("BUDU_PORT_URL").unwrap_or("http://localhost:4021/wave".into());
+    let url = std::env::var("BUDU_PORT_URL").unwrap_or("http://localhost:4021/busan-arrival-brief".into());
     let http = reqwest::Client::new();
     let r = http.get(&url).send().await.unwrap();
     assert_eq!(r.status().as_u16(), 402);
@@ -122,7 +122,7 @@ async fn live_devnet_x402_payment() {
     .unwrap();
     let signed_tx = on_devnet(async {
         let chain = active_chain();
-        let mut pay = resolve_terms(&terms, &terms.pay_to, "0.01", kp.public_key()).unwrap();
+        let mut pay = resolve_terms(&terms, &terms.pay_to, "0.06", kp.public_key()).unwrap();
         let lb = solana::fetch_latest_blockhash(&http, chain.default_rpc, chain.genesis_hash)
             .await
             .unwrap();

@@ -19,7 +19,18 @@ const {
   num,
   FRESH_SECS,
   PRICES,
+  LEGACY_PAID_PRICES,
+  PUBLIC_RAW_PATHS,
+  resolvePricingPolicy,
+  parseShutdownGraceMs,
+  SHUTDOWN_GRACE_MS,
   arrivalBrief,
+  buildAttributions,
+  computeArrivalAdvisory,
+  OFFICIAL_ATTRIBUTIONS,
+  secondsUntilNextTide,
+  createUpstreamCache,
+  kstNextDate,
   resolveNetwork,
   isValidSolanaAddress,
   isValidSolanaSignature,
@@ -415,13 +426,296 @@ assert.equal(softFailRes.errorReason, "insufficient_funds");
 assert.equal(softFailRes.errorMessage, undefined);
 assert.equal(softFailRes.transaction, "");
 
-// 8. arrivalBrief — 실패 시 형제 요청 취소
+// 8. arrivalBrief · advisory(체선 리스크 등급) · 공식 attribution · 실패 시 형제 요청 취소
 const usd = (p) => Number(p.replace("$", ""));
-assert.ok(usd(PRICES["/busan-arrival-brief"]) < usd(PRICES["/wave"]) + usd(PRICES["/tide"]) + usd(PRICES["/congestion"]));
+assert.deepEqual([...PUBLIC_RAW_PATHS], ["/wave", "/tide", "/congestion"]);
+assert.equal(PRICES["/wave"], "$0");
+assert.equal(PRICES["/tide"], "$0");
+assert.equal(PRICES["/congestion"], "$0");
+assert.equal(PRICES["/busan-arrival-brief"], "$0.06");
+assert.ok(usd(LEGACY_PAID_PRICES["/busan-arrival-brief"]) < usd(LEGACY_PAID_PRICES["/wave"]) + usd(LEGACY_PAID_PRICES["/tide"]) + usd(LEGACY_PAID_PRICES["/congestion"]));
+assert.equal(resolvePricingPolicy(false).paidPaths.length, 1);
+assert.equal(resolvePricingPolicy(true).paidPaths.length, 4);
 assert.equal(FRESH_SECS["/busan-arrival-brief"], Math.min(FRESH_SECS["/wave"], FRESH_SECS["/tide"], FRESH_SECS["/congestion"]));
+
+// 8-1. 공식 기관 출처(공공누리 제1유형 포함) 및 샘플 분리
+const liveAttrs = buildAttributions([
+  { kind: "wave", source: "kma" },
+  { kind: "tide", source: "khoa" },
+  { kind: "congestion", source: "mof" },
+]);
+assert.equal(liveAttrs.length, 3);
+assert.equal(liveAttrs[0].agency, OFFICIAL_ATTRIBUTIONS.kma.agency);
+assert.match(liveAttrs[1].license, /공공누리 제1유형/);
+assert.match(liveAttrs[1].notice, /공공데이터포털/);
+assert.equal(liveAttrs[2].agency, "해양수산부");
+const mixedAttrs = buildAttributions([
+  { kind: "wave", source: "sample" },
+  { kind: "tide", source: "khoa" },
+]);
+assert.match(mixedAttrs[0].agency, /샘플/);
+assert.equal(mixedAttrs[1].id, "khoa");
+
+// 8-2. 가공 입항 판단(advisory) & 체선(Demurrage) 리스크 등급 계산 검증
+const briefNowMs = Date.parse("2026-12-08T10:00:00+09:00");
+const lowAdv = computeArrivalAdvisory({
+  wave: { source: "kma", stations: [{ id: "22104", name: "거제도 부이", wave_height_m: 0.9, wind_speed_ms: 4.5 }] },
+  tide: {
+    source: "khoa",
+    date: "2026-12-08",
+    events: [
+      { type: "high", time: "04:12", height_cm: 118 },
+      { type: "low", time: "11:00", height_cm: 18 },
+      { type: "high", time: "16:45", height_cm: 112 },
+    ],
+  },
+  congestion: {
+    source: "mof",
+    summary: { anchorage_vessels: 2, in_port_vessels: 12, scheduled_arrivals: 5 },
+    terminals: [{ name: "신항 3부두", in_port: 6, scheduled: 2 }],
+  },
+  nowMs: briefNowMs,
+});
+assert.equal(lowAdv.has_sample, false);
+assert.equal(lowAdv.weather_risk.level, "low");
+assert.equal(lowAdv.congestion_assessment.level, "low");
+assert.equal(lowAdv.demurrage_risk.level, "low");
+assert.equal(lowAdv.next_tide.next_event.type, "low");
+assert.equal(lowAdv.next_tide.next_event.minutes_until, 60);
+assert.equal(lowAdv.next_tide.next_high.time_kst, "16:45");
+assert.ok(lowAdv.demurrage_risk.factors.some((f) => f.includes("간조")), "90분 이내 간조 흘수 안내 포함");
+
+// 주의 + 주의 복합 시 체선 리스크 high 상승, 당일 조석 종료 시 next_event=null
+const highAdv = computeArrivalAdvisory({
+  wave: { source: "kma", stations: [{ id: "22104", name: "거제도 부이", wave_height_m: 1.8, wind_speed_ms: 10.2 }] },
+  tide: { source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "04:00", height_cm: 110 }] },
+  congestion: { source: "mof", summary: { anchorage_vessels: 6, in_port_vessels: 30, scheduled_arrivals: 8 }, terminals: [] },
+  nowMs: briefNowMs,
+});
+assert.equal(highAdv.weather_risk.level, "moderate");
+assert.equal(highAdv.congestion_assessment.level, "moderate");
+assert.equal(highAdv.demurrage_risk.level, "high");
+assert.equal(highAdv.next_tide.next_event, null);
+
+// P1-2: 기압만 있는 KMA 관측 / 파고 누락 잔잔한 풍속 -> 절대 "low/진행 무방"이 아닌 "unknown"
+const partialWeatherAdv = computeArrivalAdvisory({
+  wave: { source: "kma", stations: [{ id: "22104", name: "거제도 부이", pressure_hpa: 1015.0 }] },
+  tide: { source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "16:45", height_cm: 120 }] },
+  congestion: { source: "mof", summary: { anchorage_vessels: 1, in_port_vessels: 8, scheduled_arrivals: 2 }, terminals: [] },
+  nowMs: briefNowMs,
+});
+assert.equal(partialWeatherAdv.weather_risk.level, "unknown");
+assert.equal(partialWeatherAdv.demurrage_risk.level, "unknown");
+assert.ok(!partialWeatherAdv.demurrage_risk.recommendation.includes("진행해도 무방"));
+
+const windOnlyCalmAdv = computeArrivalAdvisory({
+  wave: { source: "kma", stations: [{ id: "22104", name: "거제도 부이", wind_speed_ms: 3.0 }] },
+  tide: { source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "16:45", height_cm: 120 }] },
+  congestion: { source: "mof", summary: { anchorage_vessels: 1, in_port_vessels: 8, scheduled_arrivals: 2 }, terminals: [] },
+  nowMs: briefNowMs,
+});
+assert.equal(windOnlyCalmAdv.weather_risk.level, "unknown");
+assert.equal(windOnlyCalmAdv.demurrage_risk.level, "unknown");
+
+// P1-2: 파고 누락이어도 강풍(>=14m/s) high 신호 보존, 재항 수 누락이어도 정박지 >=10 high 신호 보존
+const windOnlyHighAdv = computeArrivalAdvisory({
+  wave: { source: "kma", stations: [{ id: "22104", name: "거제도 부이", wind_speed_ms: 15.2 }] },
+  tide: { source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "16:45", height_cm: 120 }] },
+  congestion: { source: "mof", summary: { anchorage_vessels: 1, in_port_vessels: 8, scheduled_arrivals: 2 }, terminals: [] },
+  nowMs: briefNowMs,
+});
+assert.equal(windOnlyHighAdv.weather_risk.level, "high");
+assert.equal(windOnlyHighAdv.demurrage_risk.level, "high");
+
+const partialHighAdv = computeArrivalAdvisory({
+  wave: { source: "kma", stations: [{ id: "22104", name: "거제도 부이", pressure_hpa: 1015.0 }] },
+  tide: { source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "16:45", height_cm: 120 }] },
+  congestion: { source: "mof", summary: { anchorage_vessels: 12 }, terminals: [] },
+  nowMs: briefNowMs,
+});
+assert.equal(partialHighAdv.congestion_assessment.level, "high");
+assert.equal(partialHighAdv.demurrage_risk.level, "high");
+
+// P1-1: 실제 summarizeCongestion() 출력의 중첩 summary.truncated=true -> low 단정 금지(unknown)
+const realTruncCong = summarizeCongestion([], briefNowMs, {
+  window_kst: { from: "2026-12-07", to: "2026-12-08" },
+  total_reported: 250,
+  truncated: true,
+});
+assert.equal(realTruncCong.summary.truncated, true);
+const truncLowAdv = computeArrivalAdvisory({
+  wave: { source: "kma", stations: [{ id: "22104", name: "거제도 부이", wave_height_m: 0.6, wind_speed_ms: 4.0 }] },
+  tide: { source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "16:45", height_cm: 120 }] },
+  congestion: realTruncCong,
+  nowMs: briefNowMs,
+});
+assert.equal(truncLowAdv.congestion_assessment.truncated, true);
+assert.equal(truncLowAdv.congestion_assessment.level, "unknown");
+assert.equal(truncLowAdv.demurrage_risk.level, "unknown");
+
+// P2-1: 샘플 원천이 섞이면 has_sample=true 및 실운항 권고 보류(예시 표기)
+const mixedSampleAdv = computeArrivalAdvisory({
+  wave: { source: "kma", stations: [{ id: "22104", name: "거제도 부이", wave_height_m: 0.7, wind_speed_ms: 4.5 }] },
+  tide: { source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "16:45", height_cm: 120 }] },
+  congestion: {
+    source: "sample",
+    terminals: [{ name: "신항", waiting_vessels: 12, est_wait_hours: 9 }],
+  },
+  nowMs: briefNowMs,
+});
+assert.equal(mixedSampleAdv.has_sample, true);
+assert.equal(mixedSampleAdv.demurrage_risk.is_sample, true);
+assert.match(mixedSampleAdv.demurrage_risk.recommendation, /시연 샘플/);
+assert.ok(!mixedSampleAdv.demurrage_risk.recommendation.includes("용선자"));
+assert.match(mixedSampleAdv.overall_summary, /\[시연 샘플 포함/);
+
+// P2-8: 23:50 KST 자정 직전 — 익일 00:20 간조를 탐색해 30분 남음 + 90분 이내 간조 경고 + TTL 상한 계산
+assert.equal(kstNextDate("20261231"), "20270101");
+const lateNightMs = parseKstMs("2026-12-08T23:50:00+09:00");
+const overnightBrief = await arrivalBrief(
+  async () => ({ source: "kma", stations: [{ id: "22104", name: "거제도 부이", wave_height_m: 0.8, wind_speed_ms: 5.0 }] }),
+  async () => ({ source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "20:00", height_cm: 120 }] }),
+  async () => ({ source: "mof", summary: { anchorage_vessels: 1, in_port_vessels: 10, scheduled_arrivals: 2 }, terminals: [] }),
+  null,
+  lateNightMs,
+  {
+    nextDayTide: async () => ({
+      source: "khoa",
+      date: "2026-12-09",
+      events: [
+        { type: "low", time: "00:20", height_cm: 22 },
+        { type: "high", time: "06:30", height_cm: 125 },
+      ],
+    }),
+  },
+);
+assert.equal(overnightBrief.advisory.next_tide.next_event.date_kst, "2026-12-09");
+assert.equal(overnightBrief.advisory.next_tide.next_event.time_kst, "00:20");
+assert.equal(overnightBrief.advisory.next_tide.next_event.minutes_until, 30);
+assert.equal(secondsUntilNextTide(overnightBrief.advisory, lateNightMs), 1800);
+assert.ok(overnightBrief.advisory.demurrage_risk.factors.some((f) => f.includes("90분 이내 간조")));
+
+// P2-2: 당일 조석이 모두 종료된 뒤 필수 익일 조회가 실패하면 삼키지 않고 오류 전파(정산 차단)
+await assert.rejects(
+  arrivalBrief(
+    async () => ({ source: "kma", stations: [{ id: "22104", name: "거제도 부이", wave_height_m: 0.8, wind_speed_ms: 5.0 }] }),
+    async () => ({ source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "20:00", height_cm: 120 }] }),
+    async () => ({ source: "mof", summary: { anchorage_vessels: 1, in_port_vessels: 10, scheduled_arrivals: 2 }, terminals: [] }),
+    null,
+    lateNightMs,
+    { nextDayTide: async () => { throw new Error("KHOA next-day 503"); } },
+  ),
+  /KHOA next-day 503/,
+);
+
+// P2-10: KHOA 공공누리 제1유형 원천·약관 URL 구조화 필드 검증
+assert.equal(OFFICIAL_ATTRIBUTIONS.khoa.source_url, "https://www.data.go.kr/data/15156018/openapi.do");
+assert.equal(OFFICIAL_ATTRIBUTIONS.khoa.license_url, "https://www.kogl.or.kr/info/licenseType1.do");
+assert.ok(OFFICIAL_ATTRIBUTIONS.kma.source_url.startsWith("https://"));
+assert.ok(OFFICIAL_ATTRIBUTIONS.mof.source_url.startsWith("https://"));
+
+// P1-4: Cloud Run 10초 SIGKILL 미만 종료 유예 기본값 및 파서 검증
+assert.equal(SHUTDOWN_GRACE_MS, 8500);
+assert.equal(parseShutdownGraceMs(""), 8500);
+assert.equal(parseShutdownGraceMs("5000"), 5000);
+assert.throws(() => parseShutdownGraceMs("500"), /1000~60000/);
+
+// P2-3: 업스트림 캐시(TTL 적중 · 동시 singleflight 병합 · 호출자 취소 격리 · 오류 미캐시)
+{
+  let nowClock = 1_000_000;
+  const cache = createUpstreamCache({ maxEntries: 4, maxConcurrent: 2, fetchTimeoutMs: 500, nowFn: () => nowClock });
+  let waveFetches = 0;
+  const slowLiveWave = () =>
+    new Promise((resolve) => {
+      waveFetches += 1;
+      setTimeout(() => resolve({ source: "kma", stations: [{ id: "22104", name: "부이", wave_height_m: 1.0 }] }), 25);
+    });
+  // 동시 2요청 -> 업스트림 1회 병합 + 호출자 A 취소가 호출자 B 를 깨뜨리지 않음
+  const acA = new AbortController();
+  const pA = cache.getOrFetch("wave", 60, slowLiveWave, acA.signal);
+  const pB = cache.getOrFetch("wave", 60, slowLiveWave);
+  acA.abort(new Error("client_a_gone"));
+  await assert.rejects(pA, /client_a_gone/);
+  const bRes = await pB;
+  assert.equal(bRes.source, "kma");
+  assert.equal(waveFetches, 1);
+  // TTL 내 재조회 -> 캐시 적중(0회 추가 호출)
+  const hitRes = await cache.getOrFetch("wave", 60, slowLiveWave);
+  assert.equal(hitRes.source, "kma");
+  assert.equal(waveFetches, 1);
+  // TTL 만료 -> 재조회
+  nowClock += 61_000;
+  await cache.getOrFetch("wave", 60, slowLiveWave);
+  assert.equal(waveFetches, 2);
+  // 오류는 캐시하지 않음
+  let failCount = 0;
+  await assert.rejects(
+    cache.getOrFetch("err-key", 60, async () => {
+      failCount += 1;
+      throw new Error("upstream 503");
+    }),
+    /upstream 503/,
+  );
+  const okAfterErr = await cache.getOrFetch("err-key", 60, async () => {
+    failCount += 1;
+    return { source: "mof", ok: true };
+  });
+  assert.equal(okAfterErr.source, "mof");
+  assert.equal(failCount, 2);
+  // P2-5: fulfilled 에러 응답({ error })은 validate 탈락 시 캐시하지 않음
+  let badPayloadCalls = 0;
+  await cache.getOrFetch(
+    "bad-payload",
+    60,
+    async () => {
+      badPayloadCalls += 1;
+      return { source: "kma", error: "upstream fail" };
+    },
+    null,
+    { validate: (v) => !v.error },
+  );
+  await cache.getOrFetch(
+    "bad-payload",
+    60,
+    async () => {
+      badPayloadCalls += 1;
+      return { source: "kma", stations: [{ id: "1", name: "b", wave_height_m: 1 }] };
+    },
+    null,
+    { validate: (v) => !v.error },
+  );
+  assert.equal(badPayloadCalls, 2, "validate 실패 응답은 캐시하지 않아야 한다");
+  // P2-4: 이전 호출자 전원 취소로 중단된 조회가 정리되는 중에도 새 호출자는 새 조회로 정상 성공
+  let abortRaceCalls = 0;
+  let releaseDying = null;
+  const acAbort = new AbortController();
+  const dyingPromise = cache.getOrFetch(
+    "abort-race",
+    60,
+    () => {
+      abortRaceCalls += 1;
+      return new Promise((resolve) => {
+        releaseDying = () => resolve({ source: "kma", stale: true });
+      });
+    },
+    acAbort.signal,
+  );
+  acAbort.abort(new Error("first_caller_left"));
+  await assert.rejects(dyingPromise, /first_caller_left/);
+  const freshRes = await cache.getOrFetch("abort-race", 60, async () => {
+    abortRaceCalls += 1;
+    return { source: "kma", fresh: true };
+  });
+  releaseDying?.();
+  assert.equal(freshRes.fresh, true);
+  assert.equal(abortRaceCalls, 2);
+}
+
 const okStub = (source) => async () => ({ source });
-const brief = await arrivalBrief(okStub("sample"), okStub("khoa"), okStub("mof"));
+const brief = await arrivalBrief(okStub("sample"), okStub("khoa"), okStub("mof"), null, briefNowMs);
 assert.deepEqual([brief.wave.source, brief.tide.source, brief.congestion.source], ["sample", "khoa", "mof"]);
+assert.equal(brief.advisory.has_sample, true);
+assert.equal(brief.attribution.length, 3);
 let siblingAborted = false;
 await assert.rejects(
   arrivalBrief(
@@ -434,7 +728,7 @@ await assert.rejects(
 assert.equal(siblingAborted, true);
 console.log("brief ok");
 
-// 9. Express HTTP + x402 미들웨어 통합 검증 (로컬 모의 페이실리테이터)
+// 9. Express HTTP + 무료 공공 3종 / 유료 가공 브리핑 x402 / /.well-known/budu.json 통합 검증
 let settleCalls = 0;
 const mockFacilitator = {
   getSupported: async () => ({
@@ -461,6 +755,9 @@ const inst = createApp({
   payTo: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
   facilitatorClient: mockFacilitator,
   publicUrl: "https://port.example.test",
+  orgDomain: "port.example.test",
+  orgName: "부두 부산항 데이터 게이트웨이",
+  orgBizNo: "123-45-67890",
   kmaKey: "",
   dataGoKrKey: "",
   syncFacilitatorOnStart: true,
@@ -482,19 +779,47 @@ try {
   assert.equal(rBody.ok, true);
   assert.equal(rBody.feePayer, "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5");
 
+  // /.well-known/budu.json 도메인 신원 서빙 + CORS 확인
+  const wkRes = await fetch(`${base}/.well-known/budu.json`);
+  assert.equal(wkRes.status, 200);
+  assert.equal(wkRes.headers.get("access-control-allow-origin"), "*");
+  const wkJson = await wkRes.json();
+  assert.equal(wkJson.v, 1);
+  assert.equal(wkJson.name, "부두 부산항 데이터 게이트웨이");
+  assert.deepEqual(wkJson.wallets, ["HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk"]);
+  assert.equal(wkJson.biz_no, "123-45-67890");
+
+  // /directory 에 공공 원본 3종은 0 USDC, 브리핑만 0.06 USDC 표기
+  const dirJson = await (await fetch(`${base}/directory`)).json();
+  const dirEps = Object.fromEntries(dirJson.providers[0].endpoints.map((e) => [e.path, e.price_usdc]));
+  assert.deepEqual(dirEps, { "/wave": "0", "/tide": "0", "/congestion": "0", "/busan-arrival-brief": "0.06" });
+
+  // 기본 모드에서 /wave · /tide · /congestion 은 결제 없이 무료 200 OK + attribution 반환
+  for (const freePath of ["/wave", "/tide?date=2026-12-08", "/congestion"]) {
+    const fRes = await fetch(`${base}${freePath}`);
+    assert.equal(fRes.status, 200, `${freePath} 는 무료 200 OK 여야 한다`);
+    const fJson = await fRes.json();
+    assert.ok(Array.isArray(fJson.attribution) && fJson.attribution.length === 1);
+  }
+  assert.equal(settleCalls, 0);
+
+  // 잘못된 배열 쿼리 date[] -> 400
+  const badDateRes = await fetch(`${base}/tide?date[]=2026-12-06`);
+  assert.equal(badDateRes.status, 400);
+
   // HEAD 유료 경로 -> 405, Allow: GET, no-store, 정산 0회
-  const headRes = await fetch(`${base}/wave`, { method: "HEAD" });
+  const headRes = await fetch(`${base}/busan-arrival-brief`, { method: "HEAD" });
   assert.equal(headRes.status, 405);
   assert.equal(headRes.headers.get("allow"), "GET");
   assert.equal(headRes.headers.get("cache-control"), "no-store");
   assert.equal(settleCalls, 0);
 
   // 중복 슬래시 유료 경로 -> 402 발급 전에 404 차단
-  const dupSlashRes = await fetch(`${base}//wave`);
+  const dupSlashRes = await fetch(`${base}//busan-arrival-brief`);
   assert.equal(dupSlashRes.status, 404);
   assert.equal(settleCalls, 0);
 
-  // 402 응답에 PUBLIC_URL 및 묶음 샘플/실데이터 구성 명시
+  // /busan-arrival-brief 402 응답에 PUBLIC_URL 및 묶음 샘플/실데이터 구성 명시
   const brief402 = await fetch(`${base}/busan-arrival-brief`);
   assert.equal(brief402.status, 402);
   const prHeader = brief402.headers.get("payment-required");
@@ -503,50 +828,183 @@ try {
   assert.equal(prJson.resource.url, "https://port.example.test/busan-arrival-brief");
   assert.match(prJson.resource.description, /샘플/);
 
-  // PUBLIC_URL 적용 시에도 /tide?date=... 쿼리 문자열을 보존한다
-  const tideDate402 = await fetch(`${base}/tide?date=20261206`);
-  assert.equal(tideDate402.status, 402);
-  const tideDatePr = JSON.parse(Buffer.from(tideDate402.headers.get("payment-required"), "base64").toString("utf8"));
-  assert.equal(tideDatePr.resource.url, "https://port.example.test/tide?date=20261206");
-
-  // 유효 결제 + If-None-Match: * -> 304 가 아니라 200 본문 반환 및 정산 1회
-  const paymentPayload = {
-    x402Version: 2,
-    resource: prJson.resource,
-    accepted: prJson.accepts[0],
-    payload: { transaction: "AAAA" },
-  };
-  const payHeader = Buffer.from(JSON.stringify(paymentPayload)).toString("base64");
-  const wave402 = await fetch(`${base}/wave`);
-  const wavePr = JSON.parse(Buffer.from(wave402.headers.get("payment-required"), "base64").toString("utf8"));
-  const wavePay = Buffer.from(
-    JSON.stringify({ x402Version: 2, resource: wavePr.resource, accepted: wavePr.accepts[0], payload: { transaction: "AAAA" } }),
+  // 유효 결제 + If-None-Match: * -> 304 가 아니라 200 본문(advisory · attribution · meta_receipt) 반환 및 정산 1회
+  const payHeader = Buffer.from(
+    JSON.stringify({ x402Version: 2, resource: prJson.resource, accepted: prJson.accepts[0], payload: { transaction: "AAAA" } }),
   ).toString("base64");
-  const condRes = await fetch(`${base}/wave`, {
-    headers: { "PAYMENT-SIGNATURE": wavePay, "If-None-Match": "*" },
+  const condRes = await fetch(`${base}/busan-arrival-brief`, {
+    headers: { "PAYMENT-SIGNATURE": payHeader, "If-None-Match": "*" },
   });
   assert.equal(condRes.status, 200);
   const condJson = await condRes.json();
-  assert.equal(condJson.source, "sample");
+  assert.equal(condJson.port, "부산항");
+  assert.ok(condJson.advisory?.demurrage_risk?.level);
+  assert.equal(condJson.attribution.length, 3);
+  assert.equal(condJson.meta_receipt.settlement_tx, validSig);
   assert.equal(settleCalls, 1);
 
-  // 잘못된 배열 쿼리 date[] -> 400, 정산 취소
-  const tide402 = await fetch(`${base}/tide`);
-  const tidePr = JSON.parse(Buffer.from(tide402.headers.get("payment-required"), "base64").toString("utf8"));
-  const tidePay = Buffer.from(
-    JSON.stringify({ x402Version: 2, resource: tidePr.resource, accepted: tidePr.accepts[0], payload: { transaction: "AAAA" } }),
-  ).toString("base64");
-  const badDateRes = await fetch(`${base}/tide?date[]=2026-12-06`, {
-    headers: { "PAYMENT-SIGNATURE": tidePay },
-  });
-  assert.equal(badDateRes.status, 400);
-  assert.equal(settleCalls, 1); // 증가하지 않음
+  const statsJson = await (await fetch(`${base}/stats`)).json();
+  assert.equal(statsJson.sold["/busan-arrival-brief"], 1);
+  assert.equal(statsJson.free_served["/wave"], 1);
+  assert.equal(statsJson.free_served["/tide"], 1);
+  assert.equal(statsJson.free_served["/congestion"], 1);
 
-  // 종료 중 새 유료 요청 -> 503 차단
+  // 종료 중 새 유료·무료 요청 -> 503 차단
   await inst.beginShutdown(10);
-  const shuttingRes = await fetch(`${base}/wave`, { headers: { "PAYMENT-SIGNATURE": payHeader } });
-  assert.equal(shuttingRes.status, 503);
+  const shuttingPaid = await fetch(`${base}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": payHeader } });
+  assert.equal(shuttingPaid.status, 503);
+  const shuttingFree = await fetch(`${base}/wave`);
+  assert.equal(shuttingFree.status, 503);
   assert.equal(settleCalls, 1);
+
+  // 하위 호환 CHARGE_PUBLIC_RAW=1 모드에서는 /tide?date=... 도 402 + 쿼리 보존 + 카탈로그·디렉터리 billing_mode 일치
+  const legacyInst = createApp({
+    net,
+    payTo: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+    facilitatorClient: mockFacilitator,
+    publicUrl: "https://port.example.test",
+    chargePublicRaw: true,
+    syncFacilitatorOnStart: true,
+  });
+  const legacySrv = http.createServer(legacyInst.app);
+  await new Promise((resolve) => legacySrv.listen(0, "127.0.0.1", resolve));
+  try {
+    const legacyBase = `http://127.0.0.1:${legacySrv.address().port}`;
+    const tideDate402 = await fetch(`${legacyBase}/tide?date=20261206`);
+    assert.equal(tideDate402.status, 402);
+    const tideDatePr = JSON.parse(Buffer.from(tideDate402.headers.get("payment-required"), "base64").toString("utf8"));
+    assert.equal(tideDatePr.resource.url, "https://port.example.test/tide?date=20261206");
+    const legacyRoot = await (await fetch(`${legacyBase}/`)).json();
+    assert.equal(legacyRoot.endpoints[0].billing_mode, "public_raw_paid");
+    const legacyDir = await (await fetch(`${legacyBase}/directory`)).json();
+    assert.equal(legacyDir.charge_public_raw, true);
+    assert.equal(legacyDir.providers[0].endpoints[0].billing_mode, "public_raw_paid");
+  } finally {
+    legacySrv.close();
+  }
+
+  // P2-6: 30분 캐시 29분 경과 시 /wave HTTP Cache-Control max-age 가 잔여 60초 이하로 제한
+  let cacheClockMs = parseKstMs("2026-12-08T10:00:00+09:00");
+  let waveFetchCount = 0;
+  const cachedInst = createApp({
+    net,
+    payTo: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+    facilitatorClient: mockFacilitator,
+    nowFn: () => cacheClockMs,
+    enableUpstreamCache: true,
+    waveData: async () => {
+      waveFetchCount += 1;
+      return { source: "kma", stations: [{ id: "22104", name: "부이", wave_height_m: 0.9, wind_speed_ms: 4.0 }] };
+    },
+    syncFacilitatorOnStart: true,
+  });
+  const cachedSrv = http.createServer(cachedInst.app);
+  await new Promise((resolve) => cachedSrv.listen(0, "127.0.0.1", resolve));
+  try {
+    const cachedBase = `http://127.0.0.1:${cachedSrv.address().port}`;
+    const firstW = await fetch(`${cachedBase}/wave`);
+    assert.equal(firstW.status, 200);
+    assert.equal(waveFetchCount, 1);
+    cacheClockMs += 29 * 60 * 1000;
+    const secondW = await fetch(`${cachedBase}/wave`);
+    assert.equal(secondW.status, 200);
+    assert.equal(waveFetchCount, 1, "29분 경과 시 업스트림 캐시 적중해야 한다");
+    const cc2 = secondW.headers.get("cache-control") ?? "";
+    const m2 = cc2.match(/max-age=(\d+)/);
+    assert.ok(m2 && Number(m2[1]) <= 60, `29분 경과 캐시 응답 max-age <= 60 이어야 함: ${cc2}`);
+  } finally {
+    cachedSrv.close();
+  }
+
+  // P2-4, P2-5, P2-8: 무료 경로 attestationHooks 미호출 · 종료 시 진행 중 무료 요청 드레인 · 임박 조석 TTL 상한
+  let hookCalls = 0;
+  let releaseSlowFree = null;
+  let slowFreeStarted = null;
+  const slowFreeReady = new Promise((r) => { slowFreeStarted = r; });
+  const fixedNowMs = parseKstMs("2026-12-08T10:55:00+09:00");
+  const drainInst = createApp({
+    net,
+    payTo: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+    facilitatorClient: mockFacilitator,
+    nowFn: () => fixedNowMs,
+    attestationHooks: [
+      {
+        kind: "zktls",
+        attest: async () => {
+          hookCalls += 1;
+          return { verifier: "paid-only-hook", proof: "ok" };
+        },
+      },
+    ],
+    waveData: async () => {
+      if (slowFreeStarted) {
+        slowFreeStarted();
+        slowFreeStarted = null;
+        await new Promise((r) => { releaseSlowFree = r; });
+      }
+      return { source: "kma", stations: [{ id: "22104", name: "부이", wave_height_m: 0.9, wind_speed_ms: 4.1 }] };
+    },
+    tideData: async () => ({
+      source: "khoa",
+      date: "2026-12-08",
+      events: [
+        { type: "low", time: "11:00", height_cm: 25 },
+        { type: "high", time: "17:10", height_cm: 120 },
+      ],
+    }),
+    congestionData: async () => ({
+      source: "mof",
+      summary: { fetched_vessels: 10, anchorage_vessels: 1, in_port_vessels: 9, scheduled_arrivals: 2 },
+      anchorages: [],
+      terminals: [{ name: "신항", in_port: 9, scheduled: 2 }],
+    }),
+    syncFacilitatorOnStart: true,
+  });
+  const drainSrv = http.createServer(drainInst.app);
+  await new Promise((resolve) => drainSrv.listen(0, "127.0.0.1", resolve));
+  try {
+    const drainBase = `http://127.0.0.1:${drainSrv.address().port}`;
+    // 유료 브리핑: 임박 간조(5분=300초 뒤)에 맞춰 Cache-Control max-age <= 300 제한 + attestationHook 1회 실행
+    const b402 = await fetch(`${drainBase}/busan-arrival-brief`);
+    const bPr = JSON.parse(Buffer.from(b402.headers.get("payment-required"), "base64").toString("utf8"));
+    const bPay = Buffer.from(
+      JSON.stringify({ x402Version: 2, resource: bPr.resource, accepted: bPr.accepts[0], payload: { transaction: "BBBB" } }),
+    ).toString("base64");
+    // slowFreeStarted 는 /wave 테스트용으로만 쓰고 브리핑에서는 바로 통과시키자
+    const briefPromise = fetch(`${drainBase}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": bPay } });
+    await slowFreeReady;
+    releaseSlowFree();
+    const bOk = await briefPromise;
+    assert.equal(bOk.status, 200);
+    assert.equal(hookCalls, 1, "유료 브리핑에서는 attestationHook 이 1회 실행돼야 한다");
+    const cc = bOk.headers.get("cache-control") ?? "";
+    const maxAgeMatch = cc.match(/max-age=(\d+)/);
+    assert.ok(maxAgeMatch && Number(maxAgeMatch[1]) <= 300, `임박 조석(5분) 시 max-age <= 300 이어야 함: ${cc}`);
+
+    // 무료 /wave 요청 진행 중 beginShutdown 호출 -> 완료될 때까지 드레인 대기 + attestationHook 추가 호출 0회
+    let freeFinished = false;
+    let freeGate = null;
+    const freeStarted = new Promise((r) => { freeGate = r; });
+    slowFreeStarted = () => freeGate();
+    const slowFreeReq = fetch(`${drainBase}/wave`).then(async (r) => {
+      freeFinished = true;
+      return r;
+    });
+    await freeStarted;
+    let shutdownDone = false;
+    const shutdownPromise = drainInst.beginShutdown(1000).then(() => { shutdownDone = true; });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(shutdownDone, false, "진행 중인 무료 요청이 끝나기 전에 beginShutdown 이 먼저 완료되면 안 된다");
+    releaseSlowFree();
+    const slowFreeRes = await slowFreeReq;
+    await shutdownPromise;
+    assert.equal(slowFreeRes.status, 200);
+    assert.equal(freeFinished, true);
+    assert.equal(shutdownDone, true);
+    assert.equal(hookCalls, 1, "무료 /wave 요청에서는 attestationHook 이 절대 실행되면 안 된다");
+  } finally {
+    drainSrv.close();
+  }
   console.log("http x402 ok");
 } finally {
   server.close();

@@ -171,13 +171,13 @@ async fn x402_svm_v2_loop_picks_solana_and_submits_envelope() {
 #[tokio::test]
 #[ignore]
 async fn live_budu_port_is_picked() {
-    let url = std::env::var("BUDU_PORT_URL").unwrap_or("http://localhost:4021/wave".into());
+    let url = std::env::var("BUDU_PORT_URL").unwrap_or("http://localhost:4021/busan-arrival-brief".into());
     let r = reqwest::get(&url).await.unwrap();
     assert_eq!(r.status().as_u16(), 402);
     let h = r.headers().get("payment-required").unwrap().to_str().unwrap().to_string();
     let required = x402::parse_required(Some(&h), "").unwrap();
     let req = x402::pick_requirement_for(&required, &SOLANA_DEVNET).unwrap();
-    assert_eq!(req.terms.amount, "10000");
+    assert_eq!(req.terms.amount, "60000");
     assert!(budu_mcp::solana::token_account_exists(
         &reqwest::Client::new(),
         SOLANA_DEVNET.default_rpc,

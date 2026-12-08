@@ -1,8 +1,10 @@
 // 해양수산부 선박운항정보(Port-MIS) XML 파서·집계·조회 및 입항 판단 묶음 조립.
 
+import { buildAttributions, computeArrivalAdvisory } from "./brief.mjs";
 import { BRIEF_DEADLINE_MS, MAX_UPSTREAM_BYTES, UPSTREAM_TIMEOUT_MS } from "./config.mjs";
 import { attachSourceAudit, buildSourceAudit, combineSourceAudits, readSourceAudit } from "./meta-receipt.mjs";
 import { combineSignals, formatYmd, kstDate, now, parseKstMs, readBufferWithLimit } from "./time.mjs";
+import { attachUpstreamExpiresAt, readUpstreamExpiresAt } from "./upstream-cache.mjs";
 
 const BUSAN_PORT_CODE = "020";
 const VSSL_PAGE_SIZE = 50;
@@ -315,7 +317,7 @@ export async function fetchLiveCongestion(dataGoKrKey, signal = null) {
 }
 
 /** 입항 판단 묶음 — 세 데이터를 병렬로 조회하며, 하나라도 실패하면 형제 요청을 즉시 취소하고 실패한다. */
-export async function arrivalBrief(wave, tide, congestion, parentSignal = null) {
+export async function arrivalBrief(wave, tide, congestion, parentSignal = null, nowMs = Date.now(), opts = {}) {
   const ac = new AbortController();
   const onParentAbort = () => ac.abort(parentSignal.reason);
   if (parentSignal) {
@@ -325,11 +327,33 @@ export async function arrivalBrief(wave, tide, congestion, parentSignal = null) 
   const timer = setTimeout(() => ac.abort(new Error("입항 묶음 조회 시간 초과")), BRIEF_DEADLINE_MS);
   try {
     const [w, t, c] = await Promise.all([wave(ac.signal), tide(ac.signal), congestion(ac.signal)]);
+    let nextDayTide = null;
+    if (typeof opts?.nextDayTide === "function") {
+      const prelim = computeArrivalAdvisory({ wave: w, tide: t, congestion: c, nowMs });
+      const needNextEvent = !prelim.next_tide.next_event;
+      if (needNextEvent || !prelim.next_tide.next_high || !prelim.next_tide.next_low) {
+        const candidate = needNextEvent
+          ? await opts.nextDayTide(ac.signal)
+          : await opts.nextDayTide(ac.signal).catch(() => null);
+        if (candidate && Array.isArray(candidate.events) && candidate.events.length > 0) {
+          nextDayTide = candidate;
+        }
+      }
+    }
     const collectedAt = now();
-    const out = { port: "부산항", fetched_at: collectedAt, wave: w, tide: t, congestion: c };
+    const advisory = computeArrivalAdvisory({ wave: w, tide: t, nextDayTide, congestion: c, nowMs });
+    const attribution = buildAttributions([
+      { kind: "wave", source: w?.source },
+      { kind: "tide", source: t?.source },
+      { kind: "congestion", source: c?.source },
+    ]);
+    const out = { port: "부산항", fetched_at: collectedAt, advisory, attribution, wave: w, tide: t, congestion: c };
+    const subExps = [w, t, nextDayTide, c].map(readUpstreamExpiresAt).filter((x) => x != null);
+    if (subExps.length > 0) attachUpstreamExpiresAt(out, Math.min(...subExps));
     const subEntries = [
       ["wave", w],
       ["tide", t],
+      ...(nextDayTide ? [["tide-next", nextDayTide]] : []),
       ["congestion", c],
     ];
     const subAudits = subEntries.map(([key, sub]) => {
