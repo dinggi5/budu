@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Check, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { SimilarCheck, SimilarMatch } from "@/lib/types";
@@ -245,8 +245,22 @@ export function SimilarAddressAlert({
             type="checkbox"
             checked={Boolean(confirmed)}
             onChange={(e) => onConfirmedChange(e.target.checked)}
-            className="mt-0.5 shrink-0 accent-[var(--color-danger)]"
+            className="peer sr-only"
           />
+          <span
+            aria-hidden="true"
+            className={cn(
+              "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition-colors",
+              "peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-transparent",
+              "peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-danger)]/45 peer-focus-visible:ring-offset-1",
+              "peer-focus-visible:ring-offset-[var(--color-ivory-50)] dark:peer-focus-visible:ring-offset-[var(--color-night-900)]",
+              confirmed
+                ? "border-[var(--color-danger)] bg-[var(--color-danger)] text-[var(--color-danger-fg)]"
+                : "border-[var(--color-danger)]/50 bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-900)]",
+            )}
+          >
+            {confirmed && <Check size={11} strokeWidth={2.75} />}
+          </span>
           <span>
             {t(
               "기존 주소와 다른 주소임을 전체 글자로 확인했습니다.",
