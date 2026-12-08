@@ -31,7 +31,7 @@
 | [**웹에서 앱 체험하기**](https://dinggi5.github.io/budu/demo/) | 설치 없이 브라우저에서 부두 지갑 화면과 AI 결제 승인 흐름을 직접 눌러 볼 수 있는 인터랙티브 데모 |
 | [**웹에서 결제 검증하기**](https://dinggi5.github.io/budu/) | 실제 메인넷 결제 예시 1클릭 검증(최대 9항목) — 브라우저가 솔라나 RPC·회사 도메인을 직접 조회하고 기밀 첨부를 로컬 복호화 |
 | [**메인넷 x402 실결제 기록**](https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu) | AI 에이전트가 솔라나 메인넷에서 부산항 데이터를 `0.06 USDC`로 실제 결제한 온체인 기록 · [`curl` 확인 (Wiki)](https://github.com/dinggi5/budu/wiki/Onchain-Proofs) |
-| [**온체인 비즈니스 금고 기록**](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) | 회사 자금 분리용 Squads v4 금고·지출 한도 등록 실행 기록(현재 devnet) · [금고 구조 (Wiki)](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
+| [**메인넷 Squads v4 금고 실충전**](https://explorer.solana.com/tx/4gpUn2avAM2npiy4rNQRumuj45dnsY9DUdQjsTWdPjjEbMtcLHg7NU3XgaAie4SiqdffPE6xnH9XQAf2sh4ZdDbf) | 외부 관리자 멀티시그 금고에서 온체인 `SpendingLimit`으로 부두 지갑에 `0.1 USDC` 실제 충전한 메인넷 기록 · [금고 구조 · PDA (Wiki)](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
 | [**기술 · 보안 위키 전체 보기**](https://github.com/dinggi5/budu/wiki) | 아키텍처 · 위협 모델 · 공격 차단 테스트 **B01–B19** · 자동 테스트 **562건** · macOS 공증 / Windows 배포(`v1.6.0`) |
 
 <br />
@@ -113,7 +113,7 @@
 | 영역 | 실제 구현 및 검증 (`v1.6.0`) |
 | :--- | :--- |
 | **비수탁 지갑 · x402 코어** | BIP-39/SLIP-0010 · Argon2id/AES-256-GCM(`wallet.enc` v4) · v0 메시지 손 직렬화(`@x402/svm` 바이트 100% 일치) · mainnet·devnet 실정산 완료 |
-| **Squads v4 비즈니스 금고** | `SQDS4ep…pCf` PDA·Borsh 손 직렬화 + 역파서 검증 · devnet 금고 및 온체인 `SpendingLimit` 실생성 완료 |
+| **Squads v4 비즈니스 금고** | `SQDS4ep…pCf` PDA·Borsh 손 직렬화 + 역파서 검증 · mainnet·devnet 금고·온체인 `SpendingLimit` 등록 및 실충전 완료 |
 | **부산항 실데이터 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 성공 후 정산(Pay-on-Success) · 메타 영수증(`source_hash` · `verify_url`) · 응답 캐시 · x402 수수료(10%) 원장 및 공급사 수익 정산 |
 | **데이터 디렉터리 · 무역 경비 ERP** | 항만·공급사 원클릭 화이트리스트 · 외부 파트너 JSON(v1) 및 수동 도메인 확인 · 선박/항차/B/L 태그 · 더존/QuickBooks/CargoWise 전표 · 인쇄용 HTML 정산서 |
 | **무서버 웹 검증기 · 배포 앱** | 정적 페이지 9항목 검증(X25519 로컬 복호화 · Rust 교차 테스트 23건) · 4개 카테고리 아코디언 도움말 · Apple 공증 macOS DMG · 자동 업데이트 · Windows NSIS 설치본 |
