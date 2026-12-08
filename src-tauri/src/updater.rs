@@ -223,8 +223,113 @@ pub(crate) async fn install_update(
         return Err(pending_req_msg());
     }
 
+    // macOS 는 설치 중 번들이 제자리 교체되므로 설치 전에 현재 실행 파일의 `.app` 번들 경로와 실행 파일 이름을 확보한다.
+    #[cfg(target_os = "macos")]
+    let macos_target = std::env::current_exe()
+        .ok()
+        .and_then(|p| macos_relaunch_target(&p));
+
     update.install(bytes).map_err(clean_updater_err)?;
-    app.restart();
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Some((bundle, fallback_bin)) = macos_target.as_ref().filter(|(p, _)| p.is_dir()) {
+            match spawn_macos_relaunch(bundle, fallback_bin) {
+                Ok(()) => {
+                    // 프로세스가 완전히 종료될 때까지 금융 작업 배타 잠금과 설치 중 표식을 유지한다.
+                    std::mem::forget(_exclusive);
+                    std::mem::forget(_guard);
+                    app.exit(0);
+                    return Ok(());
+                }
+                Err(e) => {
+                    eprintln!("[budu] LaunchServices 재실행 실패, 기본 재시작으로 전환합니다: {e}");
+                }
+            }
+        }
+        app.restart();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.restart();
+    }
+}
+
+/// 실행 파일 경로(`.../Budu.app/Contents/MacOS/<bin>`)에서 macOS `.app` 번들 루트와 실행 파일 이름을 추출한다.
+#[cfg(target_os = "macos")]
+fn macos_relaunch_target(exe: &std::path::Path) -> Option<(std::path::PathBuf, std::ffi::OsString)> {
+    use std::ffi::OsStr;
+    if !exe.is_absolute() {
+        return None;
+    }
+    let bin_name = exe.file_name()?.to_os_string();
+    let macos_dir = exe.parent()?;
+    if macos_dir.file_name()? != OsStr::new("MacOS") {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name()? != OsStr::new("Contents") {
+        return None;
+    }
+    let bundle_dir = contents_dir.parent()?;
+    if bundle_dir.extension()? != OsStr::new("app") {
+        return None;
+    }
+    Some((bundle_dir.to_path_buf(), bin_name))
+}
+
+/// 현재 프로세스 종료와 `app.lock` 해제를 기다린 뒤 LaunchServices(`open <Budu.app>`)로 재실행한다.
+/// Tauri 기본 `app.restart()` 는 기존 프로세스가 살아 있는 상태에서 `open -n -g` 로 새 인스턴스를
+/// 띄워 Dock 아이콘이 2개로 중복된다. 사용자가 직접 설치를 눌렀으므로 `--autostart` 는 넘기지 않는다.
+#[cfg(target_os = "macos")]
+fn spawn_macos_relaunch(
+    bundle: &std::path::Path,
+    fallback_bin: &std::ffi::OsStr,
+) -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    const SCRIPT: &str = r#"
+pid="$1"
+app="$2"
+fallback_bin="$3"
+i=0
+while /bin/kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do
+  /bin/sleep 0.1
+  i=$((i + 1))
+done
+if /bin/kill -0 "$pid" 2>/dev/null; then
+  exit 1
+fi
+/bin/sleep 0.3
+/usr/bin/open "$app" && exit 0
+/bin/sleep 0.5
+/usr/bin/open "$app" && exit 0
+plist_bin="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist" 2>/dev/null || true)"
+for bin in "$plist_bin" "$fallback_bin"; do
+  case "$bin" in
+    ""|*/*|.|..) continue ;;
+  esac
+  if [ -f "$app/Contents/MacOS/$bin" ] && [ -x "$app/Contents/MacOS/$bin" ]; then
+    exec "$app/Contents/MacOS/$bin"
+  fi
+done
+exit 1
+"#;
+
+    Command::new("/bin/sh")
+        .arg("-c")
+        .arg(SCRIPT)
+        .arg("budu-relaunch")
+        .arg(std::process::id().to_string())
+        .arg(bundle)
+        .arg(fallback_bin)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map(|_| ())
 }
 
 #[cfg(test)]
@@ -242,5 +347,37 @@ mod tests {
         drop(excl);
 
         assert!(try_enter_finance().is_ok());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_relaunch_target_matches_app_bundle_only() {
+        use std::ffi::OsString;
+        use std::path::{Path, PathBuf};
+
+        assert_eq!(
+            macos_relaunch_target(Path::new("/Applications/Budu.app/Contents/MacOS/Budu")),
+            Some((PathBuf::from("/Applications/Budu.app"), OsString::from("Budu")))
+        );
+        assert_eq!(
+            macos_relaunch_target(Path::new("/Users/jeu/My Apps/부두/Budu.app/Contents/MacOS/budu")),
+            Some((PathBuf::from("/Users/jeu/My Apps/부두/Budu.app"), OsString::from("budu")))
+        );
+        assert_eq!(
+            macos_relaunch_target(Path::new("/Users/jeu/budu/src-tauri/target/debug/budu")),
+            None
+        );
+        assert_eq!(
+            macos_relaunch_target(Path::new("Budu.app/Contents/MacOS/Budu")),
+            None
+        );
+        assert_eq!(
+            macos_relaunch_target(Path::new("/Applications/Budu.dir/Contents/MacOS/Budu")),
+            None
+        );
+        assert_eq!(
+            macos_relaunch_target(Path::new("/Applications/Budu.app/Contents/Resources/Budu")),
+            None
+        );
     }
 }
