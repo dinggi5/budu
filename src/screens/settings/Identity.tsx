@@ -1,8 +1,8 @@
 // 설정 «회사 신원» 묶음 — 도메인 증명 파일 만들기와 확인.
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Globe } from "lucide-react";
+import { ChevronDown, Globe } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { inputBase } from "@/components/ui";
 import { HelpTip } from "@/components/HelpTip";
@@ -24,7 +24,10 @@ export type IdentityView = {
 };
 type IdentityCheck = { state: string; name: string };
 
-/** 회사 도메인·이름을 적으면 그 도메인에 올릴 budu.json 을 보여 주고, 올렸는지 확인한다.
+const secondaryPill =
+  "h-8 px-3.5 rounded-full text-sm text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] hover:not-disabled:bg-[var(--color-ivory-200)] dark:hover:not-disabled:bg-[var(--color-night-700)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-ok)] transition-colors disabled:opacity-50";
+
+/** 회사 도메인·이름을 적으면 그 도메인에 올릴 budu.json 을 만들고, 필요할 때 펼쳐 보거나 올렸는지 확인한다.
  *  검증 페이지는 결제한 지갑이 이 파일에 있을 때 «그 도메인이 확인한 지갑» 이라고 보인다. 저장은 이 묶음 안에서 따로 한다. */
 export function IdentitySection({ group }: { group?: string }) {
   const [view, setView] = useState<IdentityView | null>(null);
@@ -32,10 +35,14 @@ export function IdentitySection({ group }: { group?: string }) {
   const [name, setName] = useState("");
   const [bizRegNo, setBizRegNo] = useState("");
   const [lei, setLei] = useState("");
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [check, setCheck] = useState<IdentityCheck | null>(null);
-  const [copied, copy] = useCopy();
+  const [checkError, setCheckError] = useState("");
+  const [showFile, setShowFile] = useState(false);
+  const [copied, copy, copiedText] = useCopy();
+  const filePanelId = useId();
 
   useEffect(() => {
     let alive = true;
@@ -47,10 +54,14 @@ export function IdentitySection({ group }: { group?: string }) {
         setName(v.name);
         setBizRegNo(v.biz_reg_no ?? "");
         setLei(v.lei ?? "");
+        if (!v.json) setShowFile(false);
         setError("");
       })
       .catch((e) => {
         if (alive) setError(String(e));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
       });
     return () => {
       alive = false;
@@ -68,6 +79,7 @@ export function IdentitySection({ group }: { group?: string }) {
     setBusy(true);
     setError("");
     setCheck(null);
+    setCheckError("");
     try {
       const v = await invoke<IdentityView>("set_identity", {
         domain,
@@ -80,6 +92,7 @@ export function IdentitySection({ group }: { group?: string }) {
       setName(v.name);
       setBizRegNo(v.biz_reg_no ?? "");
       setLei(v.lei ?? "");
+      if (!v.json) setShowFile(false);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -91,10 +104,11 @@ export function IdentitySection({ group }: { group?: string }) {
     setBusy(true);
     setError("");
     setCheck(null);
+    setCheckError("");
     try {
       setCheck(await invoke<IdentityCheck>("check_identity"));
     } catch (e) {
-      setError(String(e));
+      setCheckError(String(e));
     } finally {
       setBusy(false);
     }
@@ -108,7 +122,15 @@ export function IdentitySection({ group }: { group?: string }) {
         "That address redirects — the file must be served there directly.",
       ),
       missing: t("아직 그 자리에 파일이 없습니다.", "There's no file there yet."),
-      format: t("파일 형식이 다릅니다 — 아래 내용을 그대로 올려 주세요.", "The file's format is off — upload the text below as is."),
+      format: showFile
+        ? t(
+            "파일 형식이 다릅니다 — 아래 인증 파일 내용을 그대로 올려 주세요.",
+            "The file's format is off — upload the verification file below as is.",
+          )
+        : t(
+            "파일 형식이 다릅니다 — «인증 파일 보기»의 내용을 그대로 올려 주세요.",
+            "The file's format is off — open «Show verification file» and upload its contents as is.",
+          ),
       wallet: t("파일에 이 신원의 지갑 주소가 없습니다.", "The file doesn't list this identity's wallet address."),
       cors: t(
         "파일은 맞지만 브라우저가 읽을 수 없습니다 — 서버가 Access-Control-Allow-Origin 을 보내야 합니다.",
@@ -145,38 +167,42 @@ export function IdentitySection({ group }: { group?: string }) {
         <input
           value={domain}
           onChange={(e) => setDomain(e.target.value)}
+          disabled={loading || busy}
           placeholder="haeun.co.kr"
           aria-label={t("회사 도메인", "Company domain")}
           spellCheck={false}
           autoCapitalize="off"
-          className={cn(inputBase, "h-9 text-sm")}
+          className={cn(inputBase, "h-9 text-sm disabled:opacity-50")}
         />
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
+          disabled={loading || busy}
           placeholder={t("회사 이름", "Company name")}
           aria-label={t("회사 이름", "Company name")}
           maxLength={64}
-          className={cn(inputBase, "h-9 text-sm")}
+          className={cn(inputBase, "h-9 text-sm disabled:opacity-50")}
         />
         <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-2">
           <input
             value={bizRegNo}
             onChange={(e) => setBizRegNo(e.target.value)}
+            disabled={loading || busy}
             placeholder={t("사업자등록번호 (선택 · 정산서 표기)", "Biz Reg No (optional)")}
             aria-label={t("사업자등록번호", "Business registration number")}
             maxLength={32}
-            className={cn(inputBase, "h-9 text-sm")}
+            className={cn(inputBase, "h-9 text-sm disabled:opacity-50")}
           />
           <input
             value={lei}
             onChange={(e) => setLei(e.target.value)}
+            disabled={loading || busy}
             placeholder={t("LEI 20자리 (선택 · 글로벌 전표)", "LEI 20 chars (optional)")}
             aria-label={t("LEI 코드", "LEI code")}
             maxLength={20}
             spellCheck={false}
             autoCapitalize="characters"
-            className={cn(inputBase, "h-9 text-sm font-mono")}
+            className={cn(inputBase, "h-9 text-sm font-mono disabled:opacity-50")}
           />
         </div>
       </div>
@@ -189,45 +215,102 @@ export function IdentitySection({ group }: { group?: string }) {
         </p>
       )}
       {error && <p className="mt-2 text-sm text-[var(--color-danger)] break-all">{error}</p>}
-      <div className="mt-3 flex items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={save}
           disabled={busy || !dirty}
-          className="h-8 px-4 rounded-full text-sm font-semibold bg-[var(--color-ok)] text-[var(--color-ok-fg)] disabled:opacity-50"
+          className="h-8 px-4 rounded-full text-sm font-semibold bg-[var(--color-ok)] text-[var(--color-ok-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-ok)] disabled:opacity-50"
         >
           {t("저장하기", "Save")}
         </button>
-      </div>
-
-      {view?.json && (
-        <div className="mt-6">
-          <p className="text-sm text-[var(--color-ink-500)]">{t("올릴 자리", "Upload to")}</p>
-          <p className="mt-1 font-mono text-sm break-all select-text">{view.url}</p>
-          <pre className="mt-3 rounded-xl bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-800)] px-4 py-3 font-mono text-sm whitespace-pre-wrap break-all select-text">
-            {view.json}
-          </pre>
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => copy(view.json)}
-              className="h-8 px-3.5 rounded-full text-sm shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)]"
-            >
-              {copied ? t("복사됨", "Copied") : t("내용 복사", "Copy")}
-            </button>
+        {view?.json && (
+          <>
             <button
               type="button"
               onClick={verify}
               disabled={busy || dirty}
-              className="h-8 px-3.5 rounded-full text-sm shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] disabled:opacity-50"
+              className={secondaryPill}
             >
               {t("올렸는지 확인", "Check")}
             </button>
-          </div>
-          {check && (
-            <p className={cn("mt-2 text-sm", check.state === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-danger)]")}>
-              {checkText(check)}
-            </p>
+            <button
+              type="button"
+              onClick={() => setShowFile((v) => !v)}
+              aria-expanded={showFile}
+              aria-controls={filePanelId}
+              className={cn(
+                secondaryPill,
+                "inline-flex items-center gap-1.5",
+                showFile &&
+                  "bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)] text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]",
+              )}
+            >
+              <span>
+                {showFile
+                  ? t("인증 파일 숨기기", "Hide verification file")
+                  : t("인증 파일 보기", "Show verification file")}
+              </span>
+              <ChevronDown
+                size={13}
+                aria-hidden
+                className={cn(
+                  "shrink-0 transition-transform duration-[var(--duration-fast)]",
+                  showFile && "rotate-180",
+                )}
+              />
+            </button>
+          </>
+        )}
+      </div>
+
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {!dirty && check && (
+          <p
+            className={cn(
+              "mt-2 text-sm",
+              check.state === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-danger)]",
+            )}
+          >
+            {checkText(check)}
+          </p>
+        )}
+        {!dirty && checkError && (
+          <p className="mt-2 text-sm text-[var(--color-danger)] break-all">{checkError}</p>
+        )}
+      </div>
+
+      {view?.json && (
+        <div id={filePanelId} hidden={!showFile} className={showFile ? "mt-4" : undefined}>
+          {showFile && (
+            <>
+              {dirty && (
+                <p className="mb-2 text-sm text-[var(--color-ink-500)]">
+                  {t(
+                    "현재 저장된 기준의 인증 파일입니다. 수정한 내용을 반영하려면 먼저 저장해 주세요.",
+                    "Showing the last saved verification file. Save your changes to update it.",
+                  )}
+                </p>
+              )}
+              <p className="text-sm text-[var(--color-ink-500)]">{t("올릴 자리", "Upload to")}</p>
+              <p className="mt-1 font-mono text-sm text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-all select-text">
+                {view.url}
+              </p>
+              <pre className="mt-3 rounded-xl bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-800)] px-4 py-3 font-mono text-sm text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] whitespace-pre-wrap break-all select-text">
+                {view.json}
+              </pre>
+              <div className="mt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => copy(view.json)}
+                  className={secondaryPill}
+                >
+                  {copied && copiedText === view.json
+                    ? t("복사됨", "Copied")
+                    : t("내용 복사", "Copy contents")}
+                </button>
+              </div>
+            </>
           )}
         </div>
       )}
