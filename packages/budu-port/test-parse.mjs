@@ -72,6 +72,33 @@ assert.equal(parseSeaObs("N 2026 158650 부산 항 129\n").length, 0);
 assert.equal(parseSeaObs("N 202611211300 22104 거제 부이 128.9 34.77 1.3 40 7.2 9.1 17.8 14.2 1021.3 63\n").length, 0);
 assert.equal(parseSeaObs("B,202611211300,22104,거제도,128.9,34.77,1.3,40,7.2,9.1,17.8,14.2,1021.3,63,=\n")[0].WH, "1.3");
 assert.equal(parseSeaObs("B,202611211300,22104,거제도,128.9,34.77,1.3,40,7.2,9.1,17.8,14.2,1021.3,63,\n")[0].HM, "63");
+// 실제 기상청 sea_obs.php 응답: N 지점 15번째 QC 플래그(`000000000`), B 부이 끝 `, ,=` 모두 정상 파싱
+const liveN = parseSeaObs(
+  "#START7777\nN, 202612082339,   158650,                 부산, 129.03750000,  35.09305556, -99.0, 316,   2.7,   4.1,  16.0,  11.5, 1016.0, -99.0, 000000000\n#7777END\n",
+);
+assert.equal(liveN.length, 1);
+assert.equal(liveN[0].STN_ID, "158650");
+assert.equal(liveN[0].WS, "2.7");
+assert.equal(liveN[0].PA, "1016.0");
+const liveB = parseSeaObs(
+  "B, 202612082330,    22184,               추자도, 126.14110000,  33.79361000,   1.4, 326,   8.1,  11.2,  19.0,  11.7, 1018.6,  78.0, ,=\n",
+);
+assert.equal(liveB.length, 1);
+assert.equal(liveB[0].WH, "1.4");
+assert.equal(liveB[0].WS, "8.1");
+// 쉼표가 지점명 등에 잘못 끼어 칸이 밀린 CSV 행은 유효 STN_ID 여도 거부(위도가 파고로 오염되는 사고 방지)
+assert.equal(
+  parseSeaObs("B,202611211300,거제도,부이,128.9,34.77,1.3,40,7.2,9.1,17.8,14.2,1021.3,63,000000000\n").length,
+  0,
+);
+assert.equal(
+  parseSeaObs("B,202611211300,22104,거제도,부이,128.9,34.77,1.3,40,7.2,9.1,17.8,14.2,1021.3,63\n").length,
+  0,
+);
+assert.equal(
+  parseSeaObs("B,202611211300,22104,거제도,부이,128.9,34.77,1.3,40,7.2,9.1,17.8,14.2,1021.3,000000000\n").length,
+  0,
+);
 const emptyLast = parseSeaObs("B,202611211300,22104,거제도,128.9,34.77,1.3,40,7.2,9.1,17.8,14.2,1021.3,\n");
 assert.equal(emptyLast.length, 1);
 assert.equal(emptyLast[0].HM, "");
@@ -108,6 +135,70 @@ const pickedObs = selectWaveStationObservation(
 assert.equal(pickedObs.observed_at_kst, "202611211300");
 assert.equal(pickedObs.wave_height_m, null);
 assert.equal(pickedObs.wind_speed_ms, 7.2);
+
+// fetchLiveWave 부분 성공·주 파고 지점 필수·부모 취소 우선 검증
+{
+  const { fetchLiveWave } = await import("./lib/kma.mjs");
+  const { kstStamp } = await import("./lib/time.mjs");
+  const stampNow = kstStamp(new Date());
+  const mkResp = (body) =>
+    new Response(body, { status: 200, headers: { "content-type": "text/plain" } });
+  const row22104 = `B, ${stampNow}, 22104, 거제도, 128.9, 34.77, 1.2, 40, 6.5, 8.1, 17.0, 14.0, 1020.0, 65, ,=\n`;
+  const row158650 = `N, ${stampNow}, 158650, 부산, 129.03, 35.09, -99.0, 316, 2.7, 4.1, 16.0, 11.5, 1016.0, -99.0, 000000000\n`;
+  const savedFetch = globalThis.fetch;
+  try {
+    // 1) 두 지점 모두 정상 응답(15번째 QC 칸 포함)
+    globalThis.fetch = async (u) => {
+      const s = String(u);
+      if (s.includes("stn=22104")) return mkResp(row22104);
+      if (s.includes("stn=158650")) return mkResp(row158650);
+      throw new Error("unexpected url");
+    };
+    const both = await fetchLiveWave("dummy-kma-key");
+    assert.deepEqual(both.map((x) => x.id), ["22104", "158650"]);
+    assert.equal(both[0].wave_height_m, 1.2);
+    assert.equal(both[1].wind_speed_ms, 2.7);
+
+    // 2) 주 파고 부이(22104) 성공 + 보조 지점(158650) 타임아웃 -> 22104 만으로 정상 응답
+    globalThis.fetch = async (u) => {
+      const s = String(u);
+      if (s.includes("stn=22104")) return mkResp(row22104);
+      throw new Error("158650 timeout");
+    };
+    const primaryOnly = await fetchLiveWave("dummy-kma-key");
+    assert.deepEqual(primaryOnly.map((x) => x.id), ["22104"]);
+
+    // 3) 주 파고 부이(22104) 실패 또는 파고 결측(-99.0) -> 파고 누락 과금 방지를 위해 거부
+    globalThis.fetch = async (u) => {
+      const s = String(u);
+      if (s.includes("stn=22104")) throw new Error("22104 down");
+      return mkResp(row158650);
+    };
+    await assert.rejects(fetchLiveWave("dummy-kma-key"), /22104 down/);
+
+    const row22104NoWave = `B, ${stampNow}, 22104, 거제도, 128.9, 34.77, -99.0, 40, 6.5, 8.1, 17.0, 14.0, 1020.0, 65, ,=\n`;
+    globalThis.fetch = async (u) => {
+      const s = String(u);
+      if (s.includes("stn=22104")) return mkResp(row22104NoWave);
+      return mkResp(row158650);
+    };
+    await assert.rejects(fetchLiveWave("dummy-kma-key"), /유효한 파고 값/);
+
+    // 4) 부모 신호 취소 시 부분 성공보다 취소가 우선
+    const parentAc = new AbortController();
+    globalThis.fetch = async (u) => {
+      const s = String(u);
+      if (s.includes("stn=22104")) {
+        parentAc.abort(new Error("parent_cancelled"));
+        return mkResp(row22104);
+      }
+      return mkResp(row158650);
+    };
+    await assert.rejects(fetchLiveWave("dummy-kma-key", parentAc.signal), /parent_cancelled/);
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
+}
 console.log("parseSeaObs ok");
 
 // 2. 네트워크·URL·포트·PayAI Ed25519 JWT 인증

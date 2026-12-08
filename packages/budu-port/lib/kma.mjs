@@ -38,9 +38,28 @@ export function parseSeaObs(text) {
       if (names.includes("STN_ID") && names.includes("TM")) cols = names;
       continue;
     }
-    const cells = line.includes(",") ? line.split(",").map((c) => c.trim()) : line.split(/\s+/);
-    // 기상청 typ01 응답은 줄 끝에 빈 칸·`=` 꼬리가 붙기도 한다 — 칸이 **넘칠 때만** 떼어 낸다.
+    const isCsv = line.includes(",");
+    const cells = isCsv ? line.split(",").map((c) => c.trim()) : line.split(/\s+/);
+    // 기상청 typ01 응답은 줄 끝에 빈 칸·`=` 꼬리 및(CSV 행에서) 15번째 숫자 QC 플래그 칸(`000000000` 등)이 붙는다.
     while (cells.length > cols.length && (cells.at(-1) === "" || cells.at(-1) === "=")) cells.pop();
+    if (isCsv && cells.length === cols.length + 1 && /^[0-9]{6,12}$/.test(cells.at(-1) ?? "")) {
+      const tmIdx = cols.indexOf("TM");
+      const stnIdx = cols.indexOf("STN_ID");
+      const lonIdx = cols.indexOf("LON");
+      const latIdx = cols.indexOf("LAT");
+      const lonVal = lonIdx >= 0 ? num(cells[lonIdx], -180, 180) : null;
+      const latVal = latIdx >= 0 ? num(cells[latIdx], -90, 90) : null;
+      if (
+        tmIdx >= 0 &&
+        stnIdx >= 0 &&
+        /^\d{12}$/.test(cells[tmIdx] ?? "") &&
+        /^\d+$/.test(cells[stnIdx] ?? "") &&
+        lonVal != null &&
+        latVal != null
+      ) {
+        cells.pop();
+      }
+    }
     if (cells.length !== cols.length) continue;
     const row = Object.fromEntries(cols.map((c, i) => [c, cells[i]]));
     rows.push(row);
@@ -119,7 +138,7 @@ export async function fetchLiveWave(kmaKey, signal = null) {
     else signal.addEventListener("abort", onParentAbort, { once: true });
   }
   try {
-    const entries = await Promise.all(
+    const settled = await Promise.allSettled(
       WAVE_STATIONS.map(async (st) => {
         const url = new URL("https://apihub.kma.go.kr/api/typ01/url/sea_obs.php");
         url.search = new URLSearchParams({ tm: stamp, stn: st.id, help: "0", authKey: kmaKey }).toString();
@@ -131,11 +150,23 @@ export async function fetchLiveWave(kmaKey, signal = null) {
         const rawBuf = await readBufferWithLimit(res, MAX_UPSTREAM_BYTES, "기상청");
         const text = rawBuf.toString("utf8");
         return {
+          expectsWave: st.expectsWave,
           station: selectWaveStationObservation(parseSeaObs(text), st, reqDate.getTime()),
           part: { id: `kma:${st.id}`, raw: rawBuf, collectedAt: now() },
         };
       }),
     );
+    if (ac.signal.aborted) {
+      throw ac.signal.reason instanceof Error ? ac.signal.reason : new Error("기상청 조회가 취소되었습니다.");
+    }
+    const entries = settled.filter((r) => r.status === "fulfilled").map((r) => r.value);
+    const hasPrimaryWave = entries.some((e) => e.expectsWave && Number.isFinite(e.station.wave_height_m));
+    if (!hasPrimaryWave) {
+      const primaryIdx = WAVE_STATIONS.findIndex((s) => s.expectsWave);
+      const primaryErr = primaryIdx >= 0 && settled[primaryIdx]?.status === "rejected" ? settled[primaryIdx].reason : null;
+      const firstErr = primaryErr ?? settled.find((r) => r.status === "rejected")?.reason;
+      throw firstErr instanceof Error ? firstErr : new Error("기상청 주 파고 관측 지점에 유효한 파고 값이 없습니다.");
+    }
     const stations = entries.map((e) => e.station);
     return attachSourceAudit(
       stations,
