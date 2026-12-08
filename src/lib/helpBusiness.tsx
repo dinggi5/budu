@@ -120,8 +120,16 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
           있는 기능입니다.
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-          <li><b className={em}>SHA-256 해시 모드 (기본)</b>: 온체인 메모에는 단방향 해시만 기록되어 외부인은 원문을 볼 수 없고, 내부 감사 때 원문을 대조해 일치 여부를 증명합니다.</li>
-          <li><b className={em}>X25519 암호화 첨부</b>: <b className={em}>비즈니스 → 비즈니스 데이터 보호</b>에서 공개키를 설정하면 업무 메타데이터가 암호화되어 기록되며, <b className={em}>Budu Verify</b> 브라우저 안에서 개인키로 로컬 복호화(서버 전송 없음)할 수 있습니다. 개인키는 기기에 저장되지 않으므로 생성 시 안전하게 별도 보관해야 합니다.</li>
+          <li>
+            <b className={em}>SHA-256 해시 모드 (기본)</b>: 온체인 메모에는 단방향 해시만 기록되어 외부인은 원문을 볼 수 없고, 내부 감사
+            때 원문을 대조해 일치 여부를 증명합니다. 판매자가 자체 메모를 함께 요구하는 결제에서는 해시 모드가 거부되므로, X25519 암호화
+            모드로 전환하거나 첨부를 빼고 진행하세요.
+          </li>
+          <li>
+            <b className={em}>X25519 암호화 첨부</b>: <b className={em}>비즈니스 → 비즈니스 데이터 보호</b>에서 공개키를 설정하면 업무
+            메타데이터가 암호화되어 기록되며, <b className={em}>Budu Verify</b> 브라우저 안에서 개인키로 로컬 복호화(서버 전송 없음)할 수
+            있습니다. 개인키는 기기에 저장되지 않으므로 생성 시 안전하게 별도 보관해야 합니다.
+          </li>
         </ul>
       </div>,
       <div className="space-y-2.5">
@@ -130,8 +138,16 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
           plaintext on a public blockchain.
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-          <li><b className={em}>SHA-256 hash mode (default)</b>: records only a one-way hash on-chain so observers cannot read the payload, while auditors can verify the original text later.</li>
-          <li><b className={em}>X25519 encrypted attachment</b>: configure a public key under <b className={em}>Business → Business data protection</b> to encrypt metadata and decrypt it locally inside <b className={em}>Budu Verify</b> (never sent to any server). The private key is shown once and never stored on the device.</li>
+          <li>
+            <b className={em}>SHA-256 hash mode (default)</b>: records only a one-way hash on-chain so observers cannot read the payload,
+            while auditors can verify the original text later. If a seller supplies its own memo alongside confidential metadata, Budu
+            refuses hash mode — switch to X25519 or remove the attachment to continue.
+          </li>
+          <li>
+            <b className={em}>X25519 encrypted attachment</b>: configure a public key under{" "}
+            <b className={em}>Business → Confidential metadata</b> to encrypt metadata and decrypt it locally inside{" "}
+            <b className={em}>Budu Verify</b> (never sent to any server). The private key is shown once and never stored on the device.
+          </li>
         </ul>
       </div>,
     ),
@@ -144,22 +160,30 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
       <div className="space-y-2.5">
         <p>
           <b className={em}>결제 내역</b>에서 각 프로젝트 상단에 선박명 · 항차(Voyage) · B/L 번호 · 프로젝트 코드를 선택 입력해 둘 수
-          있습니다. (AI 예산 판정 열쇠는 바뀌지 않습니다.)
+          있습니다. (이 정보를 수정해도 프로젝트 예산은 바뀌지 않습니다.)
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li><b className={em}>경리 제출용 인쇄·PDF 정산서</b>: 회사 신원(도메인·사업자/LEI), 항차·B/L별 소계, 거래처, 온체인·부두 검증 링크가 담긴 A4 인쇄용 HTML 정산서를 저장해 브라우저에서 바로 PDF로 저장할 수 있습니다.</li>
-          <li><b className={em}>회계·ERP 전표 일괄 내보내기</b>: 프로젝트·B/L·선박·항차·프로젝트 코드별로 묶어 <b className={em}>더존(SmartA/WEHAGO)</b> · <b className={em}>QuickBooks</b> 복식 전표 CSV와 <b className={em}>CargoWise</b> CSV/JSON을 한 번에 내보냅니다.</li>
+          <li>
+            <b className={em}>회계·ERP 전표 내보내기</b>: 프로젝트·B/L·선박·항차·프로젝트 코드별로 묶어{" "}
+            <b className={em}>더존(SmartA/WEHAGO)</b> · <b className={em}>QuickBooks</b> 복식 전표 CSV 또는 <b className={em}>CargoWise</b>{" "}
+            CSV/JSON 중 원하는 형식을 한 번에 하나씩 선택해 내보냅니다.
+          </li>
           <li><b className={em}>환율 환산</b>: 메인넷 표시 통화 시세를 자동 제안하거나, 경리 기준 공식 환율을 직접 입력하거나, USDC 전용으로 출력할 수 있습니다.</li>
         </ul>
       </div>,
       <div className="space-y-2.5">
         <p>
-          In <b className={em}>Payments</b>, you can tag any project with optional Vessel, Voyage, B/L number, and Project code references
-          without changing the underlying AI budget key.
+          In <b className={em}>Payments</b>, you can tag any project with optional Vessel, Voyage, B/L number, and Project code references.
+          Editing these details leaves the project budget unchanged.
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li><b className={em}>Printable / PDF statement</b>: exports a self-contained A4 HTML statement with company identity (domain, registration/LEI), subtotals by B/L or voyage, vendors, and on-chain verification links ready to save as PDF.</li>
-          <li><b className={em}>Accounting &amp; ERP vouchers</b>: batch-export balanced journal CSVs for <b className={em}>Douzone (SmartA/WEHAGO)</b> and <b className={em}>QuickBooks</b>, or AP Charge CSV/JSON for <b className={em}>CargoWise</b> grouped by project, B/L, vessel, voyage, or project code.</li>
+          <li>
+            <b className={em}>Accounting &amp; ERP vouchers</b>: select one export format per export — balanced journal CSVs for{" "}
+            <b className={em}>Douzone (SmartA/WEHAGO)</b> or <b className={em}>QuickBooks</b>, or AP Charge CSV/JSON for{" "}
+            <b className={em}>CargoWise</b> — grouped by project, B/L, vessel, voyage, or project code.
+          </li>
           <li><b className={em}>FX conversion</b>: prefill from mainnet Display Currency rates, enter an official accounting FX rate manually, or export in USDC only.</li>
         </ul>
       </div>,

@@ -69,8 +69,8 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
           호출합니다.
         </li>
         <li>
-          <b className={em}>결제 증빙과 회계 전표</b>: 모든 결제에 영수증과 원천 API 해시가 남아, 항차·B/L별 정산서(PDF/CSV)와
-          더존·QuickBooks·CargoWise 전표, 웹 검증 페이지(dinggi5.github.io/budu)로 바로 확인할 수 있습니다.
+          <b className={em}>결제 증빙과 회계 전표</b>: 온체인 정산 기록과 에이전트 서명 영수증이 남아, 항차·B/L별 정산서(인쇄용 HTML/CSV)와
+          더존·QuickBooks·CargoWise 중 원하는 형식의 전표로 내보내고 웹 검증 페이지(dinggi5.github.io/budu)에서 가용 증빙을 확인할 수 있습니다.
         </li>
         <li>
           <b className={em}>다른 x402 판매자</b>: 개방형 x402 표준을 따르므로 외부 x402 판매자가 늘어날수록 별도 연동 없이 바로 결제할 수
@@ -87,8 +87,9 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
           whenever needed.
         </li>
         <li>
-          <b className={em}>Receipts and ERP vouchers</b>: every payment keeps a receipt and source API hash, ready for voyage/B/L statements
-          (PDF/CSV), Douzone, QuickBooks and CargoWise exports, and the web verifier (dinggi5.github.io/budu).
+          <b className={em}>Receipts and ERP vouchers</b>: on-chain settlement records and agent-signed receipts are kept for voyage/B/L
+          statements (printable HTML/CSV), your choice of Douzone, QuickBooks or CargoWise voucher format, and the web verifier
+          (dinggi5.github.io/budu).
         </li>
         <li>
           <b className={em}>Other x402 sellers</b>: because Budu follows the open x402 standard, it works with new x402 sellers without
@@ -126,7 +127,8 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
       <div className="space-y-2.5">
         <p>
           왼쪽 메뉴 <b className={em}>데이터 구매처</b>에서 AI가 호출할 수 있는 무역·항만 데이터 공급사와 건당 단가,{" "}
-          <b className={em}>성공 후 정산(Pay-on-Success)</b> 지원 여부를 확인하고 버튼 한 번으로 화이트리스트에 허용하거나 차단할 수 있습니다.
+          <b className={em}>성공 후 정산(Pay-on-Success)</b> 지원 여부를 확인하고 버튼 한 번으로 자동 승인 목록(화이트리스트)에 추가하거나
+          목록에서 뺄 수 있습니다.
         </p>
         <p>
           외부 파트너 공급사는 JSON(v1) 스키마로 로컬에서 바로 추가할 수 있으며, 화면을 열어도 앱이 외부 판매자 서버로 자동 요청을 보내지
@@ -135,15 +137,16 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li><b className={em}>구매자 추가 수수료 0원</b>: 디렉터리에 표시된 건당 단가 그대로만 결제됩니다.</li>
           <li>
-            <b className={em}>공급사 입점 안내</b>: 등록은 무료이며, 민간 API 결제가 실제로 성사될 때만 10% 수수료가 적용됩니다. 회사
-            도메인(<b className={em}>/.well-known/budu.json</b>) 인증을 완료하면 첫 <b className={em}>100 USDC</b>(최대 3개월)까지 수수료 0%가 적용됩니다.
+            <b className={em}>공급사 입점 안내</b>: 등록은 무료이며, 민간 API 결제가 실제로 성사될 때만 기본 10%(공급사별 예외율 설정 가능)
+            수수료가 적용됩니다. 회사 도메인(<b className={em}>/.well-known/budu.json</b>) 인증을 완료하면 첫 <b className={em}>100 USDC</b>(최대
+            90일)까지 수수료 0%가 적용됩니다.
           </li>
         </ul>
       </div>,
       <div className="space-y-2.5">
         <p>
           Open <b className={em}>Data sources</b> in the left rail to browse port and trade API providers, per-call USDC prices, and{" "}
-          <b className={em}>Pay-on-Success</b> support, then allow or remove them from your whitelist in one click.
+          <b className={em}>Pay-on-Success</b> support, then add or remove them from your auto-approve whitelist in one click.
         </p>
         <p>
           External partners can be added locally via the v1 directory JSON schema; opening the directory never sends background requests to
@@ -152,8 +155,9 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li><b className={em}>0 extra buyer fees</b>: buyers pay only the listed per-call price over standard x402.</li>
           <li>
-            <b className={em}>Provider fees</b>: listing is free; a 10% fee applies only to settled private API calls. Domain-verified
-            providers (<b className={em}>/.well-known/budu.json</b>) pay 0% on their first <b className={em}>100 USDC</b> (up to 3 months).
+            <b className={em}>Provider fees</b>: listing is free; a default 10% fee (with optional partner overrides) applies only to settled
+            private API calls. Domain-verified providers (<b className={em}>/.well-known/budu.json</b>) pay 0% on their first{" "}
+            <b className={em}>100 USDC</b> (up to 90 days).
           </li>
         </ul>
       </div>,
@@ -235,26 +239,25 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
       <ol className="space-y-1.5 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
         <li>AI가 데이터를 요청하면 판매자가 x402 결제 조건을 돌려줍니다.</li>
         <li>
-          부두가 한도·설정을 확인하고, <b className={em}>서명 전 시뮬레이션</b>으로 실제 잔액 변화를 미리 점검한 뒤 승인 창을 띄웁니다.
+          부두가 한도·설정을 확인하고 승인 창을 열며, 승인 창 안에서 <b className={em}>예상 잔액 변화 시뮬레이션</b>을 미리 보여 줍니다.
         </li>
         <li>사용자가 비밀번호로 승인합니다. 한도 내 소액은 설정에서 자동 승인을 켤 수도 있습니다.</li>
-        <li>지갑이 결제 트랜잭션을 직접 조립해 서명합니다. AI는 개인키와 비밀번호를 보지 못합니다.</li>
+        <li>지갑이 서명 직전에 트랜잭션을 직접 조립·재시뮬레이션해 검증한 뒤 서명합니다. AI는 개인키와 비밀번호를 보지 못합니다.</li>
         <li>
-          부두 게이트웨이는 업스트림 정상 응답과 스키마를 확인한 뒤에만 정산(<b className={em}>성공 후 정산</b>)하며, 4단계 진행 상태와
-          영수증은 <b className={em}>결제 내역</b>과 블록체인에서 바로 확인할 수 있습니다.
+          부두 게이트웨이는 업스트림 정상 응답과 스키마를 확인한 뒤에만 정산(<b className={em}>성공 후 정산</b>)합니다. 4단계 진행 상태와
+          영수증은 앱의 <b className={em}>결제 내역</b>에서, 정산 트랜잭션은 솔라나 탐색기에서 확인할 수 있습니다.
         </li>
       </ol>,
       <ol className="space-y-1.5 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
         <li>The AI requests data and the seller replies with x402 payment terms.</li>
         <li>
-          Budu checks limits and settings, runs a <b className={em}>pre-sign simulation</b> to verify actual balance changes, and opens the
-          approval window.
+          Budu checks limits and settings, opens the approval window, and loads a <b className={em}>balance-change simulation preview</b> inside it.
         </li>
-        <li>You approve with your password. You can also turn on automatic approval for small payments in Settings.</li>
-        <li>The wallet builds and signs the transaction locally. The AI never sees your private key or password.</li>
+        <li>You approve with your password (when required). You can also turn on automatic approval for small payments in Settings.</li>
+        <li>Right before signing, the wallet builds, re-simulates, and verifies the transaction locally. The AI never sees your private key or password.</li>
         <li>
-          Budu gateways settle only after validating upstream data (<b className={em}>Pay-on-Success</b>), and the 4-step status bar and
-          receipt appear in <b className={em}>Payments</b> and on-chain.
+          Budu gateways settle only after validating upstream data (<b className={em}>Pay-on-Success</b>). Check the 4-step status and
+          receipt in <b className={em}>Payments</b>, and the settlement transaction in Solana Explorer.
         </li>
       </ol>,
     ),
@@ -314,7 +317,7 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
         </ul>
         <p>
           It <b className={em}>does not apply to AI x402 payments</b> (the seller's facilitator pays those fees), and the{" "}
-          <b className={em}>Send</b> screen always shows the exact fee before you sign.
+          <b className={em}>Send</b> screen shows the estimated network fee before you sign.
         </p>
       </div>,
     ),

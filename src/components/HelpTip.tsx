@@ -54,8 +54,8 @@ export function VaultHelpTip({ align = "left" }: { align?: "left" | "center" | "
     <HelpTip label={t("회사 금고 (Squads)", "Company vault (Squads)")} topic="vault" align={align}>
       <p>
         {t(
-          "Tangem(카드형 콜드월렛)·Ledger·Phantom 같은 기존 지갑은 금고 자체가 아니라 금고를 만들고 승인하는 도장(서명자) 역할을 합니다.",
-          "Existing wallets like Tangem (card cold wallet), Ledger, or Phantom act as signer keys, not the vault itself.",
+          "Tangem(카드형 콜드월렛)·Ledger·Phantom 같은 기존 지갑은 금고 자체가 아니라 Squads 금고 생성과 거래를 승인하는 서명 키(서명자) 역할을 합니다.",
+          "Existing wallets like Tangem (card cold wallet), Ledger, or Phantom act as signer keys that create and approve Squads vault actions, not the vault itself.",
         )}
       </p>
       <p>
