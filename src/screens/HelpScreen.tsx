@@ -51,12 +51,14 @@ export function HelpScreen({ initialTopic }: { initialTopic?: string }) {
         if (!items.length) return null;
         const isOpen = openGroups.has(g.id);
         const hasActive = items.some((s) => s.id === sec.id);
+        const panelId = `help-group-${g.id}`;
         return (
           <div key={g.id}>
             <button
               type="button"
               onClick={() => toggleGroup(g.id)}
               aria-expanded={isOpen}
+              aria-controls={panelId}
               className={cn(
                 "w-full rounded-[10px] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors duration-[var(--duration-fast)]",
                 "hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)]/60",
@@ -76,6 +78,8 @@ export function HelpScreen({ initialTopic }: { initialTopic?: string }) {
               </span>
             </button>
             <div
+              id={panelId}
+              inert={!isOpen}
               className={cn(
                 "grid transition-[grid-template-rows] duration-[var(--duration-base)] ease-[var(--ease-standard)]",
                 isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
@@ -116,7 +120,8 @@ export function HelpScreen({ initialTopic }: { initialTopic?: string }) {
             onChange={(e) => selectTopic(e.target.value)}
             aria-label={t("주제", "Topic")}
             className={cn(
-              "mb-5 h-8 max-w-full rounded-full px-3 text-md outline-none bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]",
+              "mb-5 h-8 max-w-full rounded-full px-3 text-md bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]",
+              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-ok)]",
               ink,
             )}
           >
