@@ -8,13 +8,15 @@ import { secondaryBtn, shell } from "@/components/ui";
 import { SetupScreen } from "@/screens/SetupScreen";
 import { WalletScreen } from "@/screens/WalletScreen";
 import { isWindow, markWindowKind } from "@/lib/win";
+import { hasOverlayTitlebar, isMac, markPlatform } from "@/lib/platform";
 import { notifySync, useSync } from "@/lib/sync";
 import "./App.css";
 
-// 첫 프레임 전에 — 팝오버와 큰 창은 겉모양이 다르다.
+// 첫 프레임 전에 — 팝오버/큰 창과 OS 제목 표시줄 형태를 표시한다.
 markWindowKind();
+markPlatform();
 
-/** 큰 창의 맨 위 띠 — 제목 막대를 숨겼으니(신호등만 남김) 여기를 잡고 창을 옮긴다. 두 번 누르면 확대.
+/** 큰 창의 맨 위 띠(macOS 오버레이 제목 표시줄 전용) — 제목 막대를 숨겼으니 여기를 잡고 창을 옮긴다. 두 번 누르면 확대.
  *  내용보다 위에 있지만 셸의 윗여백(win:pt) 안에만 걸쳐 버튼을 가리지 않는다. */
 function DragStrip() {
   return <div data-tauri-drag-region className="fixed inset-x-0 top-0 h-8 z-30" aria-hidden />;
@@ -22,7 +24,7 @@ function DragStrip() {
 
 function App() {
   const view = <AppView />;
-  return isWindow ? (
+  return isWindow && hasOverlayTitlebar ? (
     <>
       <DragStrip />
       {view}
@@ -59,7 +61,8 @@ function AppView() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.ctrlKey || e.altKey) return;
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod || e.altKey || e.shiftKey) return;
       if (e.key.toLowerCase() !== "w") return;
       e.preventDefault();
       void invoke("hide_main_window");

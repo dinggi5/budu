@@ -35,12 +35,37 @@ fn tray_rect_physical(r: tauri::Rect, fallback_scale: f64) -> Rect4 {
     (x, y, w, h)
 }
 
+/// 트레이가 화면 하단(Windows 하단 작업표시줄 등)에 놓여 있는지 판별한다(순수 함수).
+///
+/// - 트레이 rect 와 화면(또는 작업 영역) 세로 범위가 있으면 트레이 중심이 세로 중앙 이하인지로 판정한다.
+/// - 트레이 rect 가 없으면 상단 여백은 없고 하단 여백만 있는 작업 영역(하단 작업표시줄)일 때 true.
+pub(super) fn tray_is_bottom(
+    tray: Option<Rect4>,
+    screen: Option<Rect4>,
+    work: Option<Rect4>,
+) -> bool {
+    if let Some((_, ty, _, th)) = tray {
+        if let Some((_, ry, _, rh)) = screen.or(work) {
+            if rh > 0.0 {
+                return ty + th / 2.0 >= ry + rh / 2.0;
+            }
+        }
+        return false;
+    }
+    if let (Some((_, sy, _, sh)), Some((_, wy, _, wh))) = (screen, work) {
+        let top_inset = wy - sy;
+        let bottom_inset = (sy + sh) - (wy + wh);
+        return top_inset <= 0.5 && bottom_inset > 0.5;
+    }
+    false
+}
+
 /// 팝오버 좌상단 위치를 계산한다 (순수 계산 — 테스트 가능). 전부 물리 px.
 ///
-/// 가로는 트레이 아이콘 가운데, **세로는 작업 영역(work area) 상단 = 메뉴바 바로 아래**에
-/// 맞춘다. 트레이 rect 의 아래쪽에 붙이면 안 된다 — 상태 아이템 프레임이 메뉴바보다 아래까지
-/// 내려오는 경우가 있어 팝오버만 혼자 처져 보인다(네이티브 메뉴바 앱과 눈에 띄게 어긋남).
-/// 작업 영역은 메뉴바·독을 제외한 영역이라 노치 유무·메뉴바 높이에 상관없이 정확하다.
+/// 가로는 트레이 아이콘 가운데, 세로는 트레이 위치에 따라 분기한다:
+/// - 상단(macOS 메뉴바 · 상단 작업표시줄): 작업 영역 상단 = 메뉴바 바로 아래.
+///   트레이 rect 의 아래쪽에 붙이면 상태 아이템 프레임이 메뉴바보다 내려오는 경우 팝오버가 처져 보인다.
+/// - 하단(Windows 기본 작업표시줄): 작업 영역 하단 = 작업표시줄 위쪽 여백(`SCREEN_MARGIN`) 위.
 ///
 /// 트레이도 작업 영역도 모르면 None — 이때는 창을 옮기지 않는다(엉뚱한 좌표로 화면 밖에
 /// 두느니 있던 자리에 그대로 띄우는 게 낫다).
@@ -54,20 +79,36 @@ pub(super) fn popover_origin(
 ) -> Option<(f64, f64)> {
     let gap = TRAY_GAP * margin;
     let pad = SCREEN_MARGIN * margin;
+    let bottom = tray_is_bottom(tray, screen, work);
 
-    let (x, y) = match (tray, work) {
-        // 가로 = 아이콘 중앙, 세로 = 메뉴바 바로 아래.
-        (Some((tx, _, tw, _)), Some((_, wy, _, _))) => (tx + tw / 2.0 - win_w / 2.0, wy + gap),
-        // 작업 영역을 모르면 트레이 아래로(차선책).
-        (Some((tx, ty, tw, th)), None) => (tx + tw / 2.0 - win_w / 2.0, ty + th + gap),
-        // 트레이를 모르면 작업 영역 오른쪽 위(트레이가 사는 자리).
-        (None, Some((wx, wy, ww, _))) => (wx + ww - win_w - pad, wy + gap),
-        (None, None) => return None,
+    let (x, y) = if bottom {
+        match (tray, work) {
+            // 가로 = 아이콘 중앙, 세로 = 하단 작업표시줄 바로 위.
+            (Some((tx, _, tw, _)), Some((_, wy, _, wh))) => {
+                (tx + tw / 2.0 - win_w / 2.0, wy + wh - win_h - pad)
+            }
+            // 작업 영역을 모르면 트레이 바로 위로(차선책).
+            (Some((tx, ty, tw, _)), None) => (tx + tw / 2.0 - win_w / 2.0, ty - win_h - pad),
+            // 트레이를 모르면 작업 영역 오른쪽 아래(작업표시줄 위).
+            (None, Some((wx, wy, ww, wh))) => (wx + ww - win_w - pad, wy + wh - win_h - pad),
+            (None, None) => return None,
+        }
+    } else {
+        match (tray, work) {
+            // 가로 = 아이콘 중앙, 세로 = 메뉴바 바로 아래.
+            (Some((tx, _, tw, _)), Some((_, wy, _, _))) => (tx + tw / 2.0 - win_w / 2.0, wy + gap),
+            // 작업 영역을 모르면 트레이 아래로(차선책).
+            (Some((tx, ty, tw, th)), None) => (tx + tw / 2.0 - win_w / 2.0, ty + th + gap),
+            // 트레이를 모르면 작업 영역 오른쪽 위(트레이가 사는 자리).
+            (None, Some((wx, wy, ww, _))) => (wx + ww - win_w - pad, wy + gap),
+            (None, None) => return None,
+        }
     };
 
-    // 가로는 **모니터 전체**로 자른다. 작업 영역으로 자르면 독이 좌우에 있을 때 그 폭만큼
-    // 팝오버가 아이콘에서 밀려나 시각적 연결이 끊긴다(팝오버가 독 위에 겹치는 건 정상).
-    let x = match screen.or(work) {
+    // 상단 바(macOS 메뉴바)는 가로는 모니터 전체 기준으로 잘라 좌우 독에 밀리지 않게 하고,
+    // 하단/측면 트레이(Windows 작업표시줄)는 작업 영역으로 잘라 좌우 세로 작업표시줄과 겹치지 않게 한다.
+    let x_bounds = if bottom { work.or(screen) } else { screen.or(work) };
+    let x = match x_bounds {
         Some((sx, _, sw, _)) => {
             let min_x = sx + pad;
             x.clamp(min_x, (sx + sw - win_w - pad).max(min_x))
@@ -75,12 +116,12 @@ pub(super) fn popover_origin(
         None => x,
     };
 
-    // 세로는 작업 영역으로 — 메뉴바를 침범하지도, 독 아래로 내려가지도 않게.
-    let y = match work {
+    // 세로는 작업 영역으로 — 메뉴바·작업표시줄을 침범하지도, 화면 밖으로 밀리지도 않게.
+    let y = match work.or(if bottom { screen } else { None }) {
         Some((_, wy, _, wh)) => {
-            // 하한은 메뉴바 바로 아래(gap 없이).
-            let min_y = wy;
-            y.clamp(min_y, (wy + wh - win_h - pad).max(min_y))
+            let min_y = if bottom { wy + pad } else { wy };
+            let max_y = (wy + wh - win_h - pad).max(wy);
+            y.clamp(min_y.min(max_y), max_y)
         }
         None => y,
     };
@@ -198,11 +239,28 @@ pub(super) fn position_at_tray<R: Runtime>(app: &AppHandle<R>, win: &WebviewWind
         Some((cw, ch)) => (cw - win_w).abs() > 0.5 || (ch - win_h).abs() > 0.5,
         None => true,
     };
-    if needs_resize {
-        let _ = win.set_size(tauri::PhysicalSize::new(win_w, win_h));
+    let target_pos = popover_origin(tray, win_w, win_h, screen, work, scale);
+    // Windows 혼합 배율 멀티모니터에서는 먼저 대상 모니터로 이동해 WM_DPICHANGED 를 끝낸 뒤
+    // 최종 물리 크기와 좌표를 적용해야 Windows 가 창을 한 번 더 확대하는 현상을 피할 수 있다.
+    #[cfg(target_os = "windows")]
+    {
+        if let Some((x, y)) = target_pos {
+            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+        if needs_resize {
+            let _ = win.set_size(tauri::PhysicalSize::new(win_w, win_h));
+            if let Some((x, y)) = target_pos {
+                let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+            }
+        }
     }
-
-    if let Some((x, y)) = popover_origin(tray, win_w, win_h, screen, work, scale) {
-        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    #[cfg(not(target_os = "windows"))]
+    {
+        if needs_resize {
+            let _ = win.set_size(tauri::PhysicalSize::new(win_w, win_h));
+        }
+        if let Some((x, y)) = target_pos {
+            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+        }
     }
 }

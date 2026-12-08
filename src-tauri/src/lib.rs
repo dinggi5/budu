@@ -196,46 +196,51 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| match event {
-            // 상시 구동: 창 닫기는 종료가 아니라 숨기기 — 백그라운드에서 결제 요청을
-            // 계속 받는다. 완전 종료는 Cmd+Q(ExitRequested는 안 막음) 또는 트레이 메뉴의 "종료".
-            tauri::WindowEvent::CloseRequested { api, .. } => {
-                use tauri::Manager;
-                api.prevent_close();
-                if window.label() == appwin::LABEL {
-                    // 승인 창. 승인 대기 중에도 숨긴다 — 단 「닫아 둠」으로 적어, 감시
-                    // 스레드가 도로 띄우지 않고 만료 직전 한 번만 되살린다.
-                    appwin::hide_by_user(window.app_handle());
-                } else {
-                    tray::hide(window.app_handle());
+        .on_window_event(|window, event| {
+            use tauri::Manager;
+            match event {
+                // 상시 구동: 창 닫기는 종료가 아니라 숨기기 — 백그라운드에서 결제 요청을
+                // 계속 받는다. 완전 종료는 Cmd+Q(ExitRequested는 안 막음) 또는 트레이 메뉴의 "종료".
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    if window.label() == appwin::LABEL {
+                        // 승인 창. 승인 대기 중에도 숨긴다 — 단 「닫아 둠」으로 적어, 감시
+                        // 스레드가 도로 띄우지 않고 만료 직전 한 번만 되살린다.
+                        appwin::hide_by_user(window.app_handle());
+                    } else {
+                        tray::hide(window.app_handle());
+                    }
                 }
-            }
-            tauri::WindowEvent::Focused(false) => {
-                use tauri::Manager;
-                // 자리비움 자동 잠금: 설정이 켜져 있으면 세션 키를 소멸.
-                // 창이 둘이 된 뒤로는 **Budu 밖으로 나갔을 때만** — 팝오버에서 큰 창으로
-                // 옮기는 순간에도 팝오버는 blur 를 받는다. 새 창의 Focused(true) 는 blur 직후에 오므로
-                // 잠깐 기다렸다 Budu 창 중 아무도 포커스가 없을 때 잠근다. 메인 스레드를 막지 않게 따로.
-                if session::should_lock_on_blur(&window.app_handle().state::<SessionKey>()) {
-                    let app = window.app_handle().clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_millis(BLUR_LOCK_DELAY_MS));
-                        if !appwin::any_focused(&app) {
-                            session::bump_lock_gen();
-                            if let Ok(mut g) = app.state::<SessionKey>().0.lock() {
-                                *g = None;
+                tauri::WindowEvent::Focused(false) => {
+                    // 자리비움 자동 잠금: 설정이 켜져 있으면 세션 키를 소멸.
+                    // 창이 둘이 된 뒤로는 **Budu 밖으로 나갔을 때만** — 팝오버에서 큰 창으로
+                    // 옮기는 순간에도 팝오버는 blur 를 받는다. 새 창의 Focused(true) 는 blur 직후에 오므로
+                    // 잠깐 기다렸다 Budu 창 중 아무도 포커스가 없을 때 잠근다. 메인 스레드를 막지 않게 따로.
+                    if session::should_lock_on_blur(&window.app_handle().state::<SessionKey>()) {
+                        let app = window.app_handle().clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(BLUR_LOCK_DELAY_MS));
+                            if !appwin::any_focused(&app) {
+                                session::bump_lock_gen();
+                                if let Ok(mut g) = app.state::<SessionKey>().0.lock() {
+                                    *g = None;
+                                }
+                                job::clear(); // 작업 예산의 키도
                             }
-                            job::clear(); // 작업 예산의 키도
-                        }
-                    });
+                        });
+                    }
+                    // 팝오버 자동 숨김. 승인 대기 중이면 tray 쪽에서 걸러 안 숨긴다.
+                    // 큰 창은 보통 맥 창이라 다른 앱을 눌러도 그 자리에 있는다.
+                    if window.label() == "main" {
+                        tray::on_blur(window);
+                    }
                 }
-                // 팝오버 자동 숨김. 승인 대기 중이면 tray 쪽에서 걸러 안 숨긴다.
-                // 큰 창은 보통 맥 창이라 다른 앱을 눌러도 그 자리에 있는다.
-                if window.label() == "main" {
-                    tray::on_blur(window);
+                #[cfg(target_os = "windows")]
+                tauri::WindowEvent::ThemeChanged(_) => {
+                    tray::refresh_icon(window.app_handle());
                 }
+                _ => {}
             }
-            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             wallet::get_wallet_status,

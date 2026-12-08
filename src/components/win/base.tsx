@@ -164,11 +164,11 @@ export function FactRow({ name, children }: { name: string; children: React.Reac
 export function RailPage({ title, nav, children }: { title: React.ReactNode; nav: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex h-screen min-w-0 flex-1 bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]">
-      <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-14 pb-6", sunken)}>
+      <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-14 win-native:pt-6 pb-6", sunken)}>
         <Eyebrow className="px-3 mb-2">{title}</Eyebrow>
         {nav}
       </nav>
-      <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 pb-12">{children}</section>
+      <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 win-native:pt-6 pb-12">{children}</section>
     </div>
   );
 }

@@ -87,6 +87,8 @@ pub(crate) fn notify_approval_once(req: &crate::ipc::PaymentRequest) {
     show_notification(&title, &body);
 }
 
+/// OS 알림 발송 — macOS 는 osascript, Windows 는 WinRT Toast(PowerShell + CREATE_NO_WINDOW).
+#[cfg(target_os = "macos")]
 pub(crate) fn show_notification(title: &str, body: &str) {
     let script = format!(
         "display notification \"{}\" with title \"{}\"",
@@ -108,10 +110,128 @@ pub(crate) fn show_notification(title: &str, body: &str) {
     }
 }
 
+/// Windows Toast 알림용 정적 PowerShell 스크립트.
+/// 제목·본문은 스크립트 문자열에 끼워 넣지 않고 이스케이프된 XML 환경변수(`BUDU_TOAST_XML`)로만 전달한다.
+#[cfg(target_os = "windows")]
+const WINDOWS_TOAST_SCRIPT: &str = r#"
+$id = 'com.dinggi5.budu'
+$reg = "HKCU:\Software\Classes\AppUserModelId\$id"
+if (-not (Test-Path $reg)) {
+  New-Item -Path $reg -Force | Out-Null
+  Set-ItemProperty -Path $reg -Name 'DisplayName' -Value 'Budu' -Type String
+}
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml($env:BUDU_TOAST_XML)
+$toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show($toast)
+"#;
+
+#[cfg(target_os = "windows")]
+fn windows_powershell_exe() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    const MAX_CHARS: usize = 4096;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetSystemDirectoryW(lp_buffer: *mut u16, u_size: u32) -> u32;
+    }
+
+    let mut buf = vec![0u16; 260];
+    let mut n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n > MAX_CHARS {
+        return None;
+    }
+    if n >= buf.len() {
+        buf.resize(n, 0);
+        n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 || n >= buf.len() {
+            return None;
+        }
+    }
+    let sys_dir = std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]));
+    let exe = sys_dir
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe");
+    exe.is_file().then_some(exe)
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn show_notification(title: &str, body: &str) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let Some(ps) = windows_powershell_exe() else {
+        eprintln!("자율 결제 알림 실패: 시스템 PowerShell 경로를 찾지 못했습니다");
+        return;
+    };
+    let xml = windows_toast_xml(title, body);
+    match std::process::Command::new(ps)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            WINDOWS_TOAST_SCRIPT,
+        ])
+        .env("BUDU_TOAST_XML", xml)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+    {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(e) => eprintln!("자율 결제 알림 실패: {e}"),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(crate) fn show_notification(_title: &str, _body: &str) {}
+
 /// AppleScript 문자열 리터럴 이스케이프. 알림 내용에 외부 입력(x402 리소스 URL)이 들어가므로
 /// 따옴표/백슬래시를 막아 스크립트 주입을 차단한다.
+#[cfg(any(target_os = "macos", test))]
 fn applescript_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Windows Toast XML 텍스트 이스케이프.
+/// 제어 문자를 제거·치환하고 5대 XML 특수문자를 이스케이프해 외부 URL 로 인한 XML 깨짐·태그 주입을 차단한다.
+#[cfg(any(target_os = "windows", test))]
+fn xml_escape(s: &str) -> String {
+    const MAX_CHARS: usize = 256;
+    let mut out = String::with_capacity(s.len().min(MAX_CHARS));
+    for c in s.chars().take(MAX_CHARS) {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            '\r' | '\n' | '\t' => out.push(' '),
+            c if c.is_control() || matches!(c, '\u{FFFE}' | '\u{FFFF}') => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Windows WinRT Toast XML 문서를 조립한다(순수 함수 — 테스트용).
+#[cfg(any(target_os = "windows", test))]
+fn windows_toast_xml(title: &str, body: &str) -> String {
+    format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        xml_escape(title),
+        xml_escape(body)
+    )
 }
 
 /// 자율 승인 알림 문구 (title, body). 순수 함수 — 테스트용 분리.
@@ -223,6 +343,29 @@ mod tests {
         );
         assert_eq!(applescript_escape(r"back\slash"), r"back\\slash");
         assert_eq!(applescript_escape("평범한 문장"), "평범한 문장");
+    }
+
+    // Windows Toast XML 이스케이프: 외부 리소스 URL 의 태그·따옴표·제어문자가 XML 구조를 깨거나
+    // 임의의 toast 액션 태그를 주입하지 못하게 차단하는지 검증.
+    #[test]
+    fn xml_escape_blocks_markup_and_control_chars() {
+        assert_eq!(
+            xml_escape(r#"<text>a&b</text><actions>"x"'y'"#),
+            "&lt;text&gt;a&amp;b&lt;/text&gt;&lt;actions&gt;&quot;x&quot;&apos;y&apos;"
+        );
+        assert_eq!(xml_escape("줄바꿈\r\n탭\t널\0제어\x07끝"), "줄바꿈  탭 널제어끝");
+        let xml = windows_toast_xml("제목 <1>", "https://a.example/?x=1&y=<tag>");
+        assert!(xml.starts_with("<toast><visual><binding template=\"ToastGeneric\">"));
+        assert!(xml.contains("<text>제목 &lt;1&gt;</text>"));
+        assert!(xml.contains("<text>https://a.example/?x=1&amp;y=&lt;tag&gt;</text>"));
+        assert!(xml.ends_with("</binding></visual></toast>"));
+    }
+
+    #[test]
+    fn xml_escape_caps_length_safely_on_unicode() {
+        let long = "가".repeat(400);
+        let escaped = xml_escape(&long);
+        assert_eq!(escaped.chars().count(), 256);
     }
 
     #[test]

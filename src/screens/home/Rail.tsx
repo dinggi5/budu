@@ -32,10 +32,9 @@ export function Rail({
   hasVault?: boolean;
 }) {
   return (
-    // 위 60px = 신호등 자리. 끌기 띠(App 의 DragStrip, h-8)는 그 안에만 걸친다.
-    // 오른쪽 선은 신호등 아래(56px)부터 — 창 맨 위부터 그으면 초록 원 옆을 스쳐 엉성하다.
-    <nav className="relative h-screen w-16 shrink-0 flex flex-col items-center gap-1.5 pt-[60px] pb-4">
-      <span aria-hidden className="absolute right-0 top-14 bottom-0 w-px bg-[var(--color-ivory-300)] dark:bg-[var(--color-night-700)]" />
+    // macOS 는 위 60px = 신호등 자리(끌기 띠 h-8). Windows 등 네이티브 제목표시줄은 win-native 로 상단 여백을 줄인다.
+    <nav className="relative h-screen w-16 shrink-0 flex flex-col items-center gap-1.5 pt-[60px] win-native:pt-4 pb-4">
+      <span aria-hidden className="absolute right-0 top-14 win-native:top-0 bottom-0 w-px bg-[var(--color-ivory-300)] dark:bg-[var(--color-night-700)]" />
       <RailButton on={page === "home"} onClick={() => onPage("home")} label={t("홈", "Home")}>
         <Home size={18} />
       </RailButton>

@@ -7,6 +7,8 @@
    팝오버는 폭이 420 고정이라 `md:` 같은 폭 변형은 원래 큰 창에서만 걸리지만, 둥근 판·신호등 자리처럼
    **폭이 아니라 창 종류**로 갈리는 것이 있다. 큰 창을 좁혀도 그건 보통 창이다. */
 @custom-variant win (&:where([data-win="window"], [data-win="window"] *));
+/* Windows 등 네이티브 제목 표시줄을 쓰는 큰 창 — macOS 신호등 자리만큼 비운 상단 여백을 줄인다. */
+@custom-variant win-native (&:where([data-win="window"]:not([data-overlay-titlebar="true"]), [data-win="window"]:not([data-overlay-titlebar="true"]) *));
 
 /* ---------------------------------------------------------------
    Pretendard — 앱 안에 번들 (CDN 링크 아님)
@@ -96,8 +98,8 @@
 
   /* 폰트 */
   --font-sans: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont,
-    "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo, monospace;
 
   /* 그림자 — 2단, 부드럽게 */
   --shadow-soft: 0 1px 2px rgba(24, 24, 22, 0.04),

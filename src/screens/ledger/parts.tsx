@@ -139,7 +139,7 @@ export function PaymentList({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   return (
-    <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 pb-10">
+    <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 win-native:pt-6 pb-10">
       <div className="mx-auto max-w-[760px]">
         {head}
         <div className="mt-7">
@@ -218,7 +218,7 @@ export function LibraryItem({
 /** 왼쪽 단의 틀 — 가라앉은 판, 위 56px 는 신호등 아래 끌기 띠. */
 export function Library({ children, onCollapse }: { children: React.ReactNode; onCollapse: () => void }) {
   return (
-    <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-12 pb-6", sunken)}>
+    <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-12 win-native:pt-4 pb-6", sunken)}>
       <div className="flex justify-end px-1 mb-1">
         <IconButton label={t("목록 접기", "Hide list")} onClick={onCollapse}>
           <PanelLeft size={15} />

@@ -182,7 +182,7 @@ export function VaultPage({
         </IconButton>
       </div>
 
-      <section className="min-w-0 px-8 min-[880px]:px-12 pt-14 pb-12 min-[880px]:overflow-y-auto">
+      <section className="min-w-0 px-8 min-[880px]:px-12 pt-14 win-native:pt-6 pb-12 min-[880px]:overflow-y-auto">
         <div className="max-w-[600px] space-y-10">
           <div className="space-y-4">
             <PageTitle

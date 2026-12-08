@@ -130,7 +130,7 @@ export function WindowHome({
           <PanelRight size={16} />
         </IconButton>
       </div>
-      <section className="min-w-0 flex flex-col px-8 min-[880px]:px-14 pt-[72px] pb-10 min-[880px]:overflow-y-auto">
+      <section className="min-w-0 flex flex-col px-8 min-[880px]:px-14 pt-[72px] win-native:pt-8 pb-10 min-[880px]:overflow-y-auto">
         {/* 눈썹 — 지금 어느 계정·어느 체인인지, AI가 붙어 있는지. 잔액보다 먼저 읽혀야 하는 사실. */}
         <div className="flex items-center gap-3 text-md text-[var(--color-ink-500)] min-w-0">
           <button
