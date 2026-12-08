@@ -40,14 +40,14 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
     body: t(
       <div className="space-y-2.5">
         <p>
-          부두는 클로드, 코덱스, 안티그래비티 같은 AI가 <b className={em}>무역·항만 데이터</b>를 x402로 필요할 때마다 자동
+          부두는 안티그래비티(Google · Gemini), 클로드 코드, 코덱스 같은 AI가 <b className={em}>무역·항만 데이터</b>를 x402로 필요할 때마다 자동
           요청할 수 있게 해 주는 <b className={em}>AI 에이전트 전용 솔라나 지갑</b>입니다.
         </p>
         <p>개인키는 내 기기 안의 지갑에만 두고, AI는 정해진 예산과 한도 안에서만 결제를 요청하도록 통제합니다.</p>
       </div>,
       <div className="space-y-2.5">
         <p>
-          Budu is <b className={em}>a Solana wallet made for AI agents</b>. It lets AIs like Claude, Codex and Antigravity request{" "}
+          Budu is <b className={em}>a Solana wallet made for AI agents</b>. It lets AIs like Antigravity (Google · Gemini), Claude Code and Codex request{" "}
           <b className={em}>port and trade data</b> automatically, whenever they need it, using x402.
         </p>
         <p>Your private key stays inside the wallet on your device, and the AI can only request payments within the budgets and limits you set.</p>

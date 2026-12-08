@@ -62,17 +62,17 @@ export function mandate(budget: string, daily: string, sellers: string[], days: 
 }
 
 function accountData(seeded: boolean) {
-  const claude = mandate("5", "2", [SELLER], 30);
-  const codex = mandate("3", "1", [SELLER], 14);
-  const agents: AgentView[] = (["claude-code", "codex", "antigravity"] as AgentId[]).map((id) => ({
+  const antigravity = mandate("5", "2", [SELLER], 30);
+  const claude = mandate("3", "1", [SELLER], 14);
+  const agents: AgentView[] = (["antigravity", "claude-code", "codex"] as AgentId[]).map((id) => ({
     id,
-    registered: id !== "antigravity",
-    alive: id !== "antigravity",
-    alive_keyed: id !== "antigravity",
-    key_tail: id === "claude-code" ? "x7G2" : "fM8r",
+    registered: id !== "codex",
+    alive: id !== "codex",
+    alive_keyed: id !== "codex",
+    key_tail: id === "antigravity" ? "x7G2" : id === "claude-code" ? "fM8r" : "",
     mandate_error: "",
     recent: [],
-    mandate: seeded ? (id === "claude-code" ? claude : id === "codex" ? codex : null) : null,
+    mandate: seeded ? (id === "antigravity" ? antigravity : id === "claude-code" ? claude : null) : null,
   }));
   const history: HistoryEntry[] = [];
   if (seeded) {
@@ -122,7 +122,7 @@ function createNetwork(devnet: boolean) {
         seller_addrs: [SELLER],
         chain_id: 103,
         from: OWNER,
-        agent_key: "codex-demo",
+        agent_key: "claude-code-demo",
       }
     : null;
   const topups: VaultTopupRecord[] = devnet

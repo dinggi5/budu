@@ -127,7 +127,7 @@ export type HistoryEntry = {
   undelivered?: boolean;
   /** MCP 가 정산된 응답의 내용을 끝까지 받았다고 알렸다(긍정 신호). 없으면 «모름». */
   delivered?: boolean;
-  /** 이 결제를 요청한 AI(에이전트 키 이름 — claude-code · codex · antigravity). 키 없는 요청·옛 기록은 없음. */
+  /** 이 결제를 요청한 AI(에이전트 키 이름 — antigravity · claude-code · codex). 키 없는 요청·옛 기록은 없음. */
   agent?: string;
   /** 이 결제를 덮은 위임장 id. 위임장 밖이라 막은 줄에도 붙는다. */
   mandate?: string;
@@ -161,7 +161,7 @@ export type MandateView = {
 };
 
 /** 부두가 등록을 대행하는 AI — `budu-shared/agent_shared.rs` 의 AGENTS 와 같아야 한다. */
-export type AgentId = "claude-code" | "codex" | "antigravity";
+export type AgentId = "antigravity" | "claude-code" | "codex";
 
 /** AI 한 곳 — 에이전트 키·사이드카 하트비트·위임장·최근 결제. */
 export type AgentView = {

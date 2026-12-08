@@ -22,7 +22,7 @@ export function toBaseUnits(decimal: string, decimals: number): bigint | null {
 }
 
 export function agentName(id: string): string {
-  return id === "claude-code" ? "Claude Code" : id === "codex" ? "Codex" : id === "antigravity" ? "Antigravity" : id;
+  return id === "antigravity" ? "Antigravity" : id === "claude-code" ? "Claude Code" : id === "codex" ? "Codex" : id;
 }
 
 export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObject<boolean>) {

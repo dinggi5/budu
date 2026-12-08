@@ -133,7 +133,7 @@ export function AgentDetail({
   return (
     <>
       <Eyebrow className="mb-1">{t("AI 연결", "Connect AI")}</Eyebrow>
-      <PageTitle title={name} />
+      <PageTitle title={name} sub={id === "antigravity" ? "Google · Gemini" : undefined} />
       {loading ? (
         <div className="mt-3 flex flex-col gap-3" aria-hidden>
           {late && (

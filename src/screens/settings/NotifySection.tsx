@@ -9,9 +9,9 @@ import type { Account, AgentId, Settings } from "@/lib/types";
 import { RowGroup, Section, ToggleRow } from "./parts";
 
 const AGENT_OPTIONS: { id: AgentId; label: string }[] = [
+  { id: "antigravity", label: "Antigravity" },
   { id: "claude-code", label: "Claude Code" },
   { id: "codex", label: "Codex" },
-  { id: "antigravity", label: "Antigravity" },
 ];
 
 export function NotifySection({
