@@ -37,6 +37,31 @@ pub(super) fn needs_reconcile(r: &SolSend) -> bool {
     r.status == "sending" || r.status == "unknown" || (r.status == "confirmed" && !r.finalized)
 }
 
+/// 모든 체인·계정의 직접 송금 장부(`sol_sends*.json`)를 훑어 미확정 기록이 있는지 확인한다(앱 종료 경고용).
+/// 장부를 읽거나 파싱하지 못하면 `Err` 를 반환해 fail-closed 경고를 띄우게 한다.
+#[tauri::command]
+pub(crate) fn has_unresolved_sends() -> Result<bool, String> {
+    let dir = budu_dir()?;
+    let entries = match fs::read_dir(&dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.to_string()),
+    };
+    for ent in entries {
+        let ent = ent.map_err(|e| e.to_string())?;
+        let name = ent.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !(name == "sol_sends.json" || (name.starts_with("sol_sends-") && name.ends_with(".json"))) {
+            continue;
+        }
+        let rows = read_at(&ent.path())?;
+        if rows.iter().any(needs_reconcile) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// 맨 앞에 넣는다. 파일이 깨졌으면 덮지 않고 실패 — 그러면 서명도 내보내지 않는다(기록 없는 송금을 만들지 않는다).
 /// 보내기 **전** 기록이라 디스크까지 내린다 — 내고 나서 전원이 나가면 체인엔 송금이 남는데 기록만 사라진다.
 /// 디렉터리를 못 내렸으면(NotDurable) 보내지 않는다 — 그 기록은 이미 제자리라 `Err(true)` 로 알리고, 호출자가 「failed」 로 닫는다.

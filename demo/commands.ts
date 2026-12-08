@@ -19,7 +19,7 @@ import {
   vaultConfig,
   wallet,
 } from "./model";
-import { exportReceipt, saveSettings, send, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
+import { checkSimilarAddress, exportReceipt, saveSettings, send, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
 import { approve, pendingRequest, reject, room } from "./payments";
 
 const walletStatus = () => ({
@@ -317,6 +317,8 @@ function dispatch(cmd: string, a: Args): unknown {
       return sendRules;
     case "get_sends":
       return w.sends;
+    case "has_unresolved_sends":
+      return w.sends.some((r) => r.status === "sending" || r.status === "unknown");
     case "usdc_send_quote":
       return sendQuote;
     case "send_funds":
@@ -356,27 +358,8 @@ function dispatch(cmd: string, a: Args): unknown {
     case "reveal_mnemonic":
       requirePassword(a.password);
       return Array.from({ length: 12 }, (_, i) => "demo-" + String(i + 1).padStart(2, "0"));
-    case "check_similar_address": {
-      const target = String(a.address ?? "").trim();
-      if (!SOL_ADDR_RE.test(target)) return { matches: [], unreadable: false };
-      const pool = [
-        ...state.accounts.map((acc) => ({ address: acc.address, source: "account" as const, label: acc.label || `계정 ${acc.index + 1}` })),
-        ...net.trusted.map((address) => ({ address, source: "whitelist" as const, label: "" })),
-        ...wallet().history.map((h) => ({ address: h.to, source: "payment" as const, label: "" })),
-        ...wallet().sends.map((s) => ({ address: s.to, source: "send" as const, label: "" })),
-      ];
-      const seen = new Set<string>();
-      const matches = pool.flatMap((it) => {
-        if (it.address === target || seen.has(it.address)) return [];
-        seen.add(it.address);
-        let pre = 0, suf = 0;
-        const min = Math.min(target.length, it.address.length);
-        while (pre < min && target[pre].toLowerCase() === it.address[pre].toLowerCase()) pre++;
-        while (suf < min && target[target.length - 1 - suf].toLowerCase() === it.address[it.address.length - 1 - suf].toLowerCase()) suf++;
-        return pre >= 3 && suf >= 3 ? [{ ...it, prefix_match: pre, suffix_match: suf }] : [];
-      });
-      return { matches: matches.slice(0, 3), unreadable: false };
-    }
+    case "check_similar_address":
+      return checkSimilarAddress(a.address);
     case "settings_file_broken":
     case "take_chain_updates":
     case "check_sends":
@@ -387,6 +370,7 @@ function dispatch(cmd: string, a: Args): unknown {
     case "raise_main_window":
     case "release_main_window":
     case "hide_main_window":
+    case "quit_app":
     case "open_app_window":
     case "show_approval":
     case "seal_accept":

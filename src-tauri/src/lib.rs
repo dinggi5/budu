@@ -137,6 +137,12 @@ fn release_main_window(app: tauri::AppHandle) {
     appwin::sync_always_on_top(&app);
 }
 
+/// 설정 «앱» 탭의 확인 팝업에서 앱을 완전히 종료한다(트레이 메뉴의 «종료» 와 같은 경로).
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 /// 로그인 자동 시작으로 켜졌나 — 그때는 창을 띄우지 않고 조용히 상주한다(autostart 플러그인이 붙이는 인자).
 pub(crate) const AUTOSTART_ARG: &str = "--autostart";
 
@@ -300,6 +306,7 @@ pub fn run() {
             raise_main_window,
             release_main_window,
             hide_main_window,
+            quit_app,
             appwin::open_app_window,
             appwin::show_approval,
             autostart::get_autostart,
@@ -320,6 +327,7 @@ pub fn run() {
             connect::connect_antigravity,
             send::send_funds,
             send::get_sends,
+            send::record::has_unresolved_sends,
             send::check_sends,
             send::send_rules,
             send::usdc_send_quote,
