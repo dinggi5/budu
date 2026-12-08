@@ -7,7 +7,7 @@ const T = ko
       eyebrow: "부두 결제 검증",
       go: "검증",
       hint: "부두가 만든 검증 링크나 정산 tx 를 붙여 넣으세요.",
-      sample: "devnet 실결제 예시 불러오기 →",
+      sample: "mainnet 실결제 예시 불러오기 →",
       foot1: "해당 페이지를 통해 브라우저가 솔라나 RPC와 회사 도메인을 직접 조회합니다.",
       rpc: "RPC 변경",
       placeholder: "검증 링크 또는 tx",
@@ -105,7 +105,7 @@ const T = ko
       eyebrow: "Budu payment verifier",
       go: "Verify",
       hint: "Paste a Budu verification link or a settlement tx.",
-      sample: "Try a real devnet payment →",
+      sample: "Try a real mainnet payment →",
       foot1: "Through this page, your browser queries Solana RPC and the company domain directly.",
       rpc: "Change RPC",
       placeholder: "Verification link or tx",
@@ -330,8 +330,8 @@ async function run(input) {
   }
 }
 
-const SAMPLE_DEVNET_TX = "5uBETEMXneBiEx5Qj29Cg8zoR7cMpVg7WAK3Lag3aApygmCrsV7dGmMWWnwxZirp6jVUKcikt21j3Z2qTSNKGdPW";
-const SAMPLE_DEVNET_P = "eyJtIjp7Im1lc3NhZ2UiOiJ7XCJ2XCI6MSxcImtpbmRcIjpcImJ1ZHUubWFuZGF0ZVwiLFwiaWRcIjpcIm0tMTc5NjY3MDk2Ni1iM2I1YWNmNVwiLFwiY2hhaW5faWRcIjoxMDMsXCJmcm9tXCI6XCI3Y1BFa29pY0I0QWRzMVBxWnpKOXhVV25KWmN6VVBDNkpxTnJzTmNFQ29QMVwiLFwic2lnbmVyX3JvbGVcIjpcIndhbGxldFwiLFwiYWdlbnRcIjpcImFudGlncmF2aXR5XCIsXCJhZ2VudF9rZXlcIjpcIjRkeVFHWjRCUnRmYTdBcTZwOXRuUUNURlM2UlhISlBtZGpZSEtTTVBEOW5kXCIsXCJidWRnZXRcIjpcIjEwMDAwMDAwXCIsXCJkYWlseVwiOlwiNTAwMDAwMFwiLFwic2VsbGVyc1wiOltdLFwiZXhwaXJlc19hdFwiOjE3OTg4MzA5NjYsXCJpc3N1ZWRfYXRcIjoxNzk2NjcwOTY2LFwicHJldlwiOlwibS0xNzk2MjMwNTUzLTk5YWU3YmUwXCIsXCJyZXZva2VkXCI6ZmFsc2V9Iiwic2lnbmVyIjoiN2NQRWtvaWNCNEFkczFQcVp6Sjl4VVduSlpjelVQQzZKcU5yc05jRUNvUDEiLCJzaWciOiIzR213d3BDWWJWcDZGdHJ0TFpFdWtIY1hjOEdOZ203WlhUdDdWUThtUExwMmNINTkzVm9KTnp6cHRwSlVhOVRMVDVwTDhITnloRGRjbUF6UHhvZWlCZUNLIn0sInIiOnsibWVzc2FnZSI6IntcInZcIjoxLFwia2luZFwiOlwiYnVkdS5yZWNlaXB0XCIsXCJjaGFpbl9pZFwiOjEwMyxcInBheW1lbnRfc2lnXCI6XCIzR0FlS05Nd2t1bUVoZE1BeXNOVmpjOVBaUTMzSkxMQ1hFZTN1a3hzNTI2bTlvTFlUblJVeU1WcnlyTGdvQ29CZXBVVk5NODFxazNVWUFGZU5wMjQyVEV3XCIsXCJzZXR0bGVfdHhcIjpcIjV1QkVURU1YbmVCaUV4NVFqMjlDZzh6b1I3Y01wVmc3V0FLM0xhZzNhQXB5Z21DcnNWN2RHbU1XV253eFppcnA2alZVS2Npa3QyMWozWjJxVFNOS0dkUFdcIixcInBheV90b1wiOlwiRnUzRVcyNXFKRVFQcG1DdDk3VXFqQnVFWWRra2tmbXhxVk44UlhKeHE2ZWlcIixcImFtb3VudFwiOlwiNjAwMDBcIixcIm1ldGhvZFwiOlwiR0VUXCIsXCJ1cmxcIjpcImh0dHA6Ly8xMjcuMC4wLjE6NDAyMS9idXNhbi1hcnJpdmFsLWJyaWVmXCIsXCJyZWNlaXZlZF9hdFwiOjE3OTY2NzI0ODUsXCJzaGEyNTZcIjpcIjRkNzgxNDliZjJhZWZmZjFjZDJkNGNjMTlkYjRlZDY2YmYyY2RkY2VmMTU4ZjNiZTYyMzk4NGVkN2I5MTA1NWRcIixcImJ5dGVzXCI6MTE0MCxcImNvbnRlbnRfdHlwZVwiOlwiYXBwbGljYXRpb24vanNvblwiLFwiam9iXCI6XCJITU0g6rCA7Jio7Zi4IOu2gOyCsCDsnoXtla0g7KSA67mEXCIsXCJtYW5kYXRlXCI6XCJtLTE3OTY2NzA5NjYtYjNiNWFjZjVcIixcImFnZW50XCI6XCJhbnRpZ3Jhdml0eVwifSIsInNpZ25lciI6IjRkeVFHWjRCUnRmYTdBcTZwOXRuUUNURlM2UlhISlBtZGpZSEtTTVBEOW5kIiwic2lnIjoiMzJMVXM3YkQ3cjFKYkJUWkszRXh3R21WeDdxdTVWQUE2b0FLVHQzdkgxUjJrVVR1VGdnZUVjRms1dVJFUG1QSmtWa2VZZ0Rlbm1kVlpxSEREVmRuYzJLMSJ9LCJvIjoiZGluZ2dpNS5naXRodWIuaW8vYnVkdSIsInMiOiIzR0FlS05Nd2t1bUVoZE1BeXNOVmpjOVBaUTMzSkxMQ1hFZTN1a3hzNTI2bTlvTFlUblJVeU1WcnlyTGdvQ29CZXBVVk5NODFxazNVWUFGZU5wMjQyVEV3In0";
+const SAMPLE_MAINNET_TX = "3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu";
+const SAMPLE_MAINNET_P = "eyJtIjp7Im1lc3NhZ2UiOiJ7XCJ2XCI6MSxcImtpbmRcIjpcImJ1ZHUubWFuZGF0ZVwiLFwiaWRcIjpcIm0tMTc5NjcxMTY0NS1lOWZjYjE3NFwiLFwiY2hhaW5faWRcIjoxMDEsXCJmcm9tXCI6XCI3Y1BFa29pY0I0QWRzMVBxWnpKOXhVV25KWmN6VVBDNkpxTnJzTmNFQ29QMVwiLFwic2lnbmVyX3JvbGVcIjpcIndhbGxldFwiLFwiYWdlbnRcIjpcImFudGlncmF2aXR5XCIsXCJhZ2VudF9rZXlcIjpcIjRkeVFHWjRCUnRmYTdBcTZwOXRuUUNURlM2UlhISlBtZGpZSEtTTVBEOW5kXCIsXCJidWRnZXRcIjpcIjUwMDAwMDBcIixcImRhaWx5XCI6XCI1MDAwMDAwXCIsXCJzZWxsZXJzXCI6W10sXCJleHBpcmVzX2F0XCI6MTc5OTMwMzY0NSxcImlzc3VlZF9hdFwiOjE3OTY3MTE2NDUsXCJwcmV2XCI6XCJcIixcInJldm9rZWRcIjpmYWxzZX0iLCJzaWduZXIiOiI3Y1BFa29pY0I0QWRzMVBxWnpKOXhVV25KWmN6VVBDNkpxTnJzTmNFQ29QMSIsInNpZyI6Ikd3RThoRzFETGNkQWp5ZUdhTVBOMnZaVWlHMkJoQmtqMXgzNUNYdkpiV1pEVXQ1TnQ5bU0zcGFhZmdmcHNiRjNIMjR3dmp1cDlxQ05VMzVpY3JQRDg1MSJ9LCJyIjp7Im1lc3NhZ2UiOiJ7XCJ2XCI6MSxcImtpbmRcIjpcImJ1ZHUucmVjZWlwdFwiLFwiY2hhaW5faWRcIjoxMDEsXCJwYXltZW50X3NpZ1wiOlwiNjNzOVpwQXB0M1NlQlJINGFLY3lxekFQbmROZ2pNZExHMmk4Zk5mZzkxaTNhZFY5dmd5YjVmUGZqcE04RGlrUHhmR2I1SGRZVVREampzdzd4V3VUdDJ2Q1wiLFwic2V0dGxlX3R4XCI6XCIzZWhzdU1rWjhqMzFIYkNxUUdzb25YcGJOaFhVYmZYVkRuZ2dmN1o2cXdNVHd6S1o0Qm0zQWlpSDRZdnlUY0s3NFNrS1Y0VE4zcUZTYko2WTNkUHdCWkh1XCIsXCJwYXlfdG9cIjpcIkZUSnYyMTZtM1R4Z1NwVkpLNXNyN0pmb1hDdVVCOFdzbm15YjREN0JjaXd3XCIsXCJhbW91bnRcIjpcIjYwMDAwXCIsXCJtZXRob2RcIjpcIkdFVFwiLFwidXJsXCI6XCJodHRwOi8vMTI3LjAuMC4xOjQwMjEvYnVzYW4tYXJyaXZhbC1icmllZlwiLFwicmVjZWl2ZWRfYXRcIjoxNzk2NzE1ODI0LFwic2hhMjU2XCI6XCJjNWM0NzRhZjQ2YWI3MWRiNzI0M2FlMWZiNTNlYmM4YjZlOWRmZWVhYmE0MDY4YWIzZmRlZDNmMmRmNjQzOWMxXCIsXCJieXRlc1wiOjExNDAsXCJjb250ZW50X3R5cGVcIjpcImFwcGxpY2F0aW9uL2pzb25cIixcImpvYlwiOlwiSE1NIOqwgOyYqO2YuCDrtoDsgrDtla0g7J6F7ZWtIOykgOu5hFwiLFwibWFuZGF0ZVwiOlwibS0xNzk2NzExNjQ1LWU5ZmNiMTc0XCIsXCJhZ2VudFwiOlwiYW50aWdyYXZpdHlcIn0iLCJzaWduZXIiOiI0ZHlRR1o0QlJ0ZmE3QXE2cDl0blFDVEZTNlJYSEpQbWRqWUhLU01QRDluZCIsInNpZyI6IjVteXNDUGlpYWdXMktaNDE1djhUc2haa1M1RER6SFV1N3J6Vlc5WmV1SjZGRmJpUEJ5QWVxQ0xZb04zM3lWZk5ZMkVNM2ZxcWJTQVdYTjFIZVlKQlFDQmYifSwibyI6ImRpbmdnaTUuZ2l0aHViLmlvL2J1ZHUiLCJzIjoiNjNzOVpwQXB0M1NlQlJINGFLY3lxekFQbmROZ2pNZExHMmk4Zk5mZzkxaTNhZFY5dmd5YjVmUGZqcE04RGlrUHhmR2I1SGRZVVREampzdzd4V3VUdDJ2QyJ9";
 
 $("f").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -339,8 +339,8 @@ $("f").addEventListener("submit", (e) => {
 });
 
 $("sample").addEventListener("click", () => {
-  const hash = `#tx=${SAMPLE_DEVNET_TX}&net=devnet&p=${SAMPLE_DEVNET_P}`;
-  $("net").value = "devnet";
+  const hash = `#tx=${SAMPLE_MAINNET_TX}&net=mainnet&p=${SAMPLE_MAINNET_P}`;
+  $("net").value = "mainnet";
   $("rpc").placeholder = rpcDefault();
   history.replaceState(null, "", hash);
   $("q").value = location.href;
