@@ -102,8 +102,8 @@ export function IdentitySection({ group }: { group?: string }) {
         <HelpTip label={t("회사 신원 (도메인 인증)", "Company identity")} topic="identity">
           <p>
             {t(
-              "부두에 회사 이름만 적으면 누구나 사칭할 수 있습니다. 회사 도메인에 인증 파일(budu.json)을 올려 두어야 실제 그 회사 지갑임이 증명됩니다.",
-              "Anyone could type a company name in Budu. Hosting budu.json on your company domain proves the wallet actually belongs to that company.",
+              "회사 도메인에 인증 파일(budu.json)을 올려 두어, 거래하는 지갑이 실제 그 회사 지갑임을 증명합니다.",
+              "Host a verification file (budu.json) on your company domain to prove this wallet belongs to your company.",
             )}
           </p>
         </HelpTip>
@@ -112,8 +112,8 @@ export function IdentitySection({ group }: { group?: string }) {
     >
       <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
         {t(
-          "회사 도메인과 이름을 저장하면 인증 파일이 만들어집니다. 파일을 회사 홈페이지 서버에 올려 두면, 누구나 해당 지갑의 결제가 회사에서 보낸 결제임을 확인할 수 있게 결제 검증 페이지에 회사 이름과 도메인이 표시됩니다.",
-          "Save your company domain and name to generate a verification file. Host it on your company website so the payment verifier shows your company name and domain to confirm payments came from your company.",
+          "회사 도메인에 인증 파일(budu.json)을 올려 두어, 거래하는 지갑이 실제 그 회사 지갑임을 증명합니다.",
+          "Host a verification file (budu.json) on your company domain to prove this wallet belongs to your company.",
         )}
       </p>
       <div className="mt-4 flex flex-col gap-2">

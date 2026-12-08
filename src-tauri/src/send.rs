@@ -54,9 +54,9 @@ pub(crate) const SYSTEM_PROGRAM: &str = "11111111111111111111111111111111";
 const SOL_DECIMALS: u32 = 9;
 /// 서명 하나짜리 트랜잭션의 기본 수수료(5,000 lamports/서명). 우선순위 수수료는 설정에서 켰을 때 `priority.rs` 가 따로 더한다.
 pub(crate) const FEE_LAMPORTS: u64 = 5_000;
-/// rent 면제 최소 잔액 두 가지 — 보낼 때마다 `getMinimumBalanceForRentExemption` 으로 실측한다.
-/// 고정값을 믿지 않는 이유: 솔라나가 rent 를 낮췄다(2026-11 실측, 데브넷·메인넷 같음: 0바이트 650,240 · 165바이트 1,488,440 —
-/// 옛 고정값 890,880 · 2,039,280 과 다르다). 못 읽으면 옛 값(더 높다 = 더 많이 막는 쪽)으로 판단한다.
+/// rent 면제 최소 잔액 두 가지 — 네트워크·시점마다 값이 달라질 수 있어 보낼 때마다
+/// `getMinimumBalanceForRentExemption` 으로 실측한다. 조회에 실패하면 보수적으로 더 높은
+/// 옛 기본값(0바이트 890,880 · 165바이트 2,039,280 lamports)을 폴백으로 쓴다.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub(crate) struct Rent {
     /// 데이터 0바이트 계정 — 이보다 적게 남거나(0 은 괜찮다) 새 계정에 이보다 적게 보내면 런타임이 거절한다.

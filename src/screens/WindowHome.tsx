@@ -266,11 +266,11 @@ export function WindowHome({
           />
         </div>
 
-        {/* 맨 아래 — 띠(잠금·자율 결제·백업·설정 고장, 있을 때만) → 받기·보내기 → 토큰 목록(접기/펼치기).
+        {/* 게이지 아래 고정 간격(mt-12)으로 두어 토큰 목록을 펼쳐도 받기·보내기 버튼이 위로 점프하지 않게 한다.
             게이지·띠·하단 줄이 같은 오른쪽 선(HOME_W)에 맞도록 폭을 하나로 통일한다. */}
-        <div className="mt-auto pt-10">
-          {notices && <div className={cn("mb-6 flex flex-col gap-3 [&>*]:max-w-none", HOME_W)}>{notices}</div>}
-          <div className={cn("flex flex-col gap-6 min-w-0", HOME_W)}>
+        <div className={cn("mt-12", HOME_W)}>
+          {notices && <div className="mb-6 flex flex-col gap-3 [&>*]:max-w-none">{notices}</div>}
+          <div className="flex flex-col gap-6 min-w-0">
             <div className="flex items-center gap-2">
               <GhostButton size="lg" onClick={onReceive}>
                 <QrCode size={16} />

@@ -115,8 +115,9 @@ export function TokenListSection({
           type="button"
           onClick={onAdd}
           className={cn(
-            "inline-flex items-center gap-1 h-7 px-3 rounded-full text-sm font-semibold transition-colors",
-            "bg-[var(--color-ok)] text-[var(--color-ok-fg)] hover:bg-[var(--color-ok-hover)]",
+            "shrink-0 inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-sm font-medium transition-colors",
+            "text-[var(--color-ink-500)] hover:text-[var(--color-ink-900)] hover:bg-[var(--color-ivory-200)]",
+            "dark:text-[var(--color-night-ink-soft)] dark:hover:text-[var(--color-night-ink)] dark:hover:bg-[var(--color-night-700)]",
           )}
         >
           <Plus size={13} aria-hidden />

@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { inputBase } from "@/components/ui";
+import { HelpTip } from "@/components/HelpTip";
 import { chooseLang, lang, t, type Lang } from "@/lib/i18n";
 
 /** 자동 잠금 — 목록에서 고른다. 목록 밖의 옛 값(1~9분)은 그 값을 한 칸 더 보여 준다. */
@@ -223,7 +224,23 @@ export function PriorityFeeRow({ value, onChange }: { value: string | undefined;
   return (
     <div className="flex items-center justify-between px-4 py-3.5">
       <div className="min-w-0 pr-3">
-        <p className="text-md">{t("우선순위 수수료", "Priority fee")}</p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-md">{t("우선순위 수수료", "Priority fee")}</p>
+          <HelpTip label={t("우선순위 수수료", "Priority fee")} topic="priority-fee">
+            <p>
+              {t(
+                "솔라나 네트워크가 혼잡할 때 직접 보내기가 먼저 처리되도록 소량의 SOL 수수료를 조금 더 얹는 설정입니다.",
+                "Adds a small extra SOL tip so your manual sends clear faster when Solana is busy.",
+              )}
+            </p>
+            <p>
+              {t(
+                "평소에는 «없음»으로 두셔도 충분하며, AI의 x402 결제에는 적용되지 않습니다.",
+                "Leaving it Off is fine normally. It does not apply to AI x402 payments.",
+              )}
+            </p>
+          </HelpTip>
+        </div>
         <p className="mt-0.5 text-sm leading-snug text-[var(--color-ink-500)]">
           {t(
             "네트워크가 붐빌 때 보내기가 밀리지 않도록 수수료를 조금 더 냅니다.",

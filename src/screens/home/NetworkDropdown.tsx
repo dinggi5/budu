@@ -253,9 +253,11 @@ export function NetworkDropdown({
                       <span className={cn("block text-md leading-tight", active ? cn(ink, "font-semibold") : inkSoft)}>
                         {c.name}
                       </span>
-                      <span className={cn("block text-sm", !c.testnet ? "text-[var(--color-danger)]" : muted)}>
-                        {c.testnet ? t("연습용", "Practice") : t("실제 자금", "Real funds")}
-                      </span>
+                      {c.testnet && (
+                        <span className={cn("block text-sm", muted)}>
+                          {t("연습용", "Practice")}
+                        </span>
+                      )}
                     </span>
                     {loading ? (
                       <Loader2 size={14} className="shrink-0 animate-spin text-[var(--color-ok)]" aria-hidden />

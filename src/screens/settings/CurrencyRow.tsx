@@ -41,8 +41,8 @@ export function CurrencyRow() {
           {failed
             ? t("표시 통화를 저장하지 못했습니다. 그대로 뒀습니다.", "Couldn't save the display currency, so nothing changed.")
             : t(
-                "메인넷 잔액 옆에 어림 금액을 표시합니다. 끄면 시세를 요청하지 않습니다. 시세 제공: CoinGecko",
-                "Shows an estimate next to mainnet balances. Off stops price requests. Prices by CoinGecko.",
+                "잔액 옆에 통화 금액을 표시합니다. 시세 제공: CoinGecko",
+                "Shows currency amounts next to balances. Prices by CoinGecko.",
               )}
         </p>
       </div>
