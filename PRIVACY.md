@@ -5,7 +5,7 @@
 ## 수집하지 않는 것
 
 - 회원가입, 로그인, 기기 식별자, 오류 추적 도구, 사용 분석 도구가 없습니다.
-- 지갑 키, 복구 단어, 비밀번호, 회사 신원 정보, 한도 설정, 결제 내역은 모두 사용자의 Mac(`~/.budu`) 안에만 저장되며, 외부 서버에 전송되지 않습니다.
+- 지갑 키, 복구 단어, 비밀번호, 회사 신원 정보, 한도 설정, 결제 내역은 모두 사용자의 기기(`~/.budu`) 안에만 저장되며, 외부 서버에 전송되지 않습니다.
 
 ## 외부로 나가는 정보
 
@@ -28,6 +28,23 @@
 ## 문의
 
 개인정보 처리방침에 대한 문의는 [GitHub Issues](https://github.com/dinggi5/budu/issues)로 남겨 주세요.
+
+---
+
+## Privacy Policy (English Summary)
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+Budu is a local, non-custodial desktop wallet application with no backend server operated by the developers.
+
+- **No Data Collection:** Budu has no user registration, login, device identifiers, analytics, telemetry, or crash reporting. Wallet keys, recovery phrases, passwords, business identity details, spending limits, and payment logs are stored exclusively on the user's local device (`~/.budu`) and are never transmitted to any developer server.
+- **User-Initiated External Connections:**
+  - **Solana RPC server (user-configurable):** Public address and signed transactions for balance lookup and settlement.
+  - **x402 Seller servers (invoked by the user's connected AI agent):** API requests and x402 payment proofs for data purchase and settlement.
+  - **Solana blockchain:** Public sender/recipient addresses, amounts, and timestamps recorded on-chain.
+  - **CoinGecko API (optional, mainnet only):** Fixed USDC/SOL exchange rate request every 5 minutes while the app window is open and Display Currency is enabled. No wallet address or balance is sent; disabling Display Currency in Settings stops all requests.
+- **On-Chain Records & Recovery:** Blockchain transactions are public and immutable. Users are solely responsible for safeguarding their recovery phrase and password.
+- **Contact:** Please open an issue at [GitHub Issues](https://github.com/dinggi5/budu/issues).
 
 ---
 
