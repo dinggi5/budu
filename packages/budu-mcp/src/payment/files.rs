@@ -73,8 +73,14 @@ fn write_atomic_inner(path: &PathBuf, bytes: &[u8], durable: bool) -> Result<(),
         }
     }
     let tmp = unique_tmp(path);
-    let done = write_file_private(&tmp, bytes, durable)
-        .and_then(|()| fs::rename(&tmp, path).map_err(|e| tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}")));
+    let done = write_file_private(&tmp, bytes, durable).and_then(|()| {
+        let moved = if durable {
+            budu_shared::replace_file_durable(&tmp, path)
+        } else {
+            fs::rename(&tmp, path)
+        };
+        moved.map_err(|e| tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}"))
+    });
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
         return done;

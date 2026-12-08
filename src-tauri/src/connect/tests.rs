@@ -329,10 +329,10 @@ fn codex_candidates_include_chatgpt_bundle_last() {
 fn cli_cmd_head_quotes_bundled_codex_only() {
     let bundled = std::path::Path::new("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
     assert!(is_chatgpt_bundled(bundled));
-    assert_eq!(cli_cmd_head(bundled, "codex"), format!("'{}'", bundled.display()));
+    assert_eq!(cli_cmd_head(bundled, "codex"), Some(format!("'{}'", bundled.display())));
     let npm = std::path::Path::new("/opt/homebrew/bin/codex");
     assert!(!is_chatgpt_bundled(npm));
-    assert_eq!(cli_cmd_head(npm, "codex"), "codex");
+    assert_eq!(cli_cmd_head(npm, "codex").as_deref(), Some("codex"));
 }
 
 // Claude 데스크톱 내장 Claude Code: 따로 깐 CLI·PATH 뒤, 최신 버전(숫자 정렬) 먼저, 새 모양 → 옛 모양(이슈 #11).
@@ -359,7 +359,7 @@ fn claude_candidates_include_desktop_bundle_newest_first_and_last() {
     assert!(!is_app_bundled_cli(&home.join(".local/bin/claude")));
     // 형제 폴더(claude-code-vm 등)는 내장 CLI 가 아니다.
     assert!(!is_app_bundled_cli(&home.join("Library/Application Support/Claude/claude-code-vm/x/claude")));
-    assert_eq!(cli_cmd_head(std::path::Path::new("/opt/homebrew/bin/claude"), "claude"), "claude");
+    assert_eq!(cli_cmd_head(std::path::Path::new("/opt/homebrew/bin/claude"), "claude").as_deref(), Some("claude"));
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -461,29 +461,52 @@ fn windows_quoting_paths_and_cmd_shim() {
         ps_single_quote("C:\\Users\\O'Brien\\O\u{2019}Connor\\$env\\budu-mcp.exe"),
         "'C:\\Users\\O''Brien\\O\u{2019}\u{2019}Connor\\$env\\budu-mcp.exe'"
     );
-    // Win32 argv 인용(JSON 큰따옴표 · 경로 끝 역슬래시 보존) 및 PowerShell 5.1/7 공통 JSON 인용.
+    // 공백 제거 동치 JSON + Win32 argv 내부 이스케이프 + PowerShell 5.1/7 공통 복구 명령.
     assert_eq!(
-        win32_argv_quote(r#"{"command":"C:\\Users\\a\\budu-mcp.exe"}"#),
-        r#""{\"command\":\"C:\\Users\\a\\budu-mcp.exe\"}""#
+        win32_argv_escape_inner(r#"{"command":"C:\\Users\\a\\budu-mcp.exe"}"#),
+        r#"{\"command\":\"C:\\Users\\a\\budu-mcp.exe\"}"#
     );
     assert_eq!(
-        win32_argv_quote(r#"{"trailing":"C:\\dir\\"}"#),
-        r#""{\"trailing\":\"C:\\dir\\\\\"}""#
+        win32_argv_escape_inner(r#"{"trailing":"C:\\dir\\"}"#),
+        r#"{\"trailing\":\"C:\\dir\\\\\"}"#
     );
+    let sample_json = r#"{"command":"C:\\Program Files\\Budu\\budu-mcp.exe","env":{"PCT":"100%","U":"%USERPROFILE%"}}"#;
+    let compact_sample = json_no_whitespace(sample_json);
+    assert!(!compact_sample.chars().any(char::is_whitespace));
     assert_eq!(
-        windows_quote_json_arg(Path::new(r"C:\bin\claude.exe"), r#"{"command":"C:\\a\\budu-mcp.exe"}"#),
-        r#"--% "{\"command\":\"C:\\a\\budu-mcp.exe\"}""#
+        serde_json::from_str::<serde_json::Value>(&compact_sample).unwrap(),
+        serde_json::from_str::<serde_json::Value>(sample_json).unwrap()
     );
-    // % 가 섞이면 --% 환경변수 확장을 피하기 위해 작은따옴표로 물러선다.
-    assert_eq!(
-        windows_quote_json_arg(Path::new(r"C:\bin\claude.exe"), r#"{"a":"100%"}"#),
-        r#"'{"a":"100%"}'"#
+    let exe_restore = windows_claude_restore_command(Path::new(r"C:\bin\claude.exe"), None, sample_json);
+    assert!(exe_restore.starts_with("$j = if (-not $PSNativeCommandArgumentPassing -or $PSNativeCommandArgumentPassing -eq 'Legacy')"));
+    assert!(exe_restore.contains(r"& 'C:\bin\claude.exe' mcp add-json --scope user budu $j"));
+    assert!(exe_restore.contains(&ps_single_quote(&compact_sample)));
+    assert!(exe_restore.contains(&ps_single_quote(&win32_argv_escape_inner(&compact_sample))));
+    let node_restore = windows_claude_restore_command(
+        Path::new(r"C:\Program Files\nodejs\node.exe"),
+        Some(Path::new(r"C:\Users\O'Brien\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\cli.js")),
+        sample_json,
     );
-    // Windows 명령 머리: 찾은 CLI 는 항상 & '<절대경로>' 로 실행(WindowsApps 별칭 충돌 방지), 비어 있으면 이름.
+    assert!(node_restore.contains(
+        r"& 'C:\Program Files\nodejs\node.exe' 'C:\Users\O''Brien\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\cli.js' mcp add-json --scope user budu $j"
+    ));
+    // .cmd 미해석 폴백도 PS 7 Windows 모드의 .cmd legacy 전달에 맞춰 분기한다.
+    let cmd_restore = windows_claude_restore_command(Path::new(r"C:\bin\claude.cmd"), None, r#"{"a":"100%"}"#);
+    assert!(cmd_restore.starts_with("$j = if (-not $PSNativeCommandArgumentPassing -or $PSNativeCommandArgumentPassing -ne 'Standard')"));
+    assert!(cmd_restore.contains(r"& 'C:\bin\claude.cmd' mcp add-json --scope user budu $j"));
+    // Windows 명령 머리: 찾은 CLI 는 항상 & '<절대경로>' 로 실행, NodeScript 심은 & '<node>' '<script>' 로 전개.
     let cli = Path::new(r"C:\Users\O'Brien\AppData\Roaming\npm\claude.cmd");
     assert_eq!(
         windows_cli_cmd_head(cli, "claude"),
         r"& 'C:\Users\O''Brien\AppData\Roaming\npm\claude.cmd'"
+    );
+    assert_eq!(
+        windows_cli_cmd_head_with(
+            Path::new(r"C:\Program Files\nodejs\node.exe"),
+            Some(Path::new(r"C:\Users\O'Brien\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\cli.js")),
+            "claude",
+        ),
+        r"& 'C:\Program Files\nodejs\node.exe' 'C:\Users\O''Brien\AppData\Roaming\npm\node_modules\@anthropic-ai\claude-code\cli.js'"
     );
     assert_eq!(windows_cli_cmd_head(Path::new(""), "claude"), "claude");
     // 경로 정규화(\\?\ · \\?\UNC\ · / → \).
@@ -529,6 +552,71 @@ fn windows_quoting_paths_and_cmd_shim() {
     assert_eq!(parse_npm_cmd_shim_target("\"%_prog%\" \"%dp0%\\tool.exe\" %*"), None);
 }
 
+#[test]
+fn windows_claude_desktop_additional_layouts_fixture() {
+    let root = std::env::temp_dir().join(format!("budu-win-claude-layouts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let local = root.join("Local");
+
+    // 1) 공식 Anthropic 게시자 ID(pzs8sxrjxfjjc)를 가진 대체 MSIX 패키지 패밀리 + 비공식/유니코드 폴더 거부·무패닉
+    let alt_msix = local
+        .join("Packages")
+        .join("ClaudePreview_pzs8sxrjxfjjc")
+        .join("LocalCache")
+        .join("Roaming")
+        .join("Claude")
+        .join("claude-code")
+        .join("2.1.10");
+    std::fs::create_dir_all(&alt_msix).unwrap();
+    let alt_exe = alt_msix.join("claude.exe");
+    std::fs::write(&alt_exe, b"stub").unwrap();
+
+    let untrusted_pub = local
+        .join("Packages")
+        .join("Claude_evilpublisher99")
+        .join("LocalCache")
+        .join("Roaming")
+        .join("Claude")
+        .join("claude-code")
+        .join("9.9.9");
+    std::fs::create_dir_all(&untrusted_pub).unwrap();
+    let untrusted_exe = untrusted_pub.join("claude.exe");
+    std::fs::write(&untrusted_exe, b"stub").unwrap();
+    // 멀티바이트 유니코드 디렉터리 이름이 섞여도 패닉하지 않아야 한다.
+    std::fs::create_dir_all(local.join("Packages").join("테스트앱")).unwrap();
+
+    // 2) Claude-Data 직계 claude-code 폴더
+    let direct_data = local.join("Claude-Data").join("claude-code").join("2.1.20");
+    std::fs::create_dir_all(&direct_data).unwrap();
+    let direct_exe = direct_data.join("claude.exe");
+    std::fs::write(&direct_exe, b"stub").unwrap();
+
+    // 3) Claude-Data 중첩 Roaming\Claude\claude-code 폴더
+    let nested_data = local
+        .join("Claude-Data")
+        .join("profile1")
+        .join("Roaming")
+        .join("Claude")
+        .join("claude-code")
+        .join("2.1.15");
+    std::fs::create_dir_all(&nested_data).unwrap();
+    let nested_exe = nested_data.join("claude.exe");
+    std::fs::write(&nested_exe, b"stub").unwrap();
+
+    let dirs = WinDirs {
+        home: None,
+        appdata: None,
+        local_appdata: Some(&local),
+    };
+    let cands = windows_claude_candidates(&dirs, &[]);
+    assert!(cands.contains(&alt_exe), "공식 게시자 대체 MSIX 후보 누락");
+    assert!(!cands.contains(&untrusted_exe), "다른 게시자 MSIX 는 거절되어야 한다");
+    assert!(cands.contains(&direct_exe), "Claude-Data 직계 claude-code 후보 누락");
+    assert!(cands.contains(&nested_exe), "Claude-Data 중첩 후보 누락");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_trusted_exe_and_output_within() {
@@ -544,6 +632,81 @@ fn windows_trusted_exe_and_output_within() {
     assert!(is_trusted_executable(&exe));
     assert!(is_trusted_executable(&cmd));
     assert!(!is_trusted_executable(&shim));
+
+    // Everyone(*S-1-1-0)에게 쓰기 권한이 열려 있는 실행 파일·디렉터리는 NTFS DACL 검사에서 거절해야 한다.
+    let icacls = std::env::var_os("SystemRoot")
+        .map(|r| PathBuf::from(r).join("System32").join("icacls.exe"))
+        .unwrap_or_else(|| PathBuf::from("icacls.exe"));
+    let unsafe_exe = dir.join("world_writable.exe");
+    std::fs::write(&unsafe_exe, b"stub").unwrap();
+    assert!(is_trusted_executable(&unsafe_exe));
+    let grant_file = Command::new(&icacls)
+        .arg(&unsafe_exe)
+        .args(["/grant", "*S-1-1-0:(W)"])
+        .status()
+        .expect("icacls should run");
+    assert!(grant_file.success());
+    assert!(
+        !is_trusted_executable(&unsafe_exe),
+        "Everyone 쓰기 허용 파일은 거절되어야 한다"
+    );
+    let unsafe_dir = dir.join("world_dir");
+    std::fs::create_dir_all(&unsafe_dir).unwrap();
+    let in_unsafe_dir = unsafe_dir.join("inner.exe");
+    std::fs::write(&in_unsafe_dir, b"stub").unwrap();
+    let grant_dir = Command::new(&icacls)
+        .arg(&unsafe_dir)
+        .args(["/grant", "*S-1-1-0:(W)"])
+        .status()
+        .expect("icacls should run");
+    assert!(grant_dir.success());
+    assert!(
+        !is_trusted_executable(&in_unsafe_dir),
+        "Everyone 쓰기 허용 부모 폴더 안 실행 파일은 거절되어야 한다"
+    );
+    // .cmd 심이 비신뢰 스크립트를 가리키면 심 자체도 거절되어야 한다(원본 .cmd 폴백 차단).
+    let bad_script_dir = dir.join("node_modules").join("bad");
+    std::fs::create_dir_all(&bad_script_dir).unwrap();
+    let bad_script = bad_script_dir.join("cli.js");
+    std::fs::write(&bad_script, b"console.log(1);\n").unwrap();
+    assert!(Command::new(&icacls)
+        .arg(&bad_script)
+        .args(["/grant", "*S-1-1-0:(W)"])
+        .status()
+        .expect("icacls should run")
+        .success());
+    let bad_shim = dir.join("bad_claude.cmd");
+    std::fs::write(
+        &bad_shim,
+        "@ECHO off\r\n\"%_prog%\" \"%dp0%\\node_modules\\bad\\cli.js\" %*\r\n",
+    )
+    .unwrap();
+    assert!(
+        !is_trusted_executable(&bad_shim),
+        "비신뢰 스크립트를 가리키는 .cmd 심은 거절되어야 한다"
+    );
+    assert_eq!(format_claude_restore_command(&bad_shim, r#"{"a":1}"#), None);
+
+    // PowerShell 5.1(powershell.exe)과 PS 7(pwsh.exe)에서 실제 복구 명령 패턴이 JSON 을 동치 값으로 전달하는지 확인.
+    let probe_json = r#"{"command":"C:\\Program Files\\Budu\\budu-mcp.exe","env":{"PCT":"100%","U":"%USERPROFILE%","T":"C:\\dir\\"}}"#;
+    let compact_probe = json_no_whitespace(probe_json);
+    let ps_snippet = format!(
+        "$j = if (-not $PSNativeCommandArgumentPassing -or $PSNativeCommandArgumentPassing -eq 'Legacy') {{ {} }} else {{ {} }}; & node -e 'process.stdout.write(process.argv[1])' $j",
+        ps_single_quote(&win32_argv_escape_inner(&compact_probe)),
+        ps_single_quote(&compact_probe),
+    );
+    let want_val: serde_json::Value = serde_json::from_str(probe_json).unwrap();
+    for shell in ["powershell.exe", "pwsh.exe"] {
+        let mut c = Command::new(shell);
+        c.args(["-NoProfile", "-Command", &ps_snippet]);
+        if let Ok(out) = output_within(c, 15) {
+            assert!(out.status.success(), "{shell} failed: {}", String::from_utf8_lossy(&out.stderr));
+            let got_str = String::from_utf8_lossy(&out.stdout);
+            assert_eq!(got_str, compact_probe, "{shell} JSON 원문 전달 불일치");
+            let got_val: serde_json::Value = serde_json::from_str(&got_str).expect("valid JSON");
+            assert_eq!(got_val, want_val, "{shell} JSON 파싱 결과 불일치");
+        }
+    }
 
     let mut quick = Command::new("cmd.exe");
     quick.args(["/D", "/C", "echo", "budu-ok"]);

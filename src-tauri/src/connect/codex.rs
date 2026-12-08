@@ -247,17 +247,15 @@ pub(super) fn connect_codex_blocking() -> Result<(), ConnectError> {
         ),
         Err(e) => tf!("codex 실행 실패: {e}", "Couldn't run codex: {e}"),
     };
-    let restore_command = old.map(|cmd| {
+    let restore_command = old.and_then(|cmd| {
         if old_keyed {
             let _ = run(&["mcp", "add", "budu", "--env", &env_arg, "--"], std::path::Path::new(&cmd));
-            format!(
-                "{} mcp add budu --env {env_arg} -- {}",
-                cli_cmd_head(&cli, "codex"),
-                shell_quote_arg(&cmd)
-            )
+            cli_cmd_head(&cli, "codex").map(|head| {
+                format!("{head} mcp add budu --env {env_arg} -- {}", shell_quote_arg(&cmd))
+            })
         } else {
             let _ = run(&["mcp", "add", "budu", "--"], std::path::Path::new(&cmd));
-            format!("{} mcp add budu -- {}", cli_cmd_head(&cli, "codex"), shell_quote_arg(&cmd))
+            cli_cmd_head(&cli, "codex").map(|head| format!("{head} mcp add budu -- {}", shell_quote_arg(&cmd)))
         }
     });
     Err(ConnectError { message: failure, restore_command })

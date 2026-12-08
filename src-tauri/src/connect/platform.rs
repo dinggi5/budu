@@ -68,11 +68,32 @@ pub(super) fn ps_single_quote(s: &str) -> String {
     out
 }
 
-/// Win32 `CommandLineToArgvW` 규칙에 맞춘 큰따옴표 인용 — PowerShell `--%` 뒤 JSON 전달용.
+/// JSON 문자열 안의 모든 공백 문자를 `\uXXXX` 로 치환해 공백 없는 동치 JSON 으로 만든다.
+/// PowerShell 5.1(`Legacy`) 의 `NeedQuotes` 는 `\"` 를 구분 못 해 공백+따옴표가 섞인 인자를
+/// 잘못 분할·이중 인용한다 — 공백을 표준 JSON 이스케이프로 없애면 PS 5.1·7 모두 한 토큰으로 전달된다.
 #[cfg(any(windows, test))]
-pub(super) fn win32_argv_quote(s: &str) -> String {
+pub(super) fn json_no_whitespace(json: &str) -> String {
+    let compact = serde_json::from_str::<serde_json::Value>(json)
+        .and_then(|v| serde_json::to_string(&v))
+        .unwrap_or_else(|_| json.to_string());
+    let mut out = String::with_capacity(compact.len());
+    for ch in compact.chars() {
+        if ch.is_whitespace() {
+            use std::fmt::Write;
+            let _ = write!(out, "\\u{:04x}", ch as u32);
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Win32 `CommandLineToArgvW` 내부 이스케이프(바깥 `"` 없음) —
+/// 공백이 없는 인자(`json_no_whitespace`)는 PowerShell 5.1 이 바깥 `"` 를 감싸지 않고 그대로 넘기므로,
+/// 안쪽 `"` 와 직전 `\` 만 이스케이프하면 `CommandLineToArgvW` 가 JSON 을 바이트 그대로 복원한다.
+#[cfg(any(windows, test))]
+pub(super) fn win32_argv_escape_inner(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
-    out.push('"');
     let mut backslashes = 0usize;
     for ch in s.chars() {
         match ch {
@@ -93,10 +114,9 @@ pub(super) fn win32_argv_quote(s: &str) -> String {
             }
         }
     }
-    for _ in 0..(backslashes * 2) {
+    for _ in 0..backslashes {
         out.push('\\');
     }
-    out.push('"');
     out
 }
 
@@ -112,32 +132,49 @@ pub(super) fn shell_quote_arg(s: &str) -> String {
     }
 }
 
-/// Windows PowerShell 5.1/7 공통으로 JSON 인자가 깨지지 않게 인용한다.
-/// 네이티브 `.exe` 이고 `%` 가 없으면 `--%` + Win32 인용으로 PS 5.1 큰따옴표 유실을 막는다.
+/// Windows PowerShell 5.1(Legacy) 과 PowerShell 7.3+(Windows/Standard) 모두에서
+/// 공백·큰따옴표·역슬래시·`%` 가 섞인 JSON 이 깨지지 않는 Claude 복구 명령을 조립한다.
+/// (`--%` 는 PS 7.4 기본 모드에서 공백 분할·재이스케이프 버그가 있으므로 런타임 모드로 분기한다.)
 #[cfg(any(windows, test))]
-pub(super) fn windows_quote_json_arg(cli: &Path, json: &str) -> String {
+pub(super) fn windows_claude_restore_command(cli: &Path, script: Option<&Path>, json: &str) -> String {
+    let head = windows_cli_cmd_head_with(cli, script, "claude");
     let is_exe = cli
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
-    if is_exe && !json.contains('%') {
-        format!("--% {}", win32_argv_quote(json))
+    // PowerShell 7 기본(Windows) 모드에서 `.exe` 는 Standard, `.cmd` 는 Legacy 전달을 쓴다.
+    let legacy_cond = if is_exe {
+        "-not $PSNativeCommandArgumentPassing -or $PSNativeCommandArgumentPassing -eq 'Legacy'"
     } else {
-        ps_single_quote(json)
-    }
+        "-not $PSNativeCommandArgumentPassing -or $PSNativeCommandArgumentPassing -ne 'Standard'"
+    };
+    let compact = json_no_whitespace(json);
+    format!(
+        "$j = if ({legacy_cond}) {{ {} }} else {{ {} }}; {head} mcp add-json --scope user budu $j",
+        ps_single_quote(&win32_argv_escape_inner(&compact)),
+        ps_single_quote(&compact),
+    )
 }
 
-/// 복구 명령의 JSON 인자를 현재 OS 터미널 규칙으로 인용한다.
-pub(super) fn shell_quote_json_arg(cli: &Path, json: &str) -> String {
+/// Claude Code 옛 등록 복구 명령을 생성한다. 신뢰 검증에 실패한 `.cmd` 심이면 `None`.
+pub(super) fn format_claude_restore_command(cli: &Path, json: &str) -> Option<String> {
     #[cfg(windows)]
     {
-        let effective = resolve_direct_exe(cli).unwrap_or_else(|| cli.to_path_buf());
-        windows_quote_json_arg(&effective, json)
+        match resolve_cli_invocation(cli) {
+            ShimResolution::Resolved(exe, script) => {
+                Some(windows_claude_restore_command(&exe, script.as_deref(), json))
+            }
+            ShimResolution::NotAShim => Some(windows_claude_restore_command(cli, None, json)),
+            ShimResolution::Untrusted => None,
+        }
     }
     #[cfg(not(windows))]
     {
-        let _ = cli;
-        shell_single_quote(json)
+        Some(format!(
+            "{} mcp add-json --scope user budu {}",
+            cli_cmd_head(cli, "claude")?,
+            shell_single_quote(json)
+        ))
     }
 }
 
@@ -162,30 +199,41 @@ pub(super) fn is_app_bundled_cli(p: &Path) -> bool {
 }
 
 /// Windows(PowerShell) 수동·복구 명령의 머리 — 백엔드가 찾은 CLI 경로를 그대로 호출 연산자 `&` 로 감싼다.
-/// (WindowsApps 별칭 충돌 및 내장 경로 누락을 함께 방지)
+/// `NodeScript` `.cmd` 심은 `& '<node.exe>' '<script.js>'` 형태로 풀어 `cmd.exe` `%*` 재파싱을 우회한다.
 #[cfg(any(windows, test))]
-pub(super) fn windows_cli_cmd_head(cli: &Path, name: &str) -> String {
+pub(super) fn windows_cli_cmd_head_with(cli: &Path, script: Option<&Path>, name: &str) -> String {
     let s = cli.to_string_lossy();
     if s.is_empty() {
-        name.into()
-    } else {
-        format!("& {}", ps_single_quote(&s))
+        return name.into();
+    }
+    match script {
+        Some(sc) => format!("& {} {}", ps_single_quote(&s), ps_single_quote(&sc.to_string_lossy())),
+        None => format!("& {}", ps_single_quote(&s)),
     }
 }
 
-/// 사용자에게 보여 줄 명령의 머리 — Windows 는 찾은 절대경로(가능하면 심 대신 네이티브 `.exe`), Unix 는 내장본만 절대경로.
-pub(super) fn cli_cmd_head(cli: &Path, name: &str) -> String {
+#[cfg(test)]
+pub(super) fn windows_cli_cmd_head(cli: &Path, name: &str) -> String {
+    windows_cli_cmd_head_with(cli, None, name)
+}
+
+/// 사용자에게 보여 줄 명령의 머리 — Windows 는 찾은 절대경로(가능하면 심 대신 네이티브 `.exe` 또는 `node.exe <script>`), Unix 는 내장본만 절대경로.
+/// 신뢰 검증에 실패한 `.cmd` 심이면 `None` 을 돌려 사용자가 거절된 심을 다시 실행하지 않게 한다.
+pub(super) fn cli_cmd_head(cli: &Path, name: &str) -> Option<String> {
     #[cfg(windows)]
     {
-        let effective = resolve_direct_exe(cli).unwrap_or_else(|| cli.to_path_buf());
-        windows_cli_cmd_head(&effective, name)
+        match resolve_cli_invocation(cli) {
+            ShimResolution::Resolved(exe, script) => Some(windows_cli_cmd_head_with(&exe, script.as_deref(), name)),
+            ShimResolution::NotAShim => Some(windows_cli_cmd_head_with(cli, None, name)),
+            ShimResolution::Untrusted => None,
+        }
     }
     #[cfg(not(windows))]
     {
         if is_app_bundled_cli(cli) {
-            shell_single_quote(&cli.to_string_lossy())
+            Some(shell_single_quote(&cli.to_string_lossy()))
         } else {
-            name.into()
+            Some(name.into())
         }
     }
 }
