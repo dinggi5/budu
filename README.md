@@ -110,12 +110,12 @@
     </tr>
     <tr>
       <td nowrap><strong>Team · Enterprise</strong></td>
-      <td><strong>Open-Core B2B 구독 (<code>Phase 2</code>)</strong> · 개인·소규모 무료 오픈소스 로컬 지갑 유지, 중견·대기업용 중앙 정책·2인 승인·부서별 금고 배분·전 직원 통합 ERP 감사 구독</td>
+      <td><strong>Open-Core B2B 구독 (<code>Phase 2</code>)</strong> · 개인·소규모 무료 오픈소스 로컬 지갑을 유지하고, 중견·대기업에 팀 단위 정책·감사·ERP 연동 구독 제공</td>
     </tr>
   </tbody>
 </table>
 
-> 시장 근거·단계별 수익 전략 상세: [**로드맵 · 수익 모델 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap)
+> 시장 근거·수익 구조 상세: [**수익 모델 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap#4-수익-모델-게이트웨이-원장-기준)
 
 <br />
 
@@ -167,7 +167,7 @@
   <img src=".github/readme/architecture.svg" width="100%" alt="부두 아키텍처" />
 </p>
 
-> 프로세스 분리·결제 시퀀스·금고 설계: [**아키텍처 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture) · [**x402 결제 · 정산 (Wiki)**](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement) · [**Squads v4 금고 (Wiki)**](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault)
+> 구조·결제 흐름·금고 설계: [**아키텍처 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture) · [**x402 결제 · 정산 (Wiki)**](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement) · [**Squads v4 금고 (Wiki)**](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault)
 
 <br />
 
@@ -195,7 +195,7 @@
     </tr>
     <tr>
       <td nowrap><strong>감사 검증 · 배포 앱</strong></td>
-      <td>원천 데이터 위변조 검증 영수증 · 선박명·B/L 기밀 암호화 첨부 · 무서버 웹 검증기(9항목 · 로컬 복호화) · <strong>Apple 공증 macOS DMG</strong> · 자동 업데이트 · Windows 설치본</td>
+      <td>원천 데이터 위변조 검증 영수증 · 선박명·B/L 기밀 암호화 첨부 · 무서버 웹 검증기(9항목 · 기밀 첨부 복호화) · <strong>Apple 공증 macOS DMG</strong> · 자동 업데이트 · Windows 설치본</td>
     </tr>
   </tbody>
 </table>

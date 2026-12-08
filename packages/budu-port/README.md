@@ -37,11 +37,11 @@
 - **페이실리테이터(PayAI)**: 기본값 `https://facilitator.payai.network` 는 `x402` v2 `exact` 스킴과 구매자 SOL 가스비 대납(feePayer)을 지원합니다. 초기 무료 크레딧 소진 후에는 PayAI 대시보드에서 키를 발급받아 `PAYAI_API_KEY_ID` 와 `PAYAI_API_KEY_SECRET` 을 설정하세요(단기 Ed25519 JWT 로 자동 서명되며, 비밀키 원문을 Bearer 로 전송하지 않습니다).
 - **수취 주소(`PAY_TO`)의 USDC 토큰 계정(ATA)**: 새 지갑 주소에 메인넷 USDC ATA가 없으면 구매자 지갑이 결제 전에 중단합니다. 배포 전에 `PAY_TO` 주소로 소액(예: 0.01 USDC)을 한 번 받아 USDC 계정을 열어 두세요.
 - **도메인 신원(`/.well-known/budu.json`)과 검증 대상 구분**:
-  - `budu-port`가 직접 서빙하는 `GET /.well-known/budu.json`(CORS `*`)에는 **판매자 수취 주소(`payTo`)**가 실립니다. 이 파일은 **부두 앱 데이터 디렉터리 «도메인 확인»**(공급사 도메인과 수취 주소 일치 검증)에 사용됩니다.
-  - 반면 웹 검증기 **`Budu Verify`의 기관 확인**은 **결제자 지갑(`tx.payer`, 구매 기업)**을 구매 기업의 `https://<구매기업도메인>/.well-known/budu.json`으로 검증하는 기능이며, 판매자 도메인으로 구매자 결제를 검증하는 용도가 아닙니다.
+  - `budu-port`가 직접 서빙하는 `GET /.well-known/budu.json`(CORS `*`)에는 <strong>판매자 수취 주소(<code>payTo</code>)</strong>가 실립니다. 이 파일은 <strong>부두 앱 데이터 디렉터리 «도메인 확인»</strong>(공급사 도메인과 수취 주소 일치 검증)에 사용됩니다.
+  - 반면 웹 검증기 <strong><code>Budu Verify</code>의 기관 확인</strong>은 <strong>결제자 지갑(<code>tx.payer</code>, 구매 기업)</strong>을 구매 기업의 `https://<구매기업도메인>/.well-known/budu.json`으로 검증하는 기능이며, 판매자 도메인으로 구매자 결제를 검증하는 용도가 아닙니다.
 - **회계·원장 운영 주의**:
   - 외부 공급사 없이 부두 단독 브리핑(`/busan-arrival-brief`, 100% `PAY_TO` 직수취)만 운영할 때는 솔라나 온체인 `PAY_TO` 입금 내역이 공식 매출 기록이며, Cloud Run 무상태 컨테이너의 `/stats`·메모리 원장은 인스턴스 재시작·scale-to-zero 시 초기화되는 보조 카운터입니다.
-  - 메인넷에 **외부 정산 대상 공급사(`SUPPLIERS_FILE`)**를 입점시킬 때는 `ALLOW_MEMORY_LEDGER=1`을 절대 켜지 말고, 트랜잭션 ID 중복 제거가 보장되는 영속 저장소(`LEDGER_FILE` 영구 볼륨 또는 공용 DB 원장)와 미완료 정산 대사 절차를 구성한 뒤 운영하세요.
+  - 메인넷에 <strong>외부 정산 대상 공급사(<code>SUPPLIERS_FILE</code>)</strong>를 입점시킬 때는 `ALLOW_MEMORY_LEDGER=1`을 절대 켜지 말고, 트랜잭션 ID 중복 제거가 보장되는 영속 저장소(`LEDGER_FILE` 영구 볼륨 또는 공용 DB 원장)와 미완료 정산 대사 절차를 구성한 뒤 운영하세요.
 - **부두 앱 기본 디렉터리 반영**: 앱 내장 ID(`budu-port-krpus`)는 보안상 외부 JSON 가져오기로 덮어쓸 수 없습니다. Cloud Run 배포 후 발급된 `https://...a.run.app` 주소와 도메인은 부두 앱 릴리스 시 `src/data/directory.ts` 기본 항목(`base_url`, `org_domain`, `pay_to.mainnet`)에 직접 반영해 배포하세요.
 
 ## 로컬 실행
@@ -63,7 +63,7 @@ npm start
 ## Google Cloud Run 배포 (무상태 · 부두 단독 브리핑 운영)
 
 `Dockerfile`과 `.gcloudignore`(업로드 허용 목록)로 Google Cloud Run에 바로 배포할 수 있습니다.
-- **요금·리전 안내**: Cloud Run 월간 Always Free 한도(월 200만 요청 · 18만 vCPU-초 · 36만 GiB-초)는 결제 계정 전체에 **Tier 1 요율 기준 금액 할인**으로 적용됩니다. **서울(`asia-northeast3`)**은 한국 공공 API 지연이 가장 짧지만 **Tier 2 요율**이므로 무료 할인 소진 속도가 Tier 1보다 약간 빠릅니다(Tier 1 최대 무료 효율이 필요하면 도쿄 `asia-northeast1` 선택 가능).
+- **요금·리전 안내**: Cloud Run 월간 Always Free 한도(월 200만 요청 · 18만 vCPU-초 · 36만 GiB-초)는 결제 계정 전체에 **Tier 1 요율 기준 금액 할인**으로 적용됩니다. <strong>서울(<code>asia-northeast3</code>)</strong>은 한국 공공 API 지연이 가장 짧지만 **Tier 2 요율**이므로 무료 할인 소진 속도가 Tier 1보다 약간 빠릅니다(Tier 1 최대 무료 효율이 필요하면 도쿄 `asia-northeast1` 선택 가능).
 - **지출 상한 주의**: `--max-instances 1`은 동시 인스턴스 수 상한이지 **월 과금 상한이 아닙니다**. 배포 직후 Google Cloud Console의 **결제 → 예산 및 알림**에서 소액(예: $1·$5) 예산 알림을 함께 설정하세요.
 
 ```bash
