@@ -92,7 +92,7 @@ export function SellersPage({
     <Library onCollapse={() => setLib("closed")}>
       <div className="px-3 mb-1.5 flex items-center justify-between gap-2">
         <Eyebrow>{t("데이터 디렉터리", "Data directory")}</Eyebrow>
-        <IconButton label={t("파트너 공급사 추가", "Add partner provider")} onClick={() => setImportOpen(true)} className="w-6 h-6">
+        <IconButton label={t("외부 데이터 공급사 추가", "Add external data provider")} onClick={() => setImportOpen(true)} className="w-6 h-6">
           <Plus size={14} />
         </IconButton>
       </div>
@@ -208,7 +208,7 @@ export function SellersPage({
       </select>
       <GhostButton onClick={() => setImportOpen(true)}>
         <Plus size={13} />
-        {t("파트너 추가", "Add partner")}
+        {t("공급사 추가", "Add provider")}
       </GhostButton>
     </div>
   );
@@ -235,7 +235,7 @@ export function SellersPage({
               <Eyebrow>{t("국가·항만별 확장 구조", "Regional & partner expansion")}</Eyebrow>
               <GhostButton onClick={() => setImportOpen(true)}>
                 <Plus size={13} />
-                {t("파트너 JSON 추가", "Import partner JSON")}
+                {t("외부 데이터 공급사 추가", "Add external data provider")}
               </GhostButton>
             </div>
             <div className="flex flex-wrap gap-1.5">

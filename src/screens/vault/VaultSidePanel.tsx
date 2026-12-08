@@ -182,9 +182,16 @@ export function VaultSidePanel({
 function TopupLogRow({ r }: { r: VaultTopupRecord }) {
   const [open, setOpen] = useState(false);
   const { hideBalances } = usePrivacy();
+  const [copiedTx, copyTx] = useCopy();
+  const [copyFailed, setCopyFailed] = useState(false);
   const tone =
     r.status === "confirmed" ? "ok" : r.status === "failed" || r.status === "expired" ? "bad" : "idle";
   const amt = fmtExact(unitsToDecimal(BigInt(r.units_str || String(r.units)), 6));
+  async function handleCopyTx() {
+    if (!r.signature) return;
+    const ok = await copyTx(r.signature);
+    setCopyFailed(!ok);
+  }
   return (
     <li className="pb-4">
       <button
@@ -217,14 +224,54 @@ function TopupLogRow({ r }: { r: VaultTopupRecord }) {
           <p className={cn("font-mono", muted)}>
             {t("받는 지갑", "To")}: {shortenAddress(r.to)}
           </p>
-          <button
-            type="button"
-            onClick={() => void openUrl(explorerTxUrl(chainFromId(r.chain_id), r.signature))}
-            className="inline-flex items-center gap-1 text-[var(--color-ok)] hover:underline"
-          >
-            {t("탐색기에서 보기", "View on explorer")}
-            <ExternalLink size={12} />
-          </button>
+          {r.signature && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className={cn("font-mono truncate", muted)} title={r.signature}>
+                  TX: {shortenAddress(r.signature)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyTx()}
+                  aria-label={
+                    copiedTx
+                      ? t("트랜잭션 해시 복사됨", "Transaction hash copied")
+                      : t("트랜잭션 해시 복사", "Copy transaction hash")
+                  }
+                  className={cn(
+                    "inline-flex items-center gap-1 shrink-0 hover:text-[var(--color-ink-900)] dark:hover:text-[var(--color-night-ink)]",
+                    copiedTx ? "text-[var(--color-ok)]" : muted,
+                  )}
+                >
+                  {copiedTx ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{copiedTx ? t("복사됨", "Copied") : t("복사", "Copy")}</span>
+                </button>
+              </div>
+              <span className="sr-only" role="status" aria-live="polite">
+                {copiedTx
+                  ? t("트랜잭션 해시를 복사했습니다.", "Copied transaction hash.")
+                  : copyFailed
+                    ? t("클립보드 복사에 실패해 전체 해시를 표시했습니다.", "Clipboard copy failed; showing full hash.")
+                    : ""}
+              </span>
+              {copyFailed && (
+                <div className="space-y-1">
+                  <p className="text-sm text-[var(--color-danger)]">
+                    {t("자동 복사에 실패했습니다. 아래 해시를 직접 복사하세요.", "Couldn't copy automatically. Copy the hash below.")}
+                  </p>
+                  <code className={cn("block font-mono text-sm break-all select-all", inkSoft)}>{r.signature}</code>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => void openUrl(explorerTxUrl(chainFromId(r.chain_id), r.signature))}
+                className="inline-flex items-center gap-1 text-[var(--color-ok)] hover:underline"
+              >
+                {t("탐색기에서 보기", "View on explorer")}
+                <ExternalLink size={12} />
+              </button>
+            </>
+          )}
         </div>
       )}
     </li>

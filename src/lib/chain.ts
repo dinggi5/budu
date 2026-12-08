@@ -39,7 +39,7 @@ export interface ChainConfig {
   solFaucet?: string;
 }
 
-/** 솔라나 데브넷 (연습용). 기본 클러스터 — 신규 설치·깨진 설정의 폴백(백엔드 기준). */
+/** 솔라나 데브넷 (테스트용). 기본 클러스터 — 신규 설치·깨진 설정의 폴백(백엔드 기준). */
 export const SOLANA_DEVNET: ChainConfig = {
   id: 103,
   name: t("솔라나 데브넷", "Solana devnet"),

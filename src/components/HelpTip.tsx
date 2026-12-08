@@ -54,14 +54,14 @@ export function VaultHelpTip({ align = "left" }: { align?: "left" | "center" | "
     <HelpTip label={t("회사 금고 (Squads)", "Company vault (Squads)")} topic="vault" align={align}>
       <p>
         {t(
-          "Tangem(카드형 콜드월렛)·Ledger·Phantom 같은 기존 지갑은 금고 자체가 아니라 Squads 금고 생성과 거래를 승인하는 서명 키(서명자) 역할을 합니다.",
-          "Existing wallets like Tangem (card cold wallet), Ledger, or Phantom act as signer keys that create and approve Squads vault actions, not the vault itself.",
+          "회사 금고는 3단계로 역할을 나눕니다. ① Tangem·Ledger·Phantom은 금고 변경을 승인하는 관리자 지갑, ② Squads Vault는 본체 USDC 금고, ③ 부두는 정해진 한도 안에서만 충전해 AI 결제에 쓰는 운영 지갑입니다.",
+          "Company vault separates three roles: ① admin signer wallets (Tangem, Ledger, Phantom) approve vault changes, ② the Squads Vault holds main USDC, and ③ Budu tops up within a periodic spending limit for AI payments.",
         )}
       </p>
       <p>
         {t(
-          "Squads에서 WalletConnect로 Tangem 앱을 연결해 카드를 태그해 승인하고, 부두에는 USDC 지출 한도만 부여합니다.",
-          "Connect Tangem via WalletConnect in Squads and tap the card to approve, then grant this Budu wallet a USDC spending limit.",
+          "참고: app.squads.so 웹 앱의 Spending Limits는 유료 플랜 기능이며, 데브넷에서는 부두의 «데브넷 테스트 금고 만들기»로 무료 체험할 수 있습니다.",
+          "Note: the Spending Limits UI on app.squads.so requires a paid Squads plan. On Devnet, you can test it free with Budu's Devnet test vault builder.",
         )}
       </p>
     </HelpTip>

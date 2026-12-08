@@ -13,64 +13,54 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
     body: t(
       <div className="space-y-3">
         <p>
-          회사 자금을 <b className={em}>Squads 멀티시그 금고</b>에 보관하고, 정해진 지출 한도 안에서만 이 부두 지갑으로
+          회사 자금을 <b className={em}>Squads 멀티시그 금고</b>에 분리 보관하고, 정해진 주기·지출 한도 안에서만 이 부두 지갑으로
           USDC를 충전해 AI 결제에 쓰는 기능입니다.
         </p>
         <div className="space-y-1.5">
-          <p className={em}><b>Tangem · Ledger · Phantom 같은 기존 지갑은 어떻게 쓰나요?</b></p>
-          <p>
-            기존 지갑 자체가 금고가 되는 것이 아니라, Squads 금고를 만들고 승인할 때 쓰는 <b className={em}>서명 키(서명자)</b> 역할을
-            합니다.
-          </p>
+          <p className={em}><b>3단계 역할 분리 — 관리자 지갑 · Squads 금고 · 부두 지갑</b></p>
           <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-            <li><b className={em}>Tangem (카드형 콜드월렛)</b>: Squads(app.squads.so)에서 <b className={em}>WalletConnect(QR)</b>로 연결한 뒤 카드를 태그해 승인합니다.</li>
-            <li><b className={em}>Ledger · Trezor (USB 콜드월렛)</b>: PC에 연결해 하드웨어 지갑 메뉴로 서명합니다.</li>
-            <li><b className={em}>Phantom · Solflare</b>: 브라우저 확장이나 모바일 앱으로 바로 연결합니다.</li>
+            <li><b className={em}>1. 관리자 지갑 (서명 키)</b>: Tangem(WalletConnect QR)·Ledger·Phantom 같은 기존 지갑이 금고 생성·서명자 변경·큰돈 이동을 승인합니다.</li>
+            <li><b className={em}>2. Squads 회사 금고 (Vault)</b>: 담당자 지갑들을 서명자(예: <b className={em}>3명 중 2명 승인</b>)로 묶어 만든 온체인 금고 주소에 회사 본체 USDC를 보관합니다.</li>
+            <li><b className={em}>3. 부두 운영 지갑 (한도 충전)</b>: 실사용 금고에서는 부두 지갑에 멀티시그 권한을 주지 않고 <b className={em}>지출 한도(Spending Limits)</b>만 부여해 한도 안에서만 USDC를 충전해 쓰는 것을 권장합니다. (내장 데브넷 테스트 금고는 편의상 1/1 서명자로 생성됩니다.)</li>
           </ul>
-          <p>
-            Squads에서 담당자 지갑들을 서명자로 등록하고 승인 조건(예: <b className={em}>3명 중 2명 승인</b>)을 정하면 새 회사 금고 주소가
-            만들어집니다. 회사 USDC는 개인 지갑이 아니라 이 금고 주소로 입금해 보관합니다.
-          </p>
         </div>
         <div className="space-y-1.5">
-          <p className={em}><b>부두 지갑 연결 순서</b></p>
+          <p className={em}><b>실전 연결 순서</b></p>
           <ol className="space-y-1 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
-            <li>Squads에서 회사 금고를 만들고, 기존 지갑에서 <b className={em}>금고 입금 주소(Vault)</b>로 USDC를 입금합니다.</li>
-            <li>Squads의 <b className={em}>Spending Limits(지출 한도)</b>에서 USDC 한도를 만들고, Member에 이 부두 지갑 주소를 등록합니다.</li>
-            <li>왼쪽 메뉴의 <b className={em}>비즈니스</b> 화면에서 Squads <b className={em}>멀티시그 주소(Multisig PDA)</b>를 넣고 «한도 찾기» → «금고 연결»을 누릅니다.</li>
-            <li>연결 후에는 홈·비즈니스 화면에서 한도 내로 바로 USDC를 충전할 수 있고, 큰돈 이동이나 서명자 변경은 Squads 다중 승인으로 보호됩니다. (충전 수수료용 소량 SOL 필요)</li>
+            <li>Squads(<b className={em}>app.squads.so</b>)에서 관리자 지갑으로 회사 금고를 만들고, <b className={em}>금고 입금 주소(Vault)</b>로 USDC를 입금합니다.</li>
+            <li>Squads의 <b className={em}>Spending Limits(지출 한도)</b>에서 USDC 한도를 추가하고, Member·수취 주소에 이 부두 지갑 주소를 등록합니다.</li>
+            <li>왼쪽 메뉴 <b className={em}>비즈니스</b> 화면에서 Squads <b className={em}>멀티시그 주소(Multisig PDA)</b>를 붙여 넣고 «한도 찾기» → «금고 연결»을 누릅니다.</li>
+            <li>연결 뒤에는 홈·비즈니스 화면에서 한도 내로 바로 충전할 수 있습니다. (충전 트랜잭션 수수료용 소량 SOL 필요)</li>
           </ol>
+          <p>
+            <b className={em}>Spending Limits 플랜 안내</b>: <b className={em}>app.squads.so</b> 웹 앱의 Spending Limits 메뉴는 Squads 유료 플랜 기능입니다. 온체인 Squads v4 프로그램 자체는 개방돼 있어, 데브넷에서는 부두의 «데브넷 테스트 금고 만들기»로 무료 체험할 수 있습니다.
+          </p>
         </div>
       </div>,
       <div className="space-y-3">
         <p>
-          Keep company funds in a <b className={em}>Squads multisig vault</b> and top up this Budu wallet with USDC only within a set
-          spending limit for AI payments.
+          Keep main company funds in a <b className={em}>Squads multisig vault</b> and top up this Budu wallet with USDC only within a
+          periodic spending limit for AI payments.
         </p>
         <div className="space-y-1.5">
-          <p className={em}><b>How do existing wallets like Tangem, Ledger, or Phantom fit in?</b></p>
-          <p>
-            Your existing wallet isn't the vault itself — it acts as a <b className={em}>signer key</b> used to create and approve actions
-            on the Squads vault.
-          </p>
+          <p className={em}><b>Three-layer separation — Admin wallets · Squads Vault · Budu wallet</b></p>
           <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-            <li><b className={em}>Tangem (card cold wallet)</b>: connect on app.squads.so via <b className={em}>WalletConnect (QR)</b> and tap the card to approve.</li>
-            <li><b className={em}>Ledger · Trezor (USB cold wallet)</b>: plug into your PC and sign through the hardware wallet menu.</li>
-            <li><b className={em}>Phantom · Solflare</b>: connect directly via browser extension or mobile app.</li>
+            <li><b className={em}>1. Admin signer wallets</b>: existing wallets like Tangem (WalletConnect QR), Ledger, or Phantom approve vault creation, signer edits, and large transfers.</li>
+            <li><b className={em}>2. Squads Vault</b>: an on-chain multisig vault address (e.g. <b className={em}>2 of 3</b>) that isolates main company USDC.</li>
+            <li><b className={em}>3. Budu operating wallet</b>: for production vaults, grant this Budu wallet only a <b className={em}>Spending Limit</b> (without multisig voting authority) so it can only pull USDC within its periodic cap. (The built-in Devnet test vault creates a 1/1 signer for convenience.)</li>
           </ul>
-          <p>
-            Once you add team wallets as signers in Squads and set a threshold (e.g. <b className={em}>2 of 3</b>), Solana creates a company
-            vault address. Deposit company USDC into that vault address, not personal wallets.
-          </p>
         </div>
         <div className="space-y-1.5">
-          <p className={em}><b>Connecting to Budu</b></p>
+          <p className={em}><b>Step-by-step setup</b></p>
           <ol className="space-y-1 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
-            <li>Create a company vault in Squads and deposit USDC to its <b className={em}>Vault deposit address</b>.</li>
-            <li>In Squads <b className={em}>Spending Limits</b>, add a USDC limit with this Budu wallet address as Member.</li>
+            <li>Create a company vault on <b className={em}>app.squads.so</b> with your admin wallet and deposit USDC to its <b className={em}>Vault deposit address</b>.</li>
+            <li>In Squads <b className={em}>Spending Limits</b>, add a USDC limit with this Budu wallet address as Member and Destination.</li>
             <li>Open the <b className={em}>Business</b> tab, paste the Squads <b className={em}>Multisig PDA</b>, and click «Find limits» → «Connect vault».</li>
-            <li>Once connected, top up USDC within the limit from Home or Business while large moves remain protected by multisig approvals. (A small amount of SOL is needed for top-up fees.)</li>
+            <li>Once connected, top up within the limit from Home or Business. (A small amount of SOL is needed for top-up network fees.)</li>
           </ol>
+          <p>
+            <b className={em}>Spending Limits plan note</b>: the Spending Limits UI on <b className={em}>app.squads.so</b> requires a paid Squads plan. Because the on-chain Squads v4 program is open, you can test it free on Devnet using Budu's «Create a Devnet test vault» tool.
+          </p>
         </div>
       </div>,
     ),
@@ -112,7 +102,7 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
   {
     id: "biz-privacy",
     group: "business",
-    title: t("비즈니스 데이터 암호화 보호는 뭔가요?", "What is business data encryption?"),
+    title: t("비즈니스 데이터 보호는 뭔가요?", "What is confidential business data protection?"),
     body: t(
       <div className="space-y-2.5">
         <p>
@@ -121,14 +111,14 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>SHA-256 해시 모드 (기본)</b>: 온체인 메모에는 단방향 해시만 기록되어 외부인은 원문을 볼 수 없고, 내부 감사
-            때 원문을 대조해 일치 여부를 증명합니다. 판매자가 자체 메모를 함께 요구하는 결제에서는 해시 모드가 거부되므로, X25519 암호화
-            모드로 전환하거나 첨부를 빼고 진행하세요.
+            <b className={em}>비공개 확인값만 기록 (기본 · SHA-256)</b>: 온체인 메모에는 원문을 역추적할 수 없는 확인값(해시)만 남아 외부인은
+            내용을 볼 수 없고, 내부 감사 때 원본과 대조해 일치 여부를 증명합니다. 판매자가 자체 메모를 함께 요구하는 결제에서는 이 방식이
+            거부되므로, «감사자 전용 암호화»로 전환하거나 첨부를 빼고 진행하세요.
           </li>
           <li>
-            <b className={em}>X25519 암호화 첨부</b>: <b className={em}>비즈니스 → 비즈니스 데이터 보호</b>에서 공개키를 설정하면 업무
-            메타데이터가 암호화되어 기록되며, <b className={em}>Budu Verify</b> 브라우저 안에서 개인키로 로컬 복호화(서버 전송 없음)할 수
-            있습니다. 개인키는 기기에 저장되지 않으므로 생성 시 안전하게 별도 보관해야 합니다.
+            <b className={em}>감사자 전용 암호화 (X25519)</b>: <b className={em}>비즈니스 → 비즈니스 데이터 보호</b>에 암호화용 공개키를
+            등록하면 업무 정보가 암호화되어 기록되며, <b className={em}>Budu Verify</b> 브라우저 안에서 대응하는 복호화 비밀키로 로컬
+            복호화(서버 전송 없음)할 수 있습니다. 복호화 비밀키는 기기에 저장되지 않으므로 생성 시 안전하게 별도 보관해야 합니다.
           </li>
         </ul>
       </div>,
@@ -139,14 +129,15 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>SHA-256 hash mode (default)</b>: records only a one-way hash on-chain so observers cannot read the payload,
-            while auditors can verify the original text later. If a seller supplies its own memo alongside confidential metadata, Budu
-            refuses hash mode — switch to X25519 or remove the attachment to continue.
+            <b className={em}>Private checksum only (default · SHA-256)</b>: records only a one-way checksum on-chain so observers cannot
+            read the payload, while auditors can verify the original text later. If a seller supplies its own memo alongside confidential
+            metadata, Budu refuses checksum mode — switch to auditor-only encryption or remove the attachment to continue.
           </li>
           <li>
-            <b className={em}>X25519 encrypted attachment</b>: configure a public key under{" "}
-            <b className={em}>Business → Confidential metadata</b> to encrypt metadata and decrypt it locally inside{" "}
-            <b className={em}>Budu Verify</b> (never sent to any server). The private key is shown once and never stored on the device.
+            <b className={em}>Auditor-only encryption (X25519)</b>: save an encryption public key under{" "}
+            <b className={em}>Business → Confidential metadata</b> to encrypt metadata, then decrypt it locally inside{" "}
+            <b className={em}>Budu Verify</b> using the matching decryption secret key (never sent to any server). The secret key is shown
+            once and never stored on the device.
           </li>
         </ul>
       </div>,

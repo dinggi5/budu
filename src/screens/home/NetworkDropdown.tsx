@@ -163,13 +163,24 @@ export function NetworkDropdown({
         title={t("네트워크 전환", "Switch network")}
         aria-label={t(`${chain.name} — 네트워크 전환`, `${chain.name} — switch network`)}
         className={cn(
-          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 -mx-2",
-          "hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)]",
-          "dark:hover:bg-[var(--color-night-700)] dark:hover:text-[var(--color-night-ink)]",
+          "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 -mx-2",
           "transition-colors duration-[var(--duration-fast)] disabled:opacity-50",
-          !chain.testnet && cn(ink, "font-semibold"),
+          !chain.testnet
+            ? "bg-[var(--color-ok)]/10 text-[var(--color-ok)] font-semibold hover:bg-[var(--color-ok)]/15"
+            : cn(
+                muted,
+                "hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)]",
+                "dark:hover:bg-[var(--color-night-700)] dark:hover:text-[var(--color-night-ink)]",
+              ),
         )}
       >
+        <span
+          aria-hidden
+          className={cn(
+            "w-1.5 h-1.5 shrink-0 rounded-full",
+            !chain.testnet ? "bg-[var(--color-ok)]" : "bg-[var(--color-ink-300)]",
+          )}
+        />
         <span>{chain.name}</span>
         {busyId !== null ? (
           <Loader2 size={12} className="shrink-0 animate-spin opacity-70" aria-hidden />
@@ -232,6 +243,7 @@ export function NetworkDropdown({
               {CHAINS.map((c) => {
                 const active = c.id === chain.id;
                 const loading = busyId === c.id;
+                const isMainnet = !c.testnet;
                 return (
                   <button
                     key={c.id}
@@ -244,25 +256,56 @@ export function NetworkDropdown({
                       "w-full flex items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-left transition-colors outline-none",
                       "focus-visible:ring-2 focus-visible:ring-[var(--color-ok)]/40",
                       active
-                        ? "bg-[var(--color-ivory-200)]/80 dark:bg-[var(--color-night-700)]"
+                        ? isMainnet
+                          ? "bg-[var(--color-ok)]/10"
+                          : "bg-[var(--color-ivory-200)]/80 dark:bg-[var(--color-night-700)]"
                         : "hover:bg-[var(--color-ivory-200)]/60 dark:hover:bg-[var(--color-night-700)]/60",
                       "disabled:opacity-50",
                     )}
                   >
-                    <span className="min-w-0">
-                      <span className={cn("block text-md leading-tight", active ? cn(ink, "font-semibold") : inkSoft)}>
-                        {c.name}
-                      </span>
-                      {c.testnet && (
-                        <span className={cn("block text-sm", muted)}>
-                          {t("연습용", "Practice")}
+                    <span className="flex items-start gap-2 min-w-0">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "mt-1.5 w-1.5 h-1.5 shrink-0 rounded-full",
+                          isMainnet ? "bg-[var(--color-ok)]" : "bg-[var(--color-ink-300)]",
+                        )}
+                      />
+                      <span className="min-w-0">
+                        <span
+                          className={cn(
+                            "block text-md leading-tight",
+                            active
+                              ? isMainnet
+                                ? "text-[var(--color-ok)] font-semibold"
+                                : cn(ink, "font-semibold")
+                              : inkSoft,
+                          )}
+                        >
+                          {c.name}
                         </span>
-                      )}
+                        <span
+                          className={cn(
+                            "block text-sm",
+                            active && isMainnet ? "text-[var(--color-ok)]/80" : muted,
+                          )}
+                        >
+                          {c.testnet ? t("테스트용", "Testnet") : t("실제 자금", "Real funds")}
+                        </span>
+                      </span>
                     </span>
                     {loading ? (
-                      <Loader2 size={14} className="shrink-0 animate-spin text-[var(--color-ok)]" aria-hidden />
+                      <Loader2
+                        size={14}
+                        className={cn("shrink-0 animate-spin", isMainnet ? "text-[var(--color-ok)]" : muted)}
+                        aria-hidden
+                      />
                     ) : active ? (
-                      <Check size={14} className="shrink-0 text-[var(--color-ok)]" aria-hidden />
+                      <Check
+                        size={14}
+                        className={cn("shrink-0", isMainnet ? "text-[var(--color-ok)]" : inkSoft)}
+                        aria-hidden
+                      />
                     ) : null}
                   </button>
                 );
