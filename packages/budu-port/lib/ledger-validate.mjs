@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import { isValidSolanaAddress, isValidSolanaSignature } from "./config.mjs";
 import { formatUsdcUnits, parseMicroUnits } from "./money.mjs";
-import { BILLING_MODES, FEE_POLICY_SUMMARY, SUPPLIER_ID_RE } from "./suppliers.mjs";
+import { BILLING_MODES, FEE_POLICY_SUMMARY, MAX_FEE_BPS, SUPPLIER_ID_RE } from "./suppliers.mjs";
 
 export const LEDGER_VERSION = 1;
 export const MAX_LEDGER_BYTES = 16 * 1024 * 1024;
@@ -43,8 +43,19 @@ export function validateLoadedSale(raw) {
   }
   const expectedTaxable = billingMode === "public_raw_free" || gatewayDirect > 0n ? 0n : gross - promo;
   const taxable = raw.taxable_units !== undefined ? parseMicroUnits(raw.taxable_units, "taxable_units") : expectedTaxable;
-  if (taxable > gross || taxable + promo > gross) {
-    throw new Error(`원장 거래(${raw.tx}) taxable_units 가 gross_units 와 모순됩니다.`);
+  if (taxable !== expectedTaxable) {
+    throw new Error(`원장 거래(${raw.tx}) taxable_units(${taxable})가 기대 과세액(${expectedTaxable})과 다릅니다.`);
+  }
+  const rawBps = raw.taxable_fee_bps !== undefined ? raw.taxable_fee_bps : raw.fee_bps !== undefined ? raw.fee_bps : 0;
+  if (!Number.isInteger(rawBps) || rawBps < 0 || rawBps > MAX_FEE_BPS) {
+    throw new Error(`원장 거래(${raw.tx}) taxable_fee_bps 가 허용 범위(0~${MAX_FEE_BPS}) 밖입니다.`);
+  }
+  if ((billingMode === "public_raw_free" || gatewayDirect > 0n) && (rawBps !== 0 || fee !== 0n)) {
+    throw new Error(`원장 거래(${raw.tx}) 비과세 거래에 중개 수수료가 기록되어 있습니다.`);
+  }
+  const expectedFee = (taxable * BigInt(rawBps)) / 10_000n;
+  if (fee !== expectedFee) {
+    throw new Error(`원장 거래(${raw.tx}) fee_units(${fee})가 과세액·수수료율 계산(${expectedFee})과 일치하지 않습니다.`);
   }
 
   return {
@@ -61,11 +72,7 @@ export function validateLoadedSale(raw) {
     public_raw_units: publicRaw.toString(),
     promo_applied_units: promo.toString(),
     taxable_units: taxable.toString(),
-    taxable_fee_bps: Number.isInteger(raw.taxable_fee_bps)
-      ? raw.taxable_fee_bps
-      : Number.isInteger(raw.fee_bps)
-        ? raw.fee_bps
-        : 0,
+    taxable_fee_bps: rawBps,
     fee_reason: String(raw.fee_reason ?? ""),
   };
 }

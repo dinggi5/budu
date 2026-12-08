@@ -516,7 +516,7 @@ try {
     srv.close();
   }
 
-  // 16 MiB 쓰기 상한(테스트용 400 B 캡) 초과 시 원장 기록 차단
+  // 16 MiB 쓰기 상한(테스트용 400 B 캡) 초과 시 원장 기록 차단 + 동시 용량 예약 확인
   const tinyFile = path.join(tmpDir, "tiny-ledger.json");
   const tinyLedger = createRevenueLedger({
     filePath: tinyFile,
@@ -526,11 +526,47 @@ try {
     maxLedgerBytes: 400,
   });
   try {
+    const cap1 = tinyLedger.reserveSaleCapacity(300);
+    assert.ok(cap1);
+    assert.equal(tinyLedger.reserveSaleCapacity(200), null); // 동시 초과 예약 차단
+    cap1();
     assert.throws(() => tinyLedger.recordSale({ tx: SIG_1, path: "/partner/ais", grossUnits: parseUsdcUnits("1") }));
     assert.equal(tinyLedger.isHealthy(), false);
   } finally {
     tinyLedger.close();
   }
+
+  // 비과세·요율 불일치 원장 재로드 차단 + 수동 예약 모드 교차 재시도 차단
+  const badFeeFile = path.join(tmpDir, "bad-fee.json");
+  const badFeeDoc = JSON.parse(fs.readFileSync(ledgerFile, "utf8"));
+  badFeeDoc.sales[0].taxable_fee_bps = 9999;
+  fs.writeFileSync(badFeeFile, JSON.stringify(badFeeDoc));
+  assert.throws(() =>
+    createRevenueLedger({ filePath: badFeeFile, registry: reg, networkId: net.id, gatewayPayTo: GATEWAY_WALLET }),
+  );
+
+  const modeLedger = createRevenueLedger({ registry: reg, networkId: net.id, gatewayPayTo: GATEWAY_WALLET, nowFn: () => t0 + 86_400_000 });
+  modeLedger.recordSale({ tx: SIG_1, path: "/partner/b", grossUnits: parseUsdcUnits("5") });
+  modeLedger.reservePayout({
+    batchId: "manual-pending-1",
+    supplierId: "partner-b",
+    payoutWallet: PARTNER2_WALLET,
+    amountUnits: 1_000_000n,
+    mode: "manual_recorded",
+    manualTx: SIG_PAYOUT,
+  });
+  const modeRunner = createPayoutRunner({
+    ledger: modeLedger,
+    net,
+    gatewayPayTo: GATEWAY_WALLET,
+    prepareTransferFn: async () => ({ tx: SIG_PAYOUT2, signedWireBase64: "AA==", lastValidBlockHeight: 100 }),
+    broadcastTransferFn: async ({ tx }) => ({ state: "confirmed", tx }),
+    verifyManualTxFn: async () => {
+      throw new Error("invalid_manual_tx");
+    },
+  });
+  // 수동 예약을 execute 모드로 재시도하면 차단되어야 한다(자동 확정 경로 우회 불가)
+  await assert.rejects(() => modeRunner({ supplierId: "partner-b", batchId: "manual-pending-1", amountUnits: 1_000_000n }));
 
   console.log("fee-ledger & supplier-payout ok");
 } finally {

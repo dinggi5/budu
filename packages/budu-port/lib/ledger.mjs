@@ -38,6 +38,7 @@ export function createRevenueLedger({
 
   let lock = null;
   let lastBytes = 0;
+  let reservedSaleBytes = 0;
   let persistenceHealthy = true;
   let lastWriteError = "";
   let queueTail = Promise.resolve();
@@ -200,12 +201,14 @@ export function createRevenueLedger({
       throw new Error("정산 온체인 TX 서명이 유효하지 않습니다.");
     }
 
+    const targetMode = mode === "onchain_transfer" ? "onchain_transfer" : "manual_recorded";
     const done = payoutsByBatch.get(cleanBatch);
     if (done) {
       const same =
         done.supplier_id === cleanSup &&
         done.payout_wallet === cleanWallet &&
         done.amount_units === units.toString() &&
+        done.mode === targetMode &&
         (!cleanManualTx || done.tx === cleanManualTx);
       if (!same) throw new Error(`batch_id("${cleanBatch}") 가 완료된 정산 기록과 충돌합니다.`);
       return { state: "already_completed", entry: done, flush: lastFlushPromise };
@@ -217,6 +220,7 @@ export function createRevenueLedger({
         existingPending.supplier_id === cleanSup &&
         existingPending.payout_wallet === cleanWallet &&
         existingPending.amount_units === units.toString() &&
+        existingPending.mode === targetMode &&
         (!cleanManualTx || !existingPending.tx || existingPending.tx === cleanManualTx);
       if (!same) throw new Error(`batch_id("${cleanBatch}") 가 진행 중인 정산 예약과 충돌합니다.`);
       return { state: "existing_pending", reservation: structuredClone(existingPending), flush: lastFlushPromise };
@@ -353,33 +357,34 @@ export function createRevenueLedger({
         recent_payouts: payouts.slice(-50).reverse(),
       };
     },
-    getSupplier(id, nowMs = nowFn()) {
-      return rowFor(id, nowMs);
-    },
-    getPayoutByBatch(batchId) {
+    getSupplier: (id, nowMs = nowFn()) => rowFor(id, nowMs),
+    getPayoutByBatch: (batchId) => {
       const p = payoutsByBatch.get(String(batchId ?? "").trim());
       return p ? { ...p } : null;
     },
-    getPendingByBatch(batchId) {
+    getPendingByBatch: (batchId) => {
       const r = pendingByBatch.get(String(batchId ?? "").trim());
       return r ? structuredClone(r) : null;
     },
-    isHealthy() {
-      return persistenceHealthy;
-    },
-    markUnhealthy(reason = "persistence_error") {
+    isHealthy: () => persistenceHealthy,
+    markUnhealthy: (reason = "persistence_error") => {
       persistenceHealthy = false;
       lastWriteError = String(reason);
     },
-    canAcceptSale(reserveBytes = 4096) {
-      return persistenceHealthy && (!filePath || lastBytes + reserveBytes <= maxLedgerBytes);
+    canAcceptSale: (reserveBytes = 4096) =>
+      persistenceHealthy && (!filePath || lastBytes + reservedSaleBytes + reserveBytes <= maxLedgerBytes),
+    reserveSaleCapacity(reserveBytes = 4096) {
+      if (!persistenceHealthy || (filePath && lastBytes + reservedSaleBytes + reserveBytes > maxLedgerBytes)) return null;
+      reservedSaleBytes += reserveBytes;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        reservedSaleBytes = Math.max(0, reservedSaleBytes - reserveBytes);
+      };
     },
-    retryFlush() {
-      return enqueueFlush();
-    },
-    flush() {
-      return lastFlushPromise;
-    },
+    retryFlush: () => enqueueFlush(),
+    flush: () => lastFlushPromise,
     close() {
       lock?.release();
       lock = null;
