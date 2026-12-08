@@ -43,59 +43,36 @@ import { fetchLiveTide, sampleTide } from "./lib/khoa.mjs";
 import { fetchLiveCongestion, sampleCongestion } from "./lib/mof.mjs";
 import { createPaidGuardMiddleware, wrapFacilitatorClient } from "./lib/x402.mjs";
 import { registerFreeRoutes, registerPaidRoutes } from "./lib/routes.mjs";
-import { createRevenueLedger } from "./lib/ledger.mjs";
 import { parseUsdcUnits } from "./lib/money.mjs";
-import { createPayoutRunner } from "./lib/payout.mjs";
-import { registerSettlementRoutes } from "./lib/settlement-routes.mjs";
-import { createSupplierRegistry } from "./lib/suppliers.mjs";
+import { initGatewayAccounting, registerSettlementRoutes } from "./lib/settlement-routes.mjs";
 
 export {
-  buildFacilitatorAuthHeaders,
-  canonicalPaidPath,
-  createPayAiJwt,
-  decodeServiceKey,
-  FRESH_SECS,
-  isPayAiHost,
-  isValidSolanaAddress,
-  isValidSolanaSignature,
-  loadPayAiPrivateKey,
-  parseListenConfig,
-  PRICES,
-  readDevnetSellerAddress,
-  resolveNetwork,
-  safeErrorDetail,
-  validateFacilitatorUrl,
-  validatePublicUrl,
+  buildFacilitatorAuthHeaders, canonicalPaidPath, createPayAiJwt, decodeServiceKey, FRESH_SECS, isPayAiHost,
+  isValidSolanaAddress, isValidSolanaSignature, loadPayAiPrivateKey, parseListenConfig, PRICES, readDevnetSellerAddress,
+  resolveNetwork, safeErrorDetail, validateFacilitatorUrl, validatePublicUrl,
 } from "./lib/config.mjs";
 export {
-  extractTideDateQuery,
-  parseKmaTmMs,
-  parseKstMs,
-  parseQueryDate,
-  secondsUntilEndOfKstDay,
-  secondsUntilKstMidnight,
+  extractTideDateQuery, parseKmaTmMs, parseKstMs, parseQueryDate, secondsUntilEndOfKstDay, secondsUntilKstMidnight,
 } from "./lib/time.mjs";
 export { num, parseSeaObs, selectWaveStationObservation } from "./lib/kma.mjs";
 export { parseTideFcst } from "./lib/khoa.mjs";
 export { arrivalBrief, facilityGroup, parseVsslXml, summarizeCongestion } from "./lib/mof.mjs";
 export { wrapFacilitatorClient } from "./lib/x402.mjs";
 export {
-  buildUnsettledErrorBody,
-  hasExplicitErrorField,
-  PAY_ON_SUCCESS_HEADER,
-  PAY_ON_SUCCESS_POLICY,
-  UpstreamTimeoutError,
-  validatePaidResponse,
-  withUpstreamDeadline,
+  buildUnsettledErrorBody, hasExplicitErrorField, PAY_ON_SUCCESS_HEADER, PAY_ON_SUCCESS_POLICY,
+  UpstreamTimeoutError, validatePaidResponse, withUpstreamDeadline,
 } from "./lib/pay-on-success.mjs";
 export {
   buildMetaReceipt, buildSourceAudit, buildVerifyUrl, combineSourceAudits,
   runAttestationHooks, sha256Hex, SOURCE_HASH_HEADER, SUPPORTED_PROOF_HOOKS, VERIFY_URL_HEADER,
 } from "./lib/meta-receipt.mjs";
-export { formatUsdcUnits, normalizeDomain, parseMicroUnits, parseUsdcUnits, verifySupplierDomain } from "./lib/money.mjs";
+export { formatUsdcUnits, normalizeDomain, parseMicroUnits, parseSignerKeyBytes, parseUsdcUnits, verifySupplierDomain } from "./lib/money.mjs";
 export { calculateFeeSplit, createSupplierRegistry, FEE_POLICY_SUMMARY, normalizeSupplier } from "./lib/suppliers.mjs";
 export { createRevenueLedger } from "./lib/ledger.mjs";
-export { createPayoutRunner, executeUsdcPayout, explorerTxUrl, planSupplierPayouts } from "./lib/payout.mjs";
+export {
+  broadcastAndConfirmPayout, buildSignedUsdcPayout, createPayoutRunner, executeUsdcPayout, explorerTxUrl,
+  planSupplierPayouts, verifyOnChainUsdcTransfer,
+} from "./lib/payout.mjs";
 
 /** Express 앱과 제어 핸들을 생성한다. import 시 네트워크 호출을 하지 않도록 분리했다. */
 export function createApp(options = {}) {
@@ -115,24 +92,7 @@ export function createApp(options = {}) {
 
   const sellerFile = options.sellerFile ?? new URL("./.seller-devnet.json", import.meta.url);
   const payTo = resolvePayTo(net, (options.payTo ?? env.PAY_TO ?? "").trim(), sellerFile);
-  const registry = createSupplierRegistry({
-    payTo,
-    suppliers: options.suppliers ?? null,
-    suppliersFile: (options.suppliersFile ?? env.SUPPLIERS_FILE ?? "").trim(),
-  });
-  const ledger = createRevenueLedger({
-    filePath: (options.ledgerFile ?? env.LEDGER_FILE ?? "").trim(),
-    registry,
-    networkId: net.id,
-    gatewayPayTo: payTo,
-    ...(options.nowFn ? { nowFn: options.nowFn } : {}),
-  });
-  const runPayout = createPayoutRunner({
-    ledger,
-    net,
-    gatewayPayTo: payTo,
-    transferFn: options.payoutTransfer ?? null,
-  });
+  const { registry, ledger, runPayout } = initGatewayAccounting({ options, env, net, payTo });
 
   const facilitatorAuth = options.facilitatorClient
     ? undefined
@@ -168,13 +128,18 @@ export function createApp(options = {}) {
       ctx.settlementTx = res.transaction;
       const priceStr = PRICES[ctx.paidPath];
       if (priceStr) {
-        const rec = ledger.recordSale({
-          tx: res.transaction,
-          path: ctx.paidPath,
-          grossUnits: parseUsdcUnits(priceStr),
-          payer: res.payer ?? "",
-        });
-        await rec.flush;
+        try {
+          const rec = ledger.recordSale({
+            tx: res.transaction,
+            path: ctx.paidPath,
+            grossUnits: parseUsdcUnits(priceStr),
+            payer: res.payer ?? "",
+          });
+          await rec.flush;
+        } catch (err) {
+          ledger.markUnhealthy(err instanceof Error ? err.message : String(err));
+          throw err;
+        }
       }
     },
     onSettleEnd: () => {
@@ -189,6 +154,9 @@ export function createApp(options = {}) {
   // `facilitator.settle()` 을 절대 실행하지 않는다(단순 `"error"` 부분 문자열 매칭은 사용하지 않음).
   resourceServer.onBeforeSettle(async (context) => {
     const ctx = reqStore.getStore();
+    if (!ledger.isHealthy() || !ledger.canAcceptSale()) {
+      return { abort: true, reason: "ledger_unavailable", message: "원장 저장소가 준비되지 않아 정산을 취소했습니다." };
+    }
     if (ctx && (ctx.aborted || ctx.res.destroyed || ctx.res.socket?.destroyed)) {
       return { abort: true, reason: "client_disconnected", message: "클라이언트 연결이 종료되어 정산을 취소했습니다." };
     }
@@ -275,7 +243,19 @@ export function createApp(options = {}) {
     isShuttingDown: () => shuttingDown, routeDeadlineMs, ledger,
   });
   registerSettlementRoutes(app, {
-    net, payTo, publicUrl, registry, ledger, runPayout, adminApiToken, kmaKey, dataGoKrKey, routeDeadlineMs, secrets,
+    net,
+    payTo,
+    publicUrl,
+    orgDomain: (options.orgDomain ?? env.ORG_DOMAIN ?? "").trim(),
+    domainVerified: options.domainVerified === true,
+    registry,
+    ledger,
+    runPayout,
+    adminApiToken,
+    kmaKey,
+    dataGoKrKey,
+    routeDeadlineMs,
+    secrets,
   });
 
   app.use(
@@ -344,7 +324,11 @@ export function createApp(options = {}) {
         new Promise((resolve) => setTimeout(resolve, graceMs)),
       ]);
     }
-    await ledger.flush();
+    try {
+      await ledger.flush();
+    } finally {
+      ledger.close();
+    }
   }
 
   return { app, net, payTo, facilitatorUrl, liveSources, sold, registry, ledger, runPayout, beginShutdown };

@@ -63,6 +63,10 @@ export function registerFreeRoutes(
       res.status(503).json({ ok: false, reason: "shutting_down" });
       return;
     }
+    if (ledger && (!ledger.isHealthy() || !ledger.canAcceptSale())) {
+      res.status(503).json({ ok: false, reason: "ledger_unhealthy", network: net.id });
+      return;
+    }
     try {
       const supported = await safeClient.getSupported();
       const kind = (supported?.kinds ?? []).find((k) => k.network === net.id && k.scheme === "exact");

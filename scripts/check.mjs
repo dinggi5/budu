@@ -133,6 +133,7 @@ const portDir = path.join(root, "packages", "budu-port");
 if (existsSync(path.join(portDir, "node_modules"))) {
   step("budu-port: test");
   run(process.execPath, ["test-parse.mjs"], { cwd: portDir });
+  run(process.execPath, ["test-ledger.mjs"], { cwd: portDir });
 } else {
   step("budu-port: node_modules 없음 — 건너뜀 (cd packages/budu-port && npm ci)");
 }

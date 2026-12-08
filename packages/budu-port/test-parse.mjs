@@ -554,4 +554,3 @@ try {
 
 await import("./test-pay-on-success.mjs");
 await import("./test-meta-receipt.mjs");
-await import("./test-ledger.mjs");

@@ -28,9 +28,9 @@ export const PROMO_CAP_UNITS = 100_000_000n; // 100 USDC
 export const PROMO_DURATION_DAYS = 90; // 최대 3개월
 export const DEFAULT_MIN_PAYOUT_UNITS = 10_000_000n; // 10 USDC
 export const BILLING_MODES = Object.freeze(["public_raw_free", "processed_brief", "partner_api"]);
+export const SUPPLIER_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 const DAY_MS = 86_400_000;
-const SUPPLIER_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const MAX_SUPPLIERS_FILE_BYTES = 1024 * 1024;
 
 export const FEE_POLICY_SUMMARY = Object.freeze({
@@ -66,6 +66,14 @@ function parseTimestampMs(raw, fieldName) {
   return Math.floor(ms);
 }
 
+function parseStrictBoolean(raw, defaultValue, fieldName, supplierId) {
+  if (raw === undefined) return defaultValue;
+  if (typeof raw !== "boolean") {
+    throw new Error(`공급사(${supplierId}) ${fieldName} 는 boolean(true/false) 이어야 합니다.`);
+  }
+  return raw;
+}
+
 /** 공급사 설정 객체 하나를 검증·정규화한다. */
 export function normalizeSupplier(raw, fallbackPayTo = "") {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -82,10 +90,15 @@ export function normalizeSupplier(raw, fallbackPayTo = "") {
   if (!BILLING_MODES.includes(billingMode)) {
     throw new Error(`공급사(${id}) billing_mode 가 올바르지 않습니다: "${billingMode}"`);
   }
-  const gatewayOwned =
-    raw.gateway_owned !== undefined ? Boolean(raw.gateway_owned) : billingMode === "public_raw_free";
+  const gatewayOwned = parseStrictBoolean(raw.gateway_owned, billingMode === "public_raw_free", "gateway_owned", id);
 
-  const payoutWallet = String(raw.payout_wallet ?? fallbackPayTo).trim();
+  // 외부 민간 공급사는 게이트웨이 지갑으로 조용히 폴백하지 않고 명시적 수취 지갑을 요구한다.
+  const isExternal = billingMode !== "public_raw_free" && !gatewayOwned;
+  const rawWallet = typeof raw.payout_wallet === "string" ? raw.payout_wallet.trim() : "";
+  if (isExternal && !rawWallet) {
+    throw new Error(`외부 공급사(${id})는 payout_wallet 을 명시해야 합니다.`);
+  }
+  const payoutWallet = rawWallet || String(fallbackPayTo ?? "").trim();
   if (!isValidSolanaAddress(payoutWallet)) {
     throw new Error(`공급사(${id}) payout_wallet 이 유효한 솔라나 주소가 아닙니다.`);
   }
@@ -113,7 +126,10 @@ export function normalizeSupplier(raw, fallbackPayTo = "") {
     domain = norm;
   }
 
-  const domainVerified = Boolean(raw.domain_verified && domain);
+  const domainVerified = parseStrictBoolean(raw.domain_verified, false, "domain_verified", id);
+  if (domainVerified && !domain) {
+    throw new Error(`공급사(${id}) domain_verified=true 인 경우 유효한 domain 이 필요합니다.`);
+  }
   const promoStartedMs = domainVerified ? parseTimestampMs(raw.promo_started_at, "promo_started_at") : null;
   const promoCapUnits =
     raw.promo_cap_units !== undefined
@@ -245,6 +261,12 @@ export function createSupplierRegistry({ payTo, suppliers = null, suppliersFile 
     list() {
       return [...byId.values()];
     },
+    hasExternalSuppliers() {
+      for (const s of byId.values()) {
+        if (s.billing_mode !== "public_raw_free" && !s.gateway_owned) return true;
+      }
+      return false;
+    },
   };
 }
 
@@ -263,7 +285,7 @@ export function calculateFeeSplit({ supplier, grossUnits, cumulativePromoUnits =
       public_raw_units: gross,
       promo_applied_units: 0n,
       taxable_units: 0n,
-      effective_fee_bps: 0,
+      taxable_fee_bps: 0,
       reason: "public_raw_free",
       promo_expires_at: null,
     };
@@ -277,7 +299,7 @@ export function calculateFeeSplit({ supplier, grossUnits, cumulativePromoUnits =
       public_raw_units: 0n,
       promo_applied_units: 0n,
       taxable_units: 0n,
-      effective_fee_bps: 0,
+      taxable_fee_bps: 0,
       reason: "gateway_direct_revenue",
       promo_expires_at: null,
     };
@@ -303,7 +325,7 @@ export function calculateFeeSplit({ supplier, grossUnits, cumulativePromoUnits =
   const taxable = gross - promoApplied;
   const feeUnits = (taxable * BigInt(supplier.fee_bps)) / 10_000n;
   const supplierNet = gross - feeUnits;
-  const effectiveFeeBps = taxable === 0n ? 0 : supplier.fee_bps;
+  const taxableFeeBps = taxable === 0n ? 0 : supplier.fee_bps;
 
   let reason;
   if (promoApplied === gross) reason = "promo_domain_verified";
@@ -319,7 +341,7 @@ export function calculateFeeSplit({ supplier, grossUnits, cumulativePromoUnits =
     public_raw_units: 0n,
     promo_applied_units: promoApplied,
     taxable_units: taxable,
-    effective_fee_bps: effectiveFeeBps,
+    taxable_fee_bps: taxableFeeBps,
     reason,
     promo_expires_at: promoExpiresAt,
   };

@@ -2,15 +2,99 @@
 
 import express from "express";
 import { FRESH_SECS, PRICES, safeErrorDetail } from "./config.mjs";
-import { parseUsdcUnits, verifyBearerToken } from "./money.mjs";
+import { createRevenueLedger } from "./ledger.mjs";
+import { normalizeDomain, parseSignerKeyBytes, parseUsdcUnits, verifyBearerToken } from "./money.mjs";
 import { PAY_ON_SUCCESS_POLICY } from "./pay-on-success.mjs";
-import { FEE_POLICY_SUMMARY } from "./suppliers.mjs";
+import { broadcastAndConfirmPayout, buildSignedUsdcPayout, createPayoutRunner } from "./payout.mjs";
+import { createSupplierRegistry, FEE_POLICY_SUMMARY } from "./suppliers.mjs";
 
 const ADMIN_BODY_LIMIT = "16kb";
 
+/** 공급사 레지스트리·영속 원장·정산 실행기를 한 번에 초기화한다(외부 공급사 시 영속 원장 필수). */
+export function initGatewayAccounting({ options = {}, env = process.env, net, payTo }) {
+  const rpcUrl = (options.solanaRpcUrl ?? env.SOLANA_RPC_URL ?? "").trim();
+  const ledgerFile = (options.ledgerFile ?? env.LEDGER_FILE ?? "").trim();
+  const allowMemoryLedger = options.allowMemoryLedger ?? env.ALLOW_MEMORY_LEDGER === "1";
+  const registry = createSupplierRegistry({
+    payTo,
+    suppliers: options.suppliers ?? null,
+    suppliersFile: (options.suppliersFile ?? env.SUPPLIERS_FILE ?? "").trim(),
+  });
+  if (registry.hasExternalSuppliers() && !ledgerFile && !allowMemoryLedger) {
+    throw new Error(
+      "외부 공급사가 등록된 경우 영속 원장(LEDGER_FILE)이 필수입니다(테스트·데모 메모리 모드는 ALLOW_MEMORY_LEDGER=1 명시).",
+    );
+  }
+  const ledger = createRevenueLedger({
+    filePath: ledgerFile,
+    registry,
+    networkId: net.id,
+    gatewayPayTo: payTo,
+    ...(options.nowFn ? { nowFn: options.nowFn } : {}),
+    ...(options.writeAtomicFn ? { writeAtomicFn: options.writeAtomicFn } : {}),
+    ...(options.maxLedgerBytes ? { maxLedgerBytes: options.maxLedgerBytes } : {}),
+  });
+  let prepareTransferFn = options.preparePayout ?? null;
+  let broadcastTransferFn = options.broadcastPayout ?? null;
+  const signerFile = (options.gatewaySignerFile ?? env.GATEWAY_SIGNER_FILE ?? "").trim();
+  if (!prepareTransferFn && !options.payoutTransfer && signerFile) {
+    const signerSecretBytes = parseSignerKeyBytes(signerFile);
+    prepareTransferFn = ({ recipientAddress, amountUnits, networkKey }) =>
+      buildSignedUsdcPayout({
+        networkKey,
+        rpcUrl,
+        signerSecretBytes,
+        expectedGatewayAddress: payTo,
+        recipientAddress,
+        amountUnits,
+      });
+    broadcastTransferFn = ({ networkKey, tx, signedWireBase64, lastValidBlockHeight }) =>
+      broadcastAndConfirmPayout({ networkKey, rpcUrl, tx, signedWireBase64, lastValidBlockHeight });
+  }
+  const runPayout = createPayoutRunner({
+    ledger,
+    net,
+    gatewayPayTo: payTo,
+    rpcUrl,
+    prepareTransferFn,
+    broadcastTransferFn,
+    transferFn: options.payoutTransfer ?? null,
+    verifyManualTxFn: options.verifyManualTx ?? null,
+  });
+  return { registry, ledger, runPayout };
+}
+
+function parseStrictOptBool(raw, fieldName) {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "boolean") {
+    throw new Error(`${fieldName} 는 JSON boolean(true/false) 이어야 합니다.`);
+  }
+  return raw;
+}
+
+function parseStrictOptStr(raw, fieldName) {
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") {
+    throw new Error(`${fieldName} 는 문자열이어야 합니다.`);
+  }
+  return raw.trim();
+}
+
 /** 부두 앱 데이터 디렉터리(`v: 1`) 스키마와 호환되는 공개 카탈로그 문서를 생성한다. */
-export function buildGatewayDirectory({ net, payTo, publicUrl, registry, kmaKey, dataGoKrKey, routeDeadlineMs }) {
+export function buildGatewayDirectory({
+  net,
+  payTo,
+  publicUrl,
+  orgDomain = "",
+  domainVerified = false,
+  registry,
+  kmaKey,
+  dataGoKrKey,
+  routeDeadlineMs,
+}) {
   const payToByNet = net.key === "mainnet" ? { mainnet: payTo } : { devnet: payTo };
+  const cleanDomain = orgDomain ? normalizeDomain(orgDomain) ?? "" : "";
+  const verified = Boolean(cleanDomain && domainVerified === true);
   const endpoints = [
     {
       path: "/wave",
@@ -67,8 +151,8 @@ export function buildGatewayDirectory({ net, payTo, publicUrl, registry, kmaKey,
         port_label: "부산항 · KR",
         port_label_en: "Busan Port · KR",
         base_url: publicUrl || "http://127.0.0.1:4021",
-        org_domain: "dinggi5.github.io/budu",
-        domain_verified: true,
+        org_domain: cleanDomain,
+        domain_verified: verified,
         pay_on_success: true,
         pay_on_success_policy: PAY_ON_SUCCESS_POLICY,
         upstream_deadline_ms: routeDeadlineMs,
@@ -94,11 +178,27 @@ export function buildGatewayDirectory({ net, payTo, publicUrl, registry, kmaKey,
 /** `/directory` 공개 라우트와 `ADMIN_API_TOKEN` 으로 보호되는 `/settlements` 라우트를 등록한다. */
 export function registerSettlementRoutes(
   app,
-  { net, payTo, publicUrl, registry, ledger, runPayout, adminApiToken, kmaKey, dataGoKrKey, routeDeadlineMs, secrets },
+  {
+    net,
+    payTo,
+    publicUrl,
+    orgDomain = "",
+    domainVerified = false,
+    registry,
+    ledger,
+    runPayout,
+    adminApiToken,
+    kmaKey,
+    dataGoKrKey,
+    routeDeadlineMs,
+    secrets,
+  },
 ) {
   app.get("/directory", (_req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json(buildGatewayDirectory({ net, payTo, publicUrl, registry, kmaKey, dataGoKrKey, routeDeadlineMs }));
+    res.json(
+      buildGatewayDirectory({ net, payTo, publicUrl, orgDomain, domainVerified, registry, kmaKey, dataGoKrKey, routeDeadlineMs }),
+    );
   });
 
   const requireAdmin = (req, res, next) => {
@@ -118,17 +218,51 @@ export function registerSettlementRoutes(
     res.json(ledger.getSettlementReport());
   });
 
-  app.post("/settlements/payout", requireAdmin, express.json({ limit: ADMIN_BODY_LIMIT }), async (req, res) => {
-    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+  app.post("/settlements/flush", requireAdmin, async (_req, res) => {
     try {
-      const amountUnits = body.amount_usdc !== undefined && body.amount_usdc !== "" ? parseUsdcUnits(body.amount_usdc) : null;
+      await ledger.retryFlush();
+      res.json({ ok: true, healthy: ledger.isHealthy() });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: safeErrorDetail(e, secrets) });
+    }
+  });
+
+  app.post("/settlements/payout", requireAdmin, express.json({ limit: ADMIN_BODY_LIMIT }), async (req, res) => {
+    try {
+      if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+        throw new Error("정산 요청 본문은 JSON 객체여야 합니다.");
+      }
+      const body = req.body;
+      const dryRunOpt = parseStrictOptBool(body.dry_run, "dry_run");
+      const executeOpt = parseStrictOptBool(body.execute, "execute");
+      const forceOpt = parseStrictOptBool(body.force, "force");
+      const supplierId = parseStrictOptStr(body.supplier_id, "supplier_id");
+      const batchId = parseStrictOptStr(body.batch_id, "batch_id");
+      const manualTx = parseStrictOptStr(body.manual_tx, "manual_tx");
+
+      if (executeOpt === true && manualTx) {
+        throw new Error("execute=true 와 manual_tx 는 동시에 지정할 수 없습니다.");
+      }
+      if (dryRunOpt === true && (executeOpt === true || manualTx)) {
+        throw new Error("dry_run=true 는 execute=true 또는 manual_tx 와 동시에 지정할 수 없습니다.");
+      }
+      if (dryRunOpt === false && executeOpt !== true && !manualTx) {
+        throw new Error("dry_run=false 요청에는 execute=true 또는 manual_tx 중 하나를 명시해야 합니다.");
+      }
+
+      const dryRun = dryRunOpt ?? !(executeOpt === true || Boolean(manualTx));
+      const amountUnits =
+        body.amount_usdc !== undefined && body.amount_usdc !== null && body.amount_usdc !== ""
+          ? parseUsdcUnits(body.amount_usdc)
+          : null;
+
       const result = await runPayout({
-        supplierId: String(body.supplier_id ?? "").trim(),
-        batchId: String(body.batch_id ?? "").trim(),
+        supplierId,
+        batchId,
         amountUnits,
-        dryRun: body.dry_run !== false && !body.execute && !body.manual_tx,
-        force: Boolean(body.force),
-        manualTx: String(body.manual_tx ?? "").trim(),
+        dryRun,
+        force: forceOpt === true,
+        manualTx,
       });
       res.json(result);
     } catch (e) {
