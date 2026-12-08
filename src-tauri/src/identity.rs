@@ -30,7 +30,7 @@ pub(crate) struct OrgId {
     pub(crate) lei: String,
 }
 
-/// `haeun.co.kr` · `dinggi5.github.io/budu` 같은 «호스트[/경로]» 로 맞춘다 — `docs/verify.js normalizeOrg` 와 같은 규칙.
+/// `haeun.co.kr` · `dinggi5.github.io/budu` 같은 «호스트[/경로]» 로 맞춘다 — `docs/verifier/verify.js normalizeOrg` 와 같은 규칙.
 /// 스킴은 https 만 떼어 주고, 포트·질의·`..`·공백은 받지 않는다.
 pub(crate) fn normalize_domain(s: &str) -> Option<String> {
     let t = s.trim();

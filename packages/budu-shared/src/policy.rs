@@ -1,6 +1,6 @@
 // ~/.budu 파일을 읽는 **규칙의 정본** — GUI(src-tauri)와 MCP(budu-mcp)가 이 모듈 하나를 같이 쓴다.
 // 두 크레이트가 같은 파일을 다르게 읽지 않도록 아래를 여기 모은다:
-//   - settings.json → 어느 체인인가 (chain.rs 의 단독 읽기 vs settings.rs 의 Settings 파싱, + MCP 사본)
+//   - settings.json → 어느 체인인가 (chain.rs 의 단독 읽기 vs settings/mod.rs 의 Settings 파싱, + MCP 사본)
 //   - settings.json → 사용자 지정 RPC (app 은 Settings 전체 파싱, MCP 는 rpc_url 단독 읽기)
 //   - history 파일의 항목 형식 HistoryEntry (app 이 쓰고 MCP 가 읽는다 — 어긋나면 AI 가 내역을 못 본다)
 //   - AI·화면으로 나가는 문자열의 URL 가리기 redact_urls (키 유출 방지 — 두 벌이면 한쪽만 구멍 난다)

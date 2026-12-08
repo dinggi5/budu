@@ -7,7 +7,7 @@
 //   조건 대조(MCP 를 믿지 않는다) → 잠금 → 한도 예약 → 잠금 재확인 → 블록해시 → 조립·자체 검증·서명(svm_x402) → 먼저 적기 → 반환
 //
 // 보안: 부분 서명된 트랜잭션도 «내 USDC 를 빼갈 권한» 이다(페이실리테이터가 자기 서명만 더해 낸다) → 서명 시점에
-// 누적 사용액에 기록한다(보수적: 서명 = 인출 권한 부여). 정산 확정·만료 환불은 `confirm.rs`.
+// 누적 사용액에 기록한다(보수적: 서명 = 인출 권한 부여). 정산 확정·만료 환불은 `confirm/mod.rs`.
 
 use crate::i18n::ts;
 use zeroize::Zeroizing;
@@ -35,7 +35,7 @@ use terms::{lock_blocked, revalidate_mandate_before_sign};
 
 /// x402 결제를 서명한다 — 비번 승인 경로. 서명 성공 + 자동 학습 켬 = 신뢰 주소 학습.
 /// **`#[tauri::command]` 가 아니다** — 시작점은 승인(`approve_payment`) 하나뿐이다.
-/// `keep_key` = 사람이 작업 예산을 열었다 → 서명에 쓴 12단어를 돌려준다(호출자가 `job.rs` 에 메모리로만 든다).
+/// `keep_key` = 사람이 작업 예산을 열었다 → 서명에 쓴 12단어를 돌려준다(호출자가 `job/mod.rs` 에 메모리로만 든다).
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn sign_x402_payment(
     password: String,

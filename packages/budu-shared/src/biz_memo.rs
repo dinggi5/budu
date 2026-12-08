@@ -1,6 +1,6 @@
 // 비즈니스 데이터 암호화 첨부 — 선박명·B/L·인보이스·API 파라미터 같은 기밀이 온체인 평문 Memo 로
 // 노출되지 않도록 SHA-256 해시(난수 솔트 포함) 또는 X25519 공개키 암호화(HKDF-SHA256 + AES-256-GCM)로
-// 감싸 온체인 기록하고, Budu Verify(docs/biz.js)에서 복호화 키 보유자만 원문을 열람할 수 있게 한다.
+// 감싸 온체인 기록하고, Budu Verify(docs/verifier/biz.js)에서 복호화 키 보유자만 원문을 열람할 수 있게 한다.
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};

@@ -176,7 +176,7 @@ fn check_requirement(e: &Value, chain: &crate::chain::ChainConfig) -> Result<Req
         .ok_or("extra.feePayer")?;
     let memo = match extra.get("memo") {
         None | Some(Value::Null) => None,
-        // 제어·방향 문자와 지갑 예약 접두(`budu:`)가 든 메모는 거절 — 서명기(`src-tauri/src/x402.rs`)와 같은 규칙으로
+        // 제어·방향 문자와 지갑 예약 접두(`budu:`)가 든 메모는 거절 — 서명기(`src-tauri/src/x402/mod.rs`)와 같은 규칙으로
         // 거절해야 뒤따르는 정상 요구를 고를 수 있다.
         Some(Value::String(m))
             if !m.is_empty()

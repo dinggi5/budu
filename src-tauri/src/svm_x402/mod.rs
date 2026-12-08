@@ -42,7 +42,7 @@ const IX_SET_CU_PRICE: u8 = 3;
 const IX_TRANSFER_CHECKED: u8 = 12;
 const VERSION_0_PREFIX: u8 = 0x80;
 
-/// 서명할 결제 한 건 — 전부 이미 해석된 바이트. 문자열 → 바이트 해석과 정책 대조는 부르는 쪽(x402.rs)이 한다.
+/// 서명할 결제 한 건 — 전부 이미 해석된 바이트. 문자열 → 바이트 해석과 정책 대조는 부르는 쪽(x402/mod.rs)이 한다.
 #[derive(Clone, Debug)]
 pub(crate) struct PayTerms {
     pub(crate) fee_payer: [u8; 32],

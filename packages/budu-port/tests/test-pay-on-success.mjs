@@ -13,7 +13,7 @@ const {
   UpstreamTimeoutError,
   validatePaidResponse,
   withUpstreamDeadline,
-} = await import("./server.mjs");
+} = await import("../server.mjs");
 
 // 1. 스키마 판정 & 무료 우회 방지 (단순 "error" 문자열은 통과, 명시적 오류/빈 관측값은 차단)
 const dataWithErrorWord = {

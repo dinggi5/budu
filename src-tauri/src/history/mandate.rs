@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// 위임장 사용액을 못 센 이유 — 화면·AI에게 고칠 길을 다르게 말한다(`agents.rs usage_reason`).
+/// 위임장 사용액을 못 센 이유 — 화면·AI에게 고칠 길을 다르게 말한다(`agents/mandate.rs`).
 #[derive(Debug, PartialEq)]
 pub(crate) enum UsageError {
     /// 본 파일을 못 읽음·위임장을 준 뒤 깨져 옆으로 치움·보관 파일을 못 읽음.

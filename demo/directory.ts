@@ -1,5 +1,5 @@
 // 웹 체험하기(demo)용 거래처 주소록 및 데이터 디렉터리 명령 핸들러.
-// 네이티브 Rust(`directory/validate.rs`, `contacts.rs`, `seal_store`)와 동일한 검증·체인 대조·잠금 해제 규칙을 재현한다.
+// 네이티브 Rust(`directory/validate.rs`, `contacts/mod.rs`, `seal_store`)와 동일한 검증·체인 대조·잠금 해제 규칙을 재현한다.
 
 import type { BillingMode, DirectoryEndpoint, DirectoryProvider } from "@/data/directory";
 import { SEAL_NEEDS_UNLOCK } from "@/lib/sealUnlock";

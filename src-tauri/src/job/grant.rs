@@ -97,7 +97,7 @@ pub(crate) fn covers(req: &crate::ipc::PaymentRequest) -> bool {
     g.as_ref().is_some_and(|x| matches(x, req).is_ok())
 }
 
-/// 마지막 사용부터 `idle` 초를 **넘겼나** — 자율 세션(`session.rs`)과 같은 경계(`>`). 0 = 시간으로 안 닫음.
+/// 마지막 사용부터 `idle` 초를 **넘겼나** — 자율 세션(`session/mod.rs`)과 같은 경계(`>`). 0 = 시간으로 안 닫음.
 pub(super) fn idle_over(last_active: u64, idle: u64) -> bool {
     idle_over_at(now_secs(), last_active, idle)
 }

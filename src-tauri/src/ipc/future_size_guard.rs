@@ -14,7 +14,7 @@ fn approval_futures_stay_small() {
 
 // 남은 비동기 경로 — 10초마다 도는 정산 확인, 잔액 조회.
 // (자율 승인 `auto_approve_payment` 는 tauri::State 를 받아 테스트에서 못 만든다 — 본체 `job_approve`·`job_work` 는
-//  session.rs 가 재고, 체인·계정 래퍼가 박싱하므로 나머지는 작다.)
+//  session/mod.rs 가 재고, 체인·계정 래퍼가 박싱하므로 나머지는 작다.)
 #[test]
 fn background_futures_stay_small() {
     let n = std::mem::size_of_val(&crate::confirm::tick());

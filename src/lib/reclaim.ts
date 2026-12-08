@@ -1,4 +1,4 @@
-// 빈 토큰 계정 — 잔액이 0 이라 닫으면 SOL 예치금을 돌려받을 수 있는 계정 목록(백엔드 `reclaim.rs`).
+// 빈 토큰 계정 — 잔액이 0 이라 닫으면 SOL 예치금을 돌려받을 수 있는 계정 목록(백엔드 `reclaim/mod.rs`).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";

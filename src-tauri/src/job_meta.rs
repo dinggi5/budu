@@ -1,6 +1,6 @@
 // 프로젝트 무역 참조 정보 — 선박명 · 항차(Voyage) · B/L 번호 · 프로젝트 코드.
 //
-// `job_names.rs` 와 같은 원칙: AI가 붙이는 작업 이름표(`job`)는 예산 판정(job.rs) 열쇠라 변경하지 않고,
+// `job_names.rs` 와 같은 원칙: AI가 붙이는 작업 이름표(`job`)는 예산 판정(job/mod.rs) 열쇠라 변경하지 않고,
 // 체인별 보조 파일(`~/.budu/job_meta.<체인>.json`)에 선택 입력 무역 참조 정보만 따로 저장한다.
 
 use std::collections::BTreeMap;

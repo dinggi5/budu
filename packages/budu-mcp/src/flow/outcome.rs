@@ -172,7 +172,7 @@ impl X402Outcome {
                 "pay_to": pay_to,
                 "resource": resource,
                 // 판매자가 정산 증빙에 적은 트랜잭션(없으면 빈 값). `settlement_failed` 에 tx 가 없으면
-                // 행방은 «나갔을 수 있음» — GUI 의 정산 확인(confirm.rs)이 체인에서 우리 서명으로 결말을 낸다.
+                // 행방은 «나갔을 수 있음» — GUI 의 정산 확인(confirm/mod.rs)이 체인에서 우리 서명으로 결말을 낸다.
                 "tx": tx,
                 "explorer": explorer,
                 "settlement": settlement,   // X-PAYMENT-RESPONSE (base64) — 정산 증빙

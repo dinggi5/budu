@@ -1,6 +1,6 @@
 // 한도·자율 결제·긴급 잠금 — AI 에게 **읽기 전용으로** 보여 주는 값.
 //
-// 정본(실제로 막는 쪽)은 앱(src-tauri `settings.rs`·`limits.rs`·`lock.rs`)이다. 여기는 같은 파일
+// 정본(실제로 막는 쪽)은 앱(src-tauri `settings/mod.rs`·`limits/mod.rs`·`lock.rs`)이다. 여기는 같은 파일
 // (settings.json · spend*.json · lock.json)을 읽어 «지금 이 결제가 한도에 걸릴지» 를 AI 가 미리 말할 수 있게만
 // 한다. 그래서 판정이 앱과 갈릴 수 있는 자리는 전부 **보수 쪽**으로 접는다 — 못 읽은 한도는 "unknown"(앱은 그때
 // 결제를 막는다), 못 읽은 잠금 파일은 «잠김», 못 읽은 자율 금액은 «꺼짐».

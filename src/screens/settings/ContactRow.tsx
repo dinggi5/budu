@@ -9,7 +9,7 @@ import { Addr } from "@/components/win";
 import { t } from "@/lib/i18n";
 import type { Contact } from "@/lib/useContacts";
 
-/** 이름표 길이 — 백엔드(`contacts.rs` LABEL_MAX_CHARS)와 같다. */
+/** 이름표 길이 — 백엔드(`contacts/mod.rs` LABEL_MAX_CHARS)와 같다. */
 export const LABEL_MAX = 40;
 export const labelInput = cn(inputBase, "min-w-0 text-sm");
 const iconBtn = "shrink-0 p-1 rounded-md text-[var(--color-ink-300)] transition-colors disabled:opacity-50";

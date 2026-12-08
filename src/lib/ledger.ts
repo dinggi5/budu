@@ -125,7 +125,7 @@ export function journalLine(e: HistoryEntry): string {
   if (undelivered) return t(`${n} — 내용을 못 받았습니다`, `${cap(n)} — content never arrived`);
   switch (e.status) {
     case "settled":
-      // «받았어요» 는 MCP 가 응답 내용을 끝까지 받았다고 알린 기록(delivered)에만 — 체인 확인(confirm.rs)으로만
+      // «받았어요» 는 MCP 가 응답 내용을 끝까지 받았다고 알린 기록(delivered)에만 — 체인 확인(confirm/mod.rs)으로만
       // 정산된 기록은 돈이 나간 것만 확실하다. 작업 예산의 «같은 결제 10분» 예외와 같은 긍정 신호다.
       return e.delivered && e.resource ? t(`${n}${objParticle(n)} 받았습니다`, `Received ${n}`) : t(`${n} 결제 완료`, `Paid for ${n}`);
     case "signed":

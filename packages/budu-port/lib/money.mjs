@@ -53,7 +53,7 @@ export function formatUsdcUnits(units) {
   return `${whole}.${fracStr}`;
 }
 
-/** `docs/verify.js` · `identity.rs` 와 동일한 도메인 정규화 규칙(IP·포트·쿼리·`..` 거부). */
+/** `docs/verifier/verify.js` · `identity.rs` 와 동일한 도메인 정규화 규칙(IP·포트·쿼리·`..` 거부). */
 export function normalizeDomain(raw) {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) return "";

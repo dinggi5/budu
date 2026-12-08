@@ -43,7 +43,7 @@ fn bad_sig_message() -> String {
 }
 
 /// 프로젝트 예산을 고르는 열쇠 — 등록된 키면 Some(공개키), 키 없는 요청이면 None, 그 밖(등록 안 된 키·틀린 서명)은 Err.
-/// 예산은 연 키와 같은 키의 요청만 덮는다(`job.rs`).
+/// 예산은 연 키와 같은 키의 요청만 덮는다(`job/mod.rs`).
 pub(crate) fn grant_key(req: &PaymentRequest) -> Result<Option<String>, ()> {
     match verdict(req) {
         Verdict::Keyless => Ok(None),

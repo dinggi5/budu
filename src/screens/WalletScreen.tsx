@@ -105,11 +105,11 @@ export function WalletScreen({
 
   // 활성 체인 — settings.chain_id 로 파생. ChainProvider 로 내려준다.
   const chain = chainFromId(settings?.chain_id);
-  // 예산은 연 체인·계정에서만 쓰인다(job.rs matches) — 다른 체인·계정을 보는 동안 «열린 작업 · N 남음» 을 보이면 거짓이다
+  // 예산은 연 체인·계정에서만 쓰인다(job/grant.rs matches) — 다른 체인·계정을 보는 동안 «열린 작업 · N 남음» 을 보이면 거짓이다
   //. 판매자 화면·승인 시트는 원래 이렇게 걸렀고, 장부·패널·홈·작업 바도 같은 값을 쓴다.
   const jobHere =
     jobView != null && jobView.chain_id === chain.id && jobView.from.trim() === address.trim() ? jobView : null;
-  // 방금 끝낸 예산 — 실수로 눌렀을 때 «다시 열기» 로 되돌린다(백엔드 job.rs RESUME_SECS 동안). 열린 예산이 생기면 사라진다.
+  // 방금 끝낸 예산 — 실수로 눌렀을 때 «다시 열기» 로 되돌린다(백엔드 job/grant.rs RESUME_SECS 동안). 열린 예산이 생기면 사라진다.
   const endedHere =
     !jobHere && endedJob != null && endedJob.chain_id === chain.id && endedJob.from.trim() === address.trim() ? endedJob : null;
 

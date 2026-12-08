@@ -22,9 +22,9 @@ const {
   resolveNetwork,
   verifyOnChainUsdcTransfer,
   verifySupplierDomain,
-} = await import("./server.mjs");
-const { parseCliArgs } = await import("./payout-suppliers.mjs");
-const { CLUSTER_META } = await import("./lib/payout-chain.mjs");
+} = await import("../server.mjs");
+const { parseCliArgs } = await import("../payout-suppliers.mjs");
+const { CLUSTER_META } = await import("../lib/payout-chain.mjs");
 
 const GATEWAY_WALLET = "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk";
 const PARTNER_WALLET = "FTJv216m3TxgSpVJK5sr7JfoXCuUB8Wsnmyb4D7Bciww";
