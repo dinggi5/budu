@@ -161,7 +161,7 @@ budu/
 └── docs/                   구조(ARCHITECTURE) · 보안(SECURITY) · devnet 증명 · 웹 검증기
 ```
 
-문서 안내: [아키텍처 상세](docs/ARCHITECTURE.md) · [위협 모델 및 공격 테스트](docs/SECURITY.md) · [devnet 온체인 실행 기록](docs/DEVNET-PROOF.md) · [릴리스/공증 절차](docs/RELEASE.md)
+문서 안내: [아키텍처 상세](docs/ARCHITECTURE.md) · [위협 모델 및 공격 테스트](docs/SECURITY.md) · [devnet 온체인 실행 기록](docs/DEVNET-PROOF.md) · [릴리스/공증 절차](docs/RELEASE.md) · [코드 서명 정책](docs/CODE-SIGNING-POLICY.md)
 
 <br />
 
@@ -181,7 +181,7 @@ npm run check
 
 ### 라이선스 및 정책
 
-[MIT](LICENSE) · [서비스 약관](TERMS.md) · [개인정보 처리방침](PRIVACY.md)
+[MIT](LICENSE) · [서비스 약관](TERMS.md) · [개인정보 처리방침](PRIVACY.md) · [코드 서명 정책](docs/CODE-SIGNING-POLICY.md)
 
 이름과 로고는 라이선스에 포함되지 않으며, 허락 없이 쓸 수 없습니다.
 
