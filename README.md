@@ -28,9 +28,13 @@
 | :---: | :---: |
 | ![홈 화면](docs/screenshots/01-home.png) | ![AI 결제 승인 창](docs/screenshots/02-approval.png) |
 
+| 비즈니스 금고 | 데이터 구매처 |
+| :---: | :---: |
+| ![비즈니스 금고](docs/screenshots/03-vault.png) | ![데이터 구매처](docs/screenshots/04-directory.png) |
+
 | AI 에이전트 연결 | 결제 내역 |
 | :---: | :---: |
-| ![AI 연결과 예산](docs/screenshots/03-ai-budget.png) | ![결제 내역과 절약](docs/screenshots/04-history-savings.png) |
+| ![AI 에이전트 연결](docs/screenshots/05-ai-budget.png) | ![결제 내역](docs/screenshots/06-history-savings.png) |
 
 <br />
 
