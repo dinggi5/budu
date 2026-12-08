@@ -202,26 +202,44 @@ export function GhostButton({
 
 /** 주소·서명 한 줄 — 평소엔 축약(앞 4 · 뒤 4), 누르면 그 자리에서 전체로 펼친다. 옆에 복사, 있으면 탐색기.
  *  목록·제목 같은 좁은 자리는 축약이 맞지만, 전체를 확인하고 싶은 사람에게 길이 하나는 있어야 한다. */
-export function Addr({ value, explorer, className }: { value: string; explorer?: string; className?: string }) {
+export function Addr({
+  value,
+  explorer,
+  className,
+  size = "sm",
+}: {
+  value: string;
+  explorer?: string;
+  className?: string;
+  size?: "sm" | "md";
+}) {
   const [open, setOpen] = useState(false);
   const [copied, copy, copiedText] = useCopy();
   const short = shortenAddress(value);
   return (
-    <span className={cn("inline-flex items-center gap-0.5 min-w-0 max-w-full align-middle", className)}>
+    <span className={cn("inline-flex items-baseline gap-0.5 min-w-0 max-w-full leading-5", className)}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         title={open ? t("줄이기", "Shorten") : t("전체 보기", "Show full")}
         aria-expanded={open}
-        className={cn("font-mono text-sm text-left select-text rounded-md px-1 -mx-1 hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)]", open && "break-all")}
+        className={cn(
+          size === "md" ? "text-md" : "text-sm",
+          "font-mono leading-5 text-left select-text rounded-md px-1 -mx-1 hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)]",
+          open && "break-all",
+        )}
       >
         {open ? value : short}
       </button>
-      <IconButton label={t("복사", "Copy")} onClick={() => void copy(value)}>
+      <IconButton label={t("복사", "Copy")} onClick={() => void copy(value)} className="w-6 h-6 -my-0.5 self-center">
         {copied && copiedText === value ? <Check size={13} className="text-[var(--color-ok)]" /> : <Copy size={13} />}
       </IconButton>
       {explorer && (
-        <IconButton label={t("탐색기에서 보기", "View in explorer")} onClick={() => void openUrl(explorer).catch(() => {})}>
+        <IconButton
+          label={t("탐색기에서 보기", "View in explorer")}
+          onClick={() => void openUrl(explorer).catch(() => {})}
+          className="w-6 h-6 -my-0.5 self-center"
+        >
           <ExternalLink size={13} />
         </IconButton>
       )}

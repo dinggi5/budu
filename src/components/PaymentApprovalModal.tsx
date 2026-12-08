@@ -214,10 +214,12 @@ export function PaymentApprovalModal({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className={modalOverlay}
+      className={cn(modalOverlay, "py-0 px-5")}
     >
       {/* 승인 시트(시안 «공통 · 승인 시트») — 금액이 맨 위에 크게, 판매자·대상·작업·한도가 한 장의 표에, 고르기 둘, 비번 한 칸.
-          판단 근거가 아닌 장식(아이콘 줄줄이)은 뺐다. 경고는 표 아래 한곳에 모은다. */}
+          판단 근거가 아닌 장식(아이콘 줄줄이)은 뺐다. 경고는 표 아래 한곳에 모은다.
+          바깥 py-5 래퍼로 flex overflow 시 하단 여백이 접혀 버튼이 창 바닥에 붙는 현상을 막는다. */}
+      <div className="w-full max-w-[448px] my-auto py-5">
       <motion.section
         ref={dialogRef}
         tabIndex={-1}
@@ -228,7 +230,10 @@ export function PaymentApprovalModal({
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 8 }}
         transition={{ duration: 0.24, ease: [0.4, 0, 0.2, 1] }}
-        className={cn(modalCard, "max-w-[448px] px-7 pt-7 pb-6 shadow-[0_20px_60px_rgba(0,0,0,0.22)] border-0 outline-none")}
+        className={cn(
+          modalCard,
+          "my-0 max-w-none px-7 pt-7 pb-7 shadow-[0_20px_60px_rgba(0,0,0,0.22)] border-0 outline-none",
+        )}
       >
         {/* 누가 · 남은 시간 — 공용 하트비트가 아니라 이 요청의 서명 검증 결과(who)로 표시한다. */}
         <div className="flex items-center justify-between text-sm text-[var(--color-ink-500)]">
@@ -388,6 +393,7 @@ export function PaymentApprovalModal({
           </button>
         </div>
       </motion.section>
+      </div>
     </motion.div>
   );
 }
