@@ -22,6 +22,12 @@
 
 <br />
 
+### 데모 영상
+
+https://github.com/user-attachments/assets/f94cbead-5e7f-4822-8220-b85ecb057fbe
+
+<br />
+
 ### 화면 미리보기
 
 | 홈 | AI 결제 승인 창 |
