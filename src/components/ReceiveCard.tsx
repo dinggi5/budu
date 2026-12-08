@@ -27,7 +27,7 @@ export function ReceiveCard({ address, onClose }: { address: string; onClose: ()
   }
 
   return (
-    <motion.section {...enter} className={cn(cardBase, "relative px-8 py-8")}>
+    <motion.section {...enter} className={cn(cardBase, "relative px-6 py-8")}>
       <CloseButton onClose={onClose} />
 
       <p className="text-sm text-[var(--color-ink-500)]">{t("받는 주소", "Receiving address")}</p>
@@ -38,7 +38,7 @@ export function ReceiveCard({ address, onClose }: { address: string; onClose: ()
         </div>
       </div>
 
-      <p className="mt-6 text-sm font-mono text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] break-all leading-relaxed text-center select-all">
+      <p className="mt-6 text-sm font-mono tracking-tight text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] break-all leading-relaxed text-center select-all">
         {address}
       </p>
 
