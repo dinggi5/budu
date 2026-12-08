@@ -44,7 +44,7 @@
 | [**웹에서 결제 검증하기**](https://dinggi5.github.io/budu/) | 실제 메인넷 결제 예시 1클릭 검증 — 브라우저가 솔라나 RPC·회사 도메인을 직접 조회 (최대 9항목 · 로컬 복호화 지원) |
 | [**메인넷 x402 실결제 기록**](https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu) | AI 에이전트가 솔라나 메인넷에서 부산항 데이터를 `0.06 USDC`로 실제 결제한 온체인 기록 · [`curl` 확인 (Wiki)](https://github.com/dinggi5/budu/wiki/Onchain-Proofs) |
 | [**메인넷 Squads v4 금고 실충전**](https://explorer.solana.com/tx/4gpUn2avAM2npiy4rNQRumuj45dnsY9DUdQjsTWdPjjEbMtcLHg7NU3XgaAie4SiqdffPE6xnH9XQAf2sh4ZdDbf) | 외부 관리자 멀티시그 금고에서 온체인 `SpendingLimit`으로 부두 지갑에 `0.1 USDC` 실제 충전한 메인넷 기록 · [금고 구조 · PDA (Wiki)](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
-| [**기술 · 보안 위키 전체 보기**](https://github.com/dinggi5/budu/wiki) | 아키텍처 · 위협 모델 · 공격 차단 테스트 **B01–B19** · 자동 테스트 **562건** · macOS 공증 / Windows 배포(`v1.6.0`) |
+| [**기술 · 보안 위키 전체 보기**](https://github.com/dinggi5/budu/wiki) | 아키텍처 · 위협 모델 · 공격 차단 테스트 **B01–B19** · 자동 테스트 **562건** · macOS 공증 / Windows 배포(`v1.7.1`) |
 
 <br />
 
@@ -109,14 +109,14 @@
 
 ### 핵심 구현 현황
 
-현재 `v1.6.0` 기준 실제 구현과 검증이 끝난 핵심 범위 요약입니다. 세부 구조와 남아 있는 한계는 Wiki에서 확인할 수 있습니다.
+현재 `v1.7.1` 기준 실제 구현과 검증이 끝난 핵심 범위 요약입니다. 세부 구조와 남아 있는 한계는 Wiki에서 확인할 수 있습니다.
 
-| 영역 | 실제 구현 및 검증 (`v1.6.0`) |
+| 영역 | 실제 구현 및 검증 (`v1.7.1`) |
 | :--- | :--- |
-| **지갑 · Squads v4 금고** | BIP-39/SLIP-0010 · Argon2id/AES-256-GCM(`wallet.enc` v4) · v0 손 직렬화(`@x402/svm` 바이트 100% 일치) · mainnet·devnet x402 실정산 및 Squads v4 온체인 `SpendingLimit` 실충전 완료 |
-| **부산항 게이트웨이 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 성공 후 정산(Pay-on-Success) · 메타 영수증(`source_hash` · `verify_url`) · 응답 캐시 · x402 수수료(10%) 원장 및 공급사 수익 정산 |
-| **데이터 디렉터리 · 무역 경비 ERP** | 항만·공급사 원클릭 화이트리스트 · 외부 파트너 JSON(v1) 및 수동 도메인 확인 · 선박/항차/B/L 태그 · 더존/QuickBooks/CargoWise 전표 · 인쇄용 HTML 정산서 |
-| **무서버 웹 검증기 · 배포 앱** | 정적 페이지 9항목 검증(X25519 로컬 복호화 · Rust 교차 테스트 23건) · 4개 카테고리 아코디언 도움말 · Apple 공증 macOS DMG · 자동 업데이트 · Windows NSIS 설치본 |
+| **지갑 · Squads v4 금고** | BIP-39/SLIP-0010 · Argon2id/AES-256-GCM(`wallet.enc` v4) · v0 손 직렬화(`@x402/svm` 바이트 100% 일치) · 메인넷/데브넷 구분 UI · mainnet·devnet x402 실정산 및 Squads v4 온체인 `SpendingLimit` 실충전 완료 |
+| **부산항 게이트웨이 (`budu-port`)** | Cloud Run 상시 HTTPS 운영 · 공공 원본 무료 분리 및 가공 입항·체선 리스크 브리핑 · 성공 후 정산(Pay-on-Success) · 메타 영수증(`source_hash` · `verify_url`) · 응답 캐시 · x402 수수료(10%) 원장 및 공급사 수익 정산 |
+| **데이터 디렉터리 · 무역 경비 ERP** | 항만·공급사 원클릭 화이트리스트 · 외부 파트너 JSON(v1) 및 도메인 인증 확인 · 선박/항차/B/L 태그 · 더존/QuickBooks/CargoWise 전표 · 인쇄용 HTML 정산서 |
+| **무서버 웹 검증기 · 배포 앱** | 정적 페이지 9항목 검증(X25519 로컬 복호화 · Rust 교차 테스트 23건) · 4개 카테고리 아코디언 도움말 · Pages 체험 웹 자동 배포 · Apple 공증 macOS DMG · 자동 업데이트 · Windows NSIS 설치본 |
 
 > 지원 범위·제약과 온체인 실행 증명: [**지원 범위 및 제약 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture#6-현재-지원-범위-및-구조적-제약) · [**남아 있는 한계 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model#4-남아-있는-한계) · [**Mainnet · Devnet 실행 기록 (Wiki)**](https://github.com/dinggi5/budu/wiki/Onchain-Proofs)
 
