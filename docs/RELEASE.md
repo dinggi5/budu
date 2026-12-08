@@ -68,3 +68,35 @@ GitHub 릴리스를 만들고(태그 `v<버전>` 은 `gh` 가 그 커밋에 만�
 
 부두는 따로 entitlements 를 주지 않는다. 키는 키체인이 아니라 `~/.budu` 의 암호화 파일이고, 웹뷰(WKWebView)는 별도 프로세스라
 JIT 권한이 필요 없으며, 사이드카는 같은 팀 ID 로 서명돼 라이브러리 검증을 통과한다. 키체인·Touch ID 를 쓰게 되면(예정) 그때 다시 본다.
+
+## Windows 배포본 (NSIS · 미서명)
+
+Windows 설치본(`Budu-<버전>-x64-setup.exe`)과 체크섬(`Budu-<버전>-x64-setup.exe.sha256`)은 GitHub Actions(`windows-latest`)에서 빌드한다. 설정은 `src-tauri/tauri.windows.conf.json` 에 있다(현재 사용자 범위 `%LOCALAPPDATA%\Budu\` 설치 · 관리자 권한 불필요 · WebView2 부트스트래퍼 자동 설치).
+
+### 자동 · 수동 빌드
+
+- **릴리스 자동 첨부**: macOS `scripts/release.sh --publish` 로 `v<버전>` GitHub 릴리스를 게시하면 `.github/workflows/build-windows.yml` 이 자동으로 돌아 NSIS 설치본과 `.sha256` 파일을 해당 릴리스 에셋으로 첨부한다.
+- **수동 빌드**: GitHub Actions → **build-windows** → **Run workflow** 로 아티팩트만 먼저 만들어 확인할 수 있다. 선택 입력 `release_tag`(예: `v1.5.0`)를 채우면 해당 릴리스에 바로 첨부한다.
+- **로컬 Windows PC 빌드**:
+
+  ```powershell
+  npm ci
+  npm run check
+  npx tauri build --bundles nsis
+  ```
+
+  산출물은 `src-tauri\target\release\bundle\nsis\` 에 생긴다.
+
+### 설치 및 미서명 SmartScreen 실행 안내
+
+현재 Windows 설치본은 **미서명** 빌드다(코드 서명 연동은 [코드 서명 정책](CODE-SIGNING-POLICY.md) 기준 승인 대기 · Phase 2 예정).
+
+1. 설치 전 무결성을 확인하려면 PowerShell 에서 SHA-256 을 대조한다:
+
+   ```powershell
+   Get-FileHash .\Budu-<버전>-x64-setup.exe -Algorithm SHA256
+   ```
+
+   출력된 해시가 릴리스의 `Budu-<버전>-x64-setup.exe.sha256` 값과 같아야 한다.
+2. 설치 파일을 처음 실행하면 Windows Defender SmartScreen **«Windows의 PC 보호»** 창이 뜰 수 있다.
+3. **«추가 정보»** 를 누른 뒤 **«실행»** 을 눌러 설치를 진행한다.
