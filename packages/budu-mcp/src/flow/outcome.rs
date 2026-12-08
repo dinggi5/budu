@@ -36,6 +36,8 @@ pub enum X402Outcome {
         /// 빈 값 = 덧붙일 말 없음. 🔴 빈 값이라고 «안 나감» 이 아니다 — 정산 실패(`ok == false`)에 tx 가 없으면
         /// `payment_state` 는 UNKNOWN(나갔을 수 있음)이다. 돈의 행방은 늘 `payment_state` 로 판정한다.
         notice: String,
+        /// 결제 체인 ID(101 = mainnet, 103 = devnet) — 공식 verify_url 검증 기준.
+        chain_id: u64,
         /// 판매자가 정산 증빙으로 알려 온 트랜잭션(2xx 일 때만, 없으면 빈 값).
         tx: String,
         explorer: String,
@@ -149,6 +151,7 @@ impl X402Outcome {
             }),
             X402Outcome::Paid {
                 notice,
+                chain_id: _,
                 tx,
                 explorer,
                 http_status,
@@ -192,6 +195,27 @@ impl X402Outcome {
             // 저장이 늦어 결과가 먼저 나갔다 — 파일은 뒤에 이 경로에 생긴다.
             if !b.saving_file.is_empty() {
                 v["saving_file"] = serde_json::json!(b.saving_file);
+            }
+            if let X402Outcome::Paid {
+                ok: true,
+                chain_id,
+                settlement_tx,
+                ..
+            } = self
+            {
+                if b.content_type == "application/json" {
+                    let raw_meta = b.meta_receipt_raw.as_deref().unwrap_or(&b.text);
+                    if let Some(ev) =
+                        crate::agent_shared::extract_source_evidence(raw_meta, settlement_tx, *chain_id)
+                    {
+                        v["verify_url"] = serde_json::json!(ev.verify_url);
+                        v["source_hash"] = serde_json::json!(ev.source_hash);
+                        v["source_provider"] = serde_json::json!(ev.provider);
+                        v["source_collected_at"] = serde_json::json!(ev.collected_at);
+                        v["source_raw_captured"] = serde_json::json!(ev.raw_captured);
+                        v["source_has_sample"] = serde_json::json!(ev.has_sample);
+                    }
+                }
             }
         }
         v

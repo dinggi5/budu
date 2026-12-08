@@ -57,6 +57,79 @@ fn mandate(k: &SigningKey, agent_key: &str, sellers: Vec<String>) -> SignedNote 
     sign(k, &serde_json::to_string(&m).unwrap())
 }
 
+#[test]
+fn source_evidence_extracts_and_rejects_mismatched_tx_or_hash() {
+    let tx = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW";
+    let hash = "a".repeat(64);
+    let proof_hash = "b".repeat(64);
+    let body = serde_json::json!({
+        "source": "kma",
+        "meta_receipt": {
+            "v": 1,
+            "verify_url": format!("https://dinggi5.github.io/budu/#tx={tx}&net=devnet"),
+            "source_hash": hash,
+            "source": "kma",
+            "provider": "기상청 API허브 해양관측(sea_obs)",
+            "collected_at": "2026-12-08T06:00:00.000Z",
+            "raw_captured": true,
+            "has_sample": false,
+            "attestations": [{ "kind": "zktls", "verifier": "tlsn-v1", "proof_hash": proof_hash }]
+        }
+    })
+    .to_string();
+    let ev = extract_source_evidence(&body, tx, crate::policy::SOLANA_DEVNET_ID).expect("valid meta_receipt");
+    assert_eq!(ev.source, "kma");
+    assert_eq!(ev.source_hash, hash);
+    assert!(ev.raw_captured);
+    assert!(!ev.has_sample);
+    assert_eq!(ev.attestations.len(), 1);
+    assert_eq!(ev.attestations[0].kind, "zktls");
+    // 체인 불일치(devnet verify_url 을 mainnet 으로 주장) 거부
+    assert!(extract_source_evidence(&body, tx, crate::policy::SOLANA_MAINNET_ID).is_none());
+    // 추가 파라미터(&p=...)가 붙은 verify_url 거부
+    let with_extra = body.replace("&net=devnet", "&net=devnet&p=evilbundle");
+    assert!(extract_source_evidence(&with_extra, tx, crate::policy::SOLANA_DEVNET_ID).is_none());
+    // 정산 tx 가 다르면 verify_url 위조로 거부
+    assert!(extract_source_evidence(&body, "OTHER_TX", crate::policy::SOLANA_DEVNET_ID).is_none());
+    // 64자 hex 가 아닌 source_hash 거부
+    let bad_hash = body.replace(&hash, "not-a-hash");
+    assert!(extract_source_evidence(&bad_hash, tx, crate::policy::SOLANA_DEVNET_ID).is_none());
+    // 혼합 브리핑(하위 sources 중 sample 포함) 시 has_sample 자동 감지
+    let mixed = serde_json::json!({
+        "meta_receipt": {
+            "v": 1,
+            "verify_url": format!("https://dinggi5.github.io/budu/#tx={tx}"),
+            "source_hash": hash,
+            "source": "busan-arrival-brief",
+            "provider": "KMA · 샘플",
+            "collected_at": "2026-12-08T06:00:00.000Z",
+            "raw_captured": false,
+            "sources": [{ "source": "kma" }, { "source": "sample" }]
+        }
+    })
+    .to_string();
+    let mixed_ev = extract_source_evidence(&mixed, tx, crate::policy::SOLANA_MAINNET_ID).expect("mixed brief");
+    assert!(mixed_ev.has_sample);
+    assert!(!mixed_ev.raw_captured);
+    // 최상위 raw_captured 가 생략돼도 하위 sources 중 하나라도 raw_captured:false 면 false 로 전파
+    let sub_not_raw = serde_json::json!({
+        "meta_receipt": {
+            "v": 1,
+            "verify_url": format!("https://dinggi5.github.io/budu/#tx={tx}"),
+            "source_hash": hash,
+            "source": "busan-arrival-brief",
+            "provider": "KMA",
+            "collected_at": "2026-12-08T06:00:00.000Z",
+            "sources": [{ "source": "kma", "raw_captured": true }, { "source": "khoa", "raw_captured": false }]
+        }
+    })
+    .to_string();
+    let sub_ev = extract_source_evidence(&sub_not_raw, tx, crate::policy::SOLANA_MAINNET_ID).expect("sub not raw");
+    assert!(!sub_ev.raw_captured);
+    // settle_tx 가 빈 영수증에 source_evidence 를 붙이면 source_evidence_valid 가 거절
+    assert!(!source_evidence_valid(&sub_ev, "", crate::policy::SOLANA_MAINNET_ID));
+}
+
 fn receipt(k: &SigningKey, pay_to: &str, mandate: &str) -> SignedNote {
     let r = ReceiptBody {
         v: 1,
@@ -75,6 +148,7 @@ fn receipt(k: &SigningKey, pay_to: &str, mandate: &str) -> SignedNote {
         job: "부산 입항".into(),
         mandate: mandate.into(),
         agent: "claude-code".into(),
+        source_evidence: None,
     };
     sign(k, &serde_json::to_string(&r).unwrap())
 }

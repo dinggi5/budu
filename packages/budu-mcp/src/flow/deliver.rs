@@ -89,6 +89,10 @@ pub(super) fn receipt_body(
     mandate_id: &str,
     agent: &str,
 ) -> String {
+    let raw_meta = body.meta_receipt_raw.as_deref().unwrap_or(&body.text);
+    let source_evidence = (!settle_tx.is_empty() && body.content_type == "application/json")
+        .then(|| crate::agent_shared::extract_source_evidence(raw_meta, settle_tx, chain_id))
+        .flatten();
     let r = crate::agent_shared::ReceiptBody {
         v: 1,
         kind: crate::agent_shared::RECEIPT_KIND.into(),
@@ -106,6 +110,7 @@ pub(super) fn receipt_body(
         job: job.into(),
         mandate: mandate_id.into(),
         agent: agent.into(),
+        source_evidence,
     };
     serde_json::to_string(&r).unwrap_or_default()
 }
@@ -304,6 +309,7 @@ pub(super) async fn deliver(d: Delivery<'_>) -> Result<X402Outcome, String> {
 
     Ok(X402Outcome::Paid {
         notice,
+        chain_id,
         tx: String::new(),
         explorer: String::new(),
         http_status: paid_status,

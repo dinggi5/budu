@@ -60,6 +60,9 @@ pub struct FetchedBody {
     pub save_pending: bool,
     /// 받은 바이트 전체의 SHA-256(hex) — 조달 영수증에 싣는다. 끝까지 못 받았으면 받은 만큼의 해시다(그땐 영수증을 안 만든다).
     pub sha256: String,
+    /// 긴 JSON 본문을 표시 상한(`MAX_BODY_CHARS`)으로 자르기 전에 추출한 `{"meta_receipt": ...}` 조각.
+    /// 100,000자 초과 응답에서도 원천 API 감사 증빙을 서명 영수증·MCP 응답에 보존한다.
+    pub meta_receipt_raw: Option<String>,
 }
 
 impl FetchedBody {
@@ -122,6 +125,10 @@ pub async fn read_response(resp: reqwest::Response) -> FetchedBody {
         use sha2::Digest as _;
         crate::agent_shared::hex(&sha2::Sha256::digest(&bytes))
     };
+    // 파일 저장(20초 상한)이 늦어져 `late_save_body` 로 빠지더라도 서명·요약에 필요한 최소 `meta_receipt` 는 미리 확보한다.
+    let pre_meta = (!truncated)
+        .then(|| extract_meta_receipt_slice(&content_type, &bytes))
+        .flatten();
     // 파일 쓰기는 막힐 수 있는 일이라(권한 창) 따로 돌리고 오래 기다리지 않는다.
     let ct = content_type.clone();
     let len = bytes.len();
@@ -147,6 +154,9 @@ pub async fn read_response(resp: reqwest::Response) -> FetchedBody {
         }
     };
     body.sha256 = sha256;
+    if body.meta_receipt_raw.is_none() {
+        body.meta_receipt_raw = pre_meta;
+    }
     if let Some(e) = read_err {
         body.incomplete = true;
         body.text.push_str(&tf!(
@@ -206,6 +216,55 @@ pub fn classify(content_type: String, bytes: Vec<u8>, truncated: bool) -> Fetche
     classify_tracked(content_type, bytes, truncated, None)
 }
 
+/// 표시 상한(`MAX_BODY_CHARS`) 절단·파일 저장 지연에 영향받지 않도록 서명에 필요한 최소 `meta_receipt` 필드만 추린다.
+/// `sources` 배열이 16 KiB 를 넘더라도 `has_sample`·`raw_captured` 판정만 반영하고 본 배열은 덜어내 유실을 막는다.
+fn extract_meta_receipt_slice(content_type: &str, bytes: &[u8]) -> Option<String> {
+    if content_type != "application/json" {
+        return None;
+    }
+    let full = std::str::from_utf8(bytes).ok()?;
+    if !full.contains("\"meta_receipt\"") {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_str(full).ok()?;
+    let meta = val.get("meta_receipt")?.as_object()?;
+    let sources_arr = meta.get("sources").and_then(|v| v.as_array());
+    let has_sample = meta.get("has_sample").and_then(|v| v.as_bool()).unwrap_or(false)
+        || meta.get("source").and_then(|v| v.as_str()) == Some("sample")
+        || sources_arr.is_some_and(|arr| {
+            arr.iter()
+                .any(|it| it.get("source").and_then(|s| s.as_str()) == Some("sample"))
+        });
+    let top_raw = match meta.get("raw_captured") {
+        None => true,
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(_) => false,
+    };
+    let sub_not_raw = sources_arr.is_some_and(|arr| {
+        arr.iter()
+            .any(|it| it.get("raw_captured").and_then(|b| b.as_bool()) == Some(false))
+    });
+    let mut compact = serde_json::Map::new();
+    for k in ["source_hash", "source", "provider", "collected_at", "verify_url"] {
+        if let Some(v) = meta.get(k) {
+            compact.insert(k.to_string(), v.clone());
+        }
+    }
+    compact.insert("has_sample".to_string(), serde_json::Value::Bool(has_sample));
+    compact.insert(
+        "raw_captured".to_string(),
+        serde_json::Value::Bool(top_raw && !sub_not_raw),
+    );
+    if let Some(arr) = meta.get("attestations").and_then(|v| v.as_array()) {
+        compact.insert(
+            "attestations".to_string(),
+            serde_json::Value::Array(arr.iter().take(8).cloned().collect()),
+        );
+    }
+    let wrapped = serde_json::json!({ "meta_receipt": compact }).to_string();
+    (wrapped.len() <= 16_384).then_some(wrapped)
+}
+
 fn classify_tracked(
     content_type: String,
     bytes: Vec<u8>,
@@ -220,6 +279,9 @@ fn classify_tracked(
     };
 
     if textual {
+        let meta_receipt_raw = (!truncated)
+            .then(|| extract_meta_receipt_slice(&content_type, &bytes))
+            .flatten();
         let full = String::from_utf8_lossy(&bytes).into_owned();
         let over_chars = full.chars().count() > MAX_BODY_CHARS;
         let mut text = if over_chars {
@@ -266,6 +328,7 @@ fn classify_tracked(
             incomplete: truncated,
             save_pending: false,
             sha256: String::new(),
+            meta_receipt_raw,
         };
     }
 
@@ -325,6 +388,7 @@ fn classify_tracked(
         incomplete: false,
         save_pending: false,
         sha256: String::new(),
+        meta_receipt_raw: None,
     }
 }
 

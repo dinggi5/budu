@@ -1,9 +1,10 @@
 // 국립해양조사원 조석예보(고·저조) 파서 및 실데이터·샘플 조회.
 
 import { MAX_UPSTREAM_BYTES, UPSTREAM_TIMEOUT_MS } from "./config.mjs";
+import { attachSourceAudit, buildSourceAudit } from "./meta-receipt.mjs";
 import { xmlTag } from "./mof.mjs";
 import { hasExplicitErrorField } from "./pay-on-success.mjs";
-import { combineSignals, formatYmd, isValidCalendarDate, kstDate, now, readTextWithLimit } from "./time.mjs";
+import { combineSignals, formatYmd, isValidCalendarDate, kstDate, now, readBufferWithLimit } from "./time.mjs";
 
 const TIDE_STATION = { code: "DT_0005", name: "부산" };
 
@@ -72,7 +73,8 @@ export function parseTideFcst(payload, expectedDateYmd = null) {
 }
 
 export function sampleTide(liveError, dateYmd = kstDate()) {
-  return {
+  const collectedAt = now();
+  const payload = {
     source: "sample",
     live_error: liveError,
     port: "부산항",
@@ -85,6 +87,17 @@ export function sampleTide(liveError, dateYmd = kstDate()) {
       { type: "low", time: "22:58", height_cm: 25 },
     ],
   };
+  return attachSourceAudit(
+    payload,
+    buildSourceAudit({
+      source: "sample",
+      provider: "budu-port 시연 샘플 (공공데이터포털 키 미설정)",
+      collectedAt,
+      parts: [{ id: "sample:tide", raw: JSON.stringify(payload), rawCaptured: false }],
+      rawCaptured: false,
+      hasSample: true,
+    }),
+  );
 }
 
 export async function fetchLiveTide(dataGoKrKey, dateYmd = kstDate(), signal = null) {
@@ -103,7 +116,8 @@ export async function fetchLiveTide(dataGoKrKey, dateYmd = kstDate(), signal = n
     await res.body?.cancel().catch(() => {});
     throw new Error(`국립해양조사원 API HTTP ${res.status}`);
   }
-  const text = await readTextWithLimit(res, MAX_UPSTREAM_BYTES, "국립해양조사원");
+  const rawBuf = await readBufferWithLimit(res, MAX_UPSTREAM_BYTES, "국립해양조사원");
+  const text = rawBuf.toString("utf8");
   let json;
   try {
     json = JSON.parse(text);
@@ -113,15 +127,25 @@ export async function fetchLiveTide(dataGoKrKey, dateYmd = kstDate(), signal = n
     throw new Error(`국립해양조사원 응답 형식 오류${errCode ? `(${errCode})` : ""}${errMsg ? `: ${errMsg}` : ""}`);
   }
   const parsed = parseTideFcst(json, dateYmd);
-  return {
+  const collectedAt = now();
+  const out = {
     source: "khoa",
     provider: "국립해양조사원 조석예보(고·저조)",
     station: TIDE_STATION,
     port: "부산항",
     date: parsed.date ?? formatYmd(dateYmd),
     timezone: "Asia/Seoul",
-    fetched_at: now(),
+    fetched_at: collectedAt,
     events: parsed.events,
     ...(parsed.skipped_rows ? { skipped_rows: parsed.skipped_rows } : {}),
   };
+  return attachSourceAudit(
+    out,
+    buildSourceAudit({
+      source: "khoa",
+      provider: out.provider,
+      collectedAt,
+      parts: [{ id: `khoa:${TIDE_STATION.code}:${dateYmd}`, raw: rawBuf, collectedAt }],
+    }),
+  );
 }

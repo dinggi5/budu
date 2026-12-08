@@ -71,6 +71,9 @@ fn receipt_csv(job: &str, entries: &[HistoryEntry], network: &str, explorer_suff
         ts!("AI", "AI"),
         ts!("AI 예산", "Mandate"),
         ts!("응답 해시(SHA-256)", "Response hash (SHA-256)"),
+        ts!("원천 API 출처", "Source API"),
+        ts!("원천 API 해시(SHA-256)", "Source hash (SHA-256)"),
+        ts!("검증 링크", "Verify URL"),
         ts!("조달 영수증(서명)", "Procurement receipt (signed)"),
     ];
     out.push_str(&head.iter().map(|h| cell(h)).collect::<Vec<_>>().join(","));
@@ -96,12 +99,17 @@ fn receipt_csv(job: &str, entries: &[HistoryEntry], network: &str, explorer_suff
             settled = settled.saturating_add(crate::job::usdc_units(&e.amount).unwrap_or(0));
         }
         // 조달 영수증 — 에이전트 키가 서명한 원문 그대로(검증자가 서명을 다시 확인할 수 있게).
-        let (hash, receipt) = match &e.receipt {
-            Some(n) => (
-                crate::agent_shared::parse_receipt(n).map(|r| r.sha256).unwrap_or_default(),
-                serde_json::to_string(n).unwrap_or_default(),
-            ),
-            None => (String::new(), String::new()),
+        let (hash, src_provider, src_hash, src_verify_url, receipt) = match &e.receipt {
+            Some(n) => {
+                let parsed = crate::agent_shared::parse_receipt(n);
+                let hash = parsed.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
+                let (sp, sh, sv) = parsed
+                    .and_then(|r| r.source_evidence)
+                    .map(|se| (format!("{} ({})", se.provider, se.source), se.source_hash, se.verify_url))
+                    .unwrap_or_default();
+                (hash, sp, sh, sv, serde_json::to_string(n).unwrap_or_default())
+            }
+            None => (String::new(), String::new(), String::new(), String::new(), String::new()),
         };
         let row = [
             utc_text(e.ts),
@@ -119,6 +127,9 @@ fn receipt_csv(job: &str, entries: &[HistoryEntry], network: &str, explorer_suff
             e.agent.clone(),
             e.mandate.clone(),
             hash,
+            src_provider,
+            src_hash,
+            src_verify_url,
             receipt,
         ];
         out.push_str(&row.iter().map(|c| cell(c)).collect::<Vec<_>>().join(","));

@@ -17,6 +17,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+mod source;
+pub use source::*;
+
 /// MCP 등록이 사이드카에 넘기는 환경 변수 — 값은 아래 `AGENTS` 중 하나.
 pub const AGENT_ENV: &str = "BUDU_AGENT";
 
@@ -344,6 +347,9 @@ pub struct ReceiptBody {
     /// 이 결제를 덮은 위임장 id(없으면 빈 값).
     pub mandate: String,
     pub agent: String,
+    /// 원천 공공/민간 API 감사 증빙(`meta_receipt` 포함 게이트웨이 응답일 때만).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_evidence: Option<SourceEvidence>,
 }
 
 pub fn parse_receipt(n: &SignedNote) -> Option<ReceiptBody> {
@@ -351,7 +357,11 @@ pub fn parse_receipt(n: &SignedNote) -> Option<ReceiptBody> {
         return None;
     }
     let r: ReceiptBody = serde_json::from_str(&n.message).ok()?;
-    (r.v == 1 && r.kind == RECEIPT_KIND).then_some(r)
+    let ev_ok = r
+        .source_evidence
+        .as_ref()
+        .is_none_or(|se| source_evidence_valid(se, r.settle_tx.as_str(), r.chain_id));
+    (r.v == 1 && r.kind == RECEIPT_KIND && ev_ok).then_some(r)
 }
 
 /// 영수증이 위임장 범위 안의 것인가 — 검증 페이지가 보여 줄 판정. 금액 누적은 영수증 한 장으로는 알 수 없어
