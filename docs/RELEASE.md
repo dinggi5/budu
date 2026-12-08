@@ -1,5 +1,7 @@
 # 배포본 만들기 (서명 · 공증)
 
+> **문서 안내:** 개발·CI 검증·배포 전체 안내는 [**GitHub Wiki — 개발 · CI 검증 · 배포 및 서명**](https://github.com/dinggi5/budu/wiki/Build-and-Release)에서도 보실 수 있습니다.
+
 배포 DMG 는 `scripts/release.sh` 한 줄로 만든다: 검사 → 컴파일 → Developer ID 서명(앱·사이드카 `budu-mcp`) → 애플 공증 → 스테이플 → DMG 서명·공증 → Gatekeeper 확인.
 서명 인증서가 Apple Developer 계정 주인의 것이라 **계정 주인의 맥에서만** 돈다.
 

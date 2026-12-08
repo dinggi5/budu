@@ -1,5 +1,7 @@
 # Solana Mainnet 온체인 실행 기록
 
+> **문서 안내:** Mainnet · Devnet 통합 실행 기록은 [**GitHub Wiki — 온체인 실행 기록**](https://github.com/dinggi5/budu/wiki/Onchain-Proofs)에서도 보실 수 있습니다.
+
 앱을 설치하지 않아도 브라우저나 `curl` 한 줄로 **부두가 실제로 실행한 Solana mainnet-beta 트랜잭션**을 확인할 수 있습니다.  
 (devnet 실결제 및 Squads v4 금고 생성 기록은 [docs/DEVNET-PROOF.md](DEVNET-PROOF.md)에 남아 있습니다.)
 

@@ -1,8 +1,10 @@
 # 부두 구조 — 처음 읽는 사람을 위한 지도
 
+> **문서 안내:** 최신 기술·아키텍처 문서는 GitHub Wiki의 [**시스템 아키텍처 & 신뢰 경계**](https://github.com/dinggi5/budu/wiki/Architecture), [**x402 결제 · 시뮬레이션 · 정산**](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement), [**Squads v4 온체인 금고**](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault), [**위임장 · 원천 증빙 · X25519 · 웹 검증기**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy)에서 주제별로 정리해 두고 있습니다.
+
 부두는 **AI 에이전트가 쓰는 로컬 솔라나 지갑**이다. 에이전트(Claude Code 등)가 x402 유료 API 를 부르면
 402 응답의 결제 조건을 지갑에 넘기고, 지갑은 사람의 승인(또는 사람이 미리 연 예산) 안에서만 USDC 결제에 서명한다.
-**키는 맥 밖으로 안 나가고, 키를 만지는 프로세스는 GUI 하나뿐이다.**
+**키는 사용자 기기 밖으로 안 나가고, 키를 만지는 프로세스는 GUI 하나뿐이다.**
 
 
 ---
@@ -90,10 +92,10 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 - **메모에 AI 예산 해시**: 판매자가 `extra.memo` 를 정하지 않은 결제가 위임장 아래면 메모를 `budu:<위임장 원문 SHA-256 앞 16바이트 hex>:<16바이트 난수 hex>` 로 쓴다
   (`x402.rs commit_mandate`, 규칙은 `budu-shared/agent_shared.rs` 결제 메모 절). 메모는 지갑이 서명하는 tx 안이라 **영수증 없이 체인만으로** «그 위임장 아래서 낸 결제» 가 묶인다.
   판매자 메모가 있으면 그대로 쓰고(판매자가 글자를 대조한다), 그때 끈은 조달 영수증(`payment_sig` + 위임장 id)이 대신한다. 공식 퍼실리테이터는 `extra.memo` 가 없을 때 메모 내용을 보지 않는다.
-- **웹 검증 페이지**(`docs/index.html` · `app.js` · `verify.js` → GitHub Pages `https://dinggi5.github.io/budu/`): 서버 없이 브라우저가 솔라나 RPC(제네시스로 네트워크부터 확인)와 회사 도메인을 직접 읽는다.
-  외부 스크립트 없음(CSP `script-src 'self'`). 입력은 정산 tx 또는 **검증 링크** — 앱이 위임장·영수증·도메인을 `#` 뒤 base64url 로 담는다(서버로 안 간다).
-  판정 일곱 줄: 정산 · 결제 모양 · AI 예산 서명(서명자 = 결제한 지갑) · 영수증 · 결제↔AI 예산 끈(메모 해시 또는 영수증) · 범위(판매자·기간·건당 금액 — 누적은 한 건으로 알 수 없다) · 회사 도메인.
-  판정 규칙은 `verify.js judge` 한 곳이고, Rust 와 같은 결론인지는 `docs/test/vector.json`(Rust 가 뜬 정답)을 양쪽 테스트가 함께 읽어 고정한다.
+- **웹 검증 페이지**(`docs/index.html` · `app.js` · `verify.js` · `biz.js` · `source.js` → GitHub Pages `https://dinggi5.github.io/budu/`): 서버 없이 브라우저가 솔라나 RPC(제네시스로 네트워크부터 확인)와 회사 도메인을 직접 읽는다.
+  외부 스크립트 없음(CSP `script-src 'self'`). 입력은 정산 tx 또는 **검증 링크** — 앱이 위임장·영수증·도메인·암호문 번들을 `#` 뒤 base64url 로 담는다(서버로 안 간다).
+  판정 9항목: 정산 · 결제 모양 · AI 예산 서명(서명자 = 결제한 지갑) · 영수증 · 결제↔AI 예산 끈(메모 해시 또는 영수증) · 범위(판매자·기간·건당 금액 — 누적은 한 건으로 알 수 없다) · 회사 도메인 · 원천 API 증빙(`source_hash`·`verify_url`) · 비즈니스 기밀 데이터 보호(솔트 SHA-256 또는 WebCrypto X25519 로컬 복호화).
+  판정 규칙은 `verify.js judge` 한 곳이고, Rust 와 같은 결론인지는 `docs/test/vector.json`(Rust 가 뜬 정답)을 양쪽 테스트가 함께 읽어 고정한다(교차 테스트 23건).
   메인넷 공식 RPC 는 브라우저 요청을 403 으로 막아 기본값은 PublicNode(CORS 열림).
 - **회사 신원 = 도메인 증명**(did:web 방식, `identity.rs`): 회사가 `https://<도메인>/.well-known/budu.json` 에 `{v:1, name, wallets[]}` 를 올리면 페이지가 결제 지갑이 그 목록에 있는지 본다.
   방향은 «도메인 → 지갑» 하나라 위임장 형식은 그대로다(도메인은 서명 밖 힌트). 브라우저가 읽으므로 그 도메인이 CORS 를 열어야 하고, 설정 «회사 신원»(«비즈니스 모드» 로 한 번 전환하면 열린다, 되돌리기 없음)의 확인 버튼이 그것까지 본다.
@@ -120,6 +122,14 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 - **판매자별 빈도 한도**: 같은 판매자에게 1분에 10건(내역 기준)을 넘게 내려 하면 승인 창 전에 멈춘다.
 - **판매자 토큰 계정 확인**: «있음» 만 사이드카 메모리에 10분 기억한다(`(체인, 받는 주소, 민트)`). «없음»·RPC 오류는 매번 다시 본다.
 - 데모 판매자 budu-port 는 응답마다 신선도를 단다(파고 30분 · 물때 12시간 · 혼잡 15분), 묶음 `/busan-arrival-brief`(세 데이터를 한 번 결제로), 무료 `/stats`(엔드포인트별 판매 건수).
+
+### 1.10. 서명 전 시뮬레이션 · 성공 후 정산 · 기밀 첨부 · 자동 업데이트 (1.5.x)
+
+- **서명 전 시뮬레이션 (`packages/budu-shared/src/solana/simulate.rs` · `src-tauri/src/simulate/`)**: x402 결제 · Squads 금고 충전 · 직접 송금 모두 서명 직전 `getMultipleAccounts`(전)와 `simulateTransaction(..., accounts)`(후)를 raw base64 로 파싱해 SPL Token / Token-2022 계좌 상태와 잔액 변화(delta)를 대조하고, 어긋나거나 실패하면 서명을 차단(fail-closed)하며 승인 창에 미리보기를 표시한다.
+- **성공 후 정산 & 메타 영수증 (`packages/budu-port/lib/pay-on-success.mjs` · `meta-receipt.mjs` · `packages/budu-shared/src/agent_shared/source.rs`)**: `budu-port` 는 결제 서명 사전 `verify` → 9.5초 마감 시간 안 원천 공공 API 호출 및 엔드포인트 스키마 검증 → 성공 시에만 `facilitator.settle()` 을 호출해 장애 시 0 USDC 를 보장하고, 응답에 원천 바이트 SHA-256(`source_hash`)과 공식 `verify_url` 을 실어 보낸다.
+- **유사 주소 경고 & 외부 응답 출처 추적 (`src-tauri/src/similar.rs` · `packages/budu-mcp/src/taint.rs`)**: 주소 오염(앞 3자·뒤 3자 일치 또는 1~2글자 변조)과 최근 16건·15분 외부 응답·리다이렉트 교차 출처 URL/주소를 상시 추적해 자율 결제·프로젝트 예산·자동 학습을 차단한다.
+- **기밀 비즈니스 데이터 첨부 (`packages/budu-shared/src/biz_memo.rs` · `src-tauri/src/biz_privacy.rs` · `docs/biz.js`)**: `biz_meta`(최대 2,048B)를 에이전트 서명에 묶고 온체인에는 난수 솔트 SHA-256(`:h:`) 또는 X25519+HKDF-SHA256+AES-256-GCM 암호문(`:x:` / 256B 초과 시 `:xh:` + 검증 링크 번들 `b`)만 기록한다. 감사 개인키는 기기에 저장하지 않고 1회만 표시한다.
+- **앱 내 자동 업데이트 (`src-tauri/src/updater.rs`)**: `tauri-plugin-updater` Ed25519 서명·버전 바인딩 검증과 금융 작업 상호 배제 잠금(`FINANCE_GATE`)으로 안전한 업데이트 설치·재시작을 보장한다.
 
 ---
 
@@ -226,6 +236,9 @@ sequenceDiagram
 | `agents.json` · `agents/<이름>.key` · `agents/<이름>.alive.json` | GUI → MCP | 에이전트 등록부(공개키) · 에이전트 키(0600, 사이드카가 요청마다 다시 읽는다 — 회수하면 바로 키 없는 연결) · AI 마다 하트비트 |
 | `mandates[-<체인>].jsonl` | GUI | 지갑 키로 서명한 위임장(덧붙이기만) |
 | `cache/<sha256>.json` · `savings[-<체인>].jsonl` | MCP → GUI | 응답 캐시(결제하고 끝까지 받은 글자 응답, 판매자의 `Cache-Control: max-age` 동안) · 캐시가 대신 답한 중복 결제 기록(화면 «오늘 중복 n건 · x 절약») |
+| `tokens[-<체인>].json` | GUI | 사용자 지정 SPL · Token-2022 토큰 목록 |
+| `vault[-<체인>].json` · `vault_topups` | GUI | 연결된 Squads v4 금고 설정 및 충전 기록 |
+| `taint/` | MCP (파일 잠금) | 최근 16건·15분 외부 응답 교차 출처 URL·주소 오염 추적 저장소 |
 | `approvals/<id>.json` | GUI → MCP | 결제 시도 기록(sending → done/failed/handed). 요청이 사라져도 MCP 가 결말을 읽는 자리. 경합은 순서로 닫는다: **GUI 는 기록을 먼저 쓰고 요청을 확인, MCP 는 시간 초과면 요청을 먼저 지우고 기록을 읽는다**(`budu-shared/policy.rs` 결제 시도 기록 절) |
 
 데브넷은 접미 없이, 메인넷은 `-101` 접미, 계정 1 이상은 `-a<n>` 접미(`budu-shared/policy.rs chain_file_name·account_file_name`).
@@ -239,20 +252,20 @@ sequenceDiagram
 npm run check
 ```
 
-`scripts/check.sh` 한 줄: `tsc` → `budu-shared` clippy·test → `budu-mcp` clippy(`-D warnings`)·test → 사이드카 빌드(없으면) → `src-tauri` clippy·test → `budu-port` 단위 테스트 → 웹 검증 페이지 테스트(`docs/test/verify.test.mjs`). GitHub Actions(`.github/workflows/check.yml`)가 PR·main 푸시마다 같은 한 줄을 macOS 러너에서 돌린다.
+`scripts/check.mjs` 한 줄: 디자인 규칙(글자 3단계 · 색 2가지) → `tsc` → `budu-shared` clippy·test → `budu-mcp` clippy(`-D warnings`)·test → 사이드카 빌드(없으면) → `src-tauri` clippy·test → `budu-port` 단위 테스트 → 웹 검증 페이지 테스트(`docs/test/verify.test.mjs`). GitHub Actions(`.github/workflows/check.yml`)가 PR·main 푸시마다 같은 한 줄을 macOS · Windows 매트릭스 러너에서 돌린다.
 `npm run lint` / `npm run test` 는 각각 그 반쪽.
 
-- 단위 테스트는 큰 모듈만 옆 파일 `<모듈>/tests.rs` 로 뺐고(`ipc`·`history`·`wallet`·`settings`·`connect`·`limits`·`tray`, MCP 의 `payment`·`flow`·`x402`), 나머지는 파일 안 `mod tests` 다.
+- 단위 테스트는 큰 모듈만 옆 파일 `<모듈>/tests.rs` 로 뺐고(`ipc`·`history`·`wallet`·`settings`·`connect`·`limits`·`tray`, MCP 의 `payment`·`flow`·`x402`·`taint`), 나머지는 파일 안 `mod tests` 다.
 - 네트워크가 필요한 테스트(데브넷 실결제·실 RPC)는 `#[ignore]` — `cargo test -- --ignored` 로 따로 돈다.
 - 아직 `cargo fmt` 를 맞추지 않았다(맞추면 diff 가 저장소 전체라 따로 한 번에 한다).
 
 ---
 
-## 7. 알려진 한계 (데모 범위)
+## 7. 알려진 한계 (현재 범위)
 
-- 결제 방식은 x402 V2 · 솔라나 `exact` · USDC 하나. EVM·V1·다른 토큰은 버렸다.
+- 결제 방식은 x402 V2 · 솔라나 `exact` · USDC 하나(직접 송금은 SOL · SPL · Token-2022 지원). EVM·V1 은 범위 밖.
 - 한 번에 결제 한 건, 열린 프로젝트 예산 하나.
-- 맥 전용(Apple Silicon). 배포본은 Developer ID 서명·애플 공증(1.0.3 부터, `docs/RELEASE.md`).
+- macOS(Apple Silicon · Developer ID 서명·애플 공증, `docs/RELEASE.md`) 및 Windows(x64 · NSIS 설치본, 코드 서명 승인 대기 중 · `docs/CODE-SIGNING-POLICY.md`)를 지원한다.
 - 정산 확인(`confirm.rs`)은 **지금 활성 체인**의 내역(본 파일 + 보관 파일)만 본다. 다른 체인의 기록은 그 체인으로 돌아올 때까지
   «정산 대기» 로 남는다(보수 쪽 실패 — 나간 돈을 안 나갔다고 적지는 않는다). 보관 파일은 고른 목록을 (길이·수정 시각)과 함께 기억해 바뀔 때까지 다시 읽지 않고,
   거기서는 일주일 안의 기록만 체인에 묻는다(판정이 영영 안 나는 옛 기록이 10초마다 RPC 를 부르지 않게 — 돌려줄 표시는 끝까지).
