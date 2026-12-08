@@ -77,8 +77,8 @@
 
 한국 수출입 물량의 <strong>99.7%</strong>가 해상운송에 의존하고([해양수산부](https://www.mof.go.kr/doc/ko/selectDoc.do?docSeq=59118&menuSeq=971&bbsSeq=10)), 부산항만 연간 <strong>2,488만 TEU</strong>의 컨테이너를 처리하지만([해양수산부 · 2025](https://www.mof.go.kr/doc/ko/selectDoc.do?docSeq=64735&menuSeq=971&bbsSeq=10)), 중소 해운사·선박대리점·포워더 실무자는 여전히 Port-MIS·터미널 선석표·선사·해양기상 사이트를 수작업으로 확인합니다. 이를 AI 에이전트로 자동화하려 해도 기관별 연동 공수와 민간 AIS·기상 API의 고가 월구독이 장벽이며, 지갑을 그대로 맡기기에는 지출 통제와 회계 증빙이 비어 있습니다.
 
-- **`x402` 초소액 종량제**: 건당 <strong>0.06 USDC(약 85원)</strong> 수준의 데이터 구매는 카드·PG 수수료가 결제액보다 커서 성립하지 않습니다. [Linux Foundation 산하 x402 Foundation](https://www.linuxfoundation.org/press/linux-foundation-announces-operational-launch-of-x402-foundation-to-standardize-internet-native-payments-for-ai-agents-and-applications)(Google·Visa·Mastercard·Stripe·Cloudflare·AWS·Solana Foundation 등 40개사 참여)의 개방형 웹 결제 표준 위에서 가입·월구독 없이 호출한 만큼만 즉시 정산합니다.
-- **왜 솔라나인가**: 서브초 확정과 초저수수료(구매자 **0 SOL**, 페이실리테이터 대납) 덕분에 솔라나가 전 세계 `x402` 거래의 **70% 이상**(4주 기준 76% · 2,320만 건, [Artemis 집계](https://solanacompass.com/news/solana-processes-76-of-all-x402-ai-agent-transactions-232-million-in-four-weeks))을 처리하고 있습니다. **Squads v4 온체인 금고**로 AI 지출 상한을 잠그고, 정산 기록과 원천 데이터 해시를 분쟁·감사용 위변조 불가 증빙으로 남깁니다.
+- **`x402` 소액결제**: 건당 <strong>0.06 USDC(약 85원)</strong> 수준의 데이터 구매는 카드·PG 수수료가 결제액보다 커서 성립하지 않습니다. `x402`는 가입·월구독 없이 호출한 만큼만 즉시 정산하는 개방형 웹 결제 표준입니다([x402 Foundation](https://www.linuxfoundation.org/press/linux-foundation-announces-operational-launch-of-x402-foundation-to-standardize-internet-native-payments-for-ai-agents-and-applications)).
+- **왜 솔라나인가**: 빠른 확정과 사실상 0원에 가까운 수수료(구매자 **0 SOL**, 페이실리테이터 대납) 덕분에 솔라나가 전 세계 `x402` 거래의 **70% 이상**(4주 기준 76% · 2,320만 건, [Artemis 집계](https://solanacompass.com/news/solana-processes-76-of-all-x402-ai-agent-transactions-232-million-in-four-weeks))을 처리하고 있습니다. **Squads v4 온체인 금고**로 AI 지출 상한을 잠그고, 정산 기록과 원천 데이터 해시를 분쟁·감사용 위변조 불가 증빙으로 남깁니다.
 
 부두는 해운·물류 AI가 국경·통화·구독 장벽 없이 데이터를 조달하고 감사·증빙까지 잇는 <strong>Soft Infrastructure(금융·증빙 레이어)</strong>입니다. 개방형 `x402` 표준을 따르므로 국내외 데이터 제공자가 x402 서버를 열수록 별도 연동 없이 바로 결제할 수 있습니다.
 
