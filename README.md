@@ -101,8 +101,8 @@
       <td><strong>무료 (<code>0 USDC</code> · 수수료 0%)</strong> · 기상청 파고·해양조사원 조석·해수부 선박운항 원본 3종 무료 분리 제공(공공데이터 활용 원칙 준수 · 무료 진입로)</td>
     </tr>
     <tr>
-      <td nowrap><strong>가공 브리핑 (직영)</strong></td>
-      <td><strong>건당 <code>0.06 USDC</code> (약 85원 · 100% 직영 매출)</strong> · 3개 기관 실관측을 융합한 입항 지연·체선 리스크 브리핑 — 월 고정 구독 없이 필요한 입항 건마다 종량제 과금(<code>budu-port</code> Cloud Run 상시 운영 중)</td>
+      <td nowrap><strong>가공 데이터 (직영)</strong></td>
+      <td><strong>상품별 건당 차등 과금 (100% 직영 매출)</strong> · 월 고정 구독 없이 호출한 만큼만 과금하며, 분석 깊이와 데이터 가치에 따라 단가를 차등 책정(현재 기본 입항·체선 리스크 브리핑 <code>0.06 USDC</code> · <code>budu-port</code> Cloud Run 상시 운영 중)</td>
     </tr>
     <tr>
       <td nowrap><strong>민간 API 중개 (10%)</strong></td>
