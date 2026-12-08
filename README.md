@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/dinggi5/budu/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/dinggi5/budu/check.yml?branch=main&label=CI%20check&logo=github&labelColor=4E5968&color=004B95" alt="CI check" /></a>&nbsp;
-  <a href="https://github.com/dinggi5/budu/wiki"><img src="https://img.shields.io/static/v1?label=Wiki&message=%EA%B8%B0%EC%88%A0%20%C2%B7%20%EB%B3%B4%EC%95%88%20%EB%AC%B8%EC%84%9C&color=004B95&labelColor=4E5968" alt="Wiki 기술·보안 문서" /></a>
+  <a href="https://github.com/dinggi5/budu/wiki"><img src="https://img.shields.io/static/v1?label=Wiki&message=%EA%B3%B5%EC%8B%9D%20%EB%AC%B8%EC%84%9C&color=004B95&labelColor=4E5968" alt="Wiki 공식 문서" /></a>
 </p>
 
 <p align="center">
@@ -65,7 +65,7 @@
       <td>외부 관리자 멀티시그 금고에서 온체인 지출 한도(<code>SpendingLimit</code>)로 <code>0.1 USDC</code> 실충전한 기록 · <a href="https://github.com/dinggi5/budu/wiki/Squads-v4-Vault">금고 구조 (Wiki)</a></td>
     </tr>
     <tr>
-      <td nowrap><a href="https://github.com/dinggi5/budu/wiki"><strong>개발 과정 · 기술 위키</strong></a></td>
+      <td nowrap><a href="https://github.com/dinggi5/budu/wiki"><strong>공식 문서 · 위키</strong></a></td>
       <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · <strong>19가지 공격 차단 검증</strong> · 자동 테스트 <strong>562건</strong></td>
     </tr>
   </tbody>
@@ -206,7 +206,7 @@
 
 ### 핵심 보안 요약
 
-AI와 통신하는 프로그램과 개인키를 지키는 지갑을 아예 분리해, 예상되는 **19가지 공격 시나리오**를 구조적으로 원천 차단했습니다. 이 방어 규칙을 포함한 **562건의 자동 테스트**가 macOS·Windows에서 상시 검증되며, 세부 보안 설계와 암호화 명세는 기술 위키에 공개했습니다.
+AI와 통신하는 프로그램과 개인키를 지키는 지갑을 아예 분리해, 예상되는 **19가지 공격 시나리오**를 구조적으로 원천 차단했습니다. 이 방어 규칙을 포함한 **562건의 자동 테스트**가 macOS·Windows에서 상시 검증되며, 세부 보안 설계와 암호화 명세는 공식 위키에 공개했습니다.
 
 <table>
   <thead>
