@@ -24,7 +24,7 @@
 
 ### 데모 영상
 
-https://github.com/user-attachments/assets/f94cbead-5e7f-4822-8220-b85ecb057fbe
+https://github.com/user-attachments/assets/471edd9e-bb7d-469b-90c7-c621e0e83b00
 
 <br />
 
