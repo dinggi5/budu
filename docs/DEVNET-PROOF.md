@@ -1,5 +1,7 @@
 # Solana Devnet 온체인 실행 기록
 
+> 최신 **Solana Mainnet** x402 실결제 기록은 [docs/MAINNET-PROOF.md](MAINNET-PROOF.md)에서 확인할 수 있습니다.
+
 앱을 설치하지 않아도 브라우저나 `curl` 한 줄로 **부두가 실제로 실행한 Solana devnet 트랜잭션**을 확인할 수 있습니다.
 
 ---

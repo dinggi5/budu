@@ -25,8 +25,8 @@
 
 | 항목 | 바로 확인 |
 | :--- | :--- |
-| **설치 없이 결제 검증** | [**부두 웹 검증기 (8항목 · 원천 API 증빙 포함)**](https://dinggi5.github.io/budu/) — 별도 서버 없이 브라우저가 솔라나 RPC·회사 도메인을 직접 조회합니다 |
-| **devnet x402 실결제** | [`5uBETEMX…GdPW`](https://explorer.solana.com/tx/5uBETEMXneBiEx5Qj29Cg8zoR7cMpVg7WAK3Lag3aApygmCrsV7dGmMWWnwxZirp6jVUKcikt21j3Z2qTSNKGdPW?cluster=devnet) (0.06 USDC · 위임장 메모 포함) · [실행 기록과 `curl` 확인](docs/DEVNET-PROOF.md) |
+| **설치 없이 결제 검증** | [**부두 웹 검증기 (mainnet 실결제 예시 · 최대 8항목)**](https://dinggi5.github.io/budu/) — 별도 서버 없이 브라우저가 솔라나 RPC·회사 도메인을 직접 조회합니다 |
+| **mainnet x402 실결제** | [`3ehsuMkZ…BZHu`](https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu) (0.06 USDC · 위임장 메모 포함) · [실행 기록과 `curl` 확인](docs/MAINNET-PROOF.md) |
 | **devnet Squads v4 금고** | [`2AeZpThy…PRop`](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) (금고 생성 · 한도 등록) · [PDA·로그 보기](docs/DEVNET-PROOF.md#2-squads-v4-비즈니스-금고--온체인-spendinglimit-등록) |
 | **보안 모델과 공격 테스트** | [**공격 시나리오 B01–B18 차단 기록**](docs/SECURITY.md) — 서명 전 시뮬레이션·성공 후 정산·위협 모델과 남아 있는 한계를 정리했습니다 |
 | **자동 검사** | 자동 테스트 **532건 통과**(CI · macOS/Windows) · Apple 공증 macOS 앱 · Windows 설치본(`v1.5.2`) · 기상청·부산항 실데이터 연동 |
@@ -111,7 +111,7 @@
 | 요소 | 실제 구현 및 검증 |
 | :--- | :--- |
 | **비수탁 로컬 지갑** | BIP-39 → SLIP-0010 Ed25519 · Argon2id + AES-256-GCM 암호화 (`wallet.enc` v4) |
-| **x402 V2 결제 코어** | 솔라나 v0 메시지 손 직렬화 — 공식 `@x402/svm` 골든 벡터와 1바이트 단위 일치, devnet 실정산 완료 |
+| **x402 V2 결제 코어** | 솔라나 v0 메시지 손 직렬화 — 공식 `@x402/svm` 골든 벡터와 1바이트 단위 일치, mainnet·devnet 실정산 완료 |
 | **Squads v4 비즈니스 금고** | `SQDS4ep…pCf` PDA·Borsh 손 직렬화 + 역파서 검증, devnet 금고·`SpendingLimit` 실생성 완료 |
 | **부산항 실데이터 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 성공 후 정산(Pay-on-Success) · 응답 메타 영수증(`verify_url`·`source_hash`) · 응답 캐시 · 묶음 `/busan-arrival-brief` |
 | **무서버 웹 검증기** | 정적 페이지(`docs/`), 8항목(원천 API 증빙 포함) · Rust 정답 벡터와 JS 검증기 22건 교차 테스트 통과 |
@@ -161,10 +161,10 @@ budu/
 │   ├── budu-mcp/           에이전트용 MCP 서버 — 402 해석 · 응답 캐시 · 리다이렉트 가드
 │   ├── budu-shared/        앱과 MCP 공유 크레이트 — 규칙 · 에이전트 키 · 솔라나 RPC
 │   └── budu-port/          데모 판매자 — 부산항 실데이터(파고·조석·혼잡·입항 묶음)
-└── docs/                   구조(ARCHITECTURE) · 보안(SECURITY) · devnet 증명 · 웹 검증기
+└── docs/                   구조(ARCHITECTURE) · 보안(SECURITY) · mainnet/devnet 증명 · 웹 검증기
 ```
 
-문서 안내: [아키텍처 상세](docs/ARCHITECTURE.md) · [위협 모델 및 공격 테스트](docs/SECURITY.md) · [devnet 온체인 실행 기록](docs/DEVNET-PROOF.md) · [릴리스/공증 절차](docs/RELEASE.md) · [코드 서명 정책](docs/CODE-SIGNING-POLICY.md)
+문서 안내: [아키텍처 상세](docs/ARCHITECTURE.md) · [위협 모델 및 공격 테스트](docs/SECURITY.md) · [mainnet 온체인 실행 기록](docs/MAINNET-PROOF.md) · [devnet 온체인 실행 기록](docs/DEVNET-PROOF.md) · [릴리스/공증 절차](docs/RELEASE.md) · [코드 서명 정책](docs/CODE-SIGNING-POLICY.md)
 
 <br />
 
