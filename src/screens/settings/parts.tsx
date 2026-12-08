@@ -2,7 +2,6 @@
 
 export * from "./Section";
 export * from "./About";
-export * from "./Business";
 export * from "./ContactBook";
 export * from "./Rows";
 export * from "./Identity";

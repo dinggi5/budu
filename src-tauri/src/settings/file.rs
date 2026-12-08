@@ -79,6 +79,9 @@ fn salvage_limits(text: &str) -> Settings {
     if let Some(cur) = v.get("display_currency").and_then(|x| x.as_str()) {
         s.display_currency = Some(cur.to_string());
     }
+    if v.get("business_mode").and_then(|x| x.as_bool()) == Some(true) {
+        s.business_mode = true;
+    }
     // 깨진 설정(부분 손상 포함)에서는 자동 업데이트 확인을 fail-closed 로 꺼 의도치 않은 외부 요청을 막는다.
     s.auto_check_update = false;
     for (key, slot) in [

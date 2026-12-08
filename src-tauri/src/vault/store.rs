@@ -85,11 +85,37 @@ pub(crate) fn read_config() -> Option<VaultConfig> {
     Some(cfg)
 }
 
+/// 어느 체인에든 유효한 회사 금고가 연결되어 있는가(구버전 사용자의 비즈니스 모드 이관 판정용).
+#[tauri::command]
+pub(crate) fn has_any_vault() -> bool {
+    let Ok(dir) = budu_dir() else {
+        return false;
+    };
+    crate::policy::SUPPORTED_CHAIN_IDS.iter().any(|&id| {
+        let p = dir.join(crate::policy::chain_file_name(id, "vault"));
+        let Ok(s) = read_to_string_limited(&p, MAX_VAULT_FILE_BYTES) else {
+            return false;
+        };
+        let Ok(cfg) = serde_json::from_str::<VaultConfig>(&s) else {
+            return false;
+        };
+        cfg.chain_id == id
+            && parse_pubkey(&cfg.multisig)
+                .and_then(|ms| vault_pda(&ms, cfg.vault_index))
+                .is_some_and(|(derived, _)| parse_pubkey(&cfg.vault) == Some(derived))
+            && parse_pubkey(&cfg.spending_limit).is_some()
+    })
+}
+
 pub(super) fn write_config(cfg: &VaultConfig) -> Result<(), String> {
-    write_json(config_path()?, cfg)
+    write_json(config_path()?, cfg)?;
+    crate::settings::mark_business_mode_on();
+    Ok(())
 }
 
 pub(super) fn remove_config() -> Result<(), String> {
+    // 마지막 금고 해제 전에 비즈니스 모드 플래그를 settings.json 에 확정 저장한다(실패 시 금고를 지우지 않음).
+    crate::settings::enable_business_mode()?;
     let p = config_path()?;
     match fs::remove_file(&p) {
         Ok(()) => Ok(()),

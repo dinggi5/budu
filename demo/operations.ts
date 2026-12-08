@@ -50,6 +50,7 @@ export function saveSettings(form: Settings) {
     ...structuredClone(form),
     ...form.limits[String(form.chain_id)],
     hide_balances: state.settings.hide_balances,
+    business_mode: state.settings.business_mode,
   };
 }
 

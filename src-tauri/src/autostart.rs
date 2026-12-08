@@ -52,23 +52,24 @@ pub(crate) fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String>
     // 다음 실행에서 방금 끈 자동 시작이 되살아난다.
     //
     // 해석 안 되는 설정 파일 위에는 안 쓴다(read_settings_for_update 주석 참고).
-    let before = read_settings_for_update();
-    if let Some(s) = &before {
-        let mut next = s.clone();
-        next.autostart = Some(enabled);
-        let _ = save_settings(&next);
-    }
+    let prev_autostart = crate::settings::with_settings_lock(|| {
+        let mut s = read_settings_for_update()?;
+        let prev = s.autostart;
+        s.autostart = Some(enabled);
+        let _ = save_settings(&s);
+        Some(prev)
+    });
 
     let result = os_set(&app, enabled);
 
-    // 🔴 켜기가 실패했으면 희망값을 되돌린다.
-    // 안 그러면 다음 실행에서 reconcile 이 "희망=켬 + 파일 없음"을 보고 **패키지 관리자가
-    // 지웠다**고 오해해서 켜 버린다 — 방금 화면은 사용자에게 "실패했다"고 말했는데도.
-    // 지갑이 실패했다고 알린 뒤 조용히 로그인 항목을 얻는 건, 이 복구 기능이 애초에
-    // 피하려던 바로 그 행동이다.
     if enabled && result.is_err() {
-        if let Some(s) = before {
-            let _ = save_settings(&s);
+        if let Some(prev) = prev_autostart {
+            crate::settings::with_settings_lock(|| {
+                if let Some(mut s) = read_settings_for_update() {
+                    s.autostart = prev;
+                    let _ = save_settings(&s);
+                }
+            });
         }
     }
 
@@ -106,30 +107,32 @@ pub(crate) fn reconcile(app: &AppHandle) {
     // 🔴 파일이 있는데 해석이 안 되면 손대지 않는다. 여기가 **시작할 때마다** 도는
     // 읽고-쓰기 경로라, 기본값을 덮어쓰면 사용자의 한도·RPC·chain_id 가 조용히 사라진다
     // (메인넷 사용자가 테스트넷으로 돌아간다). 자동 시작 기록보다 그쪽이 훨씬 비싸다.
-    let Some(mut s) = read_settings_for_update() else {
-        return;
-    };
-
-    #[cfg(target_os = "macos")]
-    let restore = should_restore(s.autostart, cur);
-    #[cfg(not(target_os = "macos"))]
-    let restore = false;
-
-    if restore {
-        // 여기만이 앱이 사용자 대신 OS 설정을 바꾸는 자리다.
-        if os_set(app, true).is_err() {
-            // 못 켰으면 희망값을 그대로 둔다 → 다음 실행에서 다시 시도.
+    crate::settings::with_settings_lock(|| {
+        let Some(mut s) = read_settings_for_update() else {
             return;
-        }
-        s.autostart = Some(true);
-    } else {
-        if cur && s.autostart == Some(true) {
-            refresh_launch_args(app);
-        }
-        s.autostart = Some(cur);
-    }
+        };
 
-    let _ = save_settings(&s);
+        #[cfg(target_os = "macos")]
+        let restore = should_restore(s.autostart, cur);
+        #[cfg(not(target_os = "macos"))]
+        let restore = false;
+
+        if restore {
+            // 여기만이 앱이 사용자 대신 OS 설정을 바꾸는 자리다.
+            if os_set(app, true).is_err() {
+                // 못 켰으면 희망값을 그대로 둔다 → 다음 실행에서 다시 시도.
+                return;
+            }
+            s.autostart = Some(true);
+        } else {
+            if cur && s.autostart == Some(true) {
+                refresh_launch_args(app);
+            }
+            s.autostart = Some(cur);
+        }
+
+        let _ = save_settings(&s);
+    });
 }
 
 /// 옛 빌드가 켠 자동 시작의 plist 에 `--autostart` 인자를 싣는다(macOS LaunchAgent 전용).

@@ -68,7 +68,6 @@ export function WalletScreen({
   // 설정 파일이 있는데 못 읽는 중인가 — 그때 위 settings 는 기본값이고, 그 사실을 배너로 알린다.
   const [settingsBroken, setSettingsBroken] = useState(false);
   const { vaultConfig, reloadVault } = useVaultConfig(settings?.chain_id, address);
-  const businessOn = useBusinessMode(!!vaultConfig);
   const [spend, setSpend] = useState<SpendView | null>(null);
   const { history, historyChainId, setHistory, historyLimit, historyMore, loadHistory, setHistoryPage } = useHistory(settings?.chain_id, address);
   const sendBusyRef = useRef(false);
@@ -88,16 +87,14 @@ export function WalletScreen({
     ]);
   }, []);
 
+  const onBusinessPersisted = useCallback(() => { void loadLimits(); notifySync(); }, [loadLimits]);
+  const business = useBusinessMode(settings, settingsBroken, !!vaultConfig, onBusinessPersisted);
+
   const hideBalances = Boolean(settings?.hide_balances);
   const toggleHideBalances = useCallback(() => {
     const next = !hideBalances;
     setSettings((prev) => (prev ? { ...prev, hide_balances: next } : prev));
-    void invoke("set_hide_balances", { on: next })
-      .then(() => {
-        loadLimits();
-        notifySync();
-      })
-      .catch(() => loadLimits());
+    void invoke("set_hide_balances", { on: next }).then(() => { loadLimits(); notifySync(); }).catch(() => loadLimits());
   }, [hideBalances, loadLimits]);
 
   const nav = useWalletNav({ loadLimits, setHistoryPage });
@@ -173,7 +170,7 @@ export function WalletScreen({
   const framed = (node: React.ReactNode) =>
     isWindow ? (
       <div className="flex h-screen">
-        <Rail page={nav.railPage} onPage={nav.goPage} locked={locked} onToggleLock={toggleLock} backedUp={backedUp} hasVault={businessOn} />
+        <Rail page={nav.railPage} onPage={nav.goPage} locked={locked} onToggleLock={toggleLock} backedUp={backedUp} />
         {/* 사이드바로 페이지를 바꿀 때만 다시 그린다(같은 페이지 안의 갱신은 페이드 없이). 짧고 작게 — 0.14s, 4px. */}
         <motion.div
           key={nav.railPage}
@@ -214,11 +211,9 @@ export function WalletScreen({
         <SettingsScreen
           current={settings}
           accounts={accounts}
-          businessOn={businessOn}
           suspended={topBlockingModal}
           initialGroup={nav.settingsGroup}
           onGuard={nav.onSettingsGuard}
-          onOpenBusiness={() => nav.goPage("vault")}
           onSaved={() => { loadLimits(); reloadVault(); notifySync(); }}
           onClose={() => {
             nav.setShowSettings(false);
@@ -259,6 +254,9 @@ export function WalletScreen({
     return withModal(
       framed(
         <VaultPage
+          businessMode={business.on}
+          businessLoading={business.loading}
+          onEnableBusiness={business.enable}
           address={address}
           sol={balances?.sol}
           usdc={balances?.usdc}

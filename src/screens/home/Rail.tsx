@@ -22,14 +22,12 @@ export function Rail({
   locked,
   onToggleLock,
   backedUp,
-  hasVault = false,
 }: {
   page: RailPage;
   onPage: (p: RailPage) => void;
   locked: boolean;
   onToggleLock: () => void;
   backedUp: boolean;
-  hasVault?: boolean;
 }) {
   return (
     // macOS 는 위 60px = 신호등 자리(끌기 띠 h-8). Windows 등 네이티브 제목표시줄은 win-native 로 상단 여백을 줄인다.
@@ -38,11 +36,9 @@ export function Rail({
       <RailButton on={page === "home"} onClick={() => onPage("home")} label={t("홈", "Home")}>
         <Home size={18} />
       </RailButton>
-      {hasVault && (
-        <RailButton on={page === "vault"} onClick={() => onPage("vault")} label={t("비즈니스", "Business")}>
-          <Landmark size={18} />
-        </RailButton>
-      )}
+      <RailButton on={page === "vault"} onClick={() => onPage("vault")} label={t("비즈니스", "Business")}>
+        <Landmark size={18} />
+      </RailButton>
       <RailButton on={page === "history"} onClick={() => onPage("history")} label={t("결제 내역", "Payments")}>
         <History size={18} />
       </RailButton>

@@ -15,7 +15,7 @@ import { holdLangReload, t } from "@/lib/i18n";
 import { withUnlock } from "@/lib/sealUnlock";
 import { useAppToggles } from "@/lib/useAppToggles";
 import { useContacts } from "@/lib/useContacts";
-import { NavCtx, AboutSection, BusinessSection } from "@/screens/settings/parts";
+import { NavCtx, AboutSection } from "@/screens/settings/parts";
 import {
   LIMIT_KEYS,
   presetUrl,
@@ -26,23 +26,19 @@ import {
 } from "@/screens/settings/FormSections";
 
 /** 큰 창 왼쪽 목록의 묶음 식별자. */
-type GroupId = "app" | "network" | "pay" | "notify" | "security" | "business" | "about";
+type GroupId = "app" | "network" | "pay" | "notify" | "security" | "about";
 
 export function SettingsScreen({
   current,
   accounts = [],
-  businessOn = false,
   suspended = false,
   onClose,
   onSaved,
   onGuard,
-  onOpenBusiness,
   initialGroup,
 }: {
   current: Settings | null;
   accounts?: Account[];
-  /** 비즈니스 모드 활성화 여부 — 켜지면 설정 «비즈니스 모드» 메뉴를 숨기고 왼쪽 레일 «비즈니스» 화면으로 일원화한다. */
-  businessOn?: boolean;
   /** 최상위 모달(결제 승인 등)이 열려 있을 때 설정 내부 확인창을 닫는다. */
   suspended?: boolean;
   onClose: () => void;
@@ -50,10 +46,8 @@ export function SettingsScreen({
   onSaved: () => void;
   /** 큰 창의 레일이 떠나도 되는지 묻는 데 쓴다 — 저장 중(busy)·저장 안 한 변경(dirty). */
   onGuard?: (g: { busy: boolean; dirty: boolean }) => void;
-  /** 비즈니스 모드 화면(왼쪽 레일 «비즈니스»)으로 바로 이동. */
-  onOpenBusiness?: () => void;
-  /** 처음 열 묶음 — "app" = «앱», "network" = «네트워크», "business" = «비즈니스 모드». */
-  initialGroup?: "app" | "network" | "business";
+  /** 처음 열 묶음 — "app" = «앱», "network" = «네트워크». */
+  initialGroup?: "app" | "network";
 }) {
   const [s, setS] = useState<Settings | null>(current);
   // 폼을 채운 원본 — 저장할 때 「이 창에서 바꾼 칸」만 골라내는 기준.
@@ -215,6 +209,7 @@ export function SettingsScreen({
         (k) =>
           k !== "limits" &&
           k !== "hide_balances" &&
+          k !== "business_mode" &&
           !(LIMIT_KEYS as readonly string[]).includes(k) &&
           (!from || JSON.stringify(s[k]) !== JSON.stringify(from[k])),
       );
@@ -270,20 +265,16 @@ export function SettingsScreen({
   }
 
   // 큰 창 — 왼쪽 묶음 목록에서 고른 묶음 하나만 오른쪽에. 값은 폼 하나라 묶음을 옮겨도 그대로다.
-  // 비즈니스 모드가 이미 활성화돼 있으면 전환 메뉴를 숨기고 왼쪽 레일 «비즈니스» 화면으로 일원화한다.
   const groups: { id: GroupId; label: string }[] = [
     { id: "app", label: t("앱", "App") },
     { id: "network", label: t("네트워크", "Network") },
     { id: "pay", label: t("결제", "Payments") },
     { id: "notify", label: t("알림", "Notifications") },
     { id: "security", label: t("보안", "Security") },
-    ...(!businessOn ? [{ id: "business" as const, label: t("비즈니스 모드", "Business mode") }] : []),
     { id: "about", label: t("정보", "About") },
   ];
-  const [navId, setNavId] = useState<GroupId>(() =>
-    initialGroup === "network" ? "network" : initialGroup === "business" && !businessOn ? "business" : "app",
-  );
-  const activeId: GroupId = businessOn && navId === "business" ? "app" : navId;
+  const [navId, setNavId] = useState<GroupId>(() => (initialGroup === "network" ? "network" : "app"));
+  const activeId: GroupId = navId;
   const activeGroup = groups.find((g) => g.id === activeId) ?? groups[0];
   const body = (
     <>
@@ -328,7 +319,7 @@ export function SettingsScreen({
 
           {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
 
-          <div className={cn("mt-2 flex items-center gap-3", isWindow && (activeId === "business" || activeId === "about") && "hidden")}>
+          <div className={cn("mt-2 flex items-center gap-3", isWindow && activeId === "about" && "hidden")}>
             <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "h-9 px-5 rounded-xl font-semibold win:w-auto")}>
               {busy && <Loader2 size={15} className="animate-spin" />}
               {t("저장하기", "Save")}
@@ -351,8 +342,7 @@ export function SettingsScreen({
         </fieldset>
       )}
 
-      {/* 비즈니스 모드(미활성 시)·정보 — 폼 밖이라 fieldset 바깥에 둔다. */}
-      {!businessOn && <BusinessSection onOpenBusiness={onOpenBusiness} />}
+      {/* 정보 — 폼 밖이라 fieldset 바깥에 둔다. */}
       <AboutSection />
     </>
   );

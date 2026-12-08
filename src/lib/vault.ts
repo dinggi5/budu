@@ -172,60 +172,87 @@ export function clearCachedVaultView(chainId?: number) {
   }
 }
 
-const BIZ_KEY = "budu.businessMode";
-const BIZ_EVT = "budu:businessMode";
+const LEGACY_BIZ_KEY = "budu.businessMode";
 
-export function enableBusinessMode() {
+function readLegacyBusinessPref(): boolean {
   try {
-    localStorage.setItem(BIZ_KEY, "on");
+    return localStorage.getItem(LEGACY_BIZ_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function clearLegacyBusinessPref() {
+  try {
+    localStorage.removeItem(LEGACY_BIZ_KEY);
   } catch {
     /* ignore */
   }
-  window.dispatchEvent(new Event(BIZ_EVT));
 }
 
-/** 비즈니스 모드 활성 여부 — 한 번 켜면 유지되며, 기존 금고·회사 신원이 있으면 자동으로 켜진다. */
-export function useBusinessMode(hasVault: boolean): boolean {
-  const read = () => {
-    try {
-      return localStorage.getItem(BIZ_KEY) === "on";
-    } catch {
-      return false;
-    }
-  };
-  const [on, setOn] = useState<boolean>(read);
+/**
+ * 비즈니스 모드 활성 여부 — `~/.budu/settings.json` 의 `business_mode` 가 정본이다.
+ * 구버전(≤1.5.2)의 WebView `localStorage("budu.businessMode")` 나 기존 금고·회사 신원이 있으면
+ * 설정 파일로 자동 이관하며, 영속 저장이 확인된 뒤에만 레거시 키를 정리한다.
+ */
+export function useBusinessMode(
+  settings: { business_mode?: boolean } | null,
+  settingsBroken: boolean,
+  hasVault: boolean,
+  onPersisted: () => void,
+): { on: boolean; loading: boolean; enable: () => Promise<void> } {
+  const businessSetting = settings?.business_mode;
+  const [migrated, setMigrated] = useState(false);
+  const [hasLegacyData, setHasLegacyData] = useState(false);
+  const inFlightRef = useRef(false);
+  const legacyOn = businessSetting !== true && readLegacyBusinessPref();
 
   useEffect(() => {
-    const sync = () => setOn(read());
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === BIZ_KEY) sync();
-    };
-    window.addEventListener(BIZ_EVT, sync);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      window.removeEventListener(BIZ_EVT, sync);
-      window.removeEventListener("storage", onStorage);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (hasVault && !on) enableBusinessMode();
-  }, [hasVault, on]);
-
-  useEffect(() => {
-    if (on) return;
+    if (businessSetting === true || hasVault) return;
     let alive = true;
-    invoke<{ domain?: string }>("get_identity")
-      .then((v) => {
-        if (alive && v?.domain) enableBusinessMode();
-      })
-      .catch(() => {});
+    Promise.all([
+      invoke<boolean>("has_any_vault").catch(() => false),
+      invoke<{ domain?: string }>("get_identity").then((v) => Boolean(v?.domain)).catch(() => false),
+    ]).then(([vault, org]) => {
+      if (alive && (vault || org)) setHasLegacyData(true);
+    });
     return () => {
       alive = false;
     };
-  }, [on]);
+  }, [businessSetting, hasVault]);
 
-  return on || hasVault;
+  useEffect(() => {
+    if (businessSetting === true) {
+      clearLegacyBusinessPref();
+      return;
+    }
+    if (!settings || businessSetting !== false || settingsBroken || inFlightRef.current) return;
+    if (!hasVault && !hasLegacyData && !legacyOn) return;
+    inFlightRef.current = true;
+    void invoke("enable_business_mode")
+      .then(() => {
+        clearLegacyBusinessPref();
+        setMigrated(true);
+        onPersisted();
+      })
+      .catch(() => {
+        /* 설정 파일 쓰기가 복구된 다음 재로드(settings 객체 갱신) 시 자동 재시도한다 */
+      })
+      .finally(() => {
+        inFlightRef.current = false;
+      });
+  }, [settings, businessSetting, settingsBroken, hasVault, hasLegacyData, legacyOn, onPersisted]);
+
+  const enable = useCallback(async () => {
+    await invoke("enable_business_mode");
+    clearLegacyBusinessPref();
+    setMigrated(true);
+    onPersisted();
+  }, [onPersisted]);
+
+  const on = Boolean(businessSetting) || migrated || hasVault || hasLegacyData || legacyOn;
+  const loading = settings === null && !on;
+  return { on, loading, enable };
 }
 
 /** 활성 체인에 연결된 회사 금고 설정을 읽는다(홈 «금고 충전» 노출 판정용). */
