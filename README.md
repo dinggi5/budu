@@ -154,6 +154,41 @@
 
 <br />
 
+### 규제 대응 · 단계별 상용화
+
+부두는 운영사가 개인키나 고객 자금을 보관·중개하지 않는 **비수탁 로컬 소프트웨어 지갑**입니다. 현행법 범위에서 바로 쓸 수 있는 **소액 데이터 API 구매와 회계 증빙**으로 시작해, 국내 외환·스테이블코인 법제화에 맞춰 결제 자산과 정산 범위를 단계적으로 넓힙니다.
+
+<table>
+  <thead>
+    <tr>
+      <th align="left" width="205" nowrap>단계</th>
+      <th align="left">적용 범위 및 규제 대응</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td nowrap><strong>0단계 · 지금 (현행법)</strong></td>
+      <td>거액 무역대금 송금·원화 환전 없이 비수탁 로컬 지갑으로 <strong>개방형 <code>x402</code> 소액 데이터 구매 · 내부 지출 통제 · ERP 전표 증빙</strong>부터 즉시 상용화</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>1단계 · 글로벌 확장</strong></td>
+      <td>싱가포르·로테르담 등 해외 항만과 민간 AIS·탄소 API 대상 <code>x402</code> USDC 결제 및 <code>did:web</code>·KYB/LEI 기업 신원 증빙 확장</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>2단계 · 외환 제도 연계</strong></td>
+      <td>외국환거래법 하위 법령·가상자산이전업 체계 정비에 맞춰 부두가 직접 수탁·환전하지 않고 <strong>인가 금융기관·라이선스 온/오프램프 파트너</strong>와 법인 금고 충전·정산 연동</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>3단계 · 원화 스테이블코인</strong></td>
+      <td>디지털자산기본법 및 규제형 원화 스테이블코인 도입 시, 이미 갖춘 <strong>SPL·Token-2022 토큰 처리 · <code>x402</code> 결제 자산 확장 구조 · 원화 환산 ERP 전표</strong>로 코어 재설계 없이 점진 전환</td>
+    </tr>
+  </tbody>
+</table>
+
+> 법령 근거·현재 경계 상세: [**규제 대응 및 단계별 상용화 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap#5-규제-대응-및-단계별-상용화)
+
+<br />
+
 ### 작동 방식
 
 1. 부두 앱 «AI 연결»에서 Antigravity, Claude Code, Codex 등을 연결하고 AI별 예산(위임장)을 서명합니다.
