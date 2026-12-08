@@ -63,6 +63,7 @@ mod session;
 mod settings;
 mod send;
 mod similar;
+mod simulate;
 /// 에이전트 키·위임장·영수증 — MCP(budu-mcp)와 같은 `budu-shared` 크레이트.
 pub(crate) use budu_shared::agent_shared;
 /// 솔라나 주소·ATA·잔액 RPC — MCP(budu-mcp)와 같은 `budu-shared` 크레이트.
@@ -363,7 +364,10 @@ pub fn run() {
             vault::topup_from_vault,
             vault::create_devnet_vault,
             vault::get_vault_topups,
-            vault::check_vault_topups
+            vault::check_vault_topups,
+            simulate::preview::simulate_x402_payment,
+            simulate::preview::simulate_vault_topup,
+            simulate::preview::simulate_send
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

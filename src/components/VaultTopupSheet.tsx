@@ -70,6 +70,7 @@ export function VaultTopupSheet({
   const [seen, setSeen] = useState<{
     chainId: number;
     to: string;
+    vault: string;
     multisig: string;
     spendingLimit: string;
     intentId: string;
@@ -189,6 +190,7 @@ export function VaultTopupSheet({
     setSeen({
       chainId: scopedView.config.chain_id,
       to: scopedView.active_wallet,
+      vault: scopedView.config.vault,
       multisig: scopedView.config.multisig,
       spendingLimit: scopedView.config.spending_limit,
       intentId,
@@ -299,11 +301,10 @@ export function VaultTopupSheet({
               {t("닫기", "Close")}
             </button>
           </div>
-        ) : step === "confirm" ? (
+        ) : step === "confirm" && seen ? (
           <VaultTopupConfirm
-            view={scopedView}
+            seen={seen}
             amount={amount}
-            solNeed={solNeed}
             pw={pw}
             setPw={setPw}
             busy={busy}

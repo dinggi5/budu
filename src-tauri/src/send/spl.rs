@@ -109,7 +109,7 @@ pub(super) async fn rent_for_ata_space(
 }
 
 /// 일반 `TransferChecked` 로 안전하게 송금할 수 없는 Token-2022 확장이 붙은 민트를 차단한다.
-pub(super) fn ensure_mint_sendable(mint_info: &solana::MintInfo) -> Result<(), String> {
+pub(crate) fn ensure_mint_sendable(mint_info: &solana::MintInfo) -> Result<(), String> {
     if let Some(reason) = &mint_info.unsupported_send_reason {
         return Err(tf!(
             "이 토큰의 Token-2022 확장({reason})은 현재 안전 송금을 지원하지 않습니다",
@@ -250,15 +250,16 @@ pub(crate) async fn token_send_quote(
 }
 
 /// SPL / Token-2022 실제 송금 직전 검증이 끝난 실행 계획.
-pub(super) struct SplSendPlan {
-    pub(super) mint_key: [u8; 32],
-    pub(super) source_key: [u8; 32],
-    pub(super) program: String,
-    pub(super) decimals: u8,
+pub(crate) struct SplSendPlan {
+    pub(crate) mint_key: [u8; 32],
+    pub(crate) source_key: [u8; 32],
+    pub(crate) program: String,
+    pub(crate) decimals: u8,
+    pub(crate) max_sol_debit: u64,
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn verify_spl_send(
+pub(crate) async fn verify_spl_send(
     c: &reqwest::Client,
     rpc: &str,
     genesis_hash: &str,
@@ -312,7 +313,8 @@ pub(super) async fn verify_spl_send(
         base_rent
     };
     let fee = token_fee(prio, allow_create_ata, is_2022);
-    check_quoted(usdc_sol_need(fee, ata_exists, &rent), max_sol_need)?;
+    let max_sol_debit = usdc_sol_need(fee, ata_exists, &rent);
+    check_quoted(max_sol_debit, max_sol_need)?;
     check_token_amounts(sol_lamports, have_units, units, ata_exists, mint_info.decimals, symbol, &rent, fee)?;
     let source = source.ok_or_else(|| tf!("{symbol} 잔액이 없습니다", "No {symbol} balance available"))?;
     let source_key = parse_pubkey(&source.account).ok_or("bad source token account")?;
@@ -321,5 +323,6 @@ pub(super) async fn verify_spl_send(
         source_key,
         program: mint_info.program.clone(),
         decimals: mint_info.decimals,
+        max_sol_debit,
     })
 }

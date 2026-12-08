@@ -84,7 +84,7 @@ pub(crate) fn resolve_terms(
 /// 판매자가 메모를 정하지 않았고 위임장 아래 결제면 메모에 위임장 약속을 싣는다 — `budu:<위임장 해시>:<난수>`
 /// (`budu-shared/agent_shared.rs` 결제 메모 절). 난수는 `resolve_terms` 가 이미 넣은 16바이트 hex 를 그대로 쓴다.
 /// 판매자 메모가 있으면 손대지 않는다 — 판매자가 그 글자를 대조한다(그때 끈은 조달 영수증이 대신한다).
-pub(super) fn commit_mandate(
+pub(crate) fn commit_mandate(
     pay: &mut PayTerms,
     terms: &SvmTerms,
     mandate: Option<&crate::agent_shared::SignedNote>,
@@ -144,5 +144,13 @@ pub(super) fn revalidate_mandate_before_sign(
         // 승인 시점에 없던 위임장이 도중에 새로 생겼거나 판이 바뀌었으면 최신 위임장 id 를 커밋에 반영한다.
         return Ok(c.body.id.clone());
     }
-    Ok(who.mandate_id().to_string())
+    if !who.mandate_id().is_empty() {
+        let why = ts!(
+            "결제 도중 AI 예산이 종료되어 결제를 막았습니다",
+            "the AI budget was revoked during approval, so the payment was blocked"
+        )
+        .to_string();
+        return Err(("reason:mandate.revoked".into(), why));
+    }
+    Ok(String::new())
 }

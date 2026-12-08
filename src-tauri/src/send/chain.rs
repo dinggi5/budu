@@ -47,7 +47,7 @@ pub(super) async fn fetch_rent(c: &reqwest::Client, rpc: &str) -> Rent {
 
 /// 받는 지갑 계정 확인 — 프로그램 소유 계정(토큰 계정·PDA)이나 프로그램이면 거절. 있으면 true.
 /// SOL 이든 USDC 든 «일반 지갑 주소» 에만 보낸다 — 사람이 USDC «계좌 주소» 를 붙여 넣는 실수를 막는다.
-pub(super) fn wallet_account_exists(info: &Value) -> Result<bool, String> {
+pub(crate) fn wallet_account_exists(info: &Value) -> Result<bool, String> {
     let Some(val) = info.pointer("/value") else {
         return Err(ts!(
             "받는 주소 조회 응답 형식이 올바르지 않아 보내지 않았습니다.",

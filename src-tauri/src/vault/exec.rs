@@ -278,10 +278,22 @@ async fn topup_inner(
         create_dest_ata: !ata_exists,
         blockhash: latest.blockhash,
     };
-    let (tx, sig) = sign_spending_limit_use(&signer, &params).map_err(|e| {
+    let msg = build_spending_limit_use_message(&params)
+        .and_then(|m| verify_spending_limit_use_message(&m, &params).map(|()| m))
+        .map_err(|e| {
+            tf!(
+                "충전 트랜잭션 자체 검증에 실패해 서명하지 않았습니다 ({e})",
+                "The top-up transaction failed its self-check, so nothing was signed ({e})"
+            )
+        })?;
+    crate::simulate::verify_vault_topup_before_sign(&c, &rpc, chain, &msg, &params, sol_need).await?;
+    if read_lock() || crate::lock::lock_generation() != lock_gen {
+        return Err(lock_msg());
+    }
+    let (tx, sig) = crate::send::sign_message(&signer, msg).map_err(|e| {
         tf!(
-            "충전 트랜잭션 자체 검증에 실패해 서명하지 않았습니다 ({e})",
-            "The top-up transaction failed its self-check, so nothing was signed ({e})"
+            "충전 트랜잭션 서명에 실패했습니다 ({e})",
+            "Failed to sign the top-up transaction ({e})"
         )
     })?;
     let signature = bs58::encode(sig).into_string();

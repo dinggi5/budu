@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { MutableRefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { secsLeft } from "@/lib/format";
-import type { JobView, LimitRoom, PaymentRequest, PaymentRisk, RequestAgentView, SimilarCheck } from "@/lib/types";
+import type { JobView, LimitRoom, PaymentRequest, PaymentRisk, RequestAgentView, SimilarCheck, SimPreview } from "@/lib/types";
 
 /// 십진 문자열을 토큰 decimals 기준 base unit(BigInt)으로. Rust `parse_amount` 와 같은 규칙(선택적 `+`, `.5` 허용, 자릿수 초과 거부).
 export function toBaseUnits(decimal: string, decimals: number): bigint | null {
@@ -54,6 +54,10 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
   const [openJob, setOpenJob] = useState<JobView | null>(null);
   // 유사 주소 검사 — 로컬 코퍼스(내 계정·화이트리스트·과거 결제/송금)와 앞뒤가 비슷한 주소면 경고한다.
   const [similar, setSimilar] = useState<SimilarCheck | null>(null);
+  // 서명 전 RPC simulateTransaction 미리보기 — 잔액 변화 검증·표시.
+  const [sim, setSim] = useState<SimPreview | null>(null);
+  const [simLoading, setSimLoading] = useState(false);
+  const [simNonce, setSimNonce] = useState(0);
 
   const job = (request.job ?? "").trim();
 
@@ -234,8 +238,38 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
     };
   }, [job, request.chain_id, request.from, request.agent?.pubkey]);
 
+  useEffect(() => {
+    setSim(null);
+  }, [request.id]);
+
+  useEffect(() => {
+    if (request.kind !== "x402-svm" || request.token !== "USDC") {
+      setSim(null);
+      setSimLoading(false);
+      return;
+    }
+    let live = true;
+    setSimLoading(true);
+    invoke<SimPreview>("simulate_x402_payment", { id: request.id, seen: request })
+      .then((res) => {
+        if (!live) return;
+        setSim(res);
+      })
+      .catch((e) => {
+        if (!live) return;
+        setSim({ status: "unavailable", changes: [], error: String(e) });
+      })
+      .finally(() => {
+        if (live) setSimLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [request, simNonce]);
+
   return {
     remaining, trusted, sealHeld, sealChecked, sealFailed, room, roomError,
     who, whoLoaded, whoFailed, repeatSecs, repeatLoaded, repeatFailed, openJob, risks, risksFailed, similar,
+    sim, simLoading, retrySim: () => setSimNonce((n) => n + 1),
   };
 }

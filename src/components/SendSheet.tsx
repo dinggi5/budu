@@ -365,8 +365,11 @@ export function SendSheet({
             token={seen?.symbol ?? selected.symbol}
             isSol={seen?.isSol ?? isSol}
             mint={seen?.mint}
+            chainId={seen?.chain ?? chain.id}
             fromAccount={seen?.from ?? from}
             addr={addr}
+            allowCreateAta={seen?.allowCreateAta ?? false}
+            maxSolNeed={seen?.maxSolNeed}
             similarMatches={similar.matches}
             fee={fee}
             priority={rules.priority !== "off"}

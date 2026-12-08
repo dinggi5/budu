@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -7,8 +9,9 @@ import { t } from "@/lib/i18n";
 import { when } from "@/lib/ledger";
 import { primaryBtn, PwInput, secondaryBtn } from "@/components/ui";
 import { SimilarAddressAlert } from "@/components/SimilarAddressAlert";
+import { SimulationPreview } from "@/components/SimulationPreview";
 import { Tag } from "@/components/win";
-import type { SimilarMatch } from "@/lib/types";
+import type { SimilarMatch, SimPreview } from "@/lib/types";
 
 export type Token = "USDC" | "SOL";
 export type SendableToken = {
@@ -96,8 +99,11 @@ export function SendConfirmStep({
   token,
   isSol,
   mint,
+  chainId,
   fromAccount,
   addr,
+  allowCreateAta,
+  maxSolNeed,
   similarMatches = [],
   fee,
   priority,
@@ -116,8 +122,11 @@ export function SendConfirmStep({
   token: string;
   isSol: boolean;
   mint?: string;
+  chainId: number;
   fromAccount: string;
   addr: string;
+  allowCreateAta: boolean;
+  maxSolNeed?: number;
   similarMatches?: SimilarMatch[];
   /** 이 송금의 수수료(기본 + 우선순위). */
   fee: bigint;
@@ -133,10 +142,42 @@ export function SendConfirmStep({
   onSend: () => void;
   labelClass: string;
 }) {
+  const [sim, setSim] = useState<SimPreview | null>(null);
+  const [simLoading, setSimLoading] = useState(true);
+  const [simNonce, setSimNonce] = useState(0);
+  const amountStr = fromUnits(units, dec);
+
+  useEffect(() => {
+    setSim(null);
+  }, [token, addr, amountStr, chainId, fromAccount, allowCreateAta, maxSolNeed, mint]);
+
+  useEffect(() => {
+    let live = true;
+    setSimLoading(true);
+    invoke<SimPreview>("simulate_send", {
+      token,
+      to: addr,
+      amount: amountStr,
+      expectedChainId: chainId,
+      expectedFrom: fromAccount,
+      allowCreateAta,
+      maxSolNeed: maxSolNeed ?? null,
+      mint: mint ?? null,
+    })
+      .then((res) => live && setSim(res))
+      .catch((e) => live && setSim({ status: "unavailable", changes: [], error: String(e) }))
+      .finally(() => live && setSimLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [token, addr, amountStr, chainId, fromAccount, allowCreateAta, maxSolNeed, mint, simNonce]);
+
+  const simBlocked = simLoading || sim?.status === "failed" || sim?.status === "mismatch";
+
   return (
     <div className="mt-6">
       <div className="flex items-baseline gap-1.5">
-        <span className="num text-lg font-semibold">{fromUnits(units, dec)}</span>
+        <span className="num text-lg font-semibold">{amountStr}</span>
         <span className="text-lg font-semibold text-[var(--color-ink-500)]">{token}</span>
       </div>
       <dl className="mt-4 flex flex-col gap-2 text-md">
@@ -167,6 +208,7 @@ export function SendConfirmStep({
           </dd>
         </div>
       </dl>
+      <SimulationPreview sim={sim} loading={simLoading} onRetry={() => setSimNonce((n) => n + 1)} className="mt-4" />
       {similarMatches.length > 0 && (
         <SimilarAddressAlert input={addr} matches={similarMatches} inputLabel={t("받는 주소", "Recipient")} className="mt-4" />
       )}
@@ -176,14 +218,14 @@ export function SendConfirmStep({
         </p>
       )}
       <div className="mt-5">
-        <PwInput value={pw} onChange={onPwChange} placeholder={t("비밀번호로 보내기", "Password to send")} autoFocus onEnter={onSend} />
+        <PwInput value={pw} onChange={onPwChange} placeholder={t("비밀번호로 보내기", "Password to send")} autoFocus onEnter={() => !simBlocked && onSend()} />
       </div>
       {error && <p className="mt-3 text-sm text-[var(--color-danger)] break-all">{error}</p>}
       <div className="mt-5 grid grid-cols-[1fr_1.8fr] gap-2">
         <button type="button" onClick={onBack} disabled={busy} className={cn(secondaryBtn, "w-full")}>
           {t("뒤로", "Back")}
         </button>
-        <button type="button" onClick={onSend} disabled={!pw || busy} className={primaryBtn}>
+        <button type="button" onClick={onSend} disabled={!pw || busy || simBlocked} className={primaryBtn}>
           {busy && <Loader2 size={15} className="animate-spin" />}
           {busy ? t("보내는 중…", "Sending…") : t("보내기", "Send")}
         </button>

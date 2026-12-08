@@ -368,6 +368,7 @@ fn verify_message_with_cu(msg: &[u8], t: &PayTerms, cu_limit: u32) -> Result<(),
 // ── 서명 ─────────────────────────────────────────────────────────────────────────────────
 
 /// 조립 → 자체 검증 → 서명 → 트랜잭션 바이트. 반환 = (트랜잭션 전체, 우리 서명 64바이트).
+#[cfg(test)]
 pub(crate) fn sign_payment(kp: &SolKeypair, t: &PayTerms) -> Result<(Vec<u8>, [u8; 64]), String> {
     if kp.public_key() != t.owner {
         return Err("서명 키가 결제 계정과 다름".into());
@@ -377,7 +378,7 @@ pub(crate) fn sign_payment(kp: &SolKeypair, t: &PayTerms) -> Result<(Vec<u8>, [u
     finish_signed_tx(kp, &msg)
 }
 
-fn finish_signed_tx(kp: &SolKeypair, msg: &[u8]) -> Result<(Vec<u8>, [u8; 64]), String> {
+pub(crate) fn finish_signed_tx(kp: &SolKeypair, msg: &[u8]) -> Result<(Vec<u8>, [u8; 64]), String> {
     let sig = kp.sign(msg);
     if !kp.verify(msg, &sig) {
         return Err("서명 확인 실패".into());

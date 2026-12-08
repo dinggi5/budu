@@ -20,7 +20,7 @@ import {
   wallet,
 } from "./model";
 import { checkSimilarAddress, exportReceipt, saveSettings, send, sendableTokens, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
-import { approve, pendingRequest, reject, room } from "./payments";
+import { approve, pendingRequest, reject, room, simulateSend, simulateVaultTopup, simulateX402 } from "./payments";
 
 const walletStatus = () => ({
   state: "encrypted",
@@ -290,18 +290,7 @@ function dispatch(cmd: string, a: Args): unknown {
       return;
     case "discover_vault_spending_limits":
       return state.settings.chain_id === 103 && a.multisig === vaultConfig.multisig
-        ? [
-            {
-              ...vaultConfig,
-              address: vaultConfig.spending_limit,
-              limit_usdc: decimal(net.vaultLimit),
-              remaining_usdc: decimal(net.vaultLeft),
-              period: "day",
-              member_authorized: true,
-              destination_allowed: true,
-              mint_matches_usdc: true,
-            },
-          ]
+        ? [{ ...vaultConfig, address: vaultConfig.spending_limit, limit_usdc: decimal(net.vaultLimit), remaining_usdc: decimal(net.vaultLeft), period: "day", member_authorized: true, destination_allowed: true, mint_matches_usdc: true }]
         : [];
     case "connect_vault":
       if (
@@ -323,6 +312,12 @@ function dispatch(cmd: string, a: Args): unknown {
     }
     case "topup_from_vault":
       return topup(a);
+    case "simulate_x402_payment":
+      return simulateX402();
+    case "simulate_vault_topup":
+      return simulateVaultTopup(str("amount"));
+    case "simulate_send":
+      return simulateSend(str("token"), str("amount"));
     case "send_rules":
       return sendRules;
     case "get_sends":

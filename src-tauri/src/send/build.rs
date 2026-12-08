@@ -70,12 +70,18 @@ pub(crate) fn verify_message(m: &[u8], from: &[u8; 32], to: &[u8; 32], lamports:
     Ok(())
 }
 
+/// 조립 → 자체 검증 → 우선순위 수수료 적용 (서명 전 시뮬레이션에도 그대로 사용).
+pub(crate) fn build_verified_transfer_message(from: &[u8; 32], to: &[u8; 32], lamports: u64, blockhash: &[u8; 32], p: Priority) -> Result<Vec<u8>, String> {
+    let msg = build_message(from, to, lamports, blockhash)?;
+    verify_message(&msg, from, to, lamports, blockhash)?;
+    apply(msg, CU_SOL, p)
+}
+
 /// 조립 → 자체 검증 → (우선순위 수수료를 켰으면 붙이고 다시 검증) → 서명 → (트랜잭션 바이트, 서명).
+#[cfg(test)]
 pub(crate) fn sign_transfer(kp: &SolKeypair, to: &[u8; 32], lamports: u64, blockhash: &[u8; 32], p: Priority) -> Result<(Vec<u8>, [u8; 64]), String> {
     let from = kp.public_key();
-    let msg = build_message(&from, to, lamports, blockhash)?;
-    verify_message(&msg, &from, to, lamports, blockhash)?;
-    sign_message(kp, apply(msg, CU_SOL, p)?)
+    sign_message(kp, build_verified_transfer_message(&from, to, lamports, blockhash, p)?)
 }
 
 // ── SPL / Token-2022 조립·검증·서명 ───────────────────────────────────────────────────────
@@ -258,16 +264,12 @@ pub(crate) fn verify_token_transfer_only_message(m: &[u8], t: &TokenTransfer<'_>
     Ok(())
 }
 
-/// 조립 → 자체 검증 → (우선순위 수수료) → 서명.
-pub(crate) fn sign_token_transfer(
-    kp: &SolKeypair,
+/// 조립 → 자체 검증 → 우선순위 수수료 적용 (서명 전 시뮬레이션에도 그대로 사용).
+pub(crate) fn build_verified_token_message(
     t: &TokenTransfer<'_>,
     create_ata: bool,
     p: Priority,
-) -> Result<(Vec<u8>, [u8; 64]), String> {
-    if kp.public_key() != *t.from {
-        return Err("서명자 불일치".into());
-    }
+) -> Result<Vec<u8>, String> {
     let msg = if create_ata {
         let m = build_token_message(t)?;
         verify_token_message(&m, t)?;
@@ -278,7 +280,21 @@ pub(crate) fn sign_token_transfer(
         m
     };
     let is_2022 = t.token_program == solana::TOKEN_2022_PROGRAM_ID;
-    sign_message(kp, apply(msg, token_cu(create_ata, is_2022), p)?)
+    apply(msg, token_cu(create_ata, is_2022), p)
+}
+
+/// 조립 → 자체 검증 → (우선순위 수수료) → 서명.
+#[cfg(test)]
+pub(crate) fn sign_token_transfer(
+    kp: &SolKeypair,
+    t: &TokenTransfer<'_>,
+    create_ata: bool,
+    p: Priority,
+) -> Result<(Vec<u8>, [u8; 64]), String> {
+    if kp.public_key() != *t.from {
+        return Err("서명자 불일치".into());
+    }
+    sign_message(kp, build_verified_token_message(t, create_ata, p)?)
 }
 
 // ── USDC 래퍼 (기존 호출·테스트 호환) ─────────────────────────────────────────────────────

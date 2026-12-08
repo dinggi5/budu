@@ -31,7 +31,7 @@ fn self_check_failed(e: String) -> String {
     )
 }
 
-pub(super) fn not_wallet_msg() -> String {
+pub(crate) fn not_wallet_msg() -> String {
     ts!(
         "받는 주소가 지갑 주소가 아닙니다(프로그램이 만든 주소). 지갑 주소로만 보냅니다.",
         "That isn't a wallet address (it's program-derived). Send to wallet addresses only."
@@ -248,19 +248,32 @@ pub(super) async fn send_inner(
     if read_lock() || crate::lock::lock_generation() != lock_gen {
         return Err(lock_msg());
     }
-    let (tx, sig) = match &token {
-        Token::Sol => sign_transfer(&signer, &to_key, units, &latest.blockhash, prio).map_err(self_check_failed)?,
+    let from_key = signer.public_key();
+    let msg = match &token {
+        Token::Sol => {
+            let m = build_verified_transfer_message(&from_key, &to_key, units, &latest.blockhash, prio)
+                .map_err(self_check_failed)?;
+            crate::simulate::verify_sol_send_before_sign(&c, &rpc, chain, &m, &from_key, &to_key, units, sol_fee(prio))
+                .await?;
+            m
+        }
         Token::Usdc | Token::Spl { .. } => {
             let plan = spl_plan.as_ref().ok_or("spl plan missing")?;
-            let from_key = signer.public_key();
             let tt = TokenTransfer {
                 from: &from_key, from_account: &plan.source_key, to: &to_key,
                 mint: &plan.mint_key, token_program: &plan.program,
                 decimals: plan.decimals, units, blockhash: &latest.blockhash,
             };
-            sign_token_transfer(&signer, &tt, allow_create_ata, prio).map_err(self_check_failed)?
+            let m = build_verified_token_message(&tt, allow_create_ata, prio).map_err(self_check_failed)?;
+            crate::simulate::verify_token_send_before_sign(&c, &rpc, chain, &m, &tt, token.name(), allow_create_ata, plan.max_sol_debit)
+                .await?;
+            m
         }
     };
+    if read_lock() || crate::lock::lock_generation() != lock_gen {
+        return Err(lock_msg());
+    }
+    let (tx, sig) = sign_message(&signer, msg).map_err(self_check_failed)?;
     let signature = bs58::encode(sig).into_string();
     let rec_decimals = match &token {
         Token::Spl { .. } => spl_plan.as_ref().map(|p| p.decimals).unwrap_or(0),

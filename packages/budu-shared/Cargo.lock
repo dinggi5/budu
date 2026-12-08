@@ -54,6 +54,7 @@ dependencies = [
 name = "budu-shared"
 version = "1.5.1"
 dependencies = [
+ "base64 0.22.1",
  "bs58",
  "curve25519-dalek",
  "ed25519-dalek",
