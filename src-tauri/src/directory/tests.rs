@@ -1,7 +1,9 @@
 use super::*;
 use std::fs;
+use std::net::IpAddr;
 
 const VALID_ADDR: &str = "FTJv216m3TxgSpVJK5sr7JfoXCuUB8Wsnmyb4D7Bciww";
+const VALID_DEVNET: &str = "Fu3EW25qJEQPpmCt97UqjBuEYdkkkfmxqVN8RXJxq6ei";
 
 fn sample_partner_json() -> String {
     serde_json::json!({
@@ -65,13 +67,98 @@ fn rejects_builtin_overwrite_bad_url_bad_addr_and_corrupt_file() {
     let http_attack = sample_partner_json().replace("https://ais.example.com/", "http://ais.example.com");
     assert!(import_directory_partner(http_attack).is_err());
 
+    // 메인넷 + 데브넷 둘 다 있는 공급사는 HTTP 루프백 불가, 데브넷 전용만 허용
+    let dual_loopback = serde_json::json!({
+        "id": "dual-net",
+        "name": "Dual",
+        "country_code": "KR",
+        "port_code": "KRPUS",
+        "port_label": "부산",
+        "base_url": "http://127.0.0.1:4021",
+        "pay_to": { "mainnet": VALID_ADDR, "devnet": VALID_DEVNET },
+        "endpoints": [{ "path": "/x", "title": "X", "price_usdc": "0.01" }]
+    })
+    .to_string();
+    assert!(import_directory_partner(dual_loopback).is_err());
+
+    let dev_only_loopback = serde_json::json!({
+        "id": "dev-only",
+        "name": "Dev Only",
+        "country_code": "KR",
+        "port_code": "KRPUS",
+        "port_label": "부산",
+        "base_url": "http://127.0.0.1:4021",
+        "pay_to": { "devnet": VALID_DEVNET },
+        "endpoints": [{ "path": "/x", "title": "X", "price_usdc": "0.01" }]
+    })
+    .to_string();
+    assert!(import_directory_partner(dev_only_loopback).is_ok());
+
     let bad_addr = sample_partner_json().replace(VALID_ADDR, "not-a-solana-addr");
     assert!(import_directory_partner(bad_addr).is_err());
 
-    // 깨진 기존 파일을 덮어쓰지 않고 거절한다.
+    // 구문 손상 기존 파일을 덮어쓰지 않고 거절한다.
     fs::write(partners_path().unwrap(), "{corrupt").unwrap();
     assert!(import_directory_partner(sample_partner_json()).is_err());
     assert!(get_custom_directory().error.is_some());
+}
+
+#[test]
+fn rejects_semantically_corrupt_stored_file_and_oversized_write() {
+    let _d = crate::store::test_dir::use_temp("directory-semantic");
+
+    // 의미상 손상(중복 ID) 파일은 읽기·가져오기·삭제 모두 거절하고 원본을 보존한다.
+    let dup = serde_json::json!([
+        {
+            "id": "dup-1", "name": "A", "country_code": "KR", "port_code": "KRPUS", "port_label": "부산",
+            "base_url": "https://a.example", "pay_to": { "mainnet": VALID_ADDR },
+            "endpoints": [{ "path": "/a", "title": "A", "price_usdc": "0.01" }]
+        },
+        {
+            "id": "DUP-1", "name": "B", "country_code": "KR", "port_code": "KRPUS", "port_label": "부산",
+            "base_url": "https://b.example", "pay_to": { "mainnet": VALID_ADDR },
+            "endpoints": [{ "path": "/b", "title": "B", "price_usdc": "0.01" }]
+        }
+    ])
+    .to_string();
+    fs::write(partners_path().unwrap(), &dup).unwrap();
+    assert!(get_custom_directory().error.is_some());
+    assert!(import_directory_partner(sample_partner_json()).is_err());
+    assert!(remove_directory_partner("dup-1".into()).is_err());
+    assert_eq!(fs::read_to_string(partners_path().unwrap()).unwrap(), dup);
+
+    // 쓰기 크기 상한 초과 시 기존 파일 보존
+    fs::remove_file(partners_path().unwrap()).unwrap();
+    let saved = import_directory_partner(sample_partner_json()).unwrap();
+    let before = fs::read_to_string(partners_path().unwrap()).unwrap();
+    assert!(write_partners_checked(&saved, 64).is_err());
+    assert_eq!(fs::read_to_string(partners_path().unwrap()).unwrap(), before);
+}
+
+#[test]
+fn global_ip_filter_blocks_private_loopback_link_local_and_mapped() {
+    for blocked in [
+        "127.0.0.1",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.10",
+        "169.254.169.254",
+        "100.64.0.1",
+        "198.18.0.1",
+        "0.0.0.0",
+        "::1",
+        "fc00::1",
+        "fe80::1",
+        "::ffff:127.0.0.1",
+        "::ffff:10.0.0.1",
+    ] {
+        let ip: IpAddr = blocked.parse().unwrap();
+        assert!(!is_global_ip(ip), "expected blocked: {blocked}");
+    }
+    for allowed in ["1.1.1.1", "185.199.108.153", "2606:4700:4700::1111"] {
+        let ip: IpAddr = allowed.parse().unwrap();
+        assert!(is_global_ip(ip), "expected allowed: {allowed}");
+    }
 }
 
 #[test]

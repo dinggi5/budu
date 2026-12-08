@@ -4,14 +4,15 @@
 //   - 앱은 디렉터리 화면을 열 때 외부 판매자 서버로 자동 요청을 보내지 않는다(PRIVACY.md).
 //   - 사용자가 직접 가져온 파트너 JSON 만 `~/.budu/directory_partners.json` 에 검증 후 보관한다.
 //   - JSON 에 적힌 `domain_verified` 값은 그대로 신뢰하지 않고, 사용자가 명시적으로 «도메인 확인» 을 누를 때만
-//     `https://<domain>/.well-known/budu.json` 을 리다이렉트 없이 조회해 수취 지갑 일치 여부를 판정한다.
+//     `https://<domain>/.well-known/budu.json` 을 리다이렉트·프록시·비전역 IP 없이 조회해 수취 지갑 일치 여부를 판정한다.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::tf;
-use crate::store::{budu_dir, read_to_string_limited, write_json};
+use crate::i18n::{tf, ts};
+use crate::store::{budu_dir, read_to_string_limited, write_atomic};
 
 mod validate;
 
@@ -97,7 +98,22 @@ fn read_partners_checked() -> Result<Vec<DirectoryProvider>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.to_string()),
     };
-    serde_json::from_str(&text).map_err(|e| e.to_string())
+    let raw: Vec<DirectoryProvider> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    validate::validate_stored_providers(raw, MAX_PROVIDERS)
+}
+
+fn write_partners_checked(providers: &[DirectoryProvider], max_bytes: u64) -> Result<(), String> {
+    let mut bytes = serde_json::to_vec_pretty(providers)
+        .map_err(|e| tf!("디렉터리 직렬화 실패: {e}", "Failed to serialize directory: {e}"))?;
+    bytes.push(b'\n');
+    if (bytes.len() as u64) > max_bytes {
+        return Err(ts!(
+            "파트너 디렉터리 전체 크기가 상한(1 MiB)을 초과해 저장하지 않았습니다.",
+            "Partner directory exceeds the 1 MiB size limit, so nothing was saved."
+        )
+        .into());
+    }
+    write_atomic(&partners_path()?, &bytes)
 }
 
 #[tauri::command]
@@ -137,7 +153,7 @@ pub(crate) fn import_directory_partner(raw_json: String) -> Result<Vec<Directory
             existing.push(p);
         }
     }
-    write_json(partners_path()?, &existing)?;
+    write_partners_checked(&existing, MAX_FILE_BYTES)?;
     Ok(existing)
 }
 
@@ -154,9 +170,59 @@ pub(crate) fn remove_directory_partner(id: String) -> Result<Vec<DirectoryProvid
     let before = existing.len();
     existing.retain(|p| p.id != target);
     if existing.len() != before {
-        write_json(partners_path()?, &existing)?;
+        write_partners_checked(&existing, MAX_FILE_BYTES)?;
     }
     Ok(existing)
+}
+
+/// 사설·루프백·링크 로컬·CGNAT·문서·멀티캐스트 등 비전역 IP 를 거부한다(SSRF·DNS 리바인딩 차단).
+fn is_global_v4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    let cgnat = o[0] == 100 && (64..=127).contains(&o[1]);
+    let benchmark = o[0] == 198 && (o[1] == 18 || o[1] == 19);
+    let current_net = o[0] == 0;
+    let reserved = o[0] >= 240;
+    !ip.is_private()
+        && !ip.is_loopback()
+        && !ip.is_link_local()
+        && !ip.is_broadcast()
+        && !ip.is_documentation()
+        && !ip.is_unspecified()
+        && !ip.is_multicast()
+        && !cgnat
+        && !benchmark
+        && !current_net
+        && !reserved
+}
+
+fn is_global_v6(ip: Ipv6Addr) -> bool {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_global_v4(v4);
+    }
+    let s = ip.segments();
+    let ula = (s[0] & 0xfe00) == 0xfc00;
+    let link_local = (s[0] & 0xffc0) == 0xfe80;
+    let doc = s[0] == 0x2001 && s[1] == 0x0db8;
+    !ip.is_loopback() && !ip.is_unspecified() && !ip.is_multicast() && !ula && !link_local && !doc
+}
+
+pub(crate) fn is_global_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_global_v4(v4),
+        IpAddr::V6(v6) => is_global_v6(v6),
+    }
+}
+
+async fn resolve_global_https_addrs(host: String) -> Option<Vec<SocketAddr>> {
+    let addrs = tauri::async_runtime::spawn_blocking(move || {
+        (host.as_str(), 443).to_socket_addrs().ok().map(|it| it.collect::<Vec<_>>())
+    })
+    .await
+    .ok()??;
+    if addrs.is_empty() || !addrs.iter().all(|a| is_global_ip(a.ip())) {
+        return None;
+    }
+    Some(addrs)
 }
 
 fn judge_domain_body(status: u16, body: &str, wallet: &str) -> DirectoryDomainCheck {
@@ -181,6 +247,7 @@ fn judge_domain_body(status: u16, body: &str, wallet: &str) -> DirectoryDomainCh
 }
 
 /// 사용자가 명시적으로 «도메인 확인» 을 눌렀을 때만 공급사 도메인의 `budu.json` 을 검증한다.
+/// A/AAAA DNS 결과를 전역 IP 로 검증·고정하고 시스템 프록시·리다이렉트를 차단한다.
 #[tauri::command]
 pub(crate) async fn verify_directory_domain(domain: String, wallet: String) -> DirectoryDomainCheck {
     let out = |s: &str| DirectoryDomainCheck { state: s.into(), name: String::new() };
@@ -191,9 +258,15 @@ pub(crate) async fn verify_directory_domain(domain: String, wallet: String) -> D
     if crate::solana::parse_pubkey(w).is_none() {
         return out("invalid_wallet");
     }
+    let host = norm.split('/').next().unwrap_or("").to_string();
+    let Some(pinned_addrs) = resolve_global_https_addrs(host.clone()).await else {
+        return out("unreachable");
+    };
     let client = match reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .resolve_to_addrs(&host, &pinned_addrs)
         .build()
     {
         Ok(c) => c,
@@ -204,14 +277,29 @@ pub(crate) async fn verify_directory_domain(domain: String, wallet: String) -> D
         Err(_) => return out("unreachable"),
     };
     let status = res.status().as_u16();
+    if (300..400).contains(&status) {
+        return out("redirect");
+    }
+    if status != 200 {
+        return out("missing");
+    }
     let mut body = Vec::new();
-    while let Ok(Some(chunk)) = res.chunk().await {
-        body.extend_from_slice(&chunk);
-        if body.len() > MAX_BUDU_JSON_BYTES {
-            return out("format");
+    loop {
+        match res.chunk().await {
+            Ok(Some(chunk)) => {
+                body.extend_from_slice(&chunk);
+                if body.len() > MAX_BUDU_JSON_BYTES {
+                    return out("format");
+                }
+            }
+            Ok(None) => break,
+            Err(_) => return out("unreachable"),
         }
     }
-    judge_domain_body(status, &String::from_utf8_lossy(&body), w)
+    let Ok(text) = std::str::from_utf8(&body) else {
+        return out("format");
+    };
+    judge_domain_body(status, text, w)
 }
 
 #[cfg(test)]

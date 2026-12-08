@@ -121,7 +121,7 @@ pub(super) fn normalize_provider(raw: DirectoryProvider) -> Result<DirectoryProv
     if !devnet.is_empty() && crate::solana::parse_pubkey(&devnet).is_none() {
         return Err(ts!("pay_to.devnet 이 올바른 솔라나 주소가 아닙니다.", "pay_to.devnet is not a valid Solana address.").into());
     }
-    let base_url = validate_base_url(&raw.base_url, !devnet.is_empty())?;
+    let base_url = validate_base_url(&raw.base_url, mainnet.is_empty() && !devnet.is_empty())?;
     let org_domain = if raw.org_domain.trim().is_empty() {
         String::new()
     } else {
@@ -211,6 +211,30 @@ pub(super) fn parse_import_json(raw_json: &str) -> Result<Vec<DirectoryProvider>
         if !ids.insert(p.id.clone()) {
             let pid = &p.id;
             return Err(tf!("가져온 JSON 안에 중복된 공급사 ID 가 있습니다: {pid}", "Duplicate provider ID in JSON: {pid}"));
+        }
+        out.push(p);
+    }
+    Ok(out)
+}
+
+/// 디스크에서 읽은 공급사 목록 전체의 의미상 무결성(개별 검증·예약 ID·중복 ID·개수 상한)을 검사한다.
+pub(super) fn validate_stored_providers(raw_list: Vec<DirectoryProvider>, max_providers: usize) -> Result<Vec<DirectoryProvider>, String> {
+    if raw_list.len() > max_providers {
+        return Err(tf!(
+            "파트너 공급사 수가 상한({max_providers})을 초과했습니다.",
+            "Partner provider count exceeds limit ({max_providers})."
+        ));
+    }
+    let mut out = Vec::with_capacity(raw_list.len());
+    let mut ids = HashSet::new();
+    for item in raw_list {
+        let p = normalize_provider(item)?;
+        if !ids.insert(p.id.clone()) {
+            let pid = &p.id;
+            return Err(tf!(
+                "디렉터리 파일 안에 중복된 공급사 ID 가 있습니다: {pid}",
+                "Duplicate provider ID in directory file: {pid}"
+            ));
         }
         out.push(p);
     }

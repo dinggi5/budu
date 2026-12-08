@@ -23,12 +23,14 @@ export type ContactDraft = { addr: string; name: string; company: string; auto?:
 /** 고치는 함수는 모두 실패 문구(성공이면 null)를 돌려준다. */
 export type Contacts = {
   list: Contact[] | null;
+  /** 현재 `list` 를 읽어 온 체인 ID — 화면 체인과 일치할 때만 변경 버튼을 활성화한다. */
+  chainId: number | null;
   error: string | null;
   reload: () => void;
-  save: (c: ContactDraft) => Promise<string | null>;
-  setAuto: (addr: string, on: boolean) => Promise<string | null>;
-  remove: (addr: string) => Promise<string | null>;
-  renameCompany: (from: string, to: string) => Promise<string | null>;
+  save: (c: ContactDraft, targetChainId?: number) => Promise<string | null>;
+  setAuto: (addr: string, on: boolean, targetChainId?: number) => Promise<string | null>;
+  remove: (addr: string, targetChainId?: number) => Promise<string | null>;
+  renameCompany: (from: string, to: string, targetChainId?: number) => Promise<string | null>;
 };
 
 export function useContacts(savedChain: number | undefined): Contacts {
@@ -55,6 +57,7 @@ export function useContacts(savedChain: number | undefined): Contacts {
 
   useEffect(() => {
     setList(null);
+    setChain(null);
     setError(null);
     reload();
   }, [savedChain, reload]);
@@ -62,9 +65,11 @@ export function useContacts(savedChain: number | undefined): Contacts {
   useSync(reload);
 
   // 실패해도 다시 읽는다 — 지우기는 자동 승인부터 빼므로, 뒤 걸음이 실패했어도 화면이 그 상태를 보여야 한다.
-  async function run(cmd: string, args: Record<string, unknown>): Promise<string | null> {
+  // 사용자가 클릭한 시점의 체인 ID(`targetChainId`)를 잠금 해제 재시도까지 고정한다.
+  async function run(cmd: string, args: Record<string, unknown>, targetChainId?: number): Promise<string | null> {
+    const reqChainId = targetChainId ?? chain ?? savedChain;
     try {
-      await withUnlock(() => invoke(cmd, { ...args, chainId: chain ?? savedChain }));
+      await withUnlock(() => invoke(cmd, { ...args, chainId: reqChainId }));
       return null;
     } catch (e) {
       return String(e);
@@ -76,11 +81,13 @@ export function useContacts(savedChain: number | undefined): Contacts {
 
   return {
     list,
+    chainId: chain,
     error,
     reload,
-    save: (c) => run("save_contact", { addr: c.addr.trim(), name: c.name, company: c.company, auto: c.auto ?? null }),
-    setAuto: (addr, on) => run("set_contact_auto", { addr, on }),
-    remove: (addr) => run("remove_contact", { addr }),
-    renameCompany: (from, to) => run("rename_contact_company", { from, to }),
+    save: (c, targetChainId) =>
+      run("save_contact", { addr: c.addr.trim(), name: c.name, company: c.company, auto: c.auto ?? null }, targetChainId),
+    setAuto: (addr, on, targetChainId) => run("set_contact_auto", { addr, on }, targetChainId),
+    remove: (addr, targetChainId) => run("remove_contact", { addr }, targetChainId),
+    renameCompany: (from, to, targetChainId) => run("rename_contact_company", { from, to }, targetChainId),
   };
 }

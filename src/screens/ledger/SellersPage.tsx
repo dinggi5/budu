@@ -54,16 +54,16 @@ export function SellersPage({
 
   const [picked, setPicked] = useState<Selection | null>(null);
   const activeSelection: Selection | null = useMemo(() => {
-    if (picked?.kind === "dir" && dir.providers.some((p) => p.id === picked.id)) return picked;
+    if (picked?.kind === "dir" && filteredProviders.some((p) => p.id === picked.id)) return picked;
     if (picked?.kind === "seller" && sellers.some((x) => x.key === picked.key)) return picked;
     if (filteredProviders[0]) return { kind: "dir", id: filteredProviders[0].id };
-    if (dir.providers[0]) return { kind: "dir", id: dir.providers[0].id };
+    if (portFilter !== "ALL") return null;
     if (sellers[0]) return { kind: "seller", key: sellers[0].key };
     return null;
-  }, [picked, dir.providers, filteredProviders, sellers]);
+  }, [picked, filteredProviders, portFilter, sellers]);
 
   const activeProvider =
-    activeSelection?.kind === "dir" ? dir.providers.find((p) => p.id === activeSelection.id) ?? null : null;
+    activeSelection?.kind === "dir" ? filteredProviders.find((p) => p.id === activeSelection.id) ?? null : null;
   const s =
     activeSelection?.kind === "seller" ? sellers.find((x) => x.key === activeSelection.key) ?? null : null;
 
