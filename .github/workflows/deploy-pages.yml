@@ -1,0 +1,82 @@
+# main 에 앱·데모·검증 페이지 변경이 반영될 때마다 체험하기 웹(docs/demo)을 최신 코드로 다시 빌드하고
+# docs/ 전체(웹 검증기 · .well-known/budu.json · demo/)를 GitHub Pages 로 자동 배포한다.
+name: deploy-pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'demo/**'
+      - 'public/**'
+      - 'docs/**'
+      - '!docs/**/*.md'
+      - '!docs/screenshots/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.demo.config.ts'
+      - 'tsconfig.json'
+      - 'tsconfig.demo.json'
+      - '.github/workflows/deploy-pages.yml'
+  workflow_dispatch:
+
+# 진행 중인 Pages 배포를 중간에 끊지 않고 마지막 요청이 순서대로 반영되게 한다.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    name: build-pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Verify web verifier tests
+        run: node --test docs/test/verify.test.mjs
+
+      - name: Build interactive web demo
+        run: npm run build:demo
+
+      - name: Check required Pages files
+        run: |
+          test -f docs/index.html
+          test -f docs/.nojekyll
+          test -f docs/.well-known/budu.json
+          test -f docs/demo/index.html
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    name: deploy-pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
