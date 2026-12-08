@@ -128,10 +128,10 @@
 
 | 단계 · 축 | 핵심 계획 |
 | :--- | :--- |
-| **상시&nbsp;운영**<br /><code>v1.7</code> | `budu-port` 클라우드 상시 HTTPS 배포 · 메인넷 운영 `PAY_TO`(Squads v4 금고) 연동 · 입항 지연·체선(Demurrage) 리스크 등급 가공 브리핑 · 공공 API 운영계정 전환 |
-| **복합물류&nbsp;·&nbsp;데이터**<br /><code>Phase&nbsp;2</code> | **무코드 OpenAPI → x402 래퍼 & 공급자 미들웨어**(파트너 원클릭 입점 · 10% 수수료) · **해외 항만 · 인천공항(`KRICN`) 항공화물 브리핑 및 `B/L · AWB` 통합 정산서** · **관세청 UNI-PASS** · **24h Rule · ISF 10+2** 사전신고 마감 경보(건당 최대 \$5,000 벌금 방어) · **민간 AIS · IoT 스마트 컨테이너**(리퍼 온도·문 개폐·진동) · **운임·적재 계산**(LCL R/T · 항공 부피중량 · 특수 컨테이너 추천) |
-| **Team&nbsp;·&nbsp;Enterprise**<br /><code>Phase&nbsp;2</code> | Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) 및 데이터 크레딧 정산 · 전 직원 통합 감사 로그·ERP 연동 |
-| **결제&nbsp;·&nbsp;글로벌&nbsp;AI**<br /><code>Phase&nbsp;2</code> | **MCP 네이티브 x402** 호환(HTTP 브리지를 넘어 타 유료 MCP 서버 직접 결제 통제) · **x402 결제 자산 확장**(Token-2022 규제형·원화 스테이블코인 — 직접 송금은 구현 완료) 및 법인 온램프 연동 · Windows 공식 코드 서명(SignPath Foundation → Azure Artifact Signing) |
+| **상시&nbsp;운영**<br /><code>v1.7</code> | `budu-port` 클라우드 상시 HTTPS 배포 · 메인넷 운영 금고(`PAY_TO`) 연동 · 입항 지연·체선 리스크 브리핑 · 공공 API 운영계정 전환 |
+| **복합물류&nbsp;·&nbsp;데이터**<br /><code>Phase&nbsp;2</code> | 외부 파트너 API 원클릭 입점 래퍼(10% 수수료) · 해외 항만 및 인천공항(`KRICN`) 항공화물 확장 · 관세청 UNI-PASS · 수출입 사전신고 검증 · 민간 AIS · IoT 스마트 컨테이너 |
+| **Team&nbsp;·&nbsp;Enterprise**<br /><code>Phase&nbsp;2</code> | Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) · 전 직원 통합 감사·ERP 연동 |
+| **결제&nbsp;·&nbsp;글로벌&nbsp;AI**<br /><code>Phase&nbsp;2</code> | MCP 네이티브 x402 호환 · x402 결제 자산 확장(Token-2022 규제형·원화 스테이블코인) · 법인 온램프 연동 · Windows 공식 코드 서명 |
 
 > 해운→항공 확장 근거·수익 구조·단계별 상세 계획: [**로드맵 및 확장 전략 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap)
 
