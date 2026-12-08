@@ -48,7 +48,7 @@ export const BUILTIN_DIRECTORY_PROVIDERS: DirectoryProvider[] = [
     port_label: "부산항 · KR",
     port_label_en: "Busan Port · KR",
     base_url: "http://127.0.0.1:4021",
-    org_domain: "dinggi5.github.io/budu",
+    org_domain: "",
     pay_on_success: true,
     pay_to: {
       mainnet: "FTJv216m3TxgSpVJK5sr7JfoXCuUB8Wsnmyb4D7Bciww",
@@ -121,7 +121,7 @@ export const PARTNER_JSON_TEMPLATE = JSON.stringify(
         org_domain: "partner.example",
         pay_on_success: true,
         pay_to: {
-          mainnet: "FTJv216m3TxgSpVJK5sr7JfoXCuUB8Wsnmyb4D7Bciww",
+          mainnet: "<PARTNER_SOLANA_MAINNET_ADDRESS>",
         },
         endpoints: [
           {
@@ -145,4 +145,14 @@ export const PARTNER_JSON_TEMPLATE = JSON.stringify(
 export function providerPayToForChain(provider: DirectoryProvider, chainId: number): string {
   const raw = chainId === 101 ? provider.pay_to.mainnet : provider.pay_to.devnet;
   return (raw ?? "").trim();
+}
+
+/** 메인넷에서는 로컬 데브넷 전용 HTTP 루프백 URL 을 숨긴다. */
+export function providerBaseUrlForChain(provider: DirectoryProvider, chainId: number): string {
+  const raw = provider.base_url.trim();
+  if (!raw) return "";
+  if (chainId === 101 && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i.test(raw)) {
+    return "";
+  }
+  return raw;
 }

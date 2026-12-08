@@ -1,14 +1,15 @@
 // 디렉터리 공급사 상세 화면 — 단가·도메인 확인·Pay-on-Success·원클릭 화이트리스트 허용·수수료 안내.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Copy, Globe, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, Globe, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import {
+  providerBaseUrlForChain,
   providerPayToForChain,
-  type BillingMode,
   type DirectoryDomainCheck,
   type DirectoryProvider,
 } from "@/data/directory";
+import { billingLabel, domainCheckMessage, freshLabel } from "@/lib/directory";
 import { cn } from "@/lib/cn";
 import { explorerAddrUrl, useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
@@ -19,33 +20,8 @@ import { SimilarAddressAlert } from "@/components/SimilarAddressAlert";
 import { inputBase, primaryBtn, secondaryBtn } from "@/components/ui";
 import { Addr, Eyebrow, GhostButton, PageTitle, Tag, ink, inkSoft, muted, sunken } from "@/components/win";
 
-function freshLabel(secs: number): string {
-  if (!secs) return t("실시간", "Live");
-  if (secs >= 3600) {
-    const h = Math.round(secs / 3600);
-    return t(`${h}시간 캐시`, `${h}h cache`);
-  }
-  const m = Math.max(1, Math.round(secs / 60));
-  return t(`${m}분 캐시`, `${m}m cache`);
-}
-
-function billingLabel(mode: BillingMode): string {
-  if (mode === "public_raw_free") return t("공공 원본 · 수수료 0%", "Public raw · 0% fee");
-  if (mode === "processed_brief") return t("가공 브리핑", "Processed brief");
-  return t("민간 파트너 API", "Partner API");
-}
-
-function domainCheckMessage(c: DirectoryDomainCheck): string {
-  const map: Record<string, string> = {
-    ok: t(`확인됨 — «${c.name}» 도메인 파일에 이 주소가 등록되어 있습니다.`, `Verified — «${c.name}» lists this address.`),
-    redirect: t("도메인 주소가 리다이렉트되어 확인하지 못했습니다.", "Redirect blocked during verification."),
-    missing: t("해당 도메인에 /.well-known/budu.json 파일이 없습니다.", "No /.well-known/budu.json found on that domain."),
-    format: t("도메인 인증 파일 형식이 올바르지 않습니다.", "Domain file format is invalid."),
-    wallet: t("도메인 파일에 이 공급사의 현재 수취 주소가 없습니다.", "This payout address is not listed in the domain file."),
-    unreachable: t("도메인에 연결하지 못했습니다.", "Couldn't reach the domain."),
-  };
-  return map[c.state] ?? c.state;
-}
+type SimilarState = { chainId: number; addr: string; matches: SimilarMatch[]; unreadable: boolean };
+type DomainState = { key: string; result: DirectoryDomainCheck };
 
 export function DirectoryDetail({
   provider,
@@ -63,69 +39,106 @@ export function DirectoryDetail({
   const defaultAddr = providerPayToForChain(provider, chain.id);
   const [customAddr, setCustomAddr] = useState("");
   const activeAddr = (customAddr.trim() || defaultAddr).trim();
+  const visibleBaseUrl = providerBaseUrlForChain(provider, chain.id);
+  const domainKey = `${provider.id}|${chain.id}|${provider.org_domain ?? ""}|${activeAddr}`;
 
   const [busy, setBusy] = useState(false);
+  const [removeBusy, setRemoveBusy] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
-  const [similar, setSimilar] = useState<{ addr: string; matches: SimilarMatch[]; unreadable: boolean } | null>(null);
+  const [similar, setSimilar] = useState<SimilarState | null>(null);
   const [similarConfirmed, setSimilarConfirmed] = useState(false);
   const [domainBusy, setDomainBusy] = useState(false);
-  const [domainCheck, setDomainCheck] = useState<DirectoryDomainCheck | null>(null);
+  const [domainState, setDomainState] = useState<DomainState | null>(null);
+  const domainSeq = useRef(0);
 
   useEffect(() => {
     setCustomAddr("");
     setActionErr(null);
     setSimilar(null);
     setSimilarConfirmed(false);
-    setDomainCheck(null);
   }, [provider.id, chain.id]);
 
-  const matchedContact = (contacts.list ?? []).find((c) => c.addr === activeAddr);
+  // 도메인·주소·공급사·체인이 바뀌면 진행 중이던 이전 도메인 검증 응답을 무효화한다.
+  useEffect(() => {
+    domainSeq.current += 1;
+    setDomainBusy(false);
+    setDomainState(null);
+  }, [domainKey]);
+
+  const contactsReady = contacts.list !== null && contacts.chainId === chain.id;
+  const matchedContact = contactsReady ? (contacts.list ?? []).find((c) => c.addr === activeAddr) : undefined;
   const isAllowed = Boolean(matchedContact?.auto);
+  const activeDomainCheck = domainState?.key === domainKey ? domainState.result : null;
+  const activeSimilar = similar && similar.chainId === chain.id && similar.addr === activeAddr ? similar : null;
   const displayName = t(provider.name, provider.name_en || provider.name);
   const portName = t(provider.port_label, provider.port_label_en || provider.port_label);
 
-  async function toggleAllow() {
+  async function runSimilarCheck(targetAddr: string, targetChainId: number): Promise<SimilarState> {
+    try {
+      const res = await invoke<SimilarCheck>("check_similar_address", {
+        address: targetAddr,
+        chainId: targetChainId,
+        account: null,
+      });
+      return { chainId: targetChainId, addr: targetAddr, matches: res.matches, unreadable: res.unreadable };
+    } catch {
+      return { chainId: targetChainId, addr: targetAddr, matches: [], unreadable: true };
+    }
+  }
+
+  async function recheckSimilar() {
     if (!activeAddr || busy) return;
+    setActionErr(null);
+    setBusy(true);
+    const checked = await runSimilarCheck(activeAddr, chain.id);
+    setBusy(false);
+    setSimilarConfirmed(false);
+    setSimilar(checked.matches.length > 0 || checked.unreadable ? checked : null);
+  }
+
+  async function toggleAllow() {
+    if (!activeAddr || busy || !contactsReady) return;
+    const clickedChainId = chain.id;
     setActionErr(null);
     if (isAllowed) {
       setBusy(true);
-      const err = await contacts.setAuto(activeAddr, false);
+      const err = await contacts.setAuto(activeAddr, false, clickedChainId);
       setBusy(false);
       if (err) setActionErr(err);
       return;
     }
 
-    // 허용 전 유사 주소 검사(B17) — 경고가 있으면 사용자 확인 체크 후 진행.
-    if ((!similar || similar.addr !== activeAddr) && !similarConfirmed) {
-      setBusy(true);
-      try {
-        const res = await invoke<SimilarCheck>("check_similar_address", {
-          address: activeAddr,
-          chainId: chain.id,
-          account: null,
-        });
-        if (res.matches.length > 0 || res.unreadable) {
-          setSimilar({ addr: activeAddr, matches: res.matches, unreadable: res.unreadable });
-          setBusy(false);
-          return;
-        }
-      } catch {
-        setSimilar({ addr: activeAddr, matches: [], unreadable: true });
-        setBusy(false);
+    // B17 유사 주소 검사: 미검사 상태이거나 이전 읽기가 실패(unreadable)했으면 매번 다시 검사한다(절대 우회 저장 금지).
+    const verifiedMatch =
+      activeSimilar !== null && !activeSimilar.unreadable && activeSimilar.matches.length > 0 && similarConfirmed;
+    if (!verifiedMatch) {
+      if (activeSimilar && !activeSimilar.unreadable && activeSimilar.matches.length > 0 && !similarConfirmed) {
         return;
       }
+      setBusy(true);
+      const checked = await runSimilarCheck(activeAddr, clickedChainId);
       setBusy(false);
+      if (checked.unreadable || checked.matches.length > 0) {
+        setSimilar(checked);
+        setSimilarConfirmed(false);
+        return;
+      }
+      setSimilar(null);
     }
 
-    if (similar && similar.addr === activeAddr && similar.matches.length > 0 && !similarConfirmed) return;
-
     setBusy(true);
-    const err = await contacts.save({
-      addr: activeAddr,
-      name: displayName,
-      company: provider.operator || portName,
-      auto: true,
-    });
+    // 이미 등록된 거래처는 기존 별칭·회사명을 보존하고 자동 승인만 켠다.
+    const err = matchedContact
+      ? await contacts.setAuto(activeAddr, true, clickedChainId)
+      : await contacts.save(
+          {
+            addr: activeAddr,
+            name: displayName,
+            company: provider.operator || portName,
+            auto: true,
+          },
+          clickedChainId,
+        );
     setBusy(false);
     if (err) {
       setActionErr(err);
@@ -137,13 +150,30 @@ export function DirectoryDetail({
 
   async function checkDomain() {
     if (!provider.org_domain || !activeAddr || domainBusy) return;
+    const reqKey = domainKey;
+    const seq = ++domainSeq.current;
     setDomainBusy(true);
     try {
-      setDomainCheck(await onVerifyDomain(provider.org_domain, activeAddr));
+      const result = await onVerifyDomain(provider.org_domain, activeAddr);
+      if (domainSeq.current === seq) setDomainState({ key: reqKey, result });
     } catch {
-      setDomainCheck({ state: "unreachable", name: "" });
+      if (domainSeq.current === seq) setDomainState({ key: reqKey, result: { state: "unreachable", name: "" } });
     } finally {
-      setDomainBusy(false);
+      if (domainSeq.current === seq) setDomainBusy(false);
+    }
+  }
+
+  async function handleRemove() {
+    if (!onRemove || removeBusy || busy) return;
+    setActionErr(null);
+    setRemoveBusy(true);
+    try {
+      const err = await onRemove(provider.id);
+      if (err) setActionErr(err);
+    } catch (e) {
+      setActionErr(String(e));
+    } finally {
+      setRemoveBusy(false);
     }
   }
 
@@ -161,9 +191,9 @@ export function DirectoryDetail({
         }
         aside={
           !provider.builtin && onRemove ? (
-            <GhostButton onClick={() => void onRemove(provider.id)}>
+            <GhostButton onClick={() => void handleRemove()} disabled={removeBusy || busy}>
               <Trash2 size={13} />
-              {t("제거", "Remove")}
+              {removeBusy ? t("제거 중…", "Removing…") : t("제거", "Remove")}
             </GhostButton>
           ) : undefined
         }
@@ -171,15 +201,17 @@ export function DirectoryDetail({
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         {provider.pay_on_success && (
-          <Tag tone="ok">
+          <Tag tone={provider.builtin ? "ok" : "idle"}>
             <ShieldCheck size={11} />
-            {t("성공 후 정산 (실패 시 0원)", "Pay-on-Success (0 on failure)")}
+            {provider.builtin
+              ? t("성공 후 정산 (실패 시 0원)", "Pay-on-Success (0 on failure)")
+              : t("공급사 신고 · 성공 후 정산", "Provider-declared Pay-on-Success")}
           </Tag>
         )}
         {provider.org_domain && (
-          <Tag tone={domainCheck?.state === "ok" ? "ok" : "idle"}>
+          <Tag tone={activeDomainCheck?.state === "ok" ? "ok" : "idle"}>
             <Globe size={11} />
-            {domainCheck?.state === "ok"
+            {activeDomainCheck?.state === "ok"
               ? t(`도메인 확인됨 · ${provider.org_domain}`, `Domain verified · ${provider.org_domain}`)
               : t(`도메인 · ${provider.org_domain}`, `Domain · ${provider.org_domain}`)}
           </Tag>
@@ -187,7 +219,7 @@ export function DirectoryDetail({
         {isAllowed && <Tag tone="accent">{t("화이트리스트 허용됨", "Whitelisted")}</Tag>}
       </div>
 
-      {/* 수취 주소 + 원클릭 화이트리스트 허용·차단 */}
+      {/* 수취 주소 + 원클릭 화이트리스트 허용·해제 */}
       <div className={cn("mt-6 rounded-[var(--radius-card)] p-4", sunken)}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -216,11 +248,8 @@ export function DirectoryDetail({
             <button
               type="button"
               onClick={() => void toggleAllow()}
-              disabled={busy || !activeAddr || contacts.list === null}
-              className={cn(
-                isAllowed ? secondaryBtn : primaryBtn,
-                "w-auto h-9 px-4 text-sm font-semibold",
-              )}
+              disabled={busy || removeBusy || !activeAddr || !contactsReady || Boolean(activeSimilar?.unreadable)}
+              className={cn(isAllowed ? secondaryBtn : primaryBtn, "w-auto h-9 px-4 text-sm font-semibold")}
             >
               {busy
                 ? t("처리 중…", "Working…")
@@ -240,7 +269,6 @@ export function DirectoryDetail({
                 setCustomAddr(e.target.value);
                 setSimilar(null);
                 setSimilarConfirmed(false);
-                setDomainCheck(null);
               }}
               placeholder={
                 defaultAddr
@@ -254,47 +282,65 @@ export function DirectoryDetail({
           </div>
         )}
 
-        {similar && similar.addr === activeAddr && (
-          <div className="mt-3">
+        {activeSimilar && (
+          <div className="mt-3 space-y-2">
             <SimilarAddressAlert
               input={activeAddr}
-              matches={similar.matches}
-              unreadable={similar.unreadable}
+              matches={activeSimilar.matches}
+              unreadable={activeSimilar.unreadable}
               showUnreadable
               confirmed={similarConfirmed}
               onConfirmedChange={setSimilarConfirmed}
             />
+            {activeSimilar.unreadable && (
+              <button type="button" onClick={() => void recheckSimilar()} disabled={busy} className={cn(secondaryBtn, "h-8 px-3 text-sm")}>
+                <RefreshCw size={12} />
+                {t("유사 주소 다시 검사", "Check address again")}
+              </button>
+            )}
           </div>
         )}
 
-        {domainCheck && (
-          <p className={cn("mt-2.5 text-sm", domainCheck.state === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-danger)]")}>
-            {domainCheckMessage(domainCheck)}
+        {activeDomainCheck && (
+          <p className={cn("mt-2.5 text-sm", activeDomainCheck.state === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-danger)]")}>
+            {domainCheckMessage(activeDomainCheck)}
           </p>
         )}
         {actionErr && <p className="mt-2.5 text-sm text-[var(--color-danger)] break-words">{actionErr}</p>}
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span className={cn("font-mono truncate", muted)} title={provider.base_url}>
-            {provider.base_url}
-          </span>
-          <button
-            type="button"
-            onClick={() => copy(provider.base_url)}
-            className={cn("inline-flex items-center gap-1 text-sm hover:underline", inkSoft)}
-          >
-            {copied && copiedText === provider.base_url ? (
-              <Check size={12} className="text-[var(--color-ok)]" />
-            ) : (
-              <Copy size={12} />
-            )}
-            {copied && copiedText === provider.base_url ? t("URL 복사됨", "URL copied") : t("엔드포인트 주소 복사", "Copy base URL")}
-          </button>
+          {visibleBaseUrl ? (
+            <>
+              <span className={cn("font-mono truncate", muted)} title={visibleBaseUrl}>
+                {visibleBaseUrl}
+              </span>
+              <button
+                type="button"
+                onClick={() => copy(visibleBaseUrl)}
+                className={cn("inline-flex items-center gap-1 text-sm hover:underline", inkSoft)}
+              >
+                {copied && copiedText === visibleBaseUrl ? (
+                  <Check size={12} className="text-[var(--color-ok)]" />
+                ) : (
+                  <Copy size={12} />
+                )}
+                {copied && copiedText === visibleBaseUrl ? t("URL 복사됨", "URL copied") : t("엔드포인트 주소 복사", "Copy base URL")}
+              </button>
+            </>
+          ) : (
+            <span className={muted}>
+              {t("로컬 데브넷 주소 — 메인넷에서는 운영 중인 HTTPS 게이트웨이 URL 을 사용하세요.", "Local devnet URL — use your HTTPS gateway URL on mainnet.")}
+            </span>
+          )}
         </div>
       </div>
 
       {/* 제공 API 목록 (행 구분선 없이 여백·배경으로 구분) */}
-      <Eyebrow className="mt-8 mb-2">{t("제공 데이터 및 건당 단가", "Available data & per-call price")}</Eyebrow>
+      <Eyebrow className="mt-8 mb-2">
+        {provider.builtin
+          ? t("제공 데이터 및 기준 단가", "Available data & reference prices")
+          : t("공급사 신고 데이터 및 단가 (실제 결제 시 최종 금액 확인)", "Provider-reported data & prices (final amount confirmed on payment)")}
+      </Eyebrow>
       <ul className="flex flex-col gap-1.5">
         {provider.endpoints.map((ep) => (
           <li
@@ -328,14 +374,14 @@ export function DirectoryDetail({
         <div className={cn("font-semibold", ink)}>{t("수수료 및 공급사 입점 안내", "Fee & provider onboarding policy")}</div>
         <p className={muted}>
           {t(
-            "구매자 추가 수수료는 0원입니다. 디렉터리에 표시된 건당 단가 그대로 표준 x402로 결제됩니다.",
-            "Buyers pay 0 extra fees — you pay only the listed per-call price over standard x402.",
+            "부두 지갑이 구매자에게 붙이는 추가 수수료는 0원입니다. 최종 청구 금액과 조건은 실제 x402 결제 요청 시 지갑이 한도·시뮬레이션으로 다시 확인합니다.",
+            "Budu charges 0 extra buyer fees. Final price and payment terms are always verified by your wallet limits and pre-sign simulation on each x402 request.",
           )}
         </p>
         <p className={muted}>
           {t(
-            "공급사 입점 등록은 무료이며, 민간 API 거래가 성사될 때만 10% 수수료가 적용됩니다. 회사 도메인(/.well-known/budu.json) 인증을 완료하면 첫 100 USDC 거래(최대 3개월)까지 수수료 0%가 적용됩니다.",
-            "Provider listing is free. A 10% gateway fee applies only to settled private API calls; domain-verified providers (/.well-known/budu.json) get 0% fees on their first 100 USDC (up to 3 months).",
+            "공급사 입점 등록은 무료이며, 민간 API 거래가 성사될 때만 기본 10%(공급사별 예외율 설정 가능) 수수료가 적용됩니다. 회사 도메인(/.well-known/budu.json) 인증을 완료하면 첫 100 USDC 거래(최대 90일)까지 수수료 0%가 적용됩니다.",
+            "Provider listing is free. A default 10% gateway fee (with optional partner overrides) applies only to settled private API calls; domain-verified providers (/.well-known/budu.json) get 0% fees on their first 100 USDC (up to 90 days).",
           )}
         </p>
       </div>

@@ -4,10 +4,40 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   BUILTIN_DIRECTORY_PROVIDERS,
+  type BillingMode,
   type DirectoryDomainCheck,
   type DirectoryProvider,
 } from "@/data/directory";
+import { t } from "./i18n";
 import { notifySync, useSync } from "./sync";
+
+export function freshLabel(secs: number): string {
+  if (!secs) return t("실시간", "Live");
+  if (secs >= 3600) {
+    const h = Math.round(secs / 3600);
+    return t(`${h}시간 캐시`, `${h}h cache`);
+  }
+  const m = Math.max(1, Math.round(secs / 60));
+  return t(`${m}분 캐시`, `${m}m cache`);
+}
+
+export function billingLabel(mode: BillingMode): string {
+  if (mode === "public_raw_free") return t("공공 원본 · 수수료 0%", "Public raw · 0% fee");
+  if (mode === "processed_brief") return t("가공 브리핑", "Processed brief");
+  return t("민간 파트너 API", "Partner API");
+}
+
+export function domainCheckMessage(c: DirectoryDomainCheck): string {
+  const map: Record<string, string> = {
+    ok: t(`확인됨 — «${c.name}» 도메인 파일에 이 주소가 등록되어 있습니다.`, `Verified — «${c.name}» lists this address.`),
+    redirect: t("도메인 주소가 리다이렉트되어 확인하지 못했습니다.", "Redirect blocked during verification."),
+    missing: t("해당 도메인에 /.well-known/budu.json 파일이 없습니다.", "No /.well-known/budu.json found on that domain."),
+    format: t("도메인 인증 파일 형식이 올바르지 않습니다.", "Domain file format is invalid."),
+    wallet: t("도메인 파일에 이 공급사의 현재 수취 주소가 없습니다.", "This payout address is not listed in the domain file."),
+    unreachable: t("도메인에 연결하지 못했습니다.", "Couldn't reach the domain."),
+  };
+  return map[c.state] ?? c.state;
+}
 
 export type DirectoryState = {
   providers: DirectoryProvider[];
