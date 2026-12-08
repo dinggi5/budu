@@ -1,150 +1,177 @@
-// 도움말 콘텐츠 — 인앱 도움말 화면(HelpScreen)의 한 벌.
-// "사람 말로" 원칙: 전문용어 최소화, 처음 켠 사람이 바로 이해하게.
-//
-// 한국어 문장이 원본이다 — 영어는 그 한국어에 맞춰 썼다.
-// 두 언어를 한 섹션 안에 나란히 둔다 — 문서 성격의 글이라 한쪽만 고치면 금세 어긋난다.
-// 번역이 아니라 **같은 말을 그 언어로** 쓴다: 영어 쪽도 짧은 문장, 조용한 톤, 느낌표 없이.
+// 도움말 콘텐츠 — 시작하기 · 입금과 결제 섹션 및 전체 목록 조합.
+// 안전·통제 섹션은 helpSafety.tsx, 비즈니스 섹션은 helpBusiness.tsx 에 분리했다(400줄 제한 유지).
 
-
+import type React from "react";
 import { t } from "./i18n";
 import { BUSINESS_HELP_SECTIONS } from "./helpBusiness";
+import { SAFETY_HELP_SECTIONS } from "./helpSafety";
 
 /** 배포 문서·정확한 설정값이 있는 곳. 공개 저장소라 누구나 열린다. */
 export const GITHUB_URL = "https://github.com/dinggi5/budu";
 
+export type HelpGroupId = "start" | "pay" | "safety" | "business";
+
+export type HelpGroup = {
+  id: HelpGroupId;
+  title: string;
+};
+
+export const HELP_GROUPS: HelpGroup[] = [
+  { id: "start", title: t("시작하기", "Getting started") },
+  { id: "pay", title: t("입금과 결제", "Funding & payments") },
+  { id: "safety", title: t("안전과 통제", "Safety & controls") },
+  { id: "business", title: t("비즈니스", "Business") },
+];
+
 export type HelpSection = {
   id: string;
+  group: HelpGroupId;
   title: string;
-  /** 도움말 화면·투어에 그대로 들어가는 본문. */
   body: React.ReactNode;
 };
 
 const em = "text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)]";
 
-export const HELP_SECTIONS: HelpSection[] = [
+const CORE_HELP_SECTIONS: HelpSection[] = [
   {
     id: "what",
+    group: "start",
     title: t("부두가 뭐예요?", "What is Budu?"),
     body: t(
-      <p>
-        부두는 클로드, 코덱스와 같은 AI가 <b className={em}>부산항 무역 관련 항만 데이터</b>를 x402 기술을 통해 필요할 때마다
-        자동 요청할 수 있게 해 주는 <b className={em}>AI 에이전트 전용 솔라나 블록체인 지갑</b>입니다.
-      </p>,
-      <p>
-        Budu is <b className={em}>a Solana wallet made for AI agents</b>. It lets AIs like Claude and Codex request{" "}
-        <b className={em}>Busan port and trade data</b> automatically, whenever they need it, using x402.
-      </p>,
-    ),
-  },
-  {
-    id: "x402",
-    title: t("x402가 뭐예요?", "What is x402?"),
-    body: t(
-      <p>
-        x402는 회원가입이나 월정액 구독 없이, 필요한 데이터를 부를 때마다 건당 결제하는 웹 표준입니다. AI가 데이터를 요청하면 서버가
-        «이 요청은 0.01 USDC입니다(HTTP 402)»라고 답하고, AI는 부두 지갑을 통해 금액을 결제한 뒤 데이터를 받아 옵니다.
-      </p>,
-      <p>
-        x402 is an open web standard for paying per request, with no sign-up or monthly subscription. When an AI asks for data, the
-        server replies «this request costs 0.01 USDC (HTTP 402)», and the AI pays through Budu and gets the data back.
-      </p>,
-    ),
-  },
-  {
-    id: "fund",
-    title: t("AI한테 돈은 어떻게 주나요?", "How do I give the AI money?"),
-    body: t(
       <div className="space-y-2.5">
         <p>
-          AI가 지갑을 활용할 수 있게 지갑에 <b className={em}>USDC</b>를 채워야 합니다. <b className={em}>받기</b> 버튼을 누르면
-          지갑 주소가 나옵니다.
+          부두는 클로드, 코덱스, 안티그래비티 같은 AI가 <b className={em}>무역·항만 데이터</b>를 x402로 필요할 때마다 자동
+          요청할 수 있게 해 주는 <b className={em}>AI 에이전트 전용 솔라나 지갑</b>입니다.
         </p>
-        <p>
-          거래소나 다른 지갑에서 보낼 때는 네트워크를 반드시 <b className={em}>솔라나</b>로 골라야 합니다.
-        </p>
+        <p>개인키는 내 기기 안의 지갑에만 두고, AI는 정해진 예산과 한도 안에서만 결제를 요청하도록 통제합니다.</p>
       </div>,
       <div className="space-y-2.5">
         <p>
-          Fill the wallet with <b className={em}>USDC</b> so the AI can use it. Press <b className={em}>Receive</b> to see the
-          wallet address.
+          Budu is <b className={em}>a Solana wallet made for AI agents</b>. It lets AIs like Claude, Codex and Antigravity request{" "}
+          <b className={em}>port and trade data</b> automatically, whenever they need it, using x402.
         </p>
-        <p>
-          When you send from an exchange or another wallet, always pick the <b className={em}>Solana</b> network.
-        </p>
+        <p>Your private key stays inside the wallet on your device, and the AI can only request payments within the budgets and limits you set.</p>
       </div>,
-    ),
-  },
-  {
-    id: "sol",
-    title: t("결제에 솔라나가 필요한가요?", "Do I need SOL to pay?"),
-    body: t(
-      <p>
-        결제에 <b className={em}>SOL은 없어도 됩니다.</b> 네트워크 수수료는 x402 판매자 쪽(이하 페이실리테이터)이 냅니다.
-      </p>,
-      <p>
-        <b className={em}>You don't need SOL to pay.</b> The network fee is paid by the x402 seller's side (the facilitator).
-      </p>,
-    ),
-  },
-  {
-    id: "flow",
-    title: t("결제 과정은 어떻게 진행되나요?", "How does a payment go?"),
-    body: t(
-      <ol className="space-y-1.5 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
-        <li>AI가 데이터를 요청하고, 판매자가 x402 결제를 요청합니다.</li>
-        <li>승인 창이 뜨고 금액과 판매자를 보여 줍니다.</li>
-        <li>사용자가 비밀번호로 승인합니다. 자동 승인도 설정에서 켤 수 있습니다.</li>
-        <li>결제 트랜잭션을 만들고 서명합니다.</li>
-        <li>판매자가 정산하면 데이터가 AI에게 전달됩니다. 모든 결제 내역은 블록체인에 공개됩니다.</li>
-      </ol>,
-      <ol className="space-y-1.5 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
-        <li>The AI asks for data, and the seller asks for an x402 payment.</li>
-        <li>The approval window opens and shows the amount and the seller.</li>
-        <li>You approve with your password. You can also turn on automatic approval in Settings.</li>
-        <li>The wallet builds the payment transaction and signs it.</li>
-        <li>Once the seller settles, the data goes to the AI. Every payment is public on the blockchain.</li>
-      </ol>,
     ),
   },
   {
     id: "uses",
-    title: t("부두로 어떤 일을 할 수 있나요?", "What can I do with Budu?"),
+    group: "start",
+    title: t("부두로 뭘 할 수 있나요?", "What can I do with Budu?"),
     body: t(
       <ul className="space-y-2">
         <li>
-          <b className={em}>입항 준비 보고서</b> — AI에게 «오슬로호 12월 18일 부산 입항 준비해»라고 하면 AI가 파고·조석·터미널
-          대기 데이터를 사서 입항 창과 대기 예상을 정리하고 CSV로 만듭니다.
+          <b className={em}>입항 준비 보고서</b>: AI에게 «오슬로호 12월 18일 부산 입항 준비해»라고 하면 파고·조석·선박운항 데이터를 사서
+          입항 창과 대기 예상을 정리합니다.
         </li>
         <li>
-          <b className={em}>기상 확인</b> — 부산 인근 파고·풍속 최신 관측을 한 건당 0.01 USDC로 호출할 수 있습니다.
+          <b className={em}>실시간 기상·항만 확인</b>: 기상청 파고, 국립해양조사원 조석, 해양수산부 선박운항정보를 필요할 때 한 건씩
+          호출합니다.
         </li>
         <li>
-          <b className={em}>다른 x402 판매자</b> — 블록체인 생태계가 커져 x402 시장이 활성화되면 여러 판매자에게서 다양한 데이터를
-          호출할 수 있습니다.
+          <b className={em}>결제 증빙과 회계 전표</b>: 모든 결제에 영수증과 원천 API 해시가 남아, 항차·B/L별 정산서(PDF/CSV)와
+          더존·QuickBooks·CargoWise 전표, 웹 검증 페이지(dinggi5.github.io/budu)로 바로 확인할 수 있습니다.
+        </li>
+        <li>
+          <b className={em}>다른 x402 판매자</b>: 개방형 x402 표준을 따르므로 외부 x402 판매자가 늘어날수록 별도 연동 없이 바로 결제할 수
+          있습니다.
         </li>
       </ul>,
       <ul className="space-y-2">
         <li>
-          <b className={em}>Port-call report</b> — tell the AI «prepare the Oslo's Busan arrival on December 18» and it buys
-          wave, tide and terminal-wait data, lays out the arrival window and expected wait, and makes a CSV.
+          <b className={em}>Port-call report</b>: tell the AI «prepare the Oslo's Busan arrival on December 18» and it buys wave, tide and
+          vessel-traffic data and lays out the arrival window and wait estimate.
         </li>
         <li>
-          <b className={em}>Weather check</b> — the latest wave height and wind near Busan, 0.01 USDC per call.
+          <b className={em}>Live weather and port data</b>: call KMA wave height, KHOA tides and MOF vessel traffic one request at a time
+          whenever needed.
         </li>
         <li>
-          <b className={em}>Other x402 sellers</b> — as the blockchain ecosystem grows and the x402 market takes off, you can
-          call all kinds of data from many sellers.
+          <b className={em}>Receipts and ERP vouchers</b>: every payment keeps a receipt and source API hash, ready for voyage/B/L statements
+          (PDF/CSV), Douzone, QuickBooks and CargoWise exports, and the web verifier (dinggi5.github.io/budu).
+        </li>
+        <li>
+          <b className={em}>Other x402 sellers</b>: because Budu follows the open x402 standard, it works with new x402 sellers without
+          extra integration.
         </li>
       </ul>,
     ),
   },
   {
+    id: "x402",
+    group: "start",
+    title: t("x402가 뭐예요?", "What is x402?"),
+    body: t(
+      <div className="space-y-2.5">
+        <p>x402는 회원가입이나 월정액 구독 없이, 필요한 데이터를 부를 때마다 건당 결제하는 개방형 웹 표준입니다.</p>
+        <p>
+          AI가 데이터를 요청하면 서버가 «이 요청은 0.01 USDC입니다(HTTP 402)»라고 답하고, AI는 부두 지갑으로 금액을 결제한 뒤 데이터를
+          받아 옵니다.
+        </p>
+      </div>,
+      <div className="space-y-2.5">
+        <p>x402 is an open web standard for paying per request, with no sign-up or monthly subscription.</p>
+        <p>
+          When an AI asks for data, the server replies «this request costs 0.01 USDC (HTTP 402)», and the AI pays through Budu and gets
+          the data back.
+        </p>
+      </div>,
+    ),
+  },
+  {
+    id: "directory",
+    group: "start",
+    title: t("데이터 디렉터리와 수수료는 어떻게 되나요?", "How do the data directory and fees work?"),
+    body: t(
+      <div className="space-y-2.5">
+        <p>
+          왼쪽 메뉴 <b className={em}>데이터 구매처</b>에서 AI가 호출할 수 있는 무역·항만 데이터 공급사와 건당 단가,{" "}
+          <b className={em}>성공 후 정산(Pay-on-Success)</b> 지원 여부를 확인하고 버튼 한 번으로 화이트리스트에 허용하거나 차단할 수 있습니다.
+        </p>
+        <p>
+          외부 파트너 공급사는 JSON(v1) 스키마로 로컬에서 바로 추가할 수 있으며, 화면을 열어도 앱이 외부 판매자 서버로 자동 요청을 보내지
+          않습니다.
+        </p>
+        <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
+          <li><b className={em}>구매자 추가 수수료 0원</b>: 디렉터리에 표시된 건당 단가 그대로만 결제됩니다.</li>
+          <li>
+            <b className={em}>공급사 입점 안내</b>: 등록은 무료이며, 민간 API 결제가 실제로 성사될 때만 10% 수수료가 적용됩니다. 회사
+            도메인(<b className={em}>/.well-known/budu.json</b>) 인증을 완료하면 첫 <b className={em}>100 USDC</b>(최대 3개월)까지 수수료 0%가 적용됩니다.
+          </li>
+        </ul>
+      </div>,
+      <div className="space-y-2.5">
+        <p>
+          Open <b className={em}>Data sources</b> in the left rail to browse port and trade API providers, per-call USDC prices, and{" "}
+          <b className={em}>Pay-on-Success</b> support, then allow or remove them from your whitelist in one click.
+        </p>
+        <p>
+          External partners can be added locally via the v1 directory JSON schema; opening the directory never sends background requests to
+          seller servers.
+        </p>
+        <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
+          <li><b className={em}>0 extra buyer fees</b>: buyers pay only the listed per-call price over standard x402.</li>
+          <li>
+            <b className={em}>Provider fees</b>: listing is free; a 10% fee applies only to settled private API calls. Domain-verified
+            providers (<b className={em}>/.well-known/budu.json</b>) pay 0% on their first <b className={em}>100 USDC</b> (up to 3 months).
+          </li>
+        </ul>
+      </div>,
+    ),
+  },
+  {
     id: "cost",
-    title: t("비용은 어느 정도 나가나요?", "How much does it cost?"),
+    group: "start",
+    title: t("비용은 얼마나 드나요?", "How much does it cost?"),
     body: t(
       <div className="space-y-3">
         <p>
-          데모 판매자 budu-port 가격(파고·조석 0.01, 혼잡 0.05, 입항 묶음 0.06 USDC)과 응답 캐시(파고 30분 · 조석 12시간 · 혼잡 15분) 기준 예시입니다. 유효 시간 안의 중복 호출은 결제 없이 캐시를 돌려주며, 판매자마다 가격과 신선도가 다릅니다.
+          부두 부산항 게이트웨이 가격(파고·조석 0.01, 혼잡 0.05, 입항 묶음 0.06 USDC)과 응답 캐시(파고 30분 · 조석 12시간 · 혼잡 15분)
+          기준 예시입니다.
+        </p>
+        <p>
+          유효 시간 안의 중복 호출은 캐시로 <b className={em}>0 USDC</b> 응답하며, 부두 게이트웨이에서는 원천 API 장애나 시간 초과가 나면
+          정산하지 않아 비용이 빠지지 않습니다. 판매자마다 가격과 캐시 시간은 다릅니다.
         </p>
         <table className="w-full num">
           <tbody className="[&_td]:py-1.5 [&_td:last-child]:text-right">
@@ -156,7 +183,12 @@ export const HELP_SECTIONS: HelpSection[] = [
       </div>,
       <div className="space-y-3">
         <p>
-          Examples at the demo seller budu-port's prices (waves and tides 0.01, congestion 0.05, arrival brief 0.06 USDC) with response caching (waves 30m, tides 12h, congestion 15m). Repeat calls within the freshness window return cached data for free; prices and freshness differ by seller.
+          Examples at Budu Busan Port Gateway prices (waves and tides 0.01, congestion 0.05, arrival brief 0.06 USDC) with response
+          caching (waves 30m, tides 12h, congestion 15m).
+        </p>
+        <p>
+          Repeat calls within the cache window return for <b className={em}>0 USDC</b>, and on Budu gateways upstream failures or timeouts
+          are never settled. Prices and cache windows vary by seller.
         </p>
         <table className="w-full num">
           <tbody className="[&_td]:py-1.5 [&_td:last-child]:text-right">
@@ -169,122 +201,128 @@ export const HELP_SECTIONS: HelpSection[] = [
     ),
   },
   {
-    id: "safety",
-    title: t("결제 보호 장치가 따로 있나요?", "Is there anything that protects payments?"),
-    // 사용자가 준 문장 그대로. 사실 문제가 보이면 고치지 말고 묻는다.
+    id: "fund",
+    group: "pay",
+    title: t("AI한테 돈은 어떻게 주나요?", "How do I give the AI money?"),
     body: t(
-      <ul className="space-y-2">
-        <li>
-          <b className={em}>한도</b> — 결제당 한도, 하루 한도 등을 설정할 수 있습니다.
-        </li>
-        <li>
-          <b className={em}>긴급 잠금</b> — 헤더의 방패 버튼을 누르면 모든 결제를 즉시 막아 사용자를 보호합니다.
-        </li>
-        <li>
-          <b className={em}>프로젝트 예산</b> — 프로젝트마다 쓸 수 있는 예산을 정해 둘 수 있습니다.
-        </li>
-        <li>
-          <b className={em}>정산 확인</b> — 서명한 결제는 블록체인 내역으로 직접 확인할 수 있습니다.
-        </li>
-      </ul>,
-      <ul className="space-y-2">
-        <li>
-          <b className={em}>Limits</b> — set a per-payment limit, a daily limit and more.
-        </li>
-        <li>
-          <b className={em}>Emergency lock</b> — press the shield button in the header to block every payment at once and protect you.
-        </li>
-        <li>
-          <b className={em}>Project budget</b> — set a budget for each project.
-        </li>
-        <li>
-          <b className={em}>Settlement check</b> — every payment you sign can be checked yourself in the blockchain's history.
-        </li>
-      </ul>,
-    ),
-  },
-  {
-    id: "agents",
-    title: t("AI 에이전트 키와 AI 예산은 뭔가요?", "What are AI agent keys and mandates?"),
-    // 사용자가 준 문장 그대로. 사실 문제가 보이면 고치지 말고 묻는다.
-    body: t(
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <p>
-          <b className={em}>AI 에이전트 키</b> — AI 연결에서 클로드나 코덱스 등을 등록하면 그 AI만 쓰는 키를 하나 부여합니다. AI가 보내는 결제 요청에는 해당 키의 서명이 붙고,
-          부두 지갑은 서명을 통해 어느 AI의 요청인지 가립니다. 이후 지갑 키를 통해 결제 서명을 합니다. «키 회수»를 누르면 해당 AI의
-          요청은 키를 재등록할 때까지 매 결제마다 승인을 받습니다.
+          AI가 결제에 쓸 <b className={em}>USDC</b>를 지갑에 채워야 합니다. 홈 화면의 <b className={em}>받기</b> 버튼을 누르면 지갑
+          주소와 QR 코드가 나옵니다.
         </p>
         <p>
-          <b className={em}>AI 예산</b> — AI마다 쓸 수 있는 예산을 정해 두는 설정입니다. 예산·하루 한도·허용 판매자·기간을 정하고 지갑
-          비밀번호로 서명합니다. AI 예산을 넘어선 결제는 자동으로 막습니다. AI 예산이 없는 AI는 지갑 한도 내에서 결제 가능합니다.
+          거래소나 다른 지갑에서 보낼 때는 네트워크를 반드시 <b className={em}>솔라나</b>로 골라야 합니다. 회사 공금으로 운용할 때는
+          비즈니스 모드의 <b className={em}>회사 금고</b>에서 한도만큼 충전할 수도 있습니다.
         </p>
       </div>,
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <p>
-          <b className={em}>AI agent key</b> — When you register Claude, Codex or another AI in Connect an AI, it gets a key of its own. Every payment request the AI sends
-          carries that key's signature, and the Budu wallet uses the signature to tell which AI asked. The payment itself is then signed
-          with the wallet key. Press «Revoke key» and that AI's requests need approval on every payment until the key is registered again.
+          Fill the wallet with <b className={em}>USDC</b> so the AI can pay. Press <b className={em}>Receive</b> on Home to see the wallet
+          address and QR code.
         </p>
         <p>
-          <b className={em}>Mandate</b> — a setting for what each AI may spend: a budget, a daily limit, allowed sellers and a
-          period, signed with your wallet password. Payments beyond the mandate are blocked automatically. An AI without a mandate pays
-          within the wallet limits.
+          When sending from an exchange or another wallet, always pick the <b className={em}>Solana</b> network. For company funds, you
+          can also top up within a spending limit from your <b className={em}>Company vault</b> in Business mode.
         </p>
       </div>,
     ),
   },
   {
-    id: "backup",
-    title: t("시드 백업", "Seed backup"),
+    id: "flow",
+    group: "pay",
+    title: t("결제는 어떻게 진행되나요?", "How does a payment go?"),
+    body: t(
+      <ol className="space-y-1.5 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
+        <li>AI가 데이터를 요청하면 판매자가 x402 결제 조건을 돌려줍니다.</li>
+        <li>
+          부두가 한도·설정을 확인하고, <b className={em}>서명 전 시뮬레이션</b>으로 실제 잔액 변화를 미리 점검한 뒤 승인 창을 띄웁니다.
+        </li>
+        <li>사용자가 비밀번호로 승인합니다. 한도 내 소액은 설정에서 자동 승인을 켤 수도 있습니다.</li>
+        <li>지갑이 결제 트랜잭션을 직접 조립해 서명합니다. AI는 개인키와 비밀번호를 보지 못합니다.</li>
+        <li>
+          부두 게이트웨이는 업스트림 정상 응답과 스키마를 확인한 뒤에만 정산(<b className={em}>성공 후 정산</b>)하며, 4단계 진행 상태와
+          영수증은 <b className={em}>결제 내역</b>과 블록체인에서 바로 확인할 수 있습니다.
+        </li>
+      </ol>,
+      <ol className="space-y-1.5 list-decimal pl-5 marker:text-[var(--color-ink-500)]">
+        <li>The AI requests data and the seller replies with x402 payment terms.</li>
+        <li>
+          Budu checks limits and settings, runs a <b className={em}>pre-sign simulation</b> to verify actual balance changes, and opens the
+          approval window.
+        </li>
+        <li>You approve with your password. You can also turn on automatic approval for small payments in Settings.</li>
+        <li>The wallet builds and signs the transaction locally. The AI never sees your private key or password.</li>
+        <li>
+          Budu gateways settle only after validating upstream data (<b className={em}>Pay-on-Success</b>), and the 4-step status bar and
+          receipt appear in <b className={em}>Payments</b> and on-chain.
+        </li>
+      </ol>,
+    ),
+  },
+  {
+    id: "sol",
+    group: "pay",
+    title: t("결제에 SOL이 필요한가요?", "Do I need SOL to pay?"),
     body: t(
       <div className="space-y-2.5">
         <p>
-          12개 단어로 된 <b className={em}>시드 키</b>로 자산의 소유를 증명할 수 있습니다. 단어를 잃어버리면 지갑을 되찾을 수
-          없습니다.
+          AI의 <b className={em}>x402 결제에는 SOL이 없어도 됩니다.</b> 네트워크 수수료는 판매자 쪽(페이실리테이터)이 대신 냅니다.
         </p>
-        <p>팬텀 등 다른 솔라나 지갑에 시드 키를 넣어도 같은 지갑에 접근할 수 있습니다.</p>
+        <p>
+          다만 사람이 직접 <b className={em}>보내기</b>로 토큰을 옮기거나 <b className={em}>회사 금고에서 충전</b>할 때는 네트워크
+          수수료용 소량의 SOL이 필요합니다.
+        </p>
       </div>,
       <div className="space-y-2.5">
         <p>
-          Your 12-word <b className={em}>seed</b> proves the funds are yours. Lose the words and the wallet can't be recovered.
+          <b className={em}>You don't need SOL for AI x402 payments.</b> The seller's facilitator pays the network fee.
         </p>
-        <p>Put the seed into Phantom or another Solana wallet and you reach the same wallet.</p>
+        <p>
+          You only need a small amount of SOL when you manually <b className={em}>Send</b> tokens yourself or{" "}
+          <b className={em}>top up from a Company vault</b>.
+        </p>
       </div>,
     ),
   },
   {
     id: "priority-fee",
+    group: "pay",
     title: t("우선순위 수수료가 뭔가요?", "What is a priority fee?"),
     body: t(
       <div className="space-y-2.5">
         <p>
-          솔라나 네트워크가 혼잡할 때 사람이 직접 보내는 송금이 밀리지 않도록 <b className={em}>소량의 SOL 수수료를 조금 더 얹어
-          우선 처리</b>를 요청하는 설정입니다.
+          솔라나 네트워크가 혼잡할 때 사람이 직접 보내는 송금이 밀리지 않도록 <b className={em}>소량의 SOL 수수료를 조금 더 얹어 우선
+          처리</b>를 요청하는 설정입니다.
         </p>
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-          <li><b className={em}>없음</b> — 기본 수수료만 냅니다. 평소에는 이 상태로 충분합니다.</li>
-          <li><b className={em}>보통 · 빠름</b> — 메인넷이 붐빌 때 거래가 제때 확정되도록 소량의 추가 수수료를 붙입니다.</li>
+          <li><b className={em}>없음</b>: 기본 수수료만 냅니다. 평소에는 이 상태로 충분합니다.</li>
+          <li><b className={em}>보통 · 빠름</b>: 메인넷이 붐빌 때 거래가 제때 확정되도록 소량의 추가 수수료를 붙입니다.</li>
         </ul>
         <p>
-          AI가 수행하는 <b className={em}>x402 결제에는 적용되지 않으며</b>(판매자 쪽 페이실리테이터가 수수료 부담), «보내기» 시트에서
-          보내기 직전에 정확한 예상 수수료를 다시 보여 줍니다.
+          AI의 <b className={em}>x402 결제에는 적용되지 않으며</b>(판매자 쪽 페이실리테이터가 부담), <b className={em}>보내기</b> 화면에서
+          서명 직전에 예상 수수료를 다시 보여 줍니다.
         </p>
       </div>,
       <div className="space-y-2.5">
         <p>
-          When Solana is busy, a priority fee adds a <b className={em}>small extra SOL tip</b> so your manual sends clear sooner instead
+          When Solana is busy, a priority fee adds a <b className={em}>small extra SOL tip</b> so your manual sends confirm promptly instead
           of stalling.
         </p>
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-          <li><b className={em}>Off</b> — pays only the base fee. Fine for normal conditions.</li>
-          <li><b className={em}>Normal · Fast</b> — adds a small tip during mainnet congestion so transfers confirm reliably.</li>
+          <li><b className={em}>Off</b>: pays only the base fee. Fine for normal conditions.</li>
+          <li><b className={em}>Normal · Fast</b>: adds a small tip during mainnet congestion so transfers clear reliably.</li>
         </ul>
         <p>
-          It <b className={em}>does not apply to AI x402 payments</b> (the seller's facilitator pays those fees), and the Send sheet
-          always shows the exact fee before you sign.
+          It <b className={em}>does not apply to AI x402 payments</b> (the seller's facilitator pays those fees), and the{" "}
+          <b className={em}>Send</b> screen always shows the exact fee before you sign.
         </p>
       </div>,
     ),
   },
+];
+
+export const HELP_SECTIONS: HelpSection[] = [
+  ...CORE_HELP_SECTIONS,
+  ...SAFETY_HELP_SECTIONS,
   ...BUSINESS_HELP_SECTIONS,
 ];
