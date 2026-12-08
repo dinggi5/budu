@@ -84,7 +84,7 @@ pub async fn run_x402(
         if let Some(c) = crate::saving::lookup(chain_id, key) {
             crate::saving::record_saving(chain_id, &c, job.unwrap_or_default());
             let cached_body = c.body();
-            crate::taint::record_response(&parsed_url, &cached_body);
+            taint_or_err(crate::taint::record_response(&parsed_url, &cached_body))?;
             return Ok(X402Outcome::Cached {
                 body: cached_body,
                 saved: c.amount.clone(),
@@ -126,19 +126,19 @@ pub async fn run_x402(
                     .unwrap_or_else(|_| l.to_string())
             })
             .unwrap_or_else(|| "?".to_string());
-        crate::taint::record_redirect(resp.url(), &location);
+        taint_or_err(crate::taint::record_redirect(resp.url(), &location))?;
         return Err(tf!(
             "서버가 다른 주소로 가라고 했어요(HTTP {http_status} → {location}). 그 주소로 다시 요청하세요. 아무것도 결제하지 않았어요.",
             "The server redirected this request (HTTP {http_status} → {location}). Send it to that address instead. Nothing was paid.",
         ));
     }
     if !hops.is_empty() {
-        crate::taint::record_redirect_chain(&hops);
+        taint_or_err(crate::taint::record_redirect_chain(&hops))?;
     }
     if http_status != 402 {
         let resp_url = resp.url().clone();
         let body = fetch::read_response(resp).await;
-        crate::taint::record_response(&resp_url, &body);
+        taint_or_err(crate::taint::record_response(&resp_url, &body))?;
         return Ok(X402Outcome::NotPaid { http_status, body });
     }
 
@@ -183,8 +183,12 @@ pub async fn run_x402(
     })?;
     // 체인을 **한 번** 읽어 고르기·대조·요청 각인을 모두 그 값으로 한다.
     let picked = active_chain();
-    let req = x402::pick_requirement_for(&required, &picked).inspect_err(|e| {
-        crate::taint::record_response(&final_url, &fetch::FetchedBody::text(e));
+    let req = x402::pick_requirement_for(&required, &picked).map_err(|e| {
+        if crate::taint::record_response(&final_url, &fetch::FetchedBody::text(&e)) {
+            e
+        } else {
+            taint_record_err()
+        }
     })?;
     // 🔴 **요구를 고른 그 순간의 체인을 붙잡는다**. 고른 뒤 사용자가 네트워크를
     // 바꾸면 요청 작성기가 **바뀐 체인**을 각인하고 GUI 는 그 각인과 현재가 같으니 그대로 승인한다.
@@ -221,13 +225,7 @@ pub async fn run_x402(
         )
         .into());
     }
-    if !payment::app_supports(crate::policy::KIND_X402) {
-        return Err(ts!(
-            "켜져 있는 지갑 앱이 이 결제 방식을 몰라요. 앱을 다시 빌드·실행한 뒤 시도하세요. 아무것도 결제하지 않았습니다.",
-            "The running wallet app doesn't support this payment method. Rebuild and reopen the app, then try. Nothing was paid."
-        )
-        .into());
-    }
+    ensure_app_capabilities()?;
     let tainted_from =
         crate::taint::check_payment(&parsed_url, &final_url, &hops, req.pay_to.trim())
             .unwrap_or_default();
