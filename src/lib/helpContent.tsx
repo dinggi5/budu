@@ -135,7 +135,10 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
           않습니다.
         </p>
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-          <li><b className={em}>구매자 추가 수수료 0원</b>: 디렉터리에 표시된 건당 단가 그대로만 결제됩니다.</li>
+          <li>
+            <b className={em}>구매자 추가 수수료 0원</b>: 부두 지갑이 붙이는 추가 수수료는 없으며, 최종 청구 금액은 실제 x402 결제 요청 시
+            지갑이 한도·시뮬레이션으로 다시 확인합니다(외부 파트너 단가는 공급사 신고값 기준).
+          </li>
           <li>
             <b className={em}>공급사 입점 안내</b>: 등록은 무료이며, 민간 API 결제가 실제로 성사될 때만 기본 10%(공급사별 예외율 설정 가능)
             수수료가 적용됩니다. 회사 도메인(<b className={em}>/.well-known/budu.json</b>) 인증을 완료하면 첫 <b className={em}>100 USDC</b>(최대
@@ -153,7 +156,10 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
           seller servers.
         </p>
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
-          <li><b className={em}>0 extra buyer fees</b>: buyers pay only the listed per-call price over standard x402.</li>
+          <li>
+            <b className={em}>0 extra buyer fees</b>: Budu adds no buyer surcharge, and your wallet verifies the final amount against your
+            limits and pre-sign simulation on each live x402 request (partner prices in the directory are self-reported).
+          </li>
           <li>
             <b className={em}>Provider fees</b>: listing is free; a default 10% fee (with optional partner overrides) applies only to settled
             private API calls. Domain-verified providers (<b className={em}>/.well-known/budu.json</b>) pay 0% on their first{" "}
