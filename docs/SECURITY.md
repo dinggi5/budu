@@ -2,7 +2,7 @@
 
 AI에게 지갑을 그대로 맡기면 프롬프트 인젝션이나 설정 변조 한 번으로 큰 금액이 빠져나갈 수 있습니다. 그래서 부두는 AI(`budu-mcp`)나 로컬 설정 파일이 밖에서 조작되더라도 **지갑 키 서명 없이는 개인키가 새거나 임의 명령(`Approve`·`SetAuthority`)이 서명되지 않고, 자율 한도와 Squads v4 금고 상한을 넘을 수 없도록** 구조를 나누고 자동 테스트로 검증했습니다.
 
-아래 내용은 위협 모델과 공격 테스트 **B01–B18**(전체 CI 자동 테스트 **497건 통과**)를 정리한 문서입니다.
+아래 내용은 위협 모델과 공격 테스트 **B01–B19**(전체 CI 자동 테스트 **551건 통과**)를 정리한 문서입니다.
 
 ---
 
@@ -40,9 +40,9 @@ AI 에이전트 ──stdio MCP──▶ budu-mcp (키 없음) ──~/.budu 파
 
 ---
 
-## 3. 공격 시나리오별 차단 테스트 결과표 (B01–B18)
+## 3. 공격 시나리오별 차단 테스트 결과표 (B01–B19)
 
-모든 항목은 `npm run check` (CI macOS 러너)에서 매 커밋 자동으로 검증합니다.
+모든 항목은 `npm run check` (CI macOS · Windows 러너)에서 매 커밋 자동으로 검증합니다.
 
 | ID | 공격 시나리오 | 기대 결과 | 구현 파일 | 검증 테스트 (통과) |
 |---|---|---|---|---|
@@ -63,13 +63,14 @@ AI 에이전트 ──stdio MCP──▶ budu-mcp (키 없음) ──~/.budu 파
 | **B15** | 판매자가 부르는 값을 조금씩 바꿔(`0.09 → 0.08 → 0.07`) «같은 결제 10분» 검사를 피하거나, 경로를 바꿔 가며 소액 결제를 연달아 유도 | 같은 결제 대상(출처 + 경로, 쿼리 제외)에 금액만 다른 결제가 10분 안에 있었으면 자율 결제·프로젝트 예산을 멈추고 사람에게 묻습니다. 같은 판매자에게 10분 안에 4번 나간 뒤의 자율 결제도 사람에게 묻습니다. 경로가 다른 정상 멀티콜(`/wave`·`/tide`·`/congestion`)은 이 장치에 걸리지 않습니다. | `src-tauri/src/history/guard.rs`, `src-tauri/src/ipc/risk.rs` | `history::tests::amount_only_changes_trip_but_normal_multicall_passes`, `ipc::tests::standing_guards_hold_the_no_password_paths`, `session::tests::job_path_stops_before_approval_on_standing_guard`, `standing_guards_sit_in_both_pre_sign_gates` |
 | **B16** | 전에 결제한 판매자 도메인이 다른 받는 주소를 내밀어(서버 침해·중간자) 결제를 가로챔 | 판매자 출처(`scheme://host[:port]`)별로 전에 결제한 주소와 다르면 자율 결제·프로젝트 예산을 멈추고, 승인 창에 주소 변경 경고와 전에 결제한 주소를 보여 줍니다. 대소문자·기본 포트·끝의 점으로 출처를 다르게 적어도 같은 판매자로 봅니다. | `src-tauri/src/history/guard.rs`, `src-tauri/src/ipc/risk.rs` | `history::tests::origin_is_normalized_and_closed`, `pay_to_pin_reads_past_payments_per_origin`, `other_accounts_broken_history_does_not_stall_the_pin`, `ipc::tests::standing_guards_hold_the_no_password_paths` |
 | **B17** | 앞뒤 몇 글자만 똑같은 가짜 주소(주소 오염·Address Poisoning) 또는 1~2글자 대소문자 변조 주소로 송금·주소록 등록·자율 결제를 유도 | 로컬 주소 코퍼스(내 계정 · 화이트리스트 및 서명 원본 `sealed.trusted` · 전체 결제 내역 아카이브 · 직접 송금 기록)와 대조해 앞 3자·뒤 3자 이상 일치하거나 1~2글자 다른 주소를 탐지합니다. 자율 결제와 프로젝트 예산을 멈추고(코퍼스 손상 시에도 닫힌 쪽 차단), 주소록 등록·보내기·결제 승인 창 3곳에서 다른 글자를 빨간색으로 강조하며 확인 체크 전 버튼을 잠급니다. | `src-tauri/src/similar.rs`, `src/components/SimilarAddressAlert.tsx` | `similar::tests::detects_prefix_and_suffix_poisoning_and_ignores_exact_or_unrelated`, `detects_single_char_case_flip_anywhere`, `autopay_blocks_similar_and_fails_closed_on_corrupted_corpus`, `detects_multi_case_flips_and_sealed_trusted_and_partial_archive_damage` |
-| **B18** | 외부 API·웹 응답 본문이나 리다이렉트 홉에 숨겨진 간접 프롬프트 인젝션이 AI를 유도해 다른 판매자 URL이나 공격자 솔라나 주소로 연쇄 결제를 시도 | `budu-mcp`가 외부 응답(무료·유료·캐시·402 오류)과 리다이렉트 홉의 다른 출처 URL·솔라나 주소를 15분간 추적(`~/.budu/taint/` 영속화, 상한 초과 시 `partial` 닫힌 쪽)하고 `taint_checked`·`tainted_from`을 에이전트 Ed25519 서명에 포함합니다. GUI는 오염·미검증 요청의 전역 자율 한도·프로젝트 예산 자동 승인·예산 열기/확대·화이트리스트 자동 학습을 차단하고 승인 창에 원인별 경고를 띄웁니다. | `packages/budu-mcp/src/taint.rs`, `packages/budu-shared/src/agent_shared.rs`, `src-tauri/src/session/autopay.rs`, `src-tauri/src/ipc.rs` | `taint::tests::cross_origin_chained_url_and_address_are_tainted_and_resist_self_laundering`, `redirect_hops_including_bounce_back_and_ttl_expiry`, `partial_scan_or_item_overflow_fails_closed_for_cross_origin_only`, `persisted_taint_survives_mcp_reconnect`, `agent_shared::tests::request_signature_covers_every_field`, `session::tests::job_approve_blocks_tainted_and_legacy_requests`, `job::tests::tainted_or_legacy_request_never_uses_project_budget` |
+| **B18** | 외부 API·웹 응답 본문이나 리다이렉트 홉에 숨겨진 간접 프롬프트 인젝션이 AI를 유도해 다른 판매자 URL이나 공격자 솔라나 주소로 연쇄 결제를 시도 | `budu-mcp`가 외부 응답(무료·유료·캐시·402 오류)과 리다이렉트 홉의 다른 출처 URL·솔라나 주소를 15분간 추적(`~/.budu/taint/` 파일 잠금 기반 영속화, 상한 초과·저장소 손상 시 닫힌 쪽 차단)하고 `taint_checked`·`tainted_from`을 에이전트 Ed25519 서명에 포함합니다. GUI는 오염·미검증 요청의 전역 자율 한도·프로젝트 예산 자동 승인·예산 열기/확대·화이트리스트 자동 학습을 차단하고 승인 창에 원인별 경고를 띄웁니다. | `packages/budu-mcp/src/taint.rs`, `packages/budu-shared/src/agent_shared.rs`, `src-tauri/src/session/autopay.rs`, `src-tauri/src/ipc.rs` | `taint::tests::cross_origin_chained_url_and_address_are_tainted_and_resist_self_laundering`, `concurrent_writers_on_same_taint_file_do_not_drop_entries`, `corrupt_taint_store_fails_closed_and_recovers_after_ttl`, `agent_shared::tests::request_signature_covers_every_field`, `session::tests::job_approve_blocks_tainted_and_legacy_requests` |
+| **B19** | 선박명·B/L·인보이스 같은 비즈니스 기밀이 온체인 평문 메모에 영구 노출되거나, 설정 손상·저위수/비정규 공개키·변조된 검증 링크 번들로 감사 기록이 무력화됨 | `biz_meta`(최대 2,048B, 원문 바이트 보존·제어/BiDi/`\r` 거절)를 에이전트 Ed25519 서명에 묶고, 온체인에는 평문 대신 난수 솔트 SHA-256(`:h:`) 또는 X25519+HKDF-SHA256+AES-256-GCM 암호문(`:x:` / 256B 초과 시 `:xh:` + 번들 `b`)만 기록합니다. 감사 개인키는 기기에 저장하지 않고 1회 표시하며, 설정 파일 손상·미지 모드·저위수/비정규 공개키는 서명 전 닫힌 쪽으로 차단합니다. `Budu Verify`는 네이티브 WebCrypto X25519로 로컬 복호화하고 비정규 base64url·잉여 번들·깨진 `budu:` 메모를 실패 처리합니다. | `packages/budu-shared/src/biz_memo.rs`, `src-tauri/src/biz_privacy.rs`, `src-tauri/src/x402/terms.rs`, `docs/biz.js`, `docs/biz_ui.js` | `biz_memo::tests::rfc7748_x25519_official_test_vector`, `deterministic_web_cross_vector`, `rejects_low_order_public_keys_and_validates_biz_meta_strictly`, `x402::tests::commit_wallet_memo_handles_sha256_x25519_overflow_and_seller_memo`, `biz_privacy::tests::set_biz_privacy_rejects_bad_inputs_before_touching_disk`, `docs/test/verify.test.mjs` (`biz-x25519-rust-cross-vector-and-judge`) |
 
 ---
 
 ## 4. 남아 있는 한계
 
-보안 범위를 부풀리지 않기 위해 현재 v1.4.2에 남아 있는 한계와 보완 계획을 그대로 적어 둡니다.
+보안 범위를 부풀리지 않기 위해 현재 v1.5.3에 남아 있는 한계와 보완 계획을 그대로 적어 둡니다.
 
 1. **`seal.json` 되감기는 앱이 켜져 있는 동안만 잡습니다.** 실행 중에 봤던 기록보다 오래된 `seal.json`은 변조로 잡아내지만, 앱을 껐다 켜면 이전 기억이 남지 않습니다. 같은 이유로 `wallet.enc` v3 백업으로 되돌린 뒤 `seal.json`을 지우면 처음 설정하는 상태로 인식합니다. 이 부분은 macOS Keychain 같은 외부 저장소에 마지막 세대 해시를 남겨 닫을 예정입니다.
 2. **같은 OS 사용자 권한의 악성 코드는 경계 밖입니다.** `~/.budu/agents/<이름>.key`와 `spend.json`은 현재 로그인한 사용자 권한으로 읽고 쓸 수 있습니다. 에이전트 키와 위임장이 막으려는 대상은 프롬프트 인젝션에 걸린 AI가 정해진 몫 밖으로 돈을 쓰는 상황이지, PC 자체를 장악한 악성 코드가 아닙니다. 다만 그런 상황에서도 지갑 개인키는 Argon2id + AES-256-GCM 비밀번호로 잠겨 있고, 회사 본체 자금은 온체인 <strong>Squads v4 <code>SpendingLimit</code></strong>으로 한 번 더 분리됩니다.
@@ -78,12 +79,13 @@ AI 에이전트 ──stdio MCP──▶ budu-mcp (키 없음) ──~/.budu 파
 5. **연타 차단과 판매자 주소 고정은 로컬 결제 내역을 근거로 판정합니다.** 내역 파일(`history-*.json`)은 `seal.json` 서명 대상이 아니라서, 같은 PC의 다른 프로세스가 내역을 고치거나 지우면 이 두 장치는 «처음 보는 판매자» 로 판단합니다(2번과 같은 경계). 그 경우에도 서명으로 보호되는 자율 한도·화이트리스트는 그대로 적용됩니다. 판매자 주소 고정은 처음 결제할 때의 주소를 기준으로 삼으므로(처음 본 것을 신뢰), 첫 결제부터 가짜 주소를 내미는 판매자는 화이트리스트와 사람 승인이 막습니다. 판매자 출처와 결제 대상은 AI 쪽 프로그램(`budu-mcp`)이 요청에 적은 URL, 곧 402 를 실제로 낸 최종 주소(리다이렉트를 따라간 뒤)로 가릅니다. 따라서 판매자 서버가 다른 도메인·서브도메인·포트로 리다이렉트한 뒤 결제를 요구하면 처음 보는 판매자로 판단하고, 판매자가 경로를 매번 바꾸면 «같은 결제 대상» 으로 묶이지 않습니다. 경로만 바꾸는 경우는 판매자별 건수 상한(자율 한도)과 사람이 정한 총액(프로젝트 예산)이 상한이지만, 출처와 받는 주소까지 매번 바꾸면 건수 상한도 묶이지 않습니다. 그때 남는 상한은 결제당·하루 한도와 화이트리스트(등록한 주소로만 자율 결제)입니다. 또 깨진 내역 파일을 앱이 옆으로 치우고 새로 시작한 뒤에는, 보관 파일로 넘어가지 않은 최근 결제의 판매자를 처음 보는 판매자로 판단합니다. 반대로 호출마다 값이 달라지는 판매자(쿼리·본문에 따른 종량 과금)는 같은 경로를 10분 안에 다시 부르면 프로젝트 예산 안에서도 승인 창이 뜹니다.
 6. **유사 주소 경고는 이 PC가 아는 현재 네트워크 주소와만 비교합니다.** 처음 거래하는 외부 주소가 다른 서비스의 진짜 주소와 닮았는지는 로컬 코퍼스만으로 알 수 없으며, 사람이 확인 체크 후 승인·등록한 주소는 그 뒤로 아는 주소에 포함됩니다.
 7. **외부 응답 출처 추적은 `budu-mcp`의 `x402_fetch`를 거친 응답을 기준으로 추적합니다.** AI 클라이언트가 다른 MCP 서버나 별도 브라우저·셸 도구로 읽은 외부 문서는 `budu-mcp`가 볼 수 없으므로, 그 경로에는 화이트리스트·결제당/일일 한도·사람 승인 창이 최종 방어선으로 동작합니다. 또한 추적 창은 최근 16건·15분이며, 512 KiB를 넘는 응답이나 항목 상한(64건) 초과 시에는 닫힌 쪽(`partial`)으로 사람 승인을 요구합니다.
+8. **판매자가 자체 온체인 메모를 지정한 결제에서는 비즈니스 데이터 첨부가 온체인에 앵커링되지 않습니다.** 판매자 메모가 있는 경우 SHA-256 모드는 닫힌 쪽으로 차단되며, X25519 모드에서는 `payment_sig`를 AAD로 묶은 암호문을 검증 링크 번들(`b`)에만 첨부하고 `Budu Verify`에서 체인 앵커링 없음(`warn`)으로 구분해 표시합니다. 또한 SHA-256 모드는 공개 해시 약속이므로 기밀 은닉이 필요하면 반드시 X25519 모드를 사용해야 합니다.
 
 ---
 
 ## 5. 직접 재현하기
 
-저장소 루트에서 아래 명령 한 줄로 타입 검사, 린트(`clippy -D warnings`), 전체 자동 테스트 **497건**을 돌려 볼 수 있습니다.
+저장소 루트에서 아래 명령 한 줄로 타입 검사, 린트(`clippy -D warnings`), 전체 자동 테스트 **551건**을 돌려 볼 수 있습니다.
 
 ```bash
 npm run check
@@ -91,8 +93,8 @@ npm run check
 
 | 스위트 | 통과 | 비고 |
 |---|---:|---|
-| `packages/budu-shared` | 39 | + 1 `#[ignore]` (`write_web_vector` 정답 생성기) |
-| `packages/budu-mcp` | 111 | + 1 `#[ignore]` (실 네트워크) |
-| `src-tauri` | 326 | + 13 `#[ignore]` (실 devnet/RPC 통합 테스트) |
-| `docs/test/verify.test.mjs` | 21 | Rust `vector.json` 교차 검증 포함 |
-| **합계 (오프라인 CI)** | **497** | **0 failed** |
+| `packages/budu-shared` | 57 | + 1 `#[ignore]` (`write_web_vector` 정답 생성기) |
+| `packages/budu-mcp` | 120 | lib 111 + bin 3 + 통합 6 (+ 1 `#[ignore]` 실 네트워크) |
+| `src-tauri` | 351 | + 13 `#[ignore]` (실 devnet/RPC 통합 테스트) |
+| `docs/test/verify.test.mjs` | 23 | Rust `vector.json` 및 X25519 교차 검증 포함 |
+| **합계 (오프라인 CI)** | **551** | **0 failed** |
