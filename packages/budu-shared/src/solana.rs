@@ -26,9 +26,11 @@ pub const GENESIS_DEVNET: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 const COMMITMENT: &str = "confirmed";
 
 mod address;
+mod owned;
 mod rpc;
 mod tokens;
 pub use address::*;
+pub use owned::*;
 pub use rpc::*;
 pub use tokens::*;
 

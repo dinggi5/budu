@@ -331,6 +331,8 @@ pub fn run() {
             send::check_sends,
             send::send_rules,
             send::usdc_send_quote,
+            send::spl::token_send_quote,
+            send::spl::get_sendable_tokens,
             reclaim::list_empty_token_accounts,
             reclaim::close_empty_token_accounts,
             agents::get_agents,

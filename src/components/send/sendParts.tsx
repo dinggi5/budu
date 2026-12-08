@@ -11,21 +11,51 @@ import { Tag } from "@/components/win";
 import type { SimilarMatch } from "@/lib/types";
 
 export type Token = "USDC" | "SOL";
+export type SendableToken = {
+  mint: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  program: string;
+  balance: string;
+  raw: string;
+  official: boolean;
+};
+export type SelectedToken =
+  | { kind: "USDC"; symbol: "USDC"; decimals: 6; balance: string | undefined; official: true }
+  | { kind: "SOL"; symbol: "SOL"; decimals: 9; balance: string | undefined; official: true }
+  | {
+      kind: "SPL";
+      mint: string;
+      symbol: string;
+      name: string;
+      decimals: number;
+      program: string;
+      balance: string;
+      raw: string;
+      official: boolean;
+    };
+
 export type Send = {
   ts: number;
   to: string;
-  token: Token;
+  token: string;
   units: number;
   units_str?: string;
+  mint?: string;
+  decimals?: number;
   signature: string;
   status: string;
   detail: string;
 };
-/** `fee_lamports` = SOL 송금 수수료, `usdc_fee_lamports` = USDC 송금 수수료(받는 쪽 계좌가 있을 때) — 둘 다 우선순위 수수료 포함. */
+/** `fee_lamports` = SOL 송금 수수료, `usdc_fee_lamports` = 토큰 송금 수수료(받는 쪽 계좌가 있을 때) — 둘 다 우선순위 수수료 포함. */
 export type Rules = { fee_lamports: number; usdc_fee_lamports: number; priority: string; rent_exempt_min: number; ata_rent: number };
 /** `sol_need` = 수수료(`fee_lamports`) + (받는 쪽 계좌가 없으면) 계좌 만들기 값. */
 export type Quote = { ata_exists: boolean; sol_need: number; fee_lamports: number; rent_exempt_min: number };
-export type QuoteState = { to: string; chain: number; q: Quote } | { to: string; chain: number; err: string } | null;
+export type QuoteState =
+  | { to: string; chain: number; tokenKey: string; q: Quote }
+  | { to: string; chain: number; tokenKey: string; err: string }
+  | null;
 
 export const DEC: Record<Token, number> = { SOL: 9, USDC: 6 };
 export const ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -64,6 +94,8 @@ export function SendConfirmStep({
   units,
   dec,
   token,
+  isSol,
+  mint,
   fromAccount,
   addr,
   similarMatches = [],
@@ -81,7 +113,9 @@ export function SendConfirmStep({
 }: {
   units: bigint;
   dec: number;
-  token: Token;
+  token: string;
+  isSol: boolean;
+  mint?: string;
   fromAccount: string;
   addr: string;
   similarMatches?: SimilarMatch[];
@@ -106,6 +140,12 @@ export function SendConfirmStep({
         <span className="text-lg font-semibold text-[var(--color-ink-500)]">{token}</span>
       </div>
       <dl className="mt-4 flex flex-col gap-2 text-md">
+        {mint && (
+          <div>
+            <dt className={labelClass}>{t("토큰 민트", "Token mint")}</dt>
+            <dd className="mt-0.5 font-mono text-sm break-all">{mint}</dd>
+          </div>
+        )}
         <div>
           <dt className={labelClass}>{t("보내는 계정", "From account")}</dt>
           <dd className="mt-0.5 font-mono text-sm break-all">{fromAccount}</dd>
@@ -117,10 +157,10 @@ export function SendConfirmStep({
         <div>
           <dt className={labelClass}>{t("수수료", "Network fee")}</dt>
           <dd className="mt-0.5 num">
-            {token === "USDC" && q && "q" in q && !q.q.ata_exists
+            {!isSol && q && "q" in q && !q.q.ata_exists
               ? t(
-                  `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (USDC 계좌 만들기 포함)`,
-                  `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (incl. opening a USDC account)`,
+                  `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (${token} 계좌 만들기 포함)`,
+                  `${fromUnits(BigInt(q.q.sol_need), 9)} SOL (incl. opening a ${token} account)`,
                 )
               : `${fromUnits(fee, 9)} SOL`}
             {priority && <span className={cn("block", labelClass)}>{t("우선순위 수수료 포함", "Includes the priority fee")}</span>}
@@ -157,7 +197,7 @@ export function SendDoneStep({
   token,
 }: {
   result: { signature: string; status: string; chainId: number };
-  token: Token;
+  token: string;
 }) {
   const rc = chainFromId(result.chainId);
   return (
@@ -199,7 +239,8 @@ export function RecentSendsList({
       <ul className="mt-2 flex flex-col gap-2">
         {recent.items.map((r) => {
           const s = stateOf(r.status);
-          const tk: Token = r.token === "USDC" ? "USDC" : "SOL";
+          const tk = r.token || "SOL";
+          const dec = r.mint ? (r.decimals ?? 0) : r.decimals && r.decimals > 0 ? r.decimals : tk === "USDC" ? 6 : tk === "SOL" ? 9 : 6;
           return (
             <li key={r.signature} className="flex items-center justify-between gap-3 text-sm">
               <button
@@ -212,7 +253,7 @@ export function RecentSendsList({
               </button>
               <span className="shrink-0 flex items-center gap-2">
                 <span className="num">
-                  {fromUnits(BigInt(r.units_str || r.units), DEC[tk])} {tk}
+                  {fromUnits(BigInt(r.units_str || r.units), dec)} {tk}
                 </span>
                 <Tag tone={s.tone}>{s.text}</Tag>
               </span>
@@ -232,23 +273,25 @@ export function makeSendIntentId(): string {
 
 export function SendFeeNote({
   token,
+  isSol,
   fee,
   q,
   rulesReady,
 }: {
-  token: Token;
+  token: string;
+  isSol: boolean;
   fee: bigint;
   q: QuoteState;
   rulesReady: boolean;
 }) {
   return (
     <p className={cn("text-sm leading-relaxed text-[var(--color-ink-500)]", !rulesReady && "invisible")}>
-      {token === "SOL"
+      {isSol
         ? t(`수수료 ${fromUnits(fee, 9)} SOL이 발생합니다.`, `A ${fromUnits(fee, 9)} SOL network fee applies.`)
         : q && "q" in q && !q.q.ata_exists
           ? t(
-              `받는 쪽에 아직 USDC 계좌가 없어 만들어 줍니다 — 수수료 ${fromUnits(fee, 9)} SOL 에 계좌 값 ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL 이 더 듭니다.`,
-              `The recipient has no USDC account yet, so this opens one — ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL on top of the ${fromUnits(fee, 9)} SOL fee.`,
+              `받는 쪽에 아직 ${token} 계좌가 없어 만들어 줍니다 — 수수료 ${fromUnits(fee, 9)} SOL 에 계좌 값 ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL 이 더 듭니다.`,
+              `The recipient has no ${token} account yet, so this opens one — ${fromUnits(BigInt(q.q.sol_need) - fee, 9)} SOL on top of the ${fromUnits(fee, 9)} SOL fee.`,
             )
           : t(`수수료 ${fromUnits(fee, 9)} SOL이 발생합니다.`, `A ${fromUnits(fee, 9)} SOL network fee applies.`)}
     </p>

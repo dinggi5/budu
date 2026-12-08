@@ -284,7 +284,94 @@ pub async fn token_account_exists(
     mint: &str,
     decimals: u8,
 ) -> Result<bool, String> {
-    let ata = associated_token_address(owner, mint).ok_or("bad address")?;
+    token_account_exists_for_program(
+        client,
+        rpc_url,
+        genesis_hash,
+        owner,
+        mint,
+        decimals,
+        TOKEN_PROGRAM_ID,
+    )
+    .await
+}
+
+/// `getAccountInfo` 의 `value` → 받는 쪽 토큰 계정 존재·수신 가능 여부 (순수 — 테스트용).
+pub fn parse_token_account_exists(
+    value: &Value,
+    owner: &str,
+    mint: &str,
+    decimals: u8,
+    token_program: &str,
+) -> Result<bool, String> {
+    if value.is_null() {
+        return Ok(false);
+    }
+    token_units_from_value(value, owner, mint, decimals, token_program)
+        .map_err(|e| e.to_string())?;
+    match value.pointer("/data/parsed/info/state").and_then(Value::as_str) {
+        Some("initialized") => {}
+        Some(s) => return Err(format!("token account is {s}")),
+        None => return Err("token account state missing".into()),
+    }
+    if token_program == TOKEN_2022_PROGRAM_ID {
+        let acct_space = value
+            .get("space")
+            .and_then(Value::as_u64)
+            .or_else(|| value.pointer("/data/space").and_then(Value::as_u64));
+        match value.pointer("/data/parsed/info/extensions") {
+            None | Some(Value::Null) => {
+                if acct_space != Some(165) {
+                    return Err("unparsed destination Token-2022 extensions".into());
+                }
+            }
+            Some(v) => {
+                let Some(exts) = v.as_array() else {
+                    return Err("malformed destination Token-2022 extensions".into());
+                };
+                if exts.is_empty() && acct_space != Some(165) {
+                    return Err("unparsed destination Token-2022 extensions".into());
+                }
+                for ext in exts {
+                    let Some(name) = ext.get("extension").and_then(Value::as_str) else {
+                        return Err("unknown destination Token-2022 extension".into());
+                    };
+                    match name {
+                        "immutableOwner"
+                        | "transferFeeAmount"
+                        | "transferHookAccount"
+                        | "pausableAccount"
+                        | "cpiGuard"
+                        | "defaultAccountState" => {}
+                        "memoTransfer" => {
+                            if ext.pointer("/state/requireIncomingTransferMemos") != Some(&Value::Bool(false)) {
+                                return Err("recipient token account requires incoming transfer memos".into());
+                            }
+                        }
+                        other => return Err(format!("unsupported destination Token-2022 extension: {other}")),
+                    }
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// 지정 토큰 프로그램(SPL Token 또는 Token-2022) 기준 받는 쪽(`owner`)의 `mint` ATA 존재·초기화 여부를 확인한다.
+pub async fn token_account_exists_for_program(
+    client: &reqwest::Client,
+    rpc_url: &str,
+    genesis_hash: &str,
+    owner: &str,
+    mint: &str,
+    decimals: u8,
+    token_program: &str,
+) -> Result<bool, String> {
+    if token_program != TOKEN_PROGRAM_ID && token_program != TOKEN_2022_PROGRAM_ID {
+        return Err("unsupported token program".into());
+    }
+    let ata = associated_token_address_for_program(owner, mint, token_program)
+        .ok_or("bad address")?;
     let (genesis, info) = tokio::join!(
         rpc_call(client, rpc_url, "getGenesisHash", json!([])),
         rpc_call(
@@ -299,15 +386,8 @@ pub async fn token_account_exists(
         return Err("RPC is on a different cluster".into());
     }
     let info = info.map_err(|e| e.to_string())?;
-    if info.get("value").is_some_and(Value::is_null) {
-        return Ok(false);
-    }
-    token_units_from(&info, owner, mint, decimals).map_err(|e| e.to_string())?;
-    // 동결(frozen)된 계정은 받지 못한다 — 승인 뒤 정산이 실패하니 창을 띄우기 전에 멈춘다.
-    // 모양 검사 **뒤에** 본다(앞에 두면 모양 이상·동결이 「계정 없음」 안내로 가려졌다).
-    match info.pointer("/value/data/parsed/info/state").and_then(Value::as_str) {
-        Some("initialized") => Ok(true),
-        Some(s) => Err(format!("token account is {s}")),
-        None => Err("token account state missing".into()),
-    }
+    let value = info
+        .get("value")
+        .ok_or_else(|| "getAccountInfo value missing".to_string())?;
+    parse_token_account_exists(value, owner, mint, decimals, token_program)
 }

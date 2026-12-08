@@ -19,7 +19,7 @@ import {
   vaultConfig,
   wallet,
 } from "./model";
-import { checkSimilarAddress, exportReceipt, saveSettings, send, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
+import { checkSimilarAddress, exportReceipt, saveSettings, send, sendableTokens, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
 import { approve, pendingRequest, reject, room } from "./payments";
 
 const walletStatus = () => ({
@@ -322,7 +322,10 @@ function dispatch(cmd: string, a: Args): unknown {
     case "has_unresolved_sends":
       return w.sends.some((r) => r.status === "sending" || r.status === "unknown");
     case "usdc_send_quote":
+    case "token_send_quote":
       return sendQuote;
+    case "get_sendable_tokens":
+      return sendableTokens();
     case "send_funds":
       return send(a);
     case "get_custom_tokens":

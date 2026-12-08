@@ -27,6 +27,9 @@ pub(crate) const CU_USDC: u32 = 20_000;
 /// USDC(받는 쪽 계좌 만들기 포함): 계좌가 이미 있으면 약 6천, 새로 만들면 약 1.4만부터 — 계좌 주소를 찾는 반복
 /// 한 번마다 1,500 씩 더 든다(반복 11번인 주소에서 약 3만).
 pub(crate) const CU_USDC_CREATE: u32 = 80_000;
+/// Token-2022 송금 연산량 상한 — 확장(ImmutableOwner·TransferFee 등) 오버헤드 여유 포함.
+pub(crate) const CU_TOKEN_2022: u32 = 40_000;
+pub(crate) const CU_TOKEN_2022_CREATE: u32 = 100_000;
 
 /// 우선순위 수수료 단계.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,12 +78,13 @@ impl Priority {
     }
 }
 
-/// USDC 송금의 연산량 상한 — `create` = 받는 쪽 계좌 만들기 명령을 같이 싣는가.
-pub(super) fn usdc_cu(create: bool) -> u32 {
-    if create {
-        CU_USDC_CREATE
-    } else {
-        CU_USDC
+/// SPL / Token-2022 송금의 연산량 상한.
+pub(crate) fn token_cu(create: bool, token_2022: bool) -> u32 {
+    match (create, token_2022) {
+        (true, true) => CU_TOKEN_2022_CREATE,
+        (false, true) => CU_TOKEN_2022,
+        (true, false) => CU_USDC_CREATE,
+        (false, false) => CU_USDC,
     }
 }
 
@@ -91,7 +95,12 @@ pub(crate) fn sol_fee(p: Priority) -> u64 {
 
 /// USDC 송금의 수수료(기본 + 우선순위).
 pub(crate) fn usdc_fee(p: Priority, create: bool) -> u64 {
-    FEE_LAMPORTS + p.extra(usdc_cu(create))
+    token_fee(p, create, false)
+}
+
+/// SPL / Token-2022 송금의 수수료(기본 + 우선순위).
+pub(crate) fn token_fee(p: Priority, create: bool, token_2022: bool) -> u64 {
+    FEE_LAMPORTS + p.extra(token_cu(create, token_2022))
 }
 
 /// 검증을 마친 송금 메시지 `base` 에 Compute Budget 명령 둘을 붙인다.
