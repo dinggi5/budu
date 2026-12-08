@@ -16,6 +16,7 @@ import { withUnlock } from "@/lib/sealUnlock";
 import { useAppToggles } from "@/lib/useAppToggles";
 import { useContacts } from "@/lib/useContacts";
 import { NavCtx, AboutSection } from "@/screens/settings/parts";
+import { QuitAppRow } from "@/screens/settings/QuitAppRow";
 import {
   LIMIT_KEYS,
   presetUrl,
@@ -276,6 +277,33 @@ export function SettingsScreen({
   const [navId, setNavId] = useState<GroupId>(() => (initialGroup === "network" ? "network" : "app"));
   const activeId: GroupId = navId;
   const activeGroup = groups.find((g) => g.id === activeId) ?? groups[0];
+  const aboutInWindow = isWindow && activeId === "about";
+  const saveBar = (
+    <>
+      {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
+      <div className="mt-2 flex items-center gap-3">
+        <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "h-9 px-5 rounded-xl font-semibold win:w-auto")}>
+          {busy && <Loader2 size={15} className="animate-spin" />}
+          {t("저장하기", "Save")}
+        </button>
+        <AnimatePresence>
+          {saved && (
+            <motion.span
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="shrink-0 inline-flex items-center gap-1 text-sm text-[var(--color-ink-500)]"
+            >
+              <Check size={13} />
+              {t("저장됨", "Saved")}
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </div>
+    </>
+  );
+
   const body = (
     <>
       {!s ? (
@@ -300,7 +328,6 @@ export function SettingsScreen({
             rpcCustom={rpcCustom}
             setRpcCustom={setRpcCustom}
             dirty={dirty}
-            suspended={suspended}
             savedChain={savedChain}
             book={book}
             autostart={autostart}
@@ -317,33 +344,18 @@ export function SettingsScreen({
             selectChain={selectChain}
           />
 
-          {error && <p className="text-sm text-[var(--color-danger)] break-all win:mb-3">{error}</p>}
-
-          <div className={cn("mt-2 flex items-center gap-3", isWindow && activeId === "about" && "hidden")}>
-            <button type="button" onClick={save} disabled={busy || !dirty} className={cn(primaryBtn, "h-9 px-5 rounded-xl font-semibold win:w-auto")}>
-              {busy && <Loader2 size={15} className="animate-spin" />}
-              {t("저장하기", "Save")}
-            </button>
-            <AnimatePresence>
-              {saved && (
-                <motion.span
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.18 }}
-                  className="shrink-0 inline-flex items-center gap-1 text-sm text-[var(--color-ink-500)]"
-                >
-                  <Check size={13} />
-                  {t("저장됨", "Saved")}
-                </motion.span>
-              )}
-            </AnimatePresence>
-          </div>
+          {!aboutInWindow && saveBar}
         </fieldset>
       )}
 
-      {/* 정보 — 폼 밖이라 fieldset 바깥에 둔다. */}
-      <AboutSection />
+      {/* 정보(버전·업데이트·링크) — 폼 밖이라 fieldset 바깥에 둔다. */}
+      <AboutSection dirty={dirty} />
+      {aboutInWindow && s && (dirty || saved || error) && saveBar}
+      {!isWindow && (
+        <div className={cn(cardBase, "overflow-hidden")}>
+          <QuitAppRow dirty={dirty} disabled={busy} suspended={suspended} />
+        </div>
+      )}
     </>
   );
   // 큰 창 — 도움말과 같은 틀: 왼쪽 끝까지 깔린 회색 단(묶음 목록, 늘 열림) / 오른쪽 고른 묶음 하나.
@@ -363,6 +375,7 @@ export function SettingsScreen({
               ))}
             </ul>
           }
+          navFooter={<QuitAppRow dirty={dirty} disabled={busy} suspended={suspended} variant="nav" />}
         >
           <div className="flex flex-col max-w-[680px]">{body}</div>
         </RailPage>

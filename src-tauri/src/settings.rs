@@ -178,7 +178,7 @@ pub(crate) fn get_auto_check_update() -> bool {
     read_settings().auto_check_update
 }
 
-/// 앱 실행 시 자동 업데이트 확인 토글 — 설정 «앱» 탭에서 즉시 저장한다.
+/// 앱 실행 시 자동 업데이트 확인 토글 — 설정 «정보» 탭에서 즉시 저장한다.
 #[tauri::command]
 pub(crate) fn set_auto_check_update(on: bool) -> Result<(), String> {
     with_settings_lock(|| {

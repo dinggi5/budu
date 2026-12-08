@@ -24,8 +24,6 @@ import {
 import { NotifySection } from "./NotifySection";
 import { PasswordChangeRow } from "./PasswordChangeRow";
 import { CurrencyRow } from "./CurrencyRow";
-import { QuitAppRow } from "./QuitAppRow";
-import { UpdateSection } from "./UpdateSection";
 
 export const RPC_CUSTOM = "__custom__";
 
@@ -73,7 +71,6 @@ export function SettingsFormSections({
   rpcCustom,
   setRpcCustom,
   dirty,
-  suspended = false,
   savedChain,
   book,
   autostart,
@@ -98,7 +95,6 @@ export function SettingsFormSections({
   rpcCustom: boolean;
   setRpcCustom: (v: boolean) => void;
   dirty: boolean;
-  suspended?: boolean;
   savedChain: number | undefined;
   book: Contacts;
   autostart: boolean | null;
@@ -158,8 +154,6 @@ export function SettingsFormSections({
           <ThemeRow />
           <LanguageRow dirty={dirty} />
           {!activeChain.testnet && <CurrencyRow />}
-          <UpdateSection dirty={dirty} />
-          <QuitAppRow dirty={dirty} suspended={suspended} />
         </RowGroup>
       </Section>
 
