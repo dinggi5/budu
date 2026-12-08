@@ -20,6 +20,10 @@ const DEMO_DOMAIN_FIXTURES: Record<string, { name: string; wallets: string[] }> 
     name: "부두 데모 운항팀 · Budu Demo",
     wallets: [OWNER],
   },
+  "budu-port-eiejxxx6fa-du.a.run.app": {
+    name: "부두 부산항 데이터 게이트웨이 · Budu Port",
+    wallets: ["FTJv216m3TxgSpVJK5sr7JfoXCuUB8Wsnmyb4D7Bciww"],
+  },
 };
 
 const contactMetaByChain = new Map<number, Map<string, DemoContactMeta>>();
@@ -193,7 +197,7 @@ function normalizeProvider(raw: unknown): DirectoryProvider {
     const price = normalizePrice(reqStr(ep.price_usdc, "endpoints[].price_usdc"));
     if (!price) throw new Error(`엔드포인트(${p}) price_usdc 형식이 올바르지 않습니다.`);
     const bm = optStr(ep.billing_mode, "endpoints[].billing_mode", "partner_api").trim();
-    if (bm !== "public_raw_free" && bm !== "processed_brief" && bm !== "partner_api") {
+    if (bm !== "public_raw_free" && bm !== "public_raw_paid" && bm !== "processed_brief" && bm !== "partner_api") {
       throw new Error(`엔드포인트(${p}) billing_mode 가 올바르지 않습니다.`);
     }
     return {
