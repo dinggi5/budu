@@ -66,7 +66,7 @@
     </tr>
     <tr>
       <td nowrap><a href="https://github.com/dinggi5/budu/wiki"><strong>공식 문서 · 위키</strong></a></td>
-      <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · <strong>19가지 공격 차단 검증</strong> · 자동 테스트 <strong>562건</strong></td>
+      <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · <strong>공격 차단 검증</strong> · 자동 테스트 <strong>562건</strong></td>
     </tr>
   </tbody>
 </table>
@@ -206,7 +206,7 @@
 
 ### 핵심 보안 요약
 
-AI와 통신하는 프로그램과 개인키를 지키는 지갑을 아예 분리해, 예상되는 **19가지 공격 시나리오**를 구조적으로 원천 차단했습니다. 이 방어 규칙을 포함한 **562건의 자동 테스트**가 macOS·Windows에서 상시 검증되며, 세부 보안 설계와 암호화 명세는 공식 위키에 공개했습니다.
+AI와 통신하는 프로그램과 개인키를 지키는 지갑을 아예 분리해, 예상되는 **공격 시나리오**를 구조적으로 원천 차단했습니다. 이 방어 규칙을 포함한 **562건의 자동 테스트**가 macOS·Windows에서 상시 검증되며, 세부 보안 설계와 암호화 명세는 공식 위키에 공개했습니다.
 
 <table>
   <thead>
@@ -235,7 +235,7 @@ AI와 통신하는 프로그램과 개인키를 지키는 지갑을 아예 분�
   </tbody>
 </table>
 
-> 위협 모델·암호화 명세·공격 차단 상세: [**보안 모델 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model) · [**19가지 공격 차단 검증 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix) · [**위임장 · 기밀 암호화 · 웹 검증기 (Wiki)**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy)
+> 위협 모델·암호화 명세·공격 차단 상세: [**보안 모델 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model) · [**공격 시나리오 검증 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix) · [**위임장 · 기밀 암호화 · 웹 검증기 (Wiki)**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy)
 
 <br />
 
