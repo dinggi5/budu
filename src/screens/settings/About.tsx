@@ -1,4 +1,4 @@
-// 설정 «정보» 묶음 — 버전과 소스 링크.
+// 설정 «정보» 묶음 — 버전 · 앱 업데이트 · 오픈소스 링크.
 
 import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
@@ -6,12 +6,13 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink, Info } from "lucide-react";
 import { GITHUB_URL } from "@/lib/helpContent";
 import { t } from "@/lib/i18n";
-import { Section } from "./Section";
+import { RowGroup, Section } from "./Section";
+import { UpdateSection } from "./UpdateSection";
 
-/** 정보 섹션 — 버전 + "직접 감사할 수 있다"는 신뢰 프레이밍 + 소스 링크.
+/** 정보 섹션 — 버전 + 앱 업데이트 + "직접 감사할 수 있다"는 신뢰 프레이밍 + 소스 링크.
  *  키를 맡기는 앱이라 "믿어달라"가 아니라 "직접 읽어보라"가 유일하게 정직한 근거 —
  *  그래서 묻힌 링크가 아니라 설정 하단의 제 카드로 둔다. */
-export function AboutSection() {
+export function AboutSection({ dirty = false }: { dirty?: boolean }) {
   // 버전은 tauri.conf.json(=설치된 앱 번들)이 진실 원천. 실패해도 섹션 자체는 뜬다.
   const [version, setVersion] = useState<string | null>(null);
 
@@ -30,8 +31,12 @@ export function AboutSection() {
       <p className="text-md">Budu</p>
       <p className="mt-0.5 num text-sm text-[var(--color-ink-300)]">{version ? `v${version}` : "—"}</p>
 
+      <RowGroup>
+        <UpdateSection dirty={dirty} />
+      </RowGroup>
+
       {/* 저장소가 공개라 쓸 수 있는 문장이다 — 다시 비공개로 돌리면 이 문장부터 고친다. */}
-      <p className="mt-3 text-md leading-relaxed text-[var(--color-ink-500)]">
+      <p className="mt-5 text-md leading-relaxed text-[var(--color-ink-500)]">
         {t("Budu는 코드가 오픈 소스로 공개되어 있습니다.", "Budu's code is open source.")}
       </p>
 

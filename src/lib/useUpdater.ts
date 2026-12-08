@@ -1,4 +1,4 @@
-// 앱 내 자동 업데이트 상태 스토어 — 창 열기 자동 확인(기본 켜짐)과 설정 «앱» 탭 UI가 같은 상태를 공유한다.
+// 앱 내 자동 업데이트 상태 스토어 — 창 열기 자동 확인(기본 켜짐)과 설정 «정보» 탭 UI가 같은 상태를 공유한다.
 
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";

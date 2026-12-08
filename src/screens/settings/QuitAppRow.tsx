@@ -1,4 +1,4 @@
-// 설정 «앱» 탭 맨 아래 «부두 종료» 행과 확인 팝업.
+// 설정 왼쪽 목록 맨 아래(큰 창) · 설정 하단(팝오버)의 «부두 종료» 버튼과 확인 팝업.
 // 창 닫기(X)는 상시 구동 숨기기이므로, 트레이를 끄고 쓰거나 Windows 환경에서도 앱 UI 안에서 완전히 종료할 수 있게 한다.
 
 import { useEffect, useRef, useState } from "react";
@@ -12,7 +12,17 @@ import { useFocusTrap } from "@/lib/useFocusTrap";
 import { modalCard, secondaryBtn } from "@/components/ui";
 import type { PaymentRequest } from "@/lib/types";
 
-export function QuitAppRow({ dirty, suspended = false }: { dirty: boolean; suspended?: boolean }) {
+export function QuitAppRow({
+  dirty,
+  disabled = false,
+  suspended = false,
+  variant = "row",
+}: {
+  dirty: boolean;
+  disabled?: boolean;
+  suspended?: boolean;
+  variant?: "row" | "nav";
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -74,7 +84,7 @@ export function QuitAppRow({ dirty, suspended = false }: { dirty: boolean; suspe
   }, [visible]);
 
   async function confirmQuit() {
-    if (busyRef.current || checking) return;
+    if (disabled || busyRef.current || checking) return;
     if (import.meta.env.BUDU_BROWSER_DEMO) {
       setError(t("웹 체험판에서는 앱을 종료할 수 없습니다.", "The web demo cannot quit the app."));
       return;
@@ -95,28 +105,44 @@ export function QuitAppRow({ dirty, suspended = false }: { dirty: boolean; suspe
 
   return (
     <>
-      <div className="flex items-center justify-between px-4 py-3.5">
-        <div className="min-w-0 pr-3">
-          <p className="text-md">{t("부두 종료", "Quit Budu")}</p>
-          <p className="mt-0.5 text-sm leading-snug text-[var(--color-ink-500)]">
-            {t(
-              "백그라운드 상주까지 포함해 앱을 완전히 종료합니다.",
-              "Completely exits the app, including background residency.",
-            )}
-          </p>
-        </div>
+      {variant === "nav" ? (
         <button
           type="button"
+          disabled={disabled}
           onClick={() => setOpen(true)}
           className={cn(
-            "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm font-medium inline-flex items-center gap-1.5 transition-colors",
-            "text-[var(--color-danger)] bg-[var(--color-danger-tint)] hover:opacity-90",
+            "w-full text-left rounded-[10px] px-3 py-2 inline-flex items-center gap-2 text-md transition-colors duration-[var(--duration-fast)]",
+            "text-[var(--color-danger)] hover:bg-[var(--color-danger-tint)] disabled:opacity-50 disabled:pointer-events-none",
           )}
         >
-          <LogOut size={13} aria-hidden />
-          {t("부두 종료", "Quit Budu")}
+          <LogOut size={15} aria-hidden />
+          <span>{t("부두 종료", "Quit Budu")}</span>
         </button>
-      </div>
+      ) : (
+        <div className="flex items-center justify-between px-4 py-3.5">
+          <div className="min-w-0 pr-3">
+            <p className="text-md">{t("부두 종료", "Quit Budu")}</p>
+            <p className="mt-0.5 text-sm leading-snug text-[var(--color-ink-500)]">
+              {t(
+                "백그라운드 상주까지 포함해 앱을 완전히 종료합니다.",
+                "Completely exits the app, including background residency.",
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => setOpen(true)}
+            className={cn(
+              "shrink-0 h-8 px-3.5 rounded-[var(--radius-pill)] text-sm font-medium inline-flex items-center gap-1.5 transition-colors",
+              "text-[var(--color-danger)] bg-[var(--color-danger-tint)] hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none",
+            )}
+          >
+            <LogOut size={13} aria-hidden />
+            {t("부두 종료", "Quit Budu")}
+          </button>
+        </div>
+      )}
 
       {typeof document !== "undefined" &&
         createPortal(
@@ -202,7 +228,7 @@ export function QuitAppRow({ dirty, suspended = false }: { dirty: boolean; suspe
                     </button>
                     <button
                       type="button"
-                      disabled={busy || checking}
+                      disabled={disabled || busy || checking}
                       onClick={() => void confirmQuit()}
                       className={cn(
                         "h-11 rounded-[var(--radius-pill)] text-md font-semibold transition-colors disabled:opacity-50",

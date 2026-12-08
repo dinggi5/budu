@@ -1,4 +1,4 @@
-// 설정 «앱» 탭의 자동 업데이트 영역 — 자동 확인 토글 · 수동 업데이트 확인 · 원클릭 설치(진행률).
+// 설정 «정보» 탭의 자동 업데이트 영역 — 자동 확인 토글 · 수동 업데이트 확인 · 원클릭 설치(진행률).
 
 import { Download, Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/cn";

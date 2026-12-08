@@ -164,12 +164,23 @@ export function FactRow({ name, children }: { name: string; children: React.Reac
 }
 
 /** 큰 창 하위 화면의 2단 틀 — 왼쪽 끝까지 깔린 회색 단(목록, 여닫이 없이 늘 열림) / 오른쪽 본문. 도움말·설정·백업이 같이 쓴다. */
-export function RailPage({ title, nav, children }: { title: React.ReactNode; nav: React.ReactNode; children: React.ReactNode }) {
+export function RailPage({
+  title,
+  nav,
+  navFooter,
+  children,
+}: {
+  title: React.ReactNode;
+  nav: React.ReactNode;
+  navFooter?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <div className="flex h-screen min-w-0 flex-1 bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]">
-      <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-14 win-native:pt-6 pb-6", sunken)}>
+      <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-14 win-native:pt-6 pb-6 flex flex-col", sunken)}>
         <Eyebrow className="px-3 mb-2">{title}</Eyebrow>
-        {nav}
+        <div className="flex-1">{nav}</div>
+        {navFooter && <div className="mt-4 pt-2 shrink-0">{navFooter}</div>}
       </nav>
       <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 win-native:pt-6 pb-12">{children}</section>
     </div>
