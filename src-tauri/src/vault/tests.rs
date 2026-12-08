@@ -312,6 +312,114 @@ fn config_and_topup_store_roundtrip() {
     assert!(read_config().is_none());
 }
 
+#[test]
+fn vault_file_chain_id_matches_only_canonical_names() {
+    assert_eq!(vault_file_chain_id("vault.json"), Some(crate::policy::SOLANA_DEVNET_ID));
+    assert_eq!(vault_file_chain_id("vault-a1.json"), Some(crate::policy::SOLANA_DEVNET_ID));
+    assert_eq!(vault_file_chain_id("vault-a12.json"), Some(crate::policy::SOLANA_DEVNET_ID));
+    assert_eq!(vault_file_chain_id("vault-101.json"), Some(crate::policy::SOLANA_MAINNET_ID));
+    assert_eq!(vault_file_chain_id("vault-101-a1.json"), Some(crate::policy::SOLANA_MAINNET_ID));
+
+    for bad in [
+        "vault_topups.json",
+        "vault_topups-101-a1.json",
+        "vault-a0.json",
+        "vault-a01.json",
+        "vault-103.json",
+        "vault-103-a1.json",
+        "vault-101-a0.json",
+        "vault-101-a01.json",
+        "vault-999.json",
+        "vault-999-a1.json",
+        "vault.json.bak",
+        "vault-backup.json",
+    ] {
+        assert_eq!(vault_file_chain_id(bad), None, "should reject {bad}");
+    }
+}
+
+#[tokio::test]
+async fn vault_config_is_isolated_per_account_with_account0_compat() {
+    use crate::chain::with_pinned_chain;
+    use crate::policy::{SOLANA_DEVNET_ID, SOLANA_MAINNET_ID};
+    use crate::wallet::with_pinned_account;
+
+    let _dir = crate::store::test_dir::use_temp("vault-per-account");
+    let make_cfg = |seed_ms: u8, seed_sl: u8, label: &str, chain_id: u64| {
+        let (ms, _) = multisig_pda(&[seed_ms; 32]).unwrap();
+        let (vault, _) = vault_pda(&ms, 0).unwrap();
+        let (sl, _) = spending_limit_pda(&ms, &[seed_sl; 32]).unwrap();
+        VaultConfig {
+            multisig: encode_pubkey(&ms),
+            spending_limit: encode_pubkey(&sl),
+            vault: encode_pubkey(&vault),
+            vault_index: 0,
+            label: label.into(),
+            chain_id,
+        }
+    };
+
+    // 계정 0은 기존 파일명(`vault.json` · `vault-101.json`) 유지, 계정 1+은 `-a1` 분리.
+    let p_dev_0 = with_pinned_chain(SOLANA_DEVNET_ID, with_pinned_account(0, async { config_path().unwrap() })).await;
+    let p_dev_1 = with_pinned_chain(SOLANA_DEVNET_ID, with_pinned_account(1, async { config_path().unwrap() })).await;
+    let p_main_0 = with_pinned_chain(SOLANA_MAINNET_ID, with_pinned_account(0, async { config_path().unwrap() })).await;
+    let p_main_1 = with_pinned_chain(SOLANA_MAINNET_ID, with_pinned_account(1, async { config_path().unwrap() })).await;
+    assert_eq!(p_dev_0.file_name().unwrap(), "vault.json");
+    assert_eq!(p_dev_1.file_name().unwrap(), "vault-a1.json");
+    assert_eq!(p_main_0.file_name().unwrap(), "vault-101.json");
+    assert_eq!(p_main_1.file_name().unwrap(), "vault-101-a1.json");
+
+    let cfg0 = make_cfg(41, 42, "메인 계정 금고", SOLANA_MAINNET_ID);
+    let cfg1 = make_cfg(51, 52, "서브 계정 금고", SOLANA_MAINNET_ID);
+    assert!(!has_any_vault());
+
+    // 계정 0에 금고 저장 -> 계정 1에서는 보이지 않아야 한다.
+    with_pinned_chain(SOLANA_MAINNET_ID, with_pinned_account(0, async {
+        write_config(&cfg0).unwrap();
+        assert_eq!(read_config().unwrap(), cfg0);
+    }))
+    .await;
+    assert!(has_any_vault());
+    with_pinned_chain(SOLANA_MAINNET_ID, with_pinned_account(1, async {
+        assert!(read_config().is_none());
+        write_config(&cfg1).unwrap();
+        assert_eq!(read_config().unwrap(), cfg1);
+    }))
+    .await;
+
+    // 계정 1의 이름 수정이 계정 0을 덮어쓰지 않아야 한다.
+    with_pinned_chain(SOLANA_MAINNET_ID, with_pinned_account(1, async {
+        let r = rename_config("서브 운영 금고", SOLANA_MAINNET_ID, &cfg1.multisig, &cfg1.spending_limit).unwrap();
+        assert_eq!(r.label, "서브 운영 금고");
+    }))
+    .await;
+    with_pinned_chain(SOLANA_MAINNET_ID, with_pinned_account(0, async {
+        assert_eq!(read_config().unwrap().label, "메인 계정 금고");
+    }))
+    .await;
+
+    // 계정 0 금고 삭제 후에도 계정 1 금고는 유지되고 has_any_vault() 는 true 여야 한다.
+    with_pinned_chain(SOLANA_MAINNET_ID, with_pinned_account(0, async {
+        remove_config().unwrap();
+        assert!(read_config().is_none());
+    }))
+    .await;
+    assert!(has_any_vault());
+    with_pinned_chain(SOLANA_MAINNET_ID, with_pinned_account(1, async {
+        assert_eq!(read_config().unwrap().label, "서브 운영 금고");
+        remove_config().unwrap();
+        assert!(read_config().is_none());
+    }))
+    .await;
+    assert!(!has_any_vault());
+
+    assert!(check_expected_wallet("walletA", "walletA").is_ok());
+    assert!(check_expected_wallet(" walletA ", "walletA").is_ok());
+    assert!(check_expected_wallet("", "walletA").is_err());
+    assert!(check_expected_wallet("   ", "walletA").is_err());
+    assert!(check_expected_wallet("walletB", "walletA").is_err());
+}
+
 // 라이브 — 데브넷 Squads v4 에 `multisig_create_v2 + multisig_add_spending_limit + 금고 USDC ATA`
 // 3명령 트랜잭션을 시뮬레이션한다 (`cargo test -- --ignored live_devnet_create_vault`).
 #[tokio::test]

@@ -16,10 +16,9 @@ import {
   spent,
   state,
   verifierUrl,
-  vaultConfig,
   wallet,
 } from "./model";
-import { checkSimilarAddress, exportReceipt, saveSettings, send, sendableTokens, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
+import { checkSimilarAddress, connectVault, createDevnetVault, discoverVaultLimits, exportReceipt, requireVaultScope, saveSettings, send, sendableTokens, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
 import { dispatchDirectoryCommand } from "./directory";
 import { dispatchTradeCommand } from "./trade";
 import { approve, pendingRequest, reject, room, simulateSend, simulateVaultTopup, simulateX402 } from "./payments";
@@ -261,41 +260,29 @@ function dispatch(cmd: string, a: Args): unknown {
       return;
     }
     case "get_vault_config":
-      return net.vault;
+      if (a.expectedWallet && String(a.expectedWallet).trim() !== address()) return null;
+      return w.vault;
     case "has_any_vault":
-      return Array.from(state.networks.values()).some((n) => Boolean(n.vault));
+      return Array.from(state.networks.values()).some((n) => n.wallets.some((acc) => Boolean(acc.vault)));
     case "get_vault_status":
-      return net.vault ? vaultView() : null;
+      return w.vault ? vaultView() : null;
     case "get_vault_topups":
-      return net.topups;
+      return w.topups;
     case "rename_vault":
-      if (net.vault) net.vault.label = str("label");
-      return net.vault;
+      requireVaultScope(a);
+      if (!w.vault) throw new Error("연결된 회사 금고가 없습니다");
+      w.vault.label = str("label");
+      return w.vault;
     case "disconnect_vault":
-      net.vault = null;
+      requireVaultScope(a);
+      w.vault = null;
       return;
     case "discover_vault_spending_limits":
-      return state.settings.chain_id === 103 && a.multisig === vaultConfig.multisig
-        ? [{ ...vaultConfig, address: vaultConfig.spending_limit, limit_usdc: decimal(net.vaultLimit), remaining_usdc: decimal(net.vaultLeft), period: "day", member_authorized: true, destination_allowed: true, mint_matches_usdc: true }]
-        : [];
+      return discoverVaultLimits(a);
     case "connect_vault":
-      if (
-        state.settings.chain_id !== 103 ||
-        a.multisig !== vaultConfig.multisig ||
-        a.spendingLimit !== vaultConfig.spending_limit
-      )
-        throw new Error("체험용 금고 주소를 확인해 주세요.");
-      net.vault = { ...vaultConfig, label: str("label") || vaultConfig.label };
-      return vaultView();
-    case "create_devnet_vault": {
-      requirePassword(a.password);
-      const limit = amount(str("dailyLimitUsdc"));
-      net.vault = { ...vaultConfig, label: str("label") || vaultConfig.label };
-      net.vaultLimit = net.vaultLeft = limit;
-      net.vaultBalance = 0n;
-      net.topups = [];
-      return { config: net.vault, view: vaultView(), signature: "demo-" + crypto.randomUUID(), status: "confirmed" };
-    }
+      return connectVault(a);
+    case "create_devnet_vault":
+      return createDevnetVault(a);
     case "topup_from_vault":
       return topup(a);
     case "simulate_x402_payment":

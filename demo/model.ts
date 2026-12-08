@@ -99,6 +99,23 @@ function accountData(seeded: boolean) {
   const savings = history
     .slice(0, 3)
     .map((row) => ({ ts: row.ts, url: row.resource, amount: row.amount, job: row.job, agent: row.agent }));
+  const topups: VaultTopupRecord[] = seeded
+    ? [
+        {
+          ts: Math.max(today(), now() - 3600),
+          vault: vaultConfig.vault,
+          to: OWNER,
+          units: 25000000,
+          units_str: "25000000",
+          signature: "demo-vault-seed",
+          status: "confirmed",
+          detail: "",
+          valid_until: 0,
+          chain_id: 103,
+          finalized: true,
+        },
+      ]
+    : [];
   return {
     history,
     savings,
@@ -106,7 +123,26 @@ function accountData(seeded: boolean) {
     usdc: seeded ? 24880000n : 0n,
     sol: seeded ? 850000000n : 0n,
     sends: [] as Send[],
+    vault: seeded ? ({ ...vaultConfig } as VaultConfig) : null,
+    topups,
   };
+}
+
+export function randomAddr() {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let n = 0n;
+  for (const b of bytes) n = (n << 8n) | BigInt(b);
+  let out = "";
+  while (n > 0n) {
+    out = alphabet[Number(n % 58n)] + out;
+    n /= 58n;
+  }
+  for (const b of bytes) {
+    if (b === 0) out = "1" + out;
+    else break;
+  }
+  return out || "1";
 }
 
 function createNetwork(devnet: boolean) {
@@ -125,23 +161,14 @@ function createNetwork(devnet: boolean) {
         agent_key: "claude-code-demo",
       }
     : null;
-  const topups: VaultTopupRecord[] = devnet
-    ? [
-        {
-          ts: Math.max(today(), now() - 3600),
-          vault: vaultConfig.vault,
-          to: OWNER,
-          units: 25000000,
-          units_str: "25000000",
-          signature: "demo-vault-seed",
-          status: "confirmed",
-          detail: "",
-          valid_until: 0,
-          chain_id: 103,
-          finalized: true,
-        },
-      ]
-    : [];
+  const vaultBalances = new Map<string, bigint>();
+  const spendingLimits = new Map<string, { limit: bigint; left: bigint }>();
+  const knownVaults = new Map<string, VaultConfig>();
+  if (devnet) {
+    vaultBalances.set(vaultConfig.vault, 225000000n);
+    spendingLimits.set(vaultConfig.spending_limit, { limit: 50000000n, left: 25000000n });
+    knownVaults.set(`${vaultConfig.multisig}:${vaultConfig.spending_limit}`, { ...vaultConfig });
+  }
   return {
     wallets: [firstWallet],
     job,
@@ -149,11 +176,9 @@ function createNetwork(devnet: boolean) {
     tokens: [] as CustomToken[],
     trusted: devnet ? [SELLER] : [],
     names: new Map<string, string>(),
-    vault: devnet ? ({ ...vaultConfig } as VaultConfig) : null,
-    vaultBalance: devnet ? 225000000n : 0n,
-    vaultLimit: 50000000n,
-    vaultLeft: devnet ? 25000000n : 0n,
-    topups,
+    vaultBalances,
+    spendingLimits,
+    knownVaults,
   };
 }
 
@@ -199,8 +224,7 @@ export const wallet = () => network().wallets[state.active];
 export const address = () => state.accounts[state.active].address;
 export function addAccount() {
   const index = state.accounts.length;
-  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-  const addr = Array.from(crypto.getRandomValues(new Uint8Array(43)), (byte) => alphabet[byte % 58]).join("");
+  const addr = randomAddr();
   state.accounts.push({ index, address: addr, label: "" });
   for (const net of state.networks.values()) net.wallets.push(accountData(false));
   state.active = index;

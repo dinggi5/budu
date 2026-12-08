@@ -8,6 +8,7 @@ import {
   amount,
   decimal,
   now,
+  randomAddr,
   requireIdleWallet,
   requirePassword,
   state,
@@ -55,26 +56,112 @@ export function saveSettings(form: Settings) {
   };
 }
 
+export function requireExpectedWallet(raw: unknown) {
+  if (String(raw ?? "").trim() !== address()) {
+    throw new Error("계정이 바뀌었습니다. 다시 확인해 주십시오.");
+  }
+}
+
+export function requireVaultScope(a: Args) {
+  requireExpectedWallet(a.expectedWallet);
+  if (a.expectedChainId !== state.settings.chain_id) {
+    throw new Error("네트워크가 바뀌었습니다. 다시 확인해 주십시오.");
+  }
+  const cur = wallet().vault;
+  if (
+    cur &&
+    (cur.multisig !== String(a.expectedMultisig ?? "").trim() ||
+      cur.spending_limit !== String(a.expectedSpendingLimit ?? "").trim())
+  ) {
+    throw new Error("연결된 금고가 이미 바뀌었습니다. 다시 확인해 주십시오.");
+  }
+}
+
+export function discoverVaultLimits(a: Args) {
+  const net = network();
+  const ms = String(a.multisig ?? "").trim();
+  const out = [];
+  for (const cfg of net.knownVaults.values()) {
+    if (cfg.chain_id !== state.settings.chain_id || cfg.multisig !== ms) continue;
+    const sl = net.spendingLimits.get(cfg.spending_limit) ?? { limit: 50000000n, left: 0n };
+    out.push({
+      ...cfg,
+      address: cfg.spending_limit,
+      limit_usdc: decimal(sl.limit),
+      remaining_usdc: decimal(sl.left),
+      period: "day",
+      member_authorized: true,
+      destination_allowed: true,
+      mint_matches_usdc: true,
+    });
+  }
+  return out;
+}
+
+export function connectVault(a: Args) {
+  requireExpectedWallet(a.expectedWallet);
+  if (a.expectedChainId !== state.settings.chain_id) {
+    throw new Error("네트워크가 바뀌었습니다. 다시 시도하십시오.");
+  }
+  const net = network();
+  const key = `${String(a.multisig ?? "").trim()}:${String(a.spendingLimit ?? "").trim()}`;
+  const found = net.knownVaults.get(key);
+  if (!found || found.chain_id !== state.settings.chain_id) {
+    throw new Error("체험용 금고 주소를 확인해 주세요.");
+  }
+  wallet().vault = { ...found, label: String(a.label ?? "") || found.label };
+  return vaultView();
+}
+
+export function createDevnetVault(a: Args) {
+  const net = network();
+  const w = wallet();
+  requirePassword(a.password);
+  if (a.expectedChainId !== state.settings.chain_id || state.settings.chain_id !== 103) {
+    throw new Error("현재 네트워크가 데브넷이 아닙니다.");
+  }
+  if (String(a.expectedFrom ?? "").trim() !== address()) {
+    throw new Error("화면을 연 뒤 계정이 바뀌었습니다. 다시 시도하십시오.");
+  }
+  const limit = amount(String(a.dailyLimitUsdc ?? ""));
+  const freshVault = {
+    multisig: randomAddr(),
+    spending_limit: randomAddr(),
+    vault: randomAddr(),
+    vault_index: 0,
+    label: String(a.label ?? "") || vaultConfig.label,
+    chain_id: 103,
+  };
+  net.vaultBalances.set(freshVault.vault, 0n);
+  net.spendingLimits.set(freshVault.spending_limit, { limit, left: limit });
+  net.knownVaults.set(`${freshVault.multisig}:${freshVault.spending_limit}`, { ...freshVault });
+  w.vault = freshVault;
+  return { config: w.vault, view: vaultView(), signature: "demo-" + crypto.randomUUID(), status: "confirmed" };
+}
+
 export function vaultView(): VaultStatusView {
   const net = network();
-  if (!net.vault) throw new Error("연결된 금고가 없습니다.");
+  const w = wallet();
+  if (!w.vault) throw new Error("연결된 금고가 없습니다.");
+  const bal = net.vaultBalances.get(w.vault.vault) ?? 0n;
+  const sl = net.spendingLimits.get(w.vault.spending_limit) ?? { limit: 50000000n, left: 0n };
   return {
-    config: net.vault,
+    config: w.vault,
     threshold: 2,
     member_count: 2,
-    members: [state.accounts[0].address, vaultConfig.multisig],
-    vault_usdc: decimal(net.vaultBalance),
-    vault_usdc_units: net.vaultBalance.toString(),
+    members: [address(), w.vault.multisig],
+    vault_usdc: decimal(bal),
+    vault_usdc_units: bal.toString(),
     vault_sol: "0.12",
-    limit_usdc: decimal(net.vaultLimit),
-    limit_units: net.vaultLimit.toString(),
-    remaining_usdc: decimal(net.vaultLeft),
-    remaining_units: net.vaultLeft.toString(),
+    limit_usdc: decimal(sl.limit),
+    limit_units: sl.limit.toString(),
+    remaining_usdc: decimal(sl.left),
+    remaining_units: sl.left.toString(),
     period: "day",
     last_reset: now(),
     active_wallet: address(),
-    member_authorized: state.active === 0,
-    destination_allowed: state.active === 0,
+    member_authorized: true,
+    destination_allowed: true,
     mint_matches_usdc: true,
     budu_ata_exists: true,
     sol_need_lamports: Number(fee),
@@ -84,12 +171,15 @@ export function vaultView(): VaultStatusView {
 
 export function topup(a: Args) {
   const net = network();
+  const w = wallet();
   requirePassword(a.password);
   const view = vaultView();
   const signature = "demo-" + String(a.intentId);
-  const previous = net.topups.find((row) => row.signature === signature);
+  const previous = w.topups.find((row) => row.signature === signature);
   if (previous) return previous;
   const value = amount(String(a.amount));
+  const bal = net.vaultBalances.get(view.config.vault) ?? 0n;
+  const sl = net.spendingLimits.get(view.config.spending_limit) ?? { limit: 0n, left: 0n };
   if (
     a.expectedChainId !== state.settings.chain_id ||
     a.expectedMultisig !== view.config.multisig ||
@@ -97,9 +187,9 @@ export function topup(a: Args) {
     !view.member_authorized ||
     a.expectedTo !== address() ||
     !value ||
-    value > net.vaultLeft ||
-    value > net.vaultBalance ||
-    wallet().sol < fee
+    value > sl.left ||
+    value > bal ||
+    w.sol < fee
   )
     throw new Error("금고 권한과 남은 한도·잔액을 확인해 주세요.");
   const record = {
@@ -114,11 +204,11 @@ export function topup(a: Args) {
     valid_until: 0,
     chain_id: state.settings.chain_id,
   };
-  net.vaultLeft -= value;
-  net.vaultBalance -= value;
-  wallet().usdc += value;
-  wallet().sol -= fee;
-  net.topups.unshift(record);
+  net.spendingLimits.set(view.config.spending_limit, { limit: sl.limit, left: sl.left - value });
+  net.vaultBalances.set(view.config.vault, bal - value);
+  w.usdc += value;
+  w.sol -= fee;
+  w.topups.unshift(record);
   return record;
 }
 
@@ -159,7 +249,13 @@ export function send(a: Args) {
     detail: "",
   } as const;
   w.sol -= solCost;
-  if (token === "USDC") w.usdc -= value;
+  if (token === "USDC") {
+    w.usdc -= value;
+    const net = network();
+    if (net.vaultBalances.has(to)) {
+      net.vaultBalances.set(to, (net.vaultBalances.get(to) ?? 0n) + value);
+    }
+  }
   if (isSpl) demoUsdtBalances.set(demoUsdtKey(), usdtHave - value);
   w.sends.unshift(record);
   return record;

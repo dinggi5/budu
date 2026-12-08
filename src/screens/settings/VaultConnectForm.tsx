@@ -74,6 +74,7 @@ export function VaultConnectForm({
     }
     const seq = ++discoverSeq.current;
     const cid = chain.id;
+    const addr = address;
     setDiscovering(true);
     setError("");
     setFound(null);
@@ -82,7 +83,7 @@ export function VaultConnectForm({
         multisig: ms,
         expectedChainId: cid,
       });
-      if (discoverSeq.current !== seq || scopeRef.current.chainId !== cid) return;
+      if (discoverSeq.current !== seq || scopeRef.current.chainId !== cid || scopeRef.current.address !== addr) return;
       setFound(list);
       const best = list.find((x) => x.mint_matches_usdc && x.member_authorized && x.destination_allowed);
       if (best) setSpendingLimit(best.address);
@@ -95,6 +96,7 @@ export function VaultConnectForm({
 
   async function connect() {
     const cid = chain.id;
+    const addr = address;
     setBusy(true);
     setError("");
     try {
@@ -103,10 +105,12 @@ export function VaultConnectForm({
         spendingLimit: spendingLimit.trim(),
         label: label.trim() || null,
         expectedChainId: cid,
+        expectedWallet: addr,
       });
+      if (scopeRef.current.chainId !== cid || scopeRef.current.address !== addr) return;
       onConnected(view, cid);
     } catch (e) {
-      setError(String(e));
+      if (scopeRef.current.chainId === cid && scopeRef.current.address === addr) setError(String(e));
     } finally {
       setBusy(false);
     }

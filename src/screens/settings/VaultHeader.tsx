@@ -9,6 +9,7 @@ import { inputBase } from "@/components/ui";
 import type { VaultConfig } from "@/lib/vault";
 
 export function VaultCardHeader({
+  address,
   config,
   subtitle,
   loading,
@@ -16,6 +17,7 @@ export function VaultCardHeader({
   onRenamed,
   onError,
 }: {
+  address: string;
   config: VaultConfig;
   subtitle: string;
   loading: boolean;
@@ -30,7 +32,7 @@ export function VaultCardHeader({
   useEffect(() => {
     setEditing(false);
     setDraft(config.label);
-  }, [config.chain_id, config.multisig, config.spending_limit, config.label]);
+  }, [address, config.chain_id, config.multisig, config.spending_limit, config.label]);
 
   async function save() {
     if (saving) return;
@@ -42,6 +44,7 @@ export function VaultCardHeader({
         expectedChainId: config.chain_id,
         expectedMultisig: config.multisig,
         expectedSpendingLimit: config.spending_limit,
+        expectedWallet: address,
       });
       setEditing(false);
       onRenamed(next);
