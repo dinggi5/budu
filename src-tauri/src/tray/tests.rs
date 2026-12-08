@@ -232,3 +232,142 @@ fn window_size_matches_tauri_conf() {
     assert_eq!(win["width"].as_f64(), Some(WINDOW_W));
     assert_eq!(win["height"].as_f64(), Some(WINDOW_H));
 }
+
+// ---------- Windows 하단 작업표시줄 · 상/하단 판별 ----------
+
+#[test]
+fn tray_is_bottom_distinguishes_top_and_bottom_bars() {
+    let win_screen = Some((0.0, 0.0, 1920.0, 1080.0));
+    let win_work = Some((0.0, 0.0, 1920.0, 1032.0));
+    // Windows 하단 작업표시줄 트레이
+    assert!(tray_is_bottom(
+        Some((1780.0, 1044.0, 24.0, 24.0)),
+        win_screen,
+        win_work
+    ));
+    // 상단 작업표시줄 · macOS 메뉴바
+    assert!(!tray_is_bottom(Some((700.0, 0.0, 24.0, 24.0)), SCREEN, WORK));
+    assert!(!tray_is_bottom(
+        Some((1780.0, 12.0, 24.0, 24.0)),
+        win_screen,
+        Some((0.0, 48.0, 1920.0, 1032.0))
+    ));
+    // 음수 Y 멀티모니터(주 모니터 위 보조 화면)에서도 상/하단을 정확히 가른다.
+    let upper_screen = Some((0.0, -1080.0, 1920.0, 1080.0));
+    assert!(tray_is_bottom(
+        Some((1700.0, -36.0, 24.0, 24.0)),
+        upper_screen,
+        Some((0.0, -1080.0, 1920.0, 1032.0))
+    ));
+    assert!(!tray_is_bottom(
+        Some((1700.0, -1068.0, 24.0, 24.0)),
+        upper_screen,
+        Some((0.0, -1032.0, 1920.0, 1032.0))
+    ));
+    // 트레이 rect 누락 시: 상단 여백 0 + 하단 여백 있음 = 하단 작업표시줄
+    assert!(tray_is_bottom(None, win_screen, win_work));
+    // macOS 메뉴바 + 하단 독: 상단 여백이 있으므로 상단으로 판별
+    assert!(!tray_is_bottom(
+        None,
+        SCREEN,
+        Some((0.0, 24.0, 1440.0, 800.0))
+    ));
+}
+
+#[test]
+fn sits_above_windows_bottom_taskbar() {
+    let screen = Some((0.0, 0.0, 1920.0, 1080.0));
+    let work = Some((0.0, 0.0, 1920.0, 1032.0));
+    // 중앙 쪽 트레이: 가로 중앙 정렬 + 세로는 작업 영역 하단에서 SCREEN_MARGIN 위
+    let (x, y) =
+        popover_origin(Some((1200.0, 1044.0, 24.0, 24.0)), W, H, screen, work, 1.0).unwrap();
+    assert_eq!(x, 1200.0 + 12.0 - W / 2.0);
+    assert_eq!(y, 1032.0 - H - SCREEN_MARGIN);
+    assert!(y >= 0.0 && y + H <= 1032.0);
+
+    // 오른쪽 끝 트레이: 오른쪽 가장자리로 클램프
+    let (x2, y2) =
+        popover_origin(Some((1880.0, 1044.0, 24.0, 24.0)), W, H, screen, work, 1.0).unwrap();
+    assert_eq!(x2, 1920.0 - W - SCREEN_MARGIN);
+    assert_eq!(y2, 1032.0 - H - SCREEN_MARGIN);
+
+    // 1.5x DPI 스케일링
+    let (xs, ys) = popover_origin(
+        Some((1800.0, 1560.0, 36.0, 36.0)),
+        W * 1.5,
+        H * 1.5,
+        Some((0.0, 0.0, 2880.0, 1620.0)),
+        Some((0.0, 0.0, 2880.0, 1548.0)),
+        1.5,
+    )
+    .unwrap();
+    assert_eq!(xs, 1800.0 + 18.0 - (W * 1.5) / 2.0);
+    assert_eq!(ys, 1548.0 - H * 1.5 - SCREEN_MARGIN * 1.5);
+}
+
+#[test]
+fn bottom_taskbar_fallbacks_and_short_work_area() {
+    let screen = Some((0.0, 0.0, 1920.0, 1080.0));
+    let work = Some((0.0, 0.0, 1920.0, 1032.0));
+    // 트레이 rect 누락 시 오른쪽 아래(작업표시줄 위)로 폴백
+    let (x, y) = popover_origin(None, W, H, screen, work, 1.0).unwrap();
+    assert_eq!(x, 1920.0 - W - SCREEN_MARGIN);
+    assert_eq!(y, 1032.0 - H - SCREEN_MARGIN);
+
+    // 작업 영역 누락 시 트레이 바로 위로 배치
+    let (_, y_no_work) =
+        popover_origin(Some((1200.0, 1044.0, 24.0, 24.0)), W, H, screen, None, 1.0).unwrap();
+    assert_eq!(y_no_work, 1044.0 - H - SCREEN_MARGIN);
+
+    // 낮은 화면에서도 작업 영역 안에 온전히 들어간다(패닉 없음)
+    for wh in [SCREEN_MARGIN * 2.0 + 1.0, 300.0, 500.0, 1032.0] {
+        let short_work = Some((0.0, 0.0, 1920.0, wh));
+        let h = fit_height(H, Some(wh), 1.0);
+        let (_, ys) =
+            popover_origin(Some((1200.0, wh + 10.0, 24.0, 24.0)), W, h, screen, short_work, 1.0)
+                .unwrap();
+        assert!(ys >= 0.0 && ys + h <= wh, "wh={wh}, ys={ys}, h={h}");
+    }
+    // 비정상적으로 작은 작업 영역에서도 clamp 패닉이 나지 않는다.
+    let _ = popover_origin(
+        Some((1200.0, 1044.0, 24.0, 24.0)),
+        W,
+        H,
+        screen,
+        Some((0.0, 0.0, 1920.0, 10.0)),
+        1.0,
+    );
+}
+
+#[test]
+fn vertical_side_taskbar_does_not_overlap_popover() {
+    let screen = Some((0.0, 0.0, 1920.0, 1080.0));
+    // 우측 64px 세로 작업표시줄: 작업 영역 x=[0, 1856)
+    let right_work = Some((0.0, 0.0, 1856.0, 1080.0));
+    let (xr, yr) =
+        popover_origin(Some((1876.0, 980.0, 24.0, 24.0)), W, H, screen, right_work, 1.0).unwrap();
+    assert_eq!(xr, 1856.0 - W - SCREEN_MARGIN);
+    assert!(xr + W <= 1856.0, "우측 작업표시줄과 겹치면 안 된다");
+    assert_eq!(yr, 1080.0 - H - SCREEN_MARGIN);
+
+    // 좌측 64px 세로 작업표시줄: 작업 영역 x=[64, 1920)
+    let left_work = Some((64.0, 0.0, 1856.0, 1080.0));
+    let (xl, yl) =
+        popover_origin(Some((20.0, 980.0, 24.0, 24.0)), W, H, screen, left_work, 1.0).unwrap();
+    assert_eq!(xl, 64.0 + SCREEN_MARGIN);
+    assert!(xl >= 64.0, "좌측 작업표시줄과 겹치면 안 된다");
+    assert_eq!(yl, 1080.0 - H - SCREEN_MARGIN);
+}
+
+#[test]
+fn tint_tray_rgba_adapts_to_dark_and_light_taskbar() {
+    let raw = [0, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 255];
+    assert_eq!(
+        tint_tray_rgba(&raw, false),
+        vec![0, 0, 0, 0, 255, 255, 255, 128, 255, 255, 255, 255]
+    );
+    assert_eq!(
+        tint_tray_rgba(&raw, true),
+        vec![0, 0, 0, 0, 0x1A, 0x1A, 0x19, 128, 0x1A, 0x1A, 0x19, 255]
+    );
+}

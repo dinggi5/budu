@@ -8,6 +8,7 @@ import type { Account, NetLimits, Settings } from "@/lib/types";
 import type { Contacts } from "@/lib/useContacts";
 import { inputBase } from "@/components/ui";
 import { t } from "@/lib/i18n";
+import { isWindows } from "@/lib/platform";
 import {
   Section,
   ContactBook,
@@ -128,7 +129,11 @@ export function SettingsFormSections({
             onToggle={toggleAutostart}
           />
           <ToggleRow
-            title={t("메뉴바에 두기", "Show in menu bar")}
+            title={
+              isWindows
+                ? t("시스템 트레이에 두기", "Show in system tray")
+                : t("메뉴바에 두기", "Show in menu bar")
+            }
             desc={menubarError ? t("현재 상태를 확인하거나 저장하지 못했습니다.", "Couldn't read or save this setting.") : undefined}
             checked={menubar ?? true}
             onToggle={toggleMenubar}

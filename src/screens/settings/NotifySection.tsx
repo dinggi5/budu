@@ -38,8 +38,8 @@ export function NotifySection({
         <ToggleRow
           title={t("승인 요청", "Approval requests")}
           desc={t(
-            "AI가 사람 승인이 필요한 결제를 요청하면 macOS 알림을 보냅니다.",
-            "Sends a macOS notification when an AI asks for your approval.",
+            "AI가 사람 승인이 필요한 결제를 요청하면 시스템 알림을 보냅니다.",
+            "Sends a system notification when an AI asks for your approval.",
           )}
           checked={s.notify_approval ?? true}
           onToggle={() => onToggle("notify_approval")}

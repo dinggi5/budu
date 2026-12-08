@@ -32,12 +32,12 @@ export function HelpScreen({ initialTopic }: { initialTopic?: string }) {
   return (
     <div ref={page} className="flex h-screen min-w-0 flex-1 bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]">
       {wide && (
-        <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-14 pb-6", sunken)}>
+        <nav className={cn("h-full w-[228px] shrink-0 overflow-y-auto px-3 pt-14 win-native:pt-6 pb-6", sunken)}>
           <Eyebrow className="px-3 mb-2">{t("도움말", "Help")}</Eyebrow>
           {list}
         </nav>
       )}
-      <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 pb-12">
+      <section className="flex-1 min-w-0 h-full overflow-y-auto px-6 min-[1100px]:px-10 pt-14 win-native:pt-6 pb-12">
         {!wide && (
           <select
             value={sec.id}

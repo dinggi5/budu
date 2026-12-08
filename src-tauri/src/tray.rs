@@ -22,7 +22,10 @@ use tauri::{
 
 mod position;
 #[cfg(test)]
-use position::{fit_height, popover_origin, target_size, Rect4, SCREEN_MARGIN, TRAY_GAP, WINDOW_H, WINDOW_W};
+use position::{
+    fit_height, popover_origin, target_size, tray_is_bottom, Rect4, SCREEN_MARGIN, TRAY_GAP,
+    WINDOW_H, WINDOW_W,
+};
 use position::position_at_tray;
 
 /// 트레이 아이콘 id — rect() 조회·아이콘 교체 때 다시 찾으려고 고정한다.
@@ -34,6 +37,106 @@ const REOPEN_GUARD: Duration = Duration::from_millis(250);
 
 const ICON_NORMAL: &[u8] = include_bytes!("../icons/tray-normal.png");
 const ICON_LOCKED: &[u8] = include_bytes!("../icons/tray-locked.png");
+
+/// 템플릿 PNG(검정+알파)를 대상 작업표시줄 밝기에 맞춰 틴트한다(Windows 다크/라이트 가시성 대응).
+/// 알파 채널은 그대로 유지해 안티앨리어싱을 보존한다.
+#[cfg(any(not(target_os = "macos"), test))]
+pub(super) fn tint_tray_rgba(rgba: &[u8], light_surface: bool) -> Vec<u8> {
+    let (r, g, b) = if light_surface {
+        (0x1A, 0x1A, 0x19)
+    } else {
+        (0xFF, 0xFF, 0xFF)
+    };
+    let mut out = Vec::with_capacity(rgba.len());
+    for px in rgba.chunks_exact(4) {
+        if px[3] == 0 {
+            out.extend_from_slice(&[0, 0, 0, 0]);
+        } else {
+            out.extend_from_slice(&[r, g, b, px[3]]);
+        }
+    }
+    out
+}
+
+/// Windows 작업표시줄이 라이트 테마인지 레지스트리(`SystemUsesLightTheme`)에서 읽는다.
+/// 읽지 못하면 Windows 기본(다크 작업표시줄 → 밝은 아이콘)으로 폴백한다.
+#[cfg(target_os = "windows")]
+fn taskbar_is_light() -> bool {
+    use std::ffi::c_void;
+    const HKEY_CURRENT_USER: *mut c_void = -2147483647i32 as isize as *mut c_void;
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(
+            hkey: *mut c_void,
+            lp_sub_key: *const u16,
+            lp_value: *const u16,
+            dw_flags: u32,
+            pdw_type: *mut u32,
+            pv_data: *mut c_void,
+            pcb_data: *mut u32,
+        ) -> u32;
+    }
+
+    let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
+        .encode_utf16()
+        .collect();
+    let value: Vec<u16> = "SystemUsesLightTheme\0".encode_utf16().collect();
+    let mut data: u32 = 0;
+    let mut size: u32 = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut data as *mut u32).cast::<c_void>(),
+            &mut size,
+        )
+    };
+    status == 0 && data != 0
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+fn taskbar_is_light() -> bool {
+    false
+}
+
+/// OS 에 맞는 트레이 아이콘 이미지를 만든다.
+/// macOS 는 시스템 템플릿 렌더링에 맡기고, Windows 는 작업표시줄 테마에 맞춰 밝은/어두운 실루엣으로 틴트한다.
+fn tray_icon_image(bytes: &[u8]) -> tauri::Result<Image<'static>> {
+    #[cfg(target_os = "macos")]
+    {
+        Image::from_bytes(bytes).map(Image::to_owned)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let img = Image::from_bytes(bytes)?;
+        let light = taskbar_is_light();
+        #[cfg(target_os = "windows")]
+        LAST_TASKBAR_LIGHT.store(u8::from(light), std::sync::atomic::Ordering::Relaxed);
+        let tinted = tint_tray_rgba(img.rgba(), light);
+        Ok(Image::new_owned(tinted, img.width(), img.height()))
+    }
+}
+
+/// Windows 사용자 지정 색 설정에서 "Windows 모드"만 바꿀 때는 창 `ThemeChanged` 가 오지 않는다.
+/// 감시 스레드가 주기적으로 `SystemUsesLightTheme` 변화를 감지해 트레이 아이콘 색을 즉시 갱신한다.
+#[cfg(target_os = "windows")]
+static LAST_TASKBAR_LIGHT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+
+#[cfg(target_os = "windows")]
+pub(crate) fn sync_theme_icon<R: Runtime>(app: &AppHandle<R>) {
+    let cur = u8::from(taskbar_is_light());
+    if LAST_TASKBAR_LIGHT.load(std::sync::atomic::Ordering::Relaxed) != cur {
+        refresh_icon(app);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn sync_theme_icon<R: Runtime>(_app: &AppHandle<R>) {}
 
 /// 팝오버 런타임 상태.
 #[derive(Default)]
@@ -117,16 +220,19 @@ pub(crate) fn on_blur<R: Runtime>(win: &Window<R>) {
     }
 }
 
-/// 긴급 잠금 상태를 메뉴바 아이콘에 반영한다 (평상시 = 열쇠구멍 동전 / 잠김 = 자물쇠).
+/// 긴급 잠금 상태를 트레이 아이콘에 반영한다 (평상시 = 열쇠구멍 동전 / 잠김 = 자물쇠).
 pub(crate) fn refresh_icon<R: Runtime>(app: &AppHandle<R>) {
     let locked = crate::lock::read_lock();
     let bytes = if locked { ICON_LOCKED } else { ICON_NORMAL };
-    let Ok(icon) = Image::from_bytes(bytes) else {
+    let Ok(icon) = tray_icon_image(bytes) else {
         return;
     };
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        // 아이콘과 템플릿 지정을 한 번에 — 따로 하면 macOS 에서 한 프레임 깜빡인다.
+        // macOS 는 아이콘과 템플릿 지정을 한 번에(따로 하면 한 프레임 깜빡임), Windows 는 틴트된 아이콘 적용.
+        #[cfg(target_os = "macos")]
         let _ = tray.set_icon_templated(Some(icon));
+        #[cfg(not(target_os = "macos"))]
+        let _ = tray.set_icon(Some(icon));
         let _ = tray.set_tooltip(Some(if locked {
             ts!("Budu — 긴급 잠금", "Budu — emergency lock")
         } else {
@@ -161,18 +267,32 @@ pub(crate) fn retitle<R: Runtime>(app: &AppHandle<R>) {
     refresh_icon(app); // 툴팁도 언어를 탄다
 }
 
-/// 메뉴바 아이콘을 만든다. 좌클릭 = 팝오버 토글, 우클릭 = 메뉴.
+/// 트레이 아이콘을 만든다. 좌클릭 = 팝오버 토글, 우클릭 = 메뉴.
 pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let menu = menu(app)?;
+    let icon = tray_icon_image(ICON_NORMAL)?;
+    let builder = TrayIconBuilder::with_id(TRAY_ID);
+    #[cfg(target_os = "macos")]
+    let builder = builder.icon_templated(icon);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.icon(icon);
 
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon_templated(Image::from_bytes(ICON_NORMAL)?)
+    builder
         .tooltip("Budu")
         .menu(&menu)
         // 좌클릭은 팝오버 토글로 쓰므로 메뉴는 우클릭에만.
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => crate::appwin::show(app),
+            "open" => {
+                // Windows 메뉴 이벤트 핸들러 안에서 첫 WebView2 창을 동기 생성하면 교착될 수 있어 별도 스레드로 연다.
+                #[cfg(target_os = "windows")]
+                {
+                    let handle = app.clone();
+                    std::thread::spawn(move || crate::appwin::show(&handle));
+                }
+                #[cfg(not(target_os = "windows"))]
+                crate::appwin::show(app);
+            }
             "quit" => app.exit(0),
             _ => {}
         })

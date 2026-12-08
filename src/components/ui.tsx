@@ -19,14 +19,14 @@ export const shell = cn(
   // 팝오버 높이(640)만큼의 판을 창 한가운데에 둔다 — 가운데 맞춤(justify-center)이 아니라 **위아래 여백을
   // 늘려서**. 가운데 맞춤은 내용이 창보다 길 때 위가 잘려 스크롤로도 닿지 않는다(위 justify-between 주석).
   "win:rounded-none win:px-10",
-  "win:pt-[max(3.5rem,calc((100vh_-_640px)/2))] win:pb-[max(2.5rem,calc((100vh_-_640px)/2))]",
+  "win:pt-[max(3.5rem,calc((100vh_-_640px)/2))] win-native:pt-[max(1.5rem,calc((100vh_-_640px)/2))] win:pb-[max(2.5rem,calc((100vh_-_640px)/2))]",
 );
 
 /** 큰 창 레일 오른쪽에 뜨는 하위 화면(설정·연결·도움말·백업)의 셸 — 장부 페이지(`WindowPages` 의 PageFrame)와 같은 자리에
  *  제목을 두고 왼쪽 정렬한다. 팝오버에선 `shell` 과 같다. */
 export const pageShell = cn(
   shell,
-  "win:items-start win:justify-start win:gap-8 win:pt-14 win:pb-14 win:px-6 min-[1100px]:win:px-10",
+  "win:items-start win:justify-start win:gap-8 win:pt-14 win-native:pt-6 win:pb-14 win:px-6 min-[1100px]:win:px-10",
 );
 
 /** 하위 화면 머리 — 팝오버는 작은 「아이콘 제목 · 닫기」 한 줄, 큰 창(레일이 있을 때)은 장부 제목(24px)과 한 줄 설명.

@@ -137,7 +137,7 @@ export function SetupScreen({
               </>,
               <>
                 Enter another wallet's recovery phrase (12–24 words)
-                <br />to bring that wallet into Budu. It's encrypted on this Mac with a new password.
+                <br />to bring that wallet into Budu. It's encrypted on this device with a new password.
               </>,
             )
           ) : (

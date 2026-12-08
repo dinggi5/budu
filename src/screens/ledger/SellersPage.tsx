@@ -77,7 +77,7 @@ export function SellersPage({
 
   if (entries != null && sellers.length === 0) {
     return (
-      <div ref={page} className="h-screen min-w-0 flex-1 overflow-y-auto px-6 min-[1100px]:px-10 pt-14 pb-10">
+      <div ref={page} className="h-screen min-w-0 flex-1 overflow-y-auto px-6 min-[1100px]:px-10 pt-14 win-native:pt-6 pb-10">
         <PageTitle title={t("데이터 구매처", "Data sources")} />
         <div className="mt-7">
           <Empty title={t("아직 거래한 판매자가 없습니다.", "No sellers yet.")} />

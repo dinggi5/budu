@@ -155,6 +155,7 @@ pub(super) fn watchdog(app: tauri::AppHandle) {
     let mut last_prune = 0u64;
     loop {
         std::thread::sleep(std::time::Duration::from_secs(1));
+        crate::tray::sync_theme_icon(&app);
         crate::job::sweep(); // 시간이 지난 프로젝트 예산의 키를 버린다(화면 폴링이 멎어도)
         let now = now_secs();
         if now.saturating_sub(last_prune) >= 3600 {
