@@ -15,15 +15,23 @@ static APPROVALS_IN_FLIGHT: AtomicU64 = AtomicU64::new(0);
 /// **「요청이 아직 대기 중인가」를 보고 상태를 바꾸므로** 순서가 하나로 정해진다.
 pub(super) static APPROVAL_ARBITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// 승인 처리 구간을 표시하는 RAII 가드. 중간에 `?` 로 빠져나가도 Drop 이 카운터를 되돌린다.
-pub(crate) struct ApprovalGuard;
+/// 승인 처리 구간을 표시하는 RAII 가드. 중간에 `?` 로 빠져나가도 Drop 이 카운터와 금융 게이트를 되돌린다.
+pub(crate) struct ApprovalGuard {
+    _finance: Option<tokio::sync::RwLockReadGuard<'static, ()>>,
+}
 
 impl ApprovalGuard {
     /// 카운터만 올린다. **`begin_approval` 안에서만 쓴다** — 밖에서 쓰면 「요청이 아직 대기
     /// 중인가」 확인과 잠금을 건너뛰어 4차 P1 의 경합이 되살아난다.
+    fn acquire_with(finance: tokio::sync::RwLockReadGuard<'static, ()>) -> Self {
+        APPROVALS_IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+        Self { _finance: Some(finance) }
+    }
+
+    #[cfg(test)]
     pub(super) fn acquire() -> Self {
         APPROVALS_IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
-        Self
+        Self { _finance: None }
     }
 }
 
@@ -93,6 +101,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
         )
         .into());
     }
+    let finance = crate::updater::try_enter_finance()?;
     let now = now_secs();
     write_attempt(&crate::policy::AttemptRecord {
         v: 1,
@@ -117,7 +126,7 @@ pub(crate) fn begin_approval(req: &PaymentRequest) -> Result<ApprovalGuard, Stri
         restore_attempt(&req.id, prev.as_ref());
         return Err(e);
     }
-    Ok(ApprovalGuard::acquire())
+    Ok(ApprovalGuard::acquire_with(finance))
 }
 
 /// 겹침 거절 문구.

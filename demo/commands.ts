@@ -208,6 +208,14 @@ function dispatch(cmd: string, a: Args): unknown {
     case "set_autostart":
       state.autostart = Boolean(a.enabled);
       return;
+    case "get_auto_check_update":
+      return true;
+    case "set_auto_check_update":
+      return;
+    case "check_for_update":
+      return { available: false, current_version: version, version: null, notes: null, date: null };
+    case "install_update":
+      throw new Error("웹 체험판에서는 앱 업데이트를 설치할 수 없습니다.");
     case "seal_check":
       return { state: "ok", changes: [] };
     case "change_password":

@@ -89,6 +89,7 @@ pub(super) async fn topup_from_vault_impl(
     if !crate::store::app_lock_held() {
         return Err(app_lock_msg());
     }
+    let _fin = crate::updater::try_enter_finance()?;
     let _guard = VAULT_LOCK.lock().await;
     if active_chain().chain_id != expected_chain_id {
         return Err(ts!(

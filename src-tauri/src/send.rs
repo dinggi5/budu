@@ -228,6 +228,7 @@ pub(crate) async fn send_funds(
     }
     // 한 번에 한 건 — 이중 송금 가드(has_pending)와 기록(prepend) 사이를 동시 호출이 지나가지 못하게.
     // 잠금을 잡은 **뒤** 활성 체인을 대조해 대기 중 네트워크 전환을 차단한다.
+    let _fin = crate::updater::try_enter_finance()?;
     let _one = SEND_LOCK.lock().await;
     let chain = active_chain();
     if chain.chain_id != expected_chain_id {

@@ -47,6 +47,7 @@ pub(super) fn settings_for_read(file: &SettingsFile, wallet_exists: bool) -> Set
         SettingsFile::Unreadable => {
             let mut s = Settings::conservative().with_limits_unknown();
             s.display_currency = Some("OFF".into());
+            s.auto_check_update = false;
             s
         }
         SettingsFile::Text(text) => {
@@ -72,11 +73,14 @@ fn salvage_limits(text: &str) -> Settings {
     let mut s = Settings::conservative().with_limits_unknown();
     let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
         s.display_currency = Some("OFF".into());
+        s.auto_check_update = false;
         return s;
     };
     if let Some(cur) = v.get("display_currency").and_then(|x| x.as_str()) {
         s.display_currency = Some(cur.to_string());
     }
+    // 깨진 설정(부분 손상 포함)에서는 자동 업데이트 확인을 fail-closed 로 꺼 의도치 않은 외부 요청을 막는다.
+    s.auto_check_update = false;
     for (key, slot) in [
         ("single_usdc", &mut s.single_usdc),
         ("daily_usdc", &mut s.daily_usdc),
