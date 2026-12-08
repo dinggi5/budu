@@ -24,13 +24,15 @@
 
 '부두'는 부산항 업무를 하는 AI 에이전트 전용 솔라나 블록체인 지갑입니다. AI 에이전트가 '부두'의 `x402` 결제 기능을 통해 USDC 등 스테이블 코인을 지불하여 부산항 무역에 필요한 데이터를 호출할 수 있습니다. 이때 AI에게 지갑을 통째로 맡기면 사고가 나기 쉬워, AI(`budu-mcp`)나 설정 파일이 외부에서 조작되더라도 **지갑(`Budu.app`) 서명 없이는 개인키가 새지 않도록 하고, 한도 설정 기능을 넣어 한도 상한을 넘는 결제는 거부**하도록 만들었습니다.
 
-| 항목 | 바로 확인 |
+앱을 설치하지 않아도 아래 링크에서 실제 화면 체험, 결제 검증, 온체인 실행 기록을 바로 미리 볼 수 있습니다.
+
+| 미리보기 · 실물 확인 | 설명 |
 | :--- | :--- |
-| **설치 없이 결제 검증** | [**부두 웹 검증기 (mainnet 실결제 예시 · 최대 9항목)**](https://dinggi5.github.io/budu/) — 별도 서버 없이 브라우저가 솔라나 RPC·회사 도메인을 직접 조회하고 암호화된 비즈니스 첨부를 로컬 복호화합니다 |
-| **mainnet x402 실결제** | [`3ehsuMkZ…BZHu`](https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu) (0.06 USDC · 위임장 메모 포함) · [실행 기록과 `curl` 확인 (Wiki)](https://github.com/dinggi5/budu/wiki/Onchain-Proofs) |
-| **devnet Squads v4 금고** | [`2AeZpThy…PRop`](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) (금고 생성 · 한도 등록) · [구조와 PDA 로그 (Wiki)](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
-| **기술 · 보안 위키** | [**보안 모델 · 공격 테스트 B01–B19 · 아키텍처 전체 보기 →**](https://github.com/dinggi5/budu/wiki) |
-| **자동 검사 · 배포** | 자동 테스트 **551건 통과**(CI · macOS/Windows) · Apple 공증 macOS 앱 · Windows 설치본(`v1.5.3`) · 기상청·부산항 실데이터 연동 |
+| [**웹에서 앱 체험하기**](https://dinggi5.github.io/budu/demo/) | 설치 없이 브라우저에서 부두 지갑 화면과 AI 결제 승인 흐름을 직접 눌러 볼 수 있는 인터랙티브 데모 |
+| [**웹에서 결제 검증하기**](https://dinggi5.github.io/budu/) | 실제 메인넷 결제 예시 1클릭 검증(최대 9항목) — 브라우저가 솔라나 RPC·회사 도메인을 직접 조회하고 기밀 첨부를 로컬 복호화 |
+| [**메인넷 x402 실결제 기록**](https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu) | AI 에이전트가 솔라나 메인넷에서 부산항 데이터를 `0.06 USDC`로 실제 결제한 온체인 기록 · [`curl` 확인 (Wiki)](https://github.com/dinggi5/budu/wiki/Onchain-Proofs) |
+| [**온체인 비즈니스 금고 기록**](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) | 회사 자금 분리용 Squads v4 금고·지출 한도 등록 실행 기록(현재 devnet) · [금고 구조 (Wiki)](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
+| [**기술 · 보안 위키 전체 보기**](https://github.com/dinggi5/budu/wiki) | 아키텍처 · 위협 모델 · 공격 차단 테스트 **B01–B19** · 자동 테스트 **551건** · macOS 공증 / Windows 배포(`v1.5.3`) |
 
 <br />
 
@@ -91,7 +93,7 @@
 
 ### 핵심 보안 요약
 
-판매자와 통신하는 프로세스(`budu-mcp`)와 키를 보관하는 앱(`Budu.app`)을 분리하고, **공격 시나리오 B01–B19**와 전체 자동 테스트 **551건**을 CI(macOS · Windows)에서 매 커밋 검증합니다.
+핵심 방어 구조만 미리보기로 정리했습니다. 판매자 통신(`budu-mcp`)과 키 보관(`Budu.app`)을 분리하고, **공격 시나리오 B01–B19**와 전체 자동 테스트 **551건**을 CI(macOS · Windows)에서 매 커밋 검증합니다.
 
 | 방어 계층 | 핵심 장치 |
 | :--- | :--- |
@@ -105,6 +107,8 @@
 <br />
 
 ### 핵심 구현 현황
+
+현재 `v1.5.3` 기준 실제 구현과 검증이 끝난 핵심 범위 요약입니다. 세부 구조와 남아 있는 한계는 Wiki에서 확인할 수 있습니다.
 
 | 영역 | 실제 구현 및 검증 (`v1.5.3`) |
 | :--- | :--- |
