@@ -43,6 +43,11 @@ import { fetchLiveTide, sampleTide } from "./lib/khoa.mjs";
 import { fetchLiveCongestion, sampleCongestion } from "./lib/mof.mjs";
 import { createPaidGuardMiddleware, wrapFacilitatorClient } from "./lib/x402.mjs";
 import { registerFreeRoutes, registerPaidRoutes } from "./lib/routes.mjs";
+import { createRevenueLedger } from "./lib/ledger.mjs";
+import { parseUsdcUnits } from "./lib/money.mjs";
+import { createPayoutRunner } from "./lib/payout.mjs";
+import { registerSettlementRoutes } from "./lib/settlement-routes.mjs";
+import { createSupplierRegistry } from "./lib/suppliers.mjs";
 
 export {
   buildFacilitatorAuthHeaders,
@@ -84,16 +89,13 @@ export {
   withUpstreamDeadline,
 } from "./lib/pay-on-success.mjs";
 export {
-  buildMetaReceipt,
-  buildSourceAudit,
-  buildVerifyUrl,
-  combineSourceAudits,
-  runAttestationHooks,
-  sha256Hex,
-  SOURCE_HASH_HEADER,
-  SUPPORTED_PROOF_HOOKS,
-  VERIFY_URL_HEADER,
+  buildMetaReceipt, buildSourceAudit, buildVerifyUrl, combineSourceAudits,
+  runAttestationHooks, sha256Hex, SOURCE_HASH_HEADER, SUPPORTED_PROOF_HOOKS, VERIFY_URL_HEADER,
 } from "./lib/meta-receipt.mjs";
+export { formatUsdcUnits, normalizeDomain, parseMicroUnits, parseUsdcUnits, verifySupplierDomain } from "./lib/money.mjs";
+export { calculateFeeSplit, createSupplierRegistry, FEE_POLICY_SUMMARY, normalizeSupplier } from "./lib/suppliers.mjs";
+export { createRevenueLedger } from "./lib/ledger.mjs";
+export { createPayoutRunner, executeUsdcPayout, explorerTxUrl, planSupplierPayouts } from "./lib/payout.mjs";
 
 /** Express 앱과 제어 핸들을 생성한다. import 시 네트워크 호출을 하지 않도록 분리했다. */
 export function createApp(options = {}) {
@@ -108,10 +110,29 @@ export function createApp(options = {}) {
   const payAiKeySecret = (options.payAiKeySecret ?? env.PAYAI_API_KEY_SECRET ?? "").trim();
   const facApiKey = (options.facilitatorApiKey ?? env.FACILITATOR_API_KEY ?? "").trim();
   const facAuthHeader = (options.facilitatorAuthHeader ?? env.FACILITATOR_AUTH_HEADER ?? "").trim();
-  const secrets = [kmaKey, rawDataGoKrKey, dataGoKrKey, payAiKeySecret, facApiKey, facAuthHeader];
+  const adminApiToken = (options.adminApiToken ?? env.ADMIN_API_TOKEN ?? "").trim();
+  const secrets = [kmaKey, rawDataGoKrKey, dataGoKrKey, payAiKeySecret, facApiKey, facAuthHeader, adminApiToken];
 
   const sellerFile = options.sellerFile ?? new URL("./.seller-devnet.json", import.meta.url);
   const payTo = resolvePayTo(net, (options.payTo ?? env.PAY_TO ?? "").trim(), sellerFile);
+  const registry = createSupplierRegistry({
+    payTo,
+    suppliers: options.suppliers ?? null,
+    suppliersFile: (options.suppliersFile ?? env.SUPPLIERS_FILE ?? "").trim(),
+  });
+  const ledger = createRevenueLedger({
+    filePath: (options.ledgerFile ?? env.LEDGER_FILE ?? "").trim(),
+    registry,
+    networkId: net.id,
+    gatewayPayTo: payTo,
+    ...(options.nowFn ? { nowFn: options.nowFn } : {}),
+  });
+  const runPayout = createPayoutRunner({
+    ledger,
+    net,
+    gatewayPayTo: payTo,
+    transferFn: options.payoutTransfer ?? null,
+  });
 
   const facilitatorAuth = options.facilitatorClient
     ? undefined
@@ -141,9 +162,20 @@ export function createApp(options = {}) {
     onSettleStart: () => {
       inFlightSettles += 1;
     },
-    onSettleSuccess: (res) => {
+    onSettleSuccess: async (res) => {
       const ctx = reqStore.getStore();
-      if (ctx) ctx.settlementTx = res.transaction;
+      if (!ctx) return;
+      ctx.settlementTx = res.transaction;
+      const priceStr = PRICES[ctx.paidPath];
+      if (priceStr) {
+        const rec = ledger.recordSale({
+          tx: res.transaction,
+          path: ctx.paidPath,
+          grossUnits: parseUsdcUnits(priceStr),
+          payer: res.payer ?? "",
+        });
+        await rec.flush;
+      }
     },
     onSettleEnd: () => {
       inFlightSettles = Math.max(0, inFlightSettles - 1);
@@ -239,16 +271,11 @@ export function createApp(options = {}) {
   const started = new Date().toISOString();
   const sold = Object.fromEntries(PAID_PATHS.map((p) => [p, 0]));
   registerFreeRoutes(app, {
-    net,
-    payTo,
-    kmaKey,
-    dataGoKrKey,
-    liveSources,
-    safeClient,
-    sold,
-    started,
-    isShuttingDown: () => shuttingDown,
-    routeDeadlineMs,
+    net, payTo, kmaKey, dataGoKrKey, liveSources, safeClient, sold, started,
+    isShuttingDown: () => shuttingDown, routeDeadlineMs, ledger,
+  });
+  registerSettlementRoutes(app, {
+    net, payTo, publicUrl, registry, ledger, runPayout, adminApiToken, kmaKey, dataGoKrKey, routeDeadlineMs, secrets,
   });
 
   app.use(
@@ -311,14 +338,16 @@ export function createApp(options = {}) {
 
   async function beginShutdown(graceMs = SHUTDOWN_GRACE_MS) {
     shuttingDown = true;
-    if (inFlightPaid === 0 && inFlightSettles === 0) return;
-    await Promise.race([
-      new Promise((resolve) => drainResolvers.push(resolve)),
-      new Promise((resolve) => setTimeout(resolve, graceMs)),
-    ]);
+    if (inFlightPaid !== 0 || inFlightSettles !== 0) {
+      await Promise.race([
+        new Promise((resolve) => drainResolvers.push(resolve)),
+        new Promise((resolve) => setTimeout(resolve, graceMs)),
+      ]);
+    }
+    await ledger.flush();
   }
 
-  return { app, net, payTo, facilitatorUrl, liveSources, sold, beginShutdown };
+  return { app, net, payTo, facilitatorUrl, liveSources, sold, registry, ledger, runPayout, beginShutdown };
 }
 
 const NO_LISTEN = process.env.BUDU_PORT_NO_LISTEN === "1";

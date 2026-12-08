@@ -8,6 +8,7 @@
     "start": "node server.mjs",
     "golden": "node golden.mjs",
     "setup-seller": "node setup-seller.mjs",
+    "payout": "node payout-suppliers.mjs",
     "test": "node test-parse.mjs"
   },
   "dependencies": {

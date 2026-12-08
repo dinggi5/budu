@@ -11,6 +11,7 @@ import {
   validatePaidResponse,
   withUpstreamDeadline,
 } from "./pay-on-success.mjs";
+import { FEE_POLICY_SUMMARY } from "./suppliers.mjs";
 import { extractTideDateQuery, kstDate, secondsUntilEndOfKstDay } from "./time.mjs";
 
 const WAVE_FAILED = "기상청 관측을 가져오지 못했어요 — 결제는 정산되지 않았습니다(0 USDC). 잠시 뒤 다시 시도하세요.";
@@ -20,7 +21,7 @@ const BRIEF_FAILED = "부산항 실데이터를 가져오지 못했어요 — �
 
 export function registerFreeRoutes(
   app,
-  { net, payTo, kmaKey, dataGoKrKey, liveSources, safeClient, sold, started, isShuttingDown, routeDeadlineMs = ROUTE_DEADLINE_MS },
+  { net, payTo, kmaKey, dataGoKrKey, liveSources, safeClient, sold, started, isShuttingDown, routeDeadlineMs = ROUTE_DEADLINE_MS, ledger = null },
 ) {
   app.get("/", (_req, res) => {
     res.json({
@@ -36,6 +37,7 @@ export function registerFreeRoutes(
         upstream_deadline_ms: routeDeadlineMs,
         guarantee: "업스트림 장애·타임아웃·스키마 검증 실패 시 정산을 실행하지 않습니다(0 USDC).",
       },
+      fee_policy: FEE_POLICY_SUMMARY,
       endpoints: [
         { path: "/wave", price: "0.01 USDC", data: "부산 인근 파고·풍속·수온 최신 관측", source: kmaKey ? "kma (기상청 API허브 해양관측)" : "sample (기상청 키 미설정)" },
         { path: "/tide", price: "0.01 USDC", data: "부산항 만조·간조 예보", source: dataGoKrKey ? "khoa (국립해양조사원 조석예보)" : "sample (공공데이터포털 키 미설정)" },
@@ -43,6 +45,7 @@ export function registerFreeRoutes(
         { path: "/busan-arrival-brief", price: "0.06 USDC", data: "입항 판단 묶음 — 파고·조석·혼잡을 한 번에(따로 사면 0.07 USDC, 결제 세 번)", source: liveSources },
       ],
       fresh_secs: FRESH_SECS,
+      directory: "/directory (무료)",
       stats: "/stats (무료)",
       health: "/health (무료)",
       ready: "/ready (무료)",
@@ -76,7 +79,12 @@ export function registerFreeRoutes(
 
   app.get("/stats", (_req, res) => {
     res.set("Cache-Control", "no-store");
-    res.json({ since: started, sold, prices: PRICES });
+    res.json({
+      since: started,
+      sold,
+      prices: PRICES,
+      ...(ledger ? { revenue: ledger.getSummary() } : {}),
+    });
   });
 }
 

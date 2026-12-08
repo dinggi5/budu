@@ -90,7 +90,11 @@ export function wrapFacilitatorClient(client, net, secrets = [], hooks = {}) {
             network: net.id,
           };
         }
-        hooks.onSettleSuccess?.(res);
+        try {
+          await hooks.onSettleSuccess?.(res);
+        } catch (e) {
+          console.error("post-settle ledger hook error:", safeErrorDetail(e, secrets));
+        }
         return res;
       }
       // 실패 응답(HTTP 200 success:false)에서도 내부 진단 문구를 구매자에게 그대로 노출하지 않는다.
