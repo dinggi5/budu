@@ -30,17 +30,36 @@ https://github.com/user-attachments/assets/f94cbead-5e7f-4822-8220-b85ecb057fbe
 
 ### 화면 미리보기
 
-| 홈 | AI 결제 승인 창 |
-| :---: | :---: |
-| ![홈 화면](docs/screenshots/01-home.png) | ![AI 결제 승인 창](docs/screenshots/02-approval.png) |
-
-| 비즈니스 금고 | 데이터 구매처 |
-| :---: | :---: |
-| ![비즈니스 금고](docs/screenshots/03-vault.png) | ![데이터 구매처](docs/screenshots/04-directory.png) |
-
-| AI 에이전트 연결 | 결제 내역 |
-| :---: | :---: |
-| ![AI 에이전트 연결](docs/screenshots/05-ai-budget.png) | ![결제 내역](docs/screenshots/06-history-savings.png) |
+<table width="100%">
+  <thead>
+    <tr>
+      <th width="50%" align="center">홈</th>
+      <th width="50%" align="center">AI 결제 승인 창</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="50%" align="center"><img src="docs/screenshots/01-home.png" alt="홈 화면" width="100%" /></td>
+      <td width="50%" align="center"><img src="docs/screenshots/02-approval.png" alt="AI 결제 승인 창" width="100%" /></td>
+    </tr>
+    <tr>
+      <th width="50%" align="center">비즈니스 금고</th>
+      <th width="50%" align="center">데이터 구매처</th>
+    </tr>
+    <tr>
+      <td width="50%" align="center"><img src="docs/screenshots/03-vault.png" alt="비즈니스 금고" width="100%" /></td>
+      <td width="50%" align="center"><img src="docs/screenshots/04-directory.png" alt="데이터 구매처" width="100%" /></td>
+    </tr>
+    <tr>
+      <th width="50%" align="center">AI 에이전트 연결</th>
+      <th width="50%" align="center">결제 내역</th>
+    </tr>
+    <tr>
+      <td width="50%" align="center"><img src="docs/screenshots/05-ai-budget.png" alt="AI 에이전트 연결" width="100%" /></td>
+      <td width="50%" align="center"><img src="docs/screenshots/06-history-savings.png" alt="결제 내역" width="100%" /></td>
+    </tr>
+  </tbody>
+</table>
 
 <br />
 
