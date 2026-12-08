@@ -76,8 +76,10 @@ export function PopoverView({
             <span className="truncate">{accountName(account)}</span>
             <span
               className={cn(
-                "shrink-0 font-normal",
-                chain.testnet ? "text-[var(--color-ink-500)]" : "text-[var(--color-danger)] font-semibold",
+                "shrink-0",
+                chain.testnet
+                  ? "font-normal text-[var(--color-ink-500)]"
+                  : "font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]",
               )}
             >
               · {chain.name}

@@ -1,6 +1,6 @@
 import { ChevronDown, CreditCard, Network, Power, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { CHAINS, type ChainConfig } from "@/lib/chain";
+import { CHAINS, useChain, type ChainConfig } from "@/lib/chain";
 import { usePrivacy } from "@/lib/privacy";
 import { useHideZeroTokens } from "@/lib/tokens";
 import { useHelp } from "@/components/HelpTip";
@@ -110,6 +110,7 @@ export function SettingsFormSections({
   toggleMutedAgent: (id: string) => void;
   selectChain: (id: number) => void;
 }) {
+  const activeChain = useChain();
   const { hideBalances, toggleHideBalances } = usePrivacy();
   const [hideZeroTokens, toggleHideZeroTokens] = useHideZeroTokens();
   const { showTips, toggleShowTips } = useHelp();
@@ -152,7 +153,7 @@ export function SettingsFormSections({
           />
           <ThemeRow />
           <LanguageRow dirty={dirty} />
-          <CurrencyRow />
+          {!activeChain.testnet && <CurrencyRow />}
         </RowGroup>
       </Section>
 

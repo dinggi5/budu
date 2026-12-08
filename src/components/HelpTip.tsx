@@ -54,14 +54,14 @@ export function VaultHelpTip({ align = "left" }: { align?: "left" | "center" | "
     <HelpTip label={t("회사 금고 (Squads)", "Company vault (Squads)")} topic="vault" align={align}>
       <p>
         {t(
-          "Tangem·Solflare·Trezor 같은 지갑은 금고 자체가 아니라 금고를 여는 열쇠(서명자)로 연결합니다.",
-          "Wallets like Tangem, Solflare, or Trezor act as signer keys, not the vault itself.",
+          "Tangem(카드형 콜드월렛)·Ledger·Phantom 같은 기존 지갑은 금고 자체가 아니라 금고를 만들고 승인하는 도장(서명자) 역할을 합니다.",
+          "Existing wallets like Tangem (card cold wallet), Ledger, or Phantom act as signer keys, not the vault itself.",
         )}
       </p>
       <p>
         {t(
-          "Squads 앱에서 Tangem은 WalletConnect로 연결해 2/3 멀티시그 금고를 만들고, 부두에는 지출 한도만 부여합니다.",
-          "Connect Tangem via WalletConnect in Squads to create a 2/3 vault, then grant this Budu wallet a spending limit.",
+          "Squads에서 WalletConnect로 Tangem 앱을 연결해 카드를 태그해 승인하고, 부두에는 USDC 지출 한도만 부여합니다.",
+          "Connect Tangem via WalletConnect in Squads and tap the card to approve, then grant this Budu wallet a USDC spending limit.",
         )}
       </p>
     </HelpTip>

@@ -190,7 +190,7 @@ export function VaultConnectForm({
         </ol>
         {address && (
           <div className="pt-1 flex items-center justify-between gap-2">
-            <span className="text-[var(--color-ink-500)]">{t("내 부두 지갑 주소", "This Budu wallet")}</span>
+            <span className="text-[var(--color-ink-500)]">{t("내 지갑 주소", "My wallet address")}</span>
             <button
               type="button"
               onClick={() => void copy(address)}
