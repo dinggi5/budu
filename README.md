@@ -126,12 +126,12 @@
 
 부두는 **부산항(`KRPUS`)을 기점으로 실전 검증한 무역·물류 AI 공통 인프라**입니다. 국제 항만·공항 통합 코드(`UN/LOCODE`) 디렉터리와 글로벌 ERP(`CargoWise`·더존·QuickBooks) 표준을 따르기 때문에, **싱가포르·로테르담 등 해외 주요 항만부터 인천공항(`KRICN`) 항공화물, 관세·IoT 민간 데이터 생태계까지** 코어를 바꾸지 않고 그대로 확장할 수 있습니다.
 
-| 단계 · 축 | 핵심 계획 |
+| 확장 축 | 핵심 계획 (`Phase 2`) |
 | :--- | :--- |
-| **상시&nbsp;운영**<br /><code>v1.7</code> | `budu-port` 클라우드 상시 HTTPS 배포 · 메인넷 운영 금고(`PAY_TO`) 연동 · 입항 지연·체선 리스크 브리핑 · 공공 API 운영계정 전환 |
-| **복합물류&nbsp;·&nbsp;데이터**<br /><code>Phase&nbsp;2</code> | 외부 파트너 API 원클릭 입점 래퍼(10% 수수료) · 해외 항만 및 인천공항(`KRICN`) 항공화물 확장 · 관세청 UNI-PASS · 수출입 사전신고 검증 · 민간 AIS · IoT 스마트 컨테이너 |
-| **Team&nbsp;·&nbsp;Enterprise**<br /><code>Phase&nbsp;2</code> | Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) · 전 직원 통합 감사·ERP 연동 |
-| **결제&nbsp;·&nbsp;글로벌&nbsp;AI**<br /><code>Phase&nbsp;2</code> | MCP 네이티브 x402 호환 · x402 결제 자산 확장(Token-2022 규제형·원화 스테이블코인) · 법인 온램프 연동 · Windows 공식 코드 서명 |
+| **데이터&nbsp;마켓&nbsp;·&nbsp;공급사** | 무코드 OpenAPI → x402 입점 래퍼(10% 수수료 · 도메인 인증 프로모션) · KYB/LEI 공급자 신원 미들웨어 · 민간 AIS 종량제 x402 중계 |
+| **복합물류&nbsp;·&nbsp;관세&nbsp;확장** | 해외 주요 항만(`SGSIN`·`NLRTM`) 및 인천공항(`KRICN`) 항공화물 확장 · 관세청 UNI-PASS(BYOK) · 수출입 사전신고 검증 · IoT 스마트 컨테이너 |
+| **Team&nbsp;·&nbsp;Enterprise** | Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) · 전 직원 통합 감사·ERP 연동 |
+| **결제&nbsp;·&nbsp;온체인&nbsp;금융** | MCP 네이티브 x402 호환 · Token-2022 규제형·원화 스테이블코인 · 법인 온램프 · 크로스체인 무역 에스크로 · 유휴 금고 국채 RWA · Windows 공식 코드 서명 |
 
 > 해운→항공 확장 근거·수익 구조·단계별 상세 계획: [**로드맵 및 확장 전략 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap)
 
