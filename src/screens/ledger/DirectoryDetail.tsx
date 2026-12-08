@@ -65,7 +65,7 @@ export function DirectoryDetail({
     setDomainState(null);
   }, [domainKey]);
 
-  const contactsReady = contacts.list !== null && contacts.chainId === chain.id;
+  const contactsReady = contacts.list !== null && contacts.chainId === chain.id && !contacts.error;
   const matchedContact = contactsReady ? (contacts.list ?? []).find((c) => c.addr === activeAddr) : undefined;
   const isAllowed = Boolean(matchedContact?.auto);
   const activeDomainCheck = domainState?.key === domainKey ? domainState.result : null;
@@ -304,6 +304,12 @@ export function DirectoryDetail({
         {activeDomainCheck && (
           <p className={cn("mt-2.5 text-sm", activeDomainCheck.state === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-danger)]")}>
             {domainCheckMessage(activeDomainCheck)}
+          </p>
+        )}
+        {contacts.error && (
+          <p className="mt-2.5 text-sm text-[var(--color-danger)] break-words">
+            {t("거래처 주소록을 읽지 못해 허용 상태를 바꿀 수 없습니다: ", "Couldn't read address book, so whitelist changes are paused: ")}
+            {contacts.error}
           </p>
         )}
         {actionErr && <p className="mt-2.5 text-sm text-[var(--color-danger)] break-words">{actionErr}</p>}

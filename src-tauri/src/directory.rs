@@ -175,10 +175,12 @@ pub(crate) fn remove_directory_partner(id: String) -> Result<Vec<DirectoryProvid
     Ok(existing)
 }
 
-/// 사설·루프백·링크 로컬·CGNAT·문서·멀티캐스트 등 비전역 IP 를 거부한다(SSRF·DNS 리바인딩 차단).
+/// IANA Special-Purpose Address Registry 기준으로 전역 도달 가능한 공인 IPv4 만 허용한다.
 fn is_global_v4(ip: Ipv4Addr) -> bool {
     let o = ip.octets();
     let cgnat = o[0] == 100 && (64..=127).contains(&o[1]);
+    let ietf_protocol = o[0] == 192 && o[1] == 0 && o[2] == 0;
+    let relay_6to4 = o[0] == 192 && o[1] == 88 && o[2] == 99;
     let benchmark = o[0] == 198 && (o[1] == 18 || o[1] == 19);
     let current_net = o[0] == 0;
     let reserved = o[0] >= 240;
@@ -190,20 +192,25 @@ fn is_global_v4(ip: Ipv4Addr) -> bool {
         && !ip.is_unspecified()
         && !ip.is_multicast()
         && !cgnat
+        && !ietf_protocol
+        && !relay_6to4
         && !benchmark
         && !current_net
         && !reserved
 }
 
+/// IANA IPv6 Global Unicast(`2000::/3`) 중 특수 용도(IETF·문서·6to4 등)를 제외한 공인 주소만 허용한다.
+/// (`::`, `::1`, `::ffff:0:0/96`, NAT64 `64:ff9b::/96`·`64:ff9b:1::/48`, `100::/64`, ULA `fc00::/7`, `fe80::/10`, `ff00::/8` 등은 `2000::/3` 밖이라 전부 차단.)
 fn is_global_v6(ip: Ipv6Addr) -> bool {
-    if let Some(v4) = ip.to_ipv4_mapped() {
-        return is_global_v4(v4);
-    }
     let s = ip.segments();
-    let ula = (s[0] & 0xfe00) == 0xfc00;
-    let link_local = (s[0] & 0xffc0) == 0xfe80;
-    let doc = s[0] == 0x2001 && s[1] == 0x0db8;
-    !ip.is_loopback() && !ip.is_unspecified() && !ip.is_multicast() && !ula && !link_local && !doc
+    if (s[0] & 0xe000) != 0x2000 {
+        return false;
+    }
+    let ietf_proto = s[0] == 0x2001 && s[1] < 0x0200; // 2001::/23 (Teredo, Benchmarking, ORCHID 등)
+    let doc_old = s[0] == 0x2001 && s[1] == 0x0db8; // 2001:db8::/32
+    let deprecated_6to4 = s[0] == 0x2002; // 2002::/16
+    let doc_rfc9637 = s[0] == 0x3fff && (s[1] & 0xf000) == 0x0000; // 3fff::/20
+    !(ietf_proto || doc_old || deprecated_6to4 || doc_rfc9637)
 }
 
 pub(crate) fn is_global_ip(ip: IpAddr) -> bool {

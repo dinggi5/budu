@@ -145,12 +145,21 @@ fn global_ip_filter_blocks_private_loopback_link_local_and_mapped() {
         "169.254.169.254",
         "100.64.0.1",
         "198.18.0.1",
+        "192.0.0.1",
+        "192.88.99.1",
         "0.0.0.0",
         "::1",
         "fc00::1",
         "fe80::1",
+        "64:ff9b::10.0.0.1",
+        "64:ff9b:1::1",
+        "100::1",
+        "2001:db8::1",
+        "2001::1",
+        "2002:7f00:1::1",
+        "3fff::1",
         "::ffff:127.0.0.1",
-        "::ffff:10.0.0.1",
+        "::ffff:1.1.1.1",
     ] {
         let ip: IpAddr = blocked.parse().unwrap();
         assert!(!is_global_ip(ip), "expected blocked: {blocked}");
