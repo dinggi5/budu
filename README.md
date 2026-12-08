@@ -183,8 +183,6 @@ npm run check
 
 [MIT](LICENSE) · [서비스 약관](TERMS.md) · [개인정보 처리방침](PRIVACY.md) · [코드 서명 정책](docs/CODE-SIGNING-POLICY.md)
 
-이름과 로고는 라이선스에 포함되지 않으며, 허락 없이 쓸 수 없습니다.
-
 Windows release builds use free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
 <br />
