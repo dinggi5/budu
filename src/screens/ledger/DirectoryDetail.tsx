@@ -40,7 +40,8 @@ export function DirectoryDetail({
   const [customAddr, setCustomAddr] = useState("");
   const activeAddr = (customAddr.trim() || defaultAddr).trim();
   const visibleBaseUrl = providerBaseUrlForChain(provider, chain.id);
-  const domainKey = `${provider.id}|${chain.id}|${provider.org_domain ?? ""}|${activeAddr}`;
+  const visibleOrgDomain = provider.builtin && chain.testnet ? "" : (provider.org_domain ?? "").trim();
+  const domainKey = `${provider.id}|${chain.id}|${visibleOrgDomain}|${activeAddr}`;
 
   const [busy, setBusy] = useState(false);
   const [removeBusy, setRemoveBusy] = useState(false);
@@ -149,12 +150,12 @@ export function DirectoryDetail({
   }
 
   async function checkDomain() {
-    if (!provider.org_domain || !activeAddr || domainBusy) return;
+    if (!visibleOrgDomain || !activeAddr || domainBusy) return;
     const reqKey = domainKey;
     const seq = ++domainSeq.current;
     setDomainBusy(true);
     try {
-      const result = await onVerifyDomain(provider.org_domain, activeAddr);
+      const result = await onVerifyDomain(visibleOrgDomain, activeAddr);
       if (domainSeq.current === seq) setDomainState({ key: reqKey, result });
     } catch {
       if (domainSeq.current === seq) setDomainState({ key: reqKey, result: { state: "unreachable", name: "" } });
@@ -208,12 +209,12 @@ export function DirectoryDetail({
               : t("공급사 신고 · 성공 후 정산", "Provider-declared Pay-on-Success")}
           </Tag>
         )}
-        {provider.org_domain && (
+        {visibleOrgDomain && (
           <Tag tone={activeDomainCheck?.state === "ok" ? "ok" : "idle"}>
             <Globe size={11} />
             {activeDomainCheck?.state === "ok"
-              ? t(`도메인 확인됨 · ${provider.org_domain}`, `Domain verified · ${provider.org_domain}`)
-              : t(`도메인 · ${provider.org_domain}`, `Domain · ${provider.org_domain}`)}
+              ? t(`도메인 확인됨 · ${visibleOrgDomain}`, `Domain verified · ${visibleOrgDomain}`)
+              : t(`도메인 · ${visibleOrgDomain}`, `Domain · ${visibleOrgDomain}`)}
           </Tag>
         )}
         {isAllowed && <Tag tone="accent">{t("화이트리스트 허용됨", "Whitelisted")}</Tag>}
@@ -235,7 +236,7 @@ export function DirectoryDetail({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {provider.org_domain && activeAddr && (
+            {visibleOrgDomain && activeAddr && (
               <button
                 type="button"
                 onClick={() => void checkDomain()}

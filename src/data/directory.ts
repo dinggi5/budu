@@ -24,6 +24,8 @@ export type DirectoryProvider = {
   port_label: string;
   port_label_en?: string;
   base_url: string;
+  /** 데브넷 테스트용 로컬·별도 게이트웨이 URL (선택). */
+  devnet_base_url?: string;
   org_domain?: string;
   pay_on_success: boolean;
   pay_to: { mainnet?: string; devnet?: string };
@@ -47,8 +49,9 @@ export const BUILTIN_DIRECTORY_PROVIDERS: DirectoryProvider[] = [
     port_code: "KRPUS",
     port_label: "부산항 · KR",
     port_label_en: "Busan Port · KR",
-    base_url: "http://127.0.0.1:4021",
-    org_domain: "",
+    base_url: "https://budu-port-eiejxxx6fa-du.a.run.app",
+    devnet_base_url: "http://127.0.0.1:4021",
+    org_domain: "budu-port-eiejxxx6fa-du.a.run.app",
     pay_on_success: true,
     pay_to: {
       mainnet: "FTJv216m3TxgSpVJK5sr7JfoXCuUB8Wsnmyb4D7Bciww",
@@ -147,9 +150,9 @@ export function providerPayToForChain(provider: DirectoryProvider, chainId: numb
   return (raw ?? "").trim();
 }
 
-/** 메인넷에서는 파싱된 프로토콜이 `https:` 인 URL 만 표시·복사한다(데브넷 HTTP 루프백 변형 포함 일괄 차단). */
+/** 메인넷에서는 파싱된 프로토콜이 `https:` 인 URL 만 표시·복사한다(데브넷 전용 주소가 있으면 데브넷에서 우선 사용). */
 export function providerBaseUrlForChain(provider: DirectoryProvider, chainId: number): string {
-  const raw = provider.base_url.trim();
+  const raw = (chainId !== 101 && provider.devnet_base_url ? provider.devnet_base_url : provider.base_url).trim();
   if (!raw) return "";
   if (chainId === 101) {
     try {

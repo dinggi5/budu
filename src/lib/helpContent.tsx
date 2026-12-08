@@ -176,35 +176,39 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
     body: t(
       <div className="space-y-3">
         <p>
-          부두 부산항 게이트웨이 가격(파고·조석 0.01, 혼잡 0.05, 입항 묶음 0.06 USDC)과 응답 캐시(파고 30분 · 조석 12시간 · 혼잡 15분)
-          기준 예시입니다.
+          부두 부산항 게이트웨이 기준(공공 원본 파고·조석·혼잡 3종 무료, 가공 입항 판단 브리핑 0.06 USDC)과 응답 캐시(파고 30분 · 조석
+          12시간 · 혼잡·브리핑 15분) 예시입니다.
         </p>
         <p>
-          유효 시간 안의 중복 호출은 캐시로 <b className={em}>0 USDC</b> 응답하며, 부두 게이트웨이에서는 원천 API 장애나 시간 초과가 나면
-          정산하지 않아 비용이 빠지지 않습니다. 판매자마다 가격과 캐시 시간은 다릅니다.
+          유효 시간 안의 동일 지갑·에이전트 중복 호출은 캐시로 <b className={em}>0 USDC</b> 응답하며(조석·자정 경계에서는 캐시가 짧아질 수
+          있음), 부두 게이트웨이에서는 원천 API 장애나 시간 초과가 나면 정산하지 않아 비용이 빠지지 않습니다. 판매자마다 가격과 캐시 시간은
+          다릅니다.
         </p>
         <table className="w-full num">
           <tbody className="[&_td]:py-1.5 [&_td:last-child]:text-right">
-            <tr><td>입항 보고서 1건 (묶음 / 개별)</td><td>0.06~0.07 USDC</td></tr>
-            <tr><td>5분마다 항만 감시 (캐시 적용)</td><td>하루 약 5.3 USDC</td></tr>
-            <tr><td>20척 동시 감시 (공통 항만 데이터)</td><td>하루 약 5.3 USDC (중복 0 USDC)</td></tr>
+            <tr><td>공공 원본 3종 (파고·조석·혼잡)</td><td>0 USDC (무료)</td></tr>
+            <tr><td>가공 입항 판단 브리핑 1건</td><td>0.06 USDC</td></tr>
+            <tr><td>5분마다 브리핑 감시 (15분 캐시 기준)</td><td>하루 약 5.8 USDC</td></tr>
+            <tr><td>20척 동시 감시 (동일 에이전트 공통 브리핑)</td><td>하루 약 5.8 USDC (중복 0 USDC)</td></tr>
           </tbody>
         </table>
       </div>,
       <div className="space-y-3">
         <p>
-          Examples at Budu Busan Port Gateway prices (waves and tides 0.01, congestion 0.05, arrival brief 0.06 USDC) with response
-          caching (waves 30m, tides 12h, congestion 15m).
+          Examples at Budu Busan Port Gateway prices (public raw wave, tide, and congestion free; processed arrival decision brief 0.06 USDC)
+          with response caching (waves 30m, tides 12h, congestion and brief 15m).
         </p>
         <p>
-          Repeat calls within the cache window return for <b className={em}>0 USDC</b>, and on Budu gateways upstream failures or timeouts
-          are never settled. Prices and cache windows vary by seller.
+          Repeat calls from the same wallet and agent within the cache window return for <b className={em}>0 USDC</b> (the window may shorten
+          near tide or midnight boundaries), and on Budu gateways upstream failures or timeouts are never settled. Prices and cache windows vary
+          by seller.
         </p>
         <table className="w-full num">
           <tbody className="[&_td]:py-1.5 [&_td:last-child]:text-right">
-            <tr><td>One port-call report (brief / separate)</td><td>0.06–0.07 USDC</td></tr>
-            <tr><td>Watching port every 5 min (cached)</td><td>about 5.3 USDC a day</td></tr>
-            <tr><td>Watching 20 ships (shared port data)</td><td>about 5.3 USDC a day (0 for repeats)</td></tr>
+            <tr><td>Public raw feeds (wave, tide, congestion)</td><td>0 USDC (Free)</td></tr>
+            <tr><td>One processed arrival brief</td><td>0.06 USDC</td></tr>
+            <tr><td>Watching brief every 5 min (15m cache est.)</td><td>about 5.8 USDC a day</td></tr>
+            <tr><td>Watching 20 ships (same agent, shared brief)</td><td>about 5.8 USDC a day (0 for repeats)</td></tr>
           </tbody>
         </table>
       </div>,
