@@ -1,6 +1,6 @@
 // 클러스터 설정 (EVM 체인 → 솔라나 데브넷/메인넷) — RPC·USDC 민트·genesis hash 를 ChainConfig 한 묶음으로.
 // 활성 클러스터는 settings.json 의 chain_id 로 **런타임 선택**한다(데브넷↔메인넷 토글). 그 선택 판정은
-// budu-shared/policy.rs(`policy::chain_id_for`)가 정본이다 — settings.rs 의 Settings 읽기와 MCP(budu-mcp/src/chain.rs)가
+// budu-shared/policy.rs(`policy::chain_id_for`)가 정본이다 — settings/mod.rs 의 Settings 읽기와 MCP(budu-mcp/src/chain.rs)가
 // 같은 함수를 쓴다(「같은 파일을 다르게 읽는」 뿌리 제거). 번호(101/103)의 출처는 policy.rs 주석.
 
 use crate::policy::{self, SettingsFile};

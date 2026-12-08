@@ -1,4 +1,4 @@
-// budu-port 파서·집계·신선도·HTTP 정산 경계 단위 확인 — `node test-parse.mjs`.
+// budu-port 파서·집계·신선도·HTTP 정산 경계 단위 확인 — `node tests/test-parse.mjs`.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
@@ -53,7 +53,7 @@ const {
   summarizeCongestion,
   wrapFacilitatorClient,
   createApp,
-} = await import("./server.mjs");
+} = await import("../server.mjs");
 
 globalThis.fetch = origFetch;
 assert.equal(importFetchCount, 0, "server.mjs import 는 외부 네트워크 호출을 하지 않아야 한다");
@@ -138,8 +138,8 @@ assert.equal(pickedObs.wind_speed_ms, 7.2);
 
 // fetchLiveWave 부분 성공·주 파고 지점 필수·부모 취소 우선 검증
 {
-  const { fetchLiveWave } = await import("./lib/kma.mjs");
-  const { kstStamp } = await import("./lib/time.mjs");
+  const { fetchLiveWave } = await import("../lib/kma.mjs");
+  const { kstStamp } = await import("../lib/time.mjs");
   const stampNow = kstStamp(new Date());
   const mkResp = (body) =>
     new Response(body, { status: 200, headers: { "content-type": "text/plain" } });

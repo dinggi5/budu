@@ -53,7 +53,7 @@ pub struct HistoryEntry {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub resource: String,
     /// 작업 이름표 — AI 가 `x402_fetch(job=…)` 로 붙인 값(`clip_job` 으로 정리). 같은 값끼리 내역에서 묶이고
-    /// 영수증 CSV 가 작업 단위로 나간다. **이름표일 뿐 권한이 아니다** — 예산은 사람이 승인 창에서만 연다(`job.rs`).
+    /// 영수증 CSV 가 작업 단위로 나간다. **이름표일 뿐 권한이 아니다** — 예산은 사람이 승인 창에서만 연다(`job/mod.rs`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub job: String,
     /// 서명한 트랜잭션의 마지막 유효 블록 높이. 이 높이가 확정(finalized)된 뒤에도 체인에

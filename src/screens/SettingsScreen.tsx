@@ -203,7 +203,7 @@ export function SettingsScreen({
     setBusy(true);
     setError(null);
     try {
-      // 바꾼 칸만 보낸다 — 합치기는 백엔드가 한 줄로 서서 한다(settings.rs `save_settings_edit`).
+      // 바꾼 칸만 보낸다 — 합치기는 백엔드가 한 줄로 서서 한다(settings/mod.rs `save_settings_edit`).
       // 폼을 채운 원본이 없으면(있을 수 없지만) 전부 바꾼 것으로 — 예전 동작.
       const from = base.current;
       const changed: string[] = (Object.keys(s) as (keyof Settings)[]).filter(

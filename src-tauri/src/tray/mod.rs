@@ -35,8 +35,8 @@ const TRAY_ID: &str = "budu";
 /// 포커스를 잃으므로, 이 유예가 없으면 열린 팝오버를 클릭해도 닫혔다 곧바로 다시 열린다.
 const REOPEN_GUARD: Duration = Duration::from_millis(250);
 
-const ICON_NORMAL: &[u8] = include_bytes!("../icons/tray-normal.png");
-const ICON_LOCKED: &[u8] = include_bytes!("../icons/tray-locked.png");
+const ICON_NORMAL: &[u8] = include_bytes!("../../icons/tray-normal.png");
+const ICON_LOCKED: &[u8] = include_bytes!("../../icons/tray-locked.png");
 
 /// 템플릿 PNG(검정+알파)를 대상 작업표시줄 밝기에 맞춰 틴트한다(Windows 다크/라이트 가시성 대응).
 /// 알파 채널은 그대로 유지해 안티앨리어싱을 보존한다.

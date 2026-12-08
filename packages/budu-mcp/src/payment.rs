@@ -291,7 +291,7 @@ pub async fn await_result_expected(
 /// 돈은 나가고 GUI 의 `resolve_request` 는 요청이 사라진 걸 보고 결과를 조용히 버린다(죽은
 /// 클라이언트는 어느 쪽이든 결과를 못 받는다). 문제는 그 사이 슬롯이 비어 **새 요청 B 가
 /// 생길 수 있다**는 것이었다(전송은 RPC 가 느리면 30초까지).
-/// GUI 의 `begin_approval` 이 **진행 중인 승인이 있으면 두 번째 승인을 거절**하므로(ipc.rs),
+/// GUI 의 `begin_approval` 이 **진행 중인 승인이 있으면 두 번째 승인을 거절**하므로(ipc/mod.rs),
 /// B 는 A 가 끝날 때까지 자율로도 수동으로도 시작되지 않는다.
 ///
 /// ⚠️ 닫히는 것은 **겹치는 창**뿐이다. A 가 끝난 **뒤** 다시 켜진 AI 가 같은 결제를 또
@@ -300,7 +300,7 @@ pub async fn await_result_expected(
 /// SIGKILL 로 이 프로세스가 죽으면 Drop 은 안 돈다 — 그건 원래도 그랬고 막을 방법이 없다.
 /// 그렇게 남은 고아 요청은 `has_pending()` 이 **존재만** 보므로 그 뒤 모든 결제를 막는데,
 /// 이제 **GUI 의 감시 스레드가 승인 창 시간(5분+유예)을 넘긴 요청 파일을 지운다**
-/// (`src-tauri/src/ipc.rs` watchdog). `is_stale` 은 보여줄지 말지를 거르기만 한다.
+/// (`src-tauri/src/ipc/watchdog.rs`). `is_stale` 은 보여줄지 말지를 거르기만 한다.
 struct CancelOnDrop<'a> {
     id: &'a str,
     /// 거둘 요청 파일. 경로를 들고 있어야 테스트가 임시 폴더로 이 가드를 그대로 시험할 수

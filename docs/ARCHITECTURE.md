@@ -32,7 +32,7 @@
 작업 이름표(`job`)는 권한이 아니라 이름일 뿐이며, 예산은 사람이 승인 창에서만 연다.
 
 **설정 보호(1.3.2):** 비밀번호 없이 돈이 나가는 문을 넓히는 설정 — 체인별 한도 · 자율 결제(`auto_trusted_only`·`auto_learn_trusted`) ·
-화이트리스트 · AI 키 등록부 — 를 지갑 키(계정 0)로 서명해 `seal.json` 에 둔다(`seal.rs` 규칙 · `seal_store.rs` 쓰기·문).
+화이트리스트 · AI 키 등록부 — 를 지갑 키(계정 0)로 서명해 `seal.json` 에 둔다(`seal.rs` 규칙 · `seal_store/mod.rs` 쓰기·문).
 파일 값은 언제나 그대로 쓰고, **자율 결제만** 서명된 값보다 느슨한 파일로는 돌지 않는다 — 승인 창으로 가고 큰 창에
 «앱 외부에서 앱 설정을 강제로 바꿨습니다» 팝업(되돌리기 / 바뀐 값 사용 — 비밀번호)이 뜬다. 자율이 꺼져 있어도 똑같이 띄운다
 (꺼 둔 채 주소를 넣고 사람이 나중에 자율을 켜게 만드는 길). 앱 밖에서 조이기만 했으면 다음 잠금 해제가 받아들인다.
@@ -90,9 +90,9 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 ### 1⅞. 신원 — 메모의 AI 예산 해시 · 웹 검증 페이지 · 회사 도메인 (1.3)
 
 - **메모에 AI 예산 해시**: 판매자가 `extra.memo` 를 정하지 않은 결제가 위임장 아래면 메모를 `budu:<위임장 원문 SHA-256 앞 16바이트 hex>:<16바이트 난수 hex>` 로 쓴다
-  (`x402.rs commit_mandate`, 규칙은 `budu-shared/agent_shared.rs` 결제 메모 절). 메모는 지갑이 서명하는 tx 안이라 **영수증 없이 체인만으로** «그 위임장 아래서 낸 결제» 가 묶인다.
+  (`x402/terms.rs commit_mandate`, 규칙은 `budu-shared/agent_shared.rs` 결제 메모 절). 메모는 지갑이 서명하는 tx 안이라 **영수증 없이 체인만으로** «그 위임장 아래서 낸 결제» 가 묶인다.
   판매자 메모가 있으면 그대로 쓰고(판매자가 글자를 대조한다), 그때 끈은 조달 영수증(`payment_sig` + 위임장 id)이 대신한다. 공식 퍼실리테이터는 `extra.memo` 가 없을 때 메모 내용을 보지 않는다.
-- **웹 검증 페이지**(`docs/index.html` · `app.js` · `verify.js` · `biz.js` · `source.js` → GitHub Pages `https://dinggi5.github.io/budu/`): 서버 없이 브라우저가 솔라나 RPC(제네시스로 네트워크부터 확인)와 회사 도메인을 직접 읽는다.
+- **웹 검증 페이지**(`docs/index.html` · `docs/verifier/` (`app.js` · `verify.js` · `biz.js` · `biz_ui.js` · `source.js`) → GitHub Pages `https://dinggi5.github.io/budu/`): 서버 없이 브라우저가 솔라나 RPC(제네시스로 네트워크부터 확인)와 회사 도메인을 직접 읽는다.
   외부 스크립트 없음(CSP `script-src 'self'`). 입력은 정산 tx 또는 **검증 링크** — 앱이 위임장·영수증·도메인·암호문 번들을 `#` 뒤 base64url 로 담는다(서버로 안 간다).
   판정 9항목: 정산 · 결제 모양 · AI 예산 서명(서명자 = 결제한 지갑) · 영수증 · 결제↔AI 예산 끈(메모 해시 또는 영수증) · 범위(판매자·기간·건당 금액 — 누적은 한 건으로 알 수 없다) · 회사 도메인 · 원천 API 증빙(`source_hash`·`verify_url`) · 비즈니스 기밀 데이터 보호(솔트 SHA-256 또는 WebCrypto X25519 로컬 복호화).
   판정 규칙은 `verify.js judge` 한 곳이고, Rust 와 같은 결론인지는 `docs/test/vector.json`(Rust 가 뜬 정답)을 양쪽 테스트가 함께 읽어 고정한다(교차 테스트 23건).
@@ -127,15 +127,15 @@ GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키
 
 - **서명 전 시뮬레이션 (`packages/budu-shared/src/solana/simulate.rs` · `src-tauri/src/simulate/`)**: x402 결제 · Squads 금고 충전 · 직접 송금 모두 서명 직전 `getMultipleAccounts`(전)와 `simulateTransaction(..., accounts)`(후)를 raw base64 로 파싱해 SPL Token / Token-2022 계좌 상태와 잔액 변화(delta)를 대조하고, 어긋나거나 실패하면 서명을 차단(fail-closed)하며 승인 창에 미리보기를 표시한다.
 - **성공 후 정산 & 메타 영수증 (`packages/budu-port/lib/pay-on-success.mjs` · `meta-receipt.mjs` · `packages/budu-shared/src/agent_shared/source.rs`)**: `budu-port` 는 결제 서명 사전 `verify` → 9.5초 마감 시간 안 원천 공공 API 호출 및 엔드포인트 스키마 검증 → 성공 시에만 `facilitator.settle()` 을 호출해 장애 시 0 USDC 를 보장하고, 응답에 원천 바이트 SHA-256(`source_hash`)과 공식 `verify_url` 을 실어 보낸다.
-- **유사 주소 경고 & 외부 응답 출처 추적 (`src-tauri/src/similar.rs` · `packages/budu-mcp/src/taint.rs`)**: 주소 오염(앞 3자·뒤 3자 일치 또는 1~2글자 변조)과 최근 16건·15분 외부 응답·리다이렉트 교차 출처 URL/주소를 상시 추적해 자율 결제·프로젝트 예산·자동 학습을 차단한다.
-- **기밀 비즈니스 데이터 첨부 (`packages/budu-shared/src/biz_memo.rs` · `src-tauri/src/biz_privacy.rs` · `docs/biz.js`)**: `biz_meta`(최대 2,048B)를 에이전트 서명에 묶고 온체인에는 난수 솔트 SHA-256(`:h:`) 또는 X25519+HKDF-SHA256+AES-256-GCM 암호문(`:x:` / 256B 초과 시 `:xh:` + 검증 링크 번들 `b`)만 기록한다. 감사 개인키는 기기에 저장하지 않고 1회만 표시한다.
+- **유사 주소 경고 & 외부 응답 출처 추적 (`src-tauri/src/similar/mod.rs` · `packages/budu-mcp/src/taint.rs`)**: 주소 오염(앞 3자·뒤 3자 일치 또는 1~2글자 변조)과 최근 16건·15분 외부 응답·리다이렉트 교차 출처 URL/주소를 상시 추적해 자율 결제·프로젝트 예산·자동 학습을 차단한다.
+- **기밀 비즈니스 데이터 첨부 (`packages/budu-shared/src/biz_memo.rs` · `src-tauri/src/biz_privacy.rs` · `docs/verifier/biz.js`)**: `biz_meta`(최대 2,048B)를 에이전트 서명에 묶고 온체인에는 난수 솔트 SHA-256(`:h:`) 또는 X25519+HKDF-SHA256+AES-256-GCM 암호문(`:x:` / 256B 초과 시 `:xh:` + 검증 링크 번들 `b`)만 기록한다. 감사 개인키는 기기에 저장하지 않고 1회만 표시한다.
 - **앱 내 자동 업데이트 (`src-tauri/src/updater.rs`)**: `tauri-plugin-updater` Ed25519 서명·버전 바인딩 검증과 금융 작업 상호 배제 잠금(`FINANCE_GATE`)으로 안전한 업데이트 설치·재시작을 보장한다.
 
 ### 1.11. 게이트웨이 수수료 원장 · 데이터 디렉터리 · 무역 경비 ERP 전표 (1.6)
 
 - **x402 게이트웨이 거래 수수료 원장 및 공급사 정산 (`packages/budu-port/lib/ledger.mjs` · `payout.mjs` · `payout-chain.mjs` · `settlement-routes.mjs`)**: `budu-port` 는 `Pay-on-Success` 정산이 확정된 건만 `fee-ledger.jsonl` 에 원자적 잠금(`money.mjs`)으로 기록하고, 공공 원천(`/wave`·`/tide`·`/congestion`)은 중개 수수료 0%, 가공 브리핑(`/busan-arrival-brief`)은 부두 100%, 외부 민간 파트너 API는 기본 10%(1000 bps · 도메인 인증 시 첫 100 USDC·최대 90일 0% 프로모션)를 정수 micro-USDC 로 계산한다. 공급사 수익 정산(`payout.mjs`)은 `reserve → transfer → finalize` 2단계 영속 예약과 온체인 `TransferChecked` 확인(`payout-chain.mjs`)으로 중복 송금을 막는다.
-- **무역·항만 데이터 디렉터리 (`src-tauri/src/directory.rs` · `directory/validate.rs` · `src/data/directory.ts` · `src/screens/ledger/SellersPage.tsx`)**: 화면을 열 때 외부 판매자 서버로 자동 요청을 보내지 않는 로컬 우선 구조. 내장 부산항(`KRPUS`) 카탈로그와 사용자가 가져온 외부 파트너 JSON(v1, `~/.budu/directory_partners.json`)을 표시하며, 수동 «도메인 확인» 은 리다이렉트·프록시·비전역 IP(IANA 특수 대역 포함)를 차단하고 DNS 결과를 고정한 뒤 `/.well-known/budu.json` 을 조회한다. 원클릭 화이트리스트 허용·해제는 기존 거래처 별칭·회사명을 보존하고 `seal_store` 체인 대조·잠금 해제를 그대로 거친다.
-- **무역 경비 정산서 & 회계·ERP 전표 (`src-tauri/src/job_meta.rs` · `receipt.rs` · `receipt/csv.rs` · `receipt/erp.rs` · `receipt/statement_html.rs`)**: 프로젝트마다 선박·항차·B/L·프로젝트 코드(`job_meta[-<체인>].json`)와 회사 사업자등록번호·LEI(`identity.rs`)를 붙이고, 정산 완료 내역을 부두 표준 CSV · 더존 Smart A/WEHAGO 분개 CSV · QuickBooks Online CSV · CargoWise AP Charges JSON · 인쇄용 무역 경비 정산서 HTML 5종으로 내보낸다. 환율 환산은 `f64` 없이 정수 스케일 10진수(`parse_decimal_rate`)만 사용하며 CSV 수식 주입 방어(`csv_cell`)를 모든 형식에 일괄 적용한다.
+- **무역·항만 데이터 디렉터리 (`src-tauri/src/directory/mod.rs` · `directory/validate.rs` · `src/data/directory.ts` · `src/screens/ledger/SellersPage.tsx`)**: 화면을 열 때 외부 판매자 서버로 자동 요청을 보내지 않는 로컬 우선 구조. 내장 부산항(`KRPUS`) 카탈로그와 사용자가 가져온 외부 파트너 JSON(v1, `~/.budu/directory_partners.json`)을 표시하며, 수동 «도메인 확인» 은 리다이렉트·프록시·비전역 IP(IANA 특수 대역 포함)를 차단하고 DNS 결과를 고정한 뒤 `/.well-known/budu.json` 을 조회한다. 원클릭 화이트리스트 허용·해제는 기존 거래처 별칭·회사명을 보존하고 `seal_store` 체인 대조·잠금 해제를 그대로 거친다.
+- **무역 경비 정산서 & 회계·ERP 전표 (`src-tauri/src/job_meta.rs` · `receipt/mod.rs` · `receipt/csv.rs` · `receipt/erp.rs` · `receipt/statement_html.rs`)**: 프로젝트마다 선박·항차·B/L·프로젝트 코드(`job_meta[-<체인>].json`)와 회사 사업자등록번호·LEI(`identity.rs`)를 붙이고, 정산 완료 내역을 부두 표준 CSV · 더존 Smart A/WEHAGO 분개 CSV · QuickBooks Online CSV · CargoWise AP Charges JSON · 인쇄용 무역 경비 정산서 HTML 5종으로 내보낸다. 환율 환산은 `f64` 없이 정수 스케일 10진수(`parse_decimal_rate`)만 사용하며 CSV 수식 주입 방어(`csv_cell`)를 모든 형식에 일괄 적용한다.
 - **도움말 4개 아코디언 개편 (`src/screens/HelpScreen.tsx` · `src/lib/helpContent.tsx` · `helpSafety.tsx` · `helpBusiness.tsx`)**: 시작·비용·안전·비즈니스 4개 카테고리로 재편하고 디렉터리·수수료·ERP 전표·X25519·Squads 금고·9항목 웹 검증기 최신 안내를 반영했다.
 
 ---
@@ -159,23 +159,23 @@ sequenceDiagram
     S-->>M: 402 + PAYMENT-REQUIRED (accepts[])
     M->>M: 솔라나 USDC exact 요구만 고름 (x402.rs pick_requirement_for)
     M->>F: payment_request.json (조건·체인·계정·작업·임대)
-    G->>F: 1초 폴링 / 감시 스레드 (ipc.rs, ipc/watchdog.rs)
+    G->>F: 1초 폴링 / 감시 스레드 (ipc/mod.rs, ipc/watchdog.rs)
     G->>G: 창 전 한도 검사 — 넘으면 창 없이 거절 (refuse_over_limit)
     alt 프로젝트 예산·자율 결제 안
-        G->>G: 메모리 키로 자동 승인 (job.rs / session.rs)
+        G->>G: 메모리 키로 자동 승인 (job/mod.rs / session/mod.rs)
     else
         G->>G: 승인 시트 — 사람이 비번 (PaymentApprovalModal → approve_payment)
     end
-    G->>G: 조건 재대조 → 잠금 → 한도 예약 (x402.rs do_sign_x402)
+    G->>G: 조건 재대조 → 잠금 → 한도 예약 (x402/mod.rs do_sign_x402)
     G->>C: getLatestBlockhash
-    G->>G: v0 메시지 조립 → 자체 검증 → 부분 서명 (svm_x402.rs)
+    G->>G: v0 메시지 조립 → 자체 검증 → 부분 서명 (svm_x402/mod.rs)
     G->>F: 내역 "signed" 먼저 기록 → payment_result.json
     M->>S: 같은 요청 + PAYMENT-SIGNATURE
     S->>C: 수수료 서명 더해 제출
     S-->>M: 200 + PAYMENT-RESPONSE (정산 tx) + 본문
     M->>F: x402_settlements (delivered 여부)
     M-->>A: 본문 (또는 «돈이 나갔을 수 있음» 경고)
-    G->>C: 우리 서명이 든 tx 찾기 (confirm.rs)
+    G->>C: 우리 서명이 든 tx 찾기 (confirm/mod.rs)
     G->>G: settled / reverted / expired — 안 나갔으면 한도·예산 환불
 ```
 
@@ -184,7 +184,7 @@ sequenceDiagram
 - **서명 = 돈이 나간 것으로 센다.** 부분 서명된 tx 도 «내 USDC 를 빼갈 권한» 이라 서명하는 순간 일일 한도에 적는다.
   정산 확인에서 «안 나감»(만료·체인 실패)일 때만 기록 하나당 한 번 돌려준다(`limits::refund_once`).
 - **「없음」은 확정된 뒤에만 말한다.** 블록해시의 마지막 유효 높이가 finalized 된 뒤 목록을 끝까지 봤을 때만 expired.
-  끝까지 못 봤으면 판정을 미룬다 — 나간 돈을 안 나갔다고 적는 쪽이 위험한 실패다(`confirm.rs` 머리).
+  끝까지 못 봤으면 판정을 미룬다 — 나간 돈을 안 나갔다고 적는 쪽이 위험한 실패다(`confirm/mod.rs` 머리).
 - **판매자가 준 tx id 를 믿지 않는다.** 그 tx 의 `signatures[1]` 이 우리 서명인지 본다.
 - **돈의 행방 세 갈래**(`flow.rs payment_state`): 안 나감 / 나감 / 나갔을 수 있음. 마지막 둘이면 AI 에게 «다시 내지 마라» 를 붙인다.
 
@@ -196,16 +196,16 @@ sequenceDiagram
 
 | 순서 | 파일 | 무엇을 보면 되나 |
 |---|---|---|
-| 1 | `src-tauri/src/svm_x402.rs` (~380줄) | 트랜잭션 4명령 손 직렬화, `verify_message` 의 자체 검증 규칙, 정답지 테스트 `matches_official_client_byte_for_byte` |
-| 2 | `src-tauri/src/x402.rs` | 정책 껍데기: 조건 대조 → 잠금 → 한도 예약 → 블록해시 → 서명 → 먼저 적기. 실패 시 환불 |
-| 3 | `src-tauri/src/limits.rs` · `job.rs` · `session.rs` | 한도 장부, 프로젝트 예산(사람이 연 «이 프로젝트 N USDC 까지»), 자율 결제 세션. 키는 메모리에만(zeroize) |
-| 4 | `src-tauri/src/ipc.rs` · `ipc/watchdog.rs` | 요청·결과 파일, 승인 중재(동시에 한 건), 웹뷰가 잠들어도 창을 깨우는 감시 스레드 |
-| 5 | `src-tauri/src/confirm.rs` · `history.rs` | 정산 확정, 감사 로그(내역) |
+| 1 | `src-tauri/src/svm_x402/mod.rs` · `svm_x402/tests.rs` | 트랜잭션 4명령 손 직렬화, `verify_message` 의 자체 검증 규칙, 정답지 테스트 `matches_official_client_byte_for_byte` |
+| 2 | `src-tauri/src/x402/mod.rs` | 정책 껍데기: 조건 대조 → 잠금 → 한도 예약 → 블록해시 → 서명 → 먼저 적기. 실패 시 환불 |
+| 3 | `src-tauri/src/limits/mod.rs` · `job/mod.rs` · `session/mod.rs` | 한도 장부, 프로젝트 예산(사람이 연 «이 프로젝트 N USDC 까지»), 자율 결제 세션. 키는 메모리에만(zeroize) |
+| 4 | `src-tauri/src/ipc/mod.rs` · `ipc/watchdog.rs` | 요청·결과 파일, 승인 중재(동시에 한 건), 웹뷰가 잠들어도 창을 깨우는 감시 스레드 |
+| 5 | `src-tauri/src/confirm/mod.rs` · `history/mod.rs` | 정산 확정, 감사 로그(내역) |
 | 6 | `packages/budu-mcp/src/flow.rs` · `x402.rs` · `payment.rs` | 402 고르기, 리다이렉트 가드, 한 번에 한 결제, 승인 대기, 결과 JSON |
-| 6½ | `src-tauri/src/send.rs` | 사람이 하는 «보내기»(SOL: System Transfer · USDC: ATA CreateIdempotent + TransferChecked). AI 길과 따로, 늘 비밀번호. rent 는 보낼 때 실측 |
-| 7 | `src-tauri/src/keys.rs` · `wallet.rs` | BIP-39 → SLIP-0010 ed25519(팬텀과 같은 경로), Argon2id + AES-256-GCM |
+| 6½ | `src-tauri/src/send/mod.rs` | 사람이 하는 «보내기»(SOL: System Transfer · USDC: ATA CreateIdempotent + TransferChecked). AI 길과 따로, 늘 비밀번호. rent 는 보낼 때 실측 |
+| 7 | `src-tauri/src/keys.rs` · `wallet/mod.rs` | BIP-39 → SLIP-0010 ed25519(팬텀과 같은 경로), Argon2id + AES-256-GCM |
 | — | `packages/budu-shared/src/policy.rs` | 두 크레이트가 같이 읽는 파일 규칙 |
-| — | `packages/budu-shared/src/agent_shared.rs` · `src-tauri/src/agents.rs` · `packages/budu-mcp/src/agent.rs` | 에이전트 키·요청 서명·위임장·조달 영수증 형식 / GUI 쪽 판정·위임장 서명·화면 / 사이드카 쪽 서명 |
+| — | `packages/budu-shared/src/agent_shared.rs` · `src-tauri/src/agents/mod.rs` · `packages/budu-mcp/src/agent.rs` | 에이전트 키·요청 서명·위임장·조달 영수증 형식 / GUI 쪽 판정·위임장 서명·화면 / 사이드카 쪽 서명 |
 
 프론트(`src/`)는 표시와 입력만 한다. 금액·상태 판정은 `src/lib/ledger.ts` 한 곳, 승인 시트는
 `src/components/PaymentApprovalModal.tsx`, 큰 창의 뿌리는 `src/screens/WalletScreen.tsx`.
@@ -275,8 +275,8 @@ npm run check
 - 결제 방식은 x402 V2 · 솔라나 `exact` · USDC 하나(직접 송금은 SOL · SPL · Token-2022 지원). EVM·V1 은 범위 밖.
 - 한 번에 결제 한 건, 열린 프로젝트 예산 하나.
 - macOS(Apple Silicon · Developer ID 서명·애플 공증, `docs/RELEASE.md`) 및 Windows(x64 · NSIS 설치본, 코드 서명 승인 대기 중 · `docs/CODE-SIGNING-POLICY.md`)를 지원한다.
-- 정산 확인(`confirm.rs`)은 **지금 활성 체인**의 내역(본 파일 + 보관 파일)만 본다. 다른 체인의 기록은 그 체인으로 돌아올 때까지
+- 정산 확인(`confirm/mod.rs`)은 **지금 활성 체인**의 내역(본 파일 + 보관 파일)만 본다. 다른 체인의 기록은 그 체인으로 돌아올 때까지
   «정산 대기» 로 남는다(보수 쪽 실패 — 나간 돈을 안 나갔다고 적지는 않는다). 보관 파일은 고른 목록을 (길이·수정 시각)과 함께 기억해 바뀔 때까지 다시 읽지 않고,
   거기서는 일주일 안의 기록만 체인에 묻는다(판정이 영영 안 나는 옛 기록이 10초마다 RPC 를 부르지 않게 — 돌려줄 표시는 끝까지).
 - 요청·결과를 파일로 주고받는다(소켓 아님) — 두 프로세스가 따로 죽고 살아도 상태가 남고, 사람이 `~/.budu` 를 열어 볼 수 있어서.
-  대신 임대(lease)·하트비트·한 건 중재 같은 장치가 그만큼 붙었다(`ipc.rs`).
+  대신 임대(lease)·하트비트·한 건 중재 같은 장치가 그만큼 붙었다(`ipc/mod.rs`).

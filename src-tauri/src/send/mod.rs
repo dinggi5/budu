@@ -15,7 +15,7 @@
 // 파일 이름은 SOL 만 보내던 때 그대로 둔다(옮기면 «보내는 중» 기록을 잃을 수 있다). 한 줄에 `token` 칸이 있고, 없으면 SOL.
 // USDC 결제 내역(history)과 **따로** 둔다 — 섞으면 장부 합계·판매자 묶음·영수증 CSV·MCP get_history·한도가 사람 송금을 AI 결제로 읽는다.
 //
-// 🔴 «나갔나 모름» 을 끝내는 법은 정산 확정(confirm.rs)과 같다: 서명이 체인에 있으면 그 결과, 없으면 그 블록해시의
+// 🔴 «나갔나 모름» 을 끝내는 법은 정산 확정(confirm/mod.rs)과 같다: 서명이 체인에 있으면 그 결과, 없으면 그 블록해시의
 //    마지막 유효 높이가 finalized 된 뒤에만 «만료 · 안 나감». 보내기 RPC 가 HTTP 단에서 끊기면(응답 없음) 나갔을 수 있다 —
 //    «보내는 중» 으로 남기고 다시 보내지 말라고 말한다. 결말 모르는 송금이 하나라도 있으면(토큰 무관) 새로 보내지 않는다.
 
@@ -74,7 +74,7 @@ pub(crate) const RENT_FALLBACK: Rent = Rent {
 
 /// 파일에 남길 최근 기록 수.
 const KEEP: usize = 200;
-/// 만료 판정 여유 블록(confirm.rs 와 같은 값).
+/// 만료 판정 여유 블록(confirm/mod.rs 와 같은 값).
 const EXPIRY_MARGIN: u64 = 32;
 const IX_TRANSFER: u32 = 2;
 /// Associated Token Program `CreateIdempotent` — 계좌가 이미 있으면 아무것도 안 하고 성공한다.

@@ -2,8 +2,8 @@
 // vector.json 은 Rust(`packages/budu-shared/src/agent_shared.rs write_web_vector`)가 뜬 정답이라, 여기서 통과하면 두 구현이 같은 결론이다.
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import * as V from "../verify.js";
-import { judgeSourceRow, sourceEvidenceShaped } from "../source.js";
+import * as V from "../verifier/verify.js";
+import { judgeSourceRow, sourceEvidenceShaped } from "../verifier/source.js";
 
 const vec = JSON.parse(readFileSync(new URL("./vector.json", import.meta.url), "utf8"));
 const chain = V.CHAINS.mainnet;

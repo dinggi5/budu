@@ -208,7 +208,7 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
     let live = true;
     const load = () =>
       invoke<JobView | null>("job_status")
-        // 이름만이 아니라 체인·계정까지 — 백엔드(job.rs)는 셋이 다 같을 때만 기존 예산을 이어 쓰고, 하나라도 다르면 새 예산을 연다.
+        // 이름만이 아니라 체인·계정까지 — 백엔드(job/mod.rs)는 셋이 다 같을 때만 기존 예산을 이어 쓰고, 하나라도 다르면 새 예산을 연다.
         // 체인을 각인하지 않은 옛 요청(0)은 백엔드가 지금 체인으로 보므로 여기서도 체인을 따지지 않는다.
         .then((v) => {
           if (!live) return;
@@ -218,7 +218,7 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
             (!request.chain_id || v.chain_id === request.chain_id) &&
             !!request.from &&
             v.from.trim() === request.from.trim() &&
-            // 예산은 연 AI의 키에 묶인다(job.rs) — 다른 AI의 예산을 «열린 같은 예산» 으로 보면 남의 사용액을 기준으로 보낸다.
+            // 예산은 연 AI의 키에 묶인다(job/mod.rs) — 다른 AI의 예산을 «열린 같은 예산» 으로 보면 남의 사용액을 기준으로 보낸다.
             (v.agent_key ?? null) === (request.agent?.pubkey ?? null)
               ? v
               : null;

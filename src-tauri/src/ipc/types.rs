@@ -47,7 +47,7 @@ pub(crate) struct PaymentRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) svm: Option<crate::policy::SvmTerms>,
     /// 작업 이름표 — MCP 가 `clip_job` 으로 정리해 싣는다. 우리도 쓰기 전에 다시 정리한다(요청 파일은 아무나 쓴다).
-    /// 이름표일 뿐 권한이 아니다 — 작업 예산은 사람이 승인 창에서만 연다(`job.rs`).
+    /// 이름표일 뿐 권한이 아니다 — 작업 예산은 사람이 승인 창에서만 연다(`job/mod.rs`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) job: String,
     /// 외부 응답 본문(또는 교차 출처 리다이렉트)에서 추출된 다른 출처 URL·주소 연쇄 결제의 원인 출처.
@@ -60,7 +60,7 @@ pub(crate) struct PaymentRequest {
     /// 1.5.3+ 비즈니스 기밀 메타데이터(선박명·B/L·인보이스 등). 온체인엔 평문을 쓰지 않고 해시·암호화한다.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) biz_meta: String,
-    /// 에이전트 키 서명(`agent_shared::AgentSig`). 없으면 키 없는 연결 — 늘 사람에게 묻는다(`agents.rs`).
+    /// 에이전트 키 서명(`agent_shared::AgentSig`). 없으면 키 없는 연결 — 늘 사람에게 묻는다(`agents/mod.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) agent: Option<crate::agent_shared::AgentSig>,
 }

@@ -6,4 +6,4 @@ node_modules
 golden.mjs
 setup-seller.mjs
 payout-suppliers.mjs
-test-*.mjs
+tests/

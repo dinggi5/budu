@@ -363,7 +363,7 @@ export async function judge({ tx, chain, finalized, bundle, org }) {
     else if (memo.hash === (await mandateHash(b.m.message)) && mandateOk) rows.push(row("link", "ok", { via: "memo" }));
     else rows.push(row("link", "fail", { why: "hash", via: "memo" }));
   } else if (m && receiptOk && r.mandate === m.id) {
-    // 위임장 결제에서 해시가 빠지는 건 판매자 메모가 있을 때뿐(x402.rs). 메모가 없거나 지갑의 난수(소문자 hex 32자)면
+    // 위임장 결제에서 해시가 빠지는 건 판매자 메모가 있을 때뿐(x402/mod.rs). 메모가 없거나 지갑의 난수(소문자 hex 32자)면
     // 지갑이 위임장 없이 낸 결제다 — 에이전트 키의 영수증 주장만으로 위임장 결제로 올리지 않는다.
     const walletMemo = tx.memo === null || /^[0-9a-f]{32}$/.test(tx.memo) || tx.memo.startsWith("budu:-:");
     rows.push(walletMemo ? row("link", "warn", { why: "memo-random", via: "receipt" }) : row("link", "ok", { via: "receipt" }));

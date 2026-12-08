@@ -18,8 +18,8 @@ const {
   SOURCE_HASH_HEADER,
   SUPPORTED_PROOF_HOOKS,
   VERIFY_URL_HEADER,
-} = await import("./server.mjs");
-const { createPaidGuardMiddleware } = await import("./lib/x402.mjs");
+} = await import("../server.mjs");
+const { createPaidGuardMiddleware } = await import("../lib/x402.mjs");
 
 const validSig = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW";
 

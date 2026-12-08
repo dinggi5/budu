@@ -104,7 +104,7 @@ pub(super) fn settlements_path_for(chain_id: u64) -> Result<PathBuf, String> {
 /// nonce 가 일치하고 아직 "signed" 인 첫 항목을 status="settled"/"settle_failed" + settle_tx 로 갱신.
 /// 적용됐으면 true.
 ///
-/// 체인 확인(`confirm.rs`)이 먼저 「settled」 로 바꿔 둔 기록(정산 tx 모름)에도 늦게 온 성공 정산의 tx 를 채운다.
+/// 체인 확인(`confirm/mod.rs`)이 먼저 「settled」 로 바꿔 둔 기록(정산 tx 모름)에도 늦게 온 성공 정산의 tx 를 채운다.
 pub(super) fn apply_settlement(list: &mut [HistoryEntry], s: &Settlement) -> bool {
     if s.mark_only() {
         // 우리 서명(detail)이 같은 서명 기록 아무거나 — 결말이 이미 적혔어도(만료 등) 표시는 남긴다(화면이 상태 보고 고른다).

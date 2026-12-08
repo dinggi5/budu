@@ -94,7 +94,7 @@ pub(crate) fn unlock_signer(password: &str) -> Result<SolKeypair, String> {
 }
 
 /// `unlock_signer` + 복호화한 12단어를 돌려준다 — 사람이 승인 창에서 작업 예산을 열면 그 키를 작업이 끝날 때까지
-/// **메모리에만** 든다(`job.rs`). 비번을 두 번 풀지 않으려고 같은 복호화에서 꺼낸다.
+/// **메모리에만** 든다(`job/mod.rs`). 비번을 두 번 풀지 않으려고 같은 복호화에서 꺼낸다.
 pub(crate) fn unlock_signer_keep(password: &str) -> Result<(SolKeypair, Zeroizing<String>), String> {
     let w = read_encrypted()?;
     let (phrase, marked) = decrypt_wallet_marked(&w, password)?;
