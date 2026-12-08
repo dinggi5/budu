@@ -121,12 +121,14 @@ export function IconButton({
   onClick,
   on,
   disabled,
+  className,
   children,
 }: {
   label: string;
   onClick: () => void;
   on?: boolean;
   disabled?: boolean;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -143,6 +145,7 @@ export function IconButton({
         on
           ? "bg-[var(--color-ivory-300)]/70 text-[var(--color-ink-900)] dark:bg-[var(--color-night-600)] dark:text-[var(--color-night-ink)]"
           : "text-[var(--color-ink-500)] hover:bg-[var(--color-ivory-200)] hover:text-[var(--color-ink-900)] dark:hover:bg-[var(--color-night-700)] dark:hover:text-[var(--color-night-ink)]",
+        className,
       )}
     >
       {children}

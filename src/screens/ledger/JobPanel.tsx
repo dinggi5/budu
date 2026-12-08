@@ -166,8 +166,8 @@ function JournalRow({ e }: { e: HistoryEntry }) {
           <dd className={cn("text-sm", !e.resource && "font-mono")}>{e.resource || e.to}</dd>
           {/* tx 는 88자라 패널을 덮는다 — 주소처럼 줄여 두고 누르면 전체. */}
           {e.settle_tx && (
-            <dd className="flex items-start gap-1.5 text-sm">
-              <span className="font-mono shrink-0 whitespace-nowrap break-normal leading-7">tx</span>
+            <dd className="flex items-baseline gap-1.5 text-sm leading-5">
+              <span className="font-mono shrink-0 whitespace-nowrap break-normal leading-5">tx</span>
               <Addr value={e.settle_tx} />
             </dd>
           )}

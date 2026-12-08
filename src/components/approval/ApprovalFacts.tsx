@@ -44,14 +44,14 @@ export function ApprovalFacts({
   detailsOpen: boolean;
   onToggleDetails: () => void;
 }) {
-  const factGrid = "mt-5 grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2.5 text-md";
+  const factGrid = "mt-4 grid grid-cols-[88px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-sm leading-5";
   // 어느 계정에서 나가는지 — 계정이 둘 이상이거나 각인된 주소가 이 지갑 계정이 아닐 때만. 모르는 계정이면 경고라 접지 않는다.
   const acctRow = !!request.from && (multiAccount || !fromAccount);
   const acctWarn = !fromAccount;
   const accountFact = (
     <>
       <dt className="text-[var(--color-ink-500)]">{t("계정", "Account")}</dt>
-      <dd className={fromAccount ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-danger)]"}>
+      <dd className={cn("min-w-0", fromAccount ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-danger)]")}>
         {fromAccount
           ? accountName(fromAccount)
           : t(`알 수 없는 계정 ${shortenAddress(request.from ?? "")}`, `Unknown account ${shortenAddress(request.from ?? "")}`)}
@@ -63,7 +63,7 @@ export function ApprovalFacts({
   const memoFact = (
     <>
       <dt className="text-[var(--color-ink-500)]">{t("온체인 메모", "On-chain memo")}</dt>
-      <dd className={cn("font-mono text-sm truncate", memoHidden ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]")} title={chainMemo ?? ""}>
+      <dd className={cn("min-w-0 font-mono truncate", memoHidden ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]")} title={chainMemo ?? ""}>
         {chainMemo}
       </dd>
     </>
@@ -100,28 +100,28 @@ export function ApprovalFacts({
         {isX402 && request.resource && (
           <>
             <dt className="text-[var(--color-ink-500)]">{t("결제 대상", "Paying for")}</dt>
-            <dd className="text-sm text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-all">{request.resource}</dd>
+            <dd className="min-w-0 text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-all">{request.resource}</dd>
           </>
         )}
         <dt className="text-[var(--color-ink-500)]">{t("받는 주소", "Pays to")}</dt>
-        <dd className="min-w-0">
+        <dd className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <Addr value={request.to} className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" />
           {/* 화이트리스트 여부 — 개발 14 부터 승인해도 저절로 들어가지 않아 «승인한 적 있음» 은 거짓이 된다. 목록 기준으로만 말한다. */}
           {trusted === true && (
-            <span className="ml-2 text-sm text-[var(--color-ink-500)]">{t("· 화이트리스트", "· on whitelist")}</span>
+            <span className="text-[var(--color-ink-500)]">{t("· 화이트리스트", "· on whitelist")}</span>
           )}
           {trusted === false && (
-            <span className="ml-2 text-sm text-[var(--color-danger)]">{t("· 화이트리스트 밖", "· not on whitelist")}</span>
+            <span className="text-[var(--color-danger)]">{t("· 화이트리스트 밖", "· not on whitelist")}</span>
           )}
         </dd>
         {job && (
           <>
             {/* 작업 이름표 — AI가 붙인 이름이라 판단 근거가 아니라 묶음 표시다. 여기엔 사람이 단 이름만(AI 이름표는 상세에). */}
             <dt className="text-[var(--color-ink-500)]">{t("프로젝트", "Project")}</dt>
-            <dd className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-words">
+            <dd className="min-w-0 text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] break-words">
               {jobNames.label(job)}
               {!jobNames.renamed(job) && jobNames.collides(job) && (
-                <span className="block text-sm text-[var(--color-danger)]">
+                <span className="block text-[var(--color-danger)]">
                   {t("다른 프로젝트에 붙인 별명과 글자가 같지만 그 프로젝트와는 다른 프로젝트입니다.", "Same text as another project's display name, but it is a different project.")}
                 </span>
               )}
@@ -129,7 +129,7 @@ export function ApprovalFacts({
           </>
         )}
         <dt className="text-[var(--color-ink-500)]">{t("메모", "Memo")}</dt>
-        <dd className={cn("break-words", reason ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-ink-300)]")}>
+        <dd className={cn("min-w-0 break-words", reason ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-ink-300)]")}>
           {reason || t("AI가 사유를 안 적었습니다", "No reason given")}
         </dd>
         {acctRow && acctWarn && accountFact}
@@ -142,7 +142,7 @@ export function ApprovalFacts({
             type="button"
             onClick={onToggleDetails}
             aria-expanded={detailsOpen}
-            className="mt-3 inline-flex items-center gap-1 text-sm text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)] dark:hover:text-[var(--color-night-ink)]"
+            className="mt-3 inline-flex items-center gap-1 text-sm leading-5 text-[var(--color-ink-500)] hover:text-[var(--color-ink-700)] dark:hover:text-[var(--color-night-ink)]"
           >
             {detailsOpen ? t("접기", "Hide details") : t("상세 보기", "Show details")}
             <ChevronDown size={13} className={cn("transition-transform duration-[var(--duration-fast)]", detailsOpen && "rotate-180")} />
@@ -152,12 +152,12 @@ export function ApprovalFacts({
               initial={{ opacity: 0, y: -2 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.14 }}
-              className={cn(factGrid, "mt-2.5")}
+              className={cn(factGrid, "mt-2")}
             >
               {keyRow && who?.state === "registered" && (
                 <>
                   <dt className="text-[var(--color-ink-500)]">{t("AI 키", "AI key")}</dt>
-                  <dd className="text-sm text-[var(--color-ink-500)]">
+                  <dd className="min-w-0 text-[var(--color-ink-500)]">
                     <span className="font-mono">{`…${who.key_tail}`}</span>
                     {who.mandate && t(" · AI 예산 안", " · within mandate")}
                   </dd>
@@ -166,7 +166,7 @@ export function ApprovalFacts({
               {labelRow && job && (
                 <>
                   <dt className="text-[var(--color-ink-500)]">{t("AI 이름표", "AI label")}</dt>
-                  <dd className="text-sm text-[var(--color-ink-500)] break-words">{job}</dd>
+                  <dd className="min-w-0 text-[var(--color-ink-500)] break-words">{job}</dd>
                 </>
               )}
               {acctRow && !acctWarn && accountFact}
@@ -174,7 +174,7 @@ export function ApprovalFacts({
               {limitsRow && room && (
                 <>
                   <dt className="text-[var(--color-ink-500)]">{t("한도", "Limits")}</dt>
-                  <dd className="num text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
+                  <dd className="min-w-0 num text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
                     {[
                       room.daily && t(`결제 뒤 오늘 ${fmtExact(room.left_after)} USDC 남음`, `${fmtExact(room.left_after)} USDC left today after this`),
                       room.single && t(`건당 ${fmtExact(room.single)}`, `${fmtExact(room.single)} per payment`),
@@ -188,7 +188,7 @@ export function ApprovalFacts({
               {isX402Sign && (
                 <>
                   <dt className="text-[var(--color-ink-500)]">{t("수수료", "Fee")}</dt>
-                  <dd className="text-[var(--color-ink-500)]">
+                  <dd className="min-w-0 text-[var(--color-ink-500)]">
                     {feePayer
                       ? t(`서명만 합니다 · 페이실리테이터(${shortenAddress(feePayer)})가 냅니다`, `Signature only · the facilitator (${shortenAddress(feePayer)}) pays`)
                       : t("서명만 합니다 · 페이실리테이터가 냅니다", "Signature only · the facilitator pays")}
