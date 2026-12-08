@@ -41,7 +41,7 @@
 
   <!-- Node 3: Budu.app (Primary Brand Blue) -->
   <rect x="448" y="24" width="186" height="76" rx="14" fill="#004B95"/>
-  <text x="541" y="55" text-anchor="middle" class="font title-white">Budu 앱</text>
+  <text x="541" y="55" text-anchor="middle" class="font title-white">Budu.app</text>
   <text x="541" y="76" text-anchor="middle" class="font sub-white">키 보관 · 한도 · 승인 · 서명</text>
 
   <!-- Arrow 4 -> 3 -->
