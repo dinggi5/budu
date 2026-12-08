@@ -48,8 +48,8 @@ pub(super) fn taint_or_err(ok: bool) -> Result<(), String> {
     if ok { Ok(()) } else { Err(taint_record_err()) }
 }
 
-/// 켜져 있는 지갑 앱이 x402 결제 방식과 출처 검증 서명(`taint-v1`)을 모두 지원하는지 확인한다.
-pub(super) fn ensure_app_capabilities() -> Result<(), String> {
+/// 켜져 있는 지갑 앱이 x402 결제 방식과 출처 검증 서명(`taint-v1`), 그리고(첨부가 있으면) `biz-memo-v1` 을 지원하는지 확인한다.
+pub(super) fn ensure_app_capabilities(has_biz_meta: bool) -> Result<(), String> {
     if !payment::app_supports(crate::policy::KIND_X402) {
         return Err(ts!(
             "켜져 있는 지갑 앱이 이 결제 방식을 몰라요. 앱을 다시 빌드·실행한 뒤 시도하세요. 아무것도 결제하지 않았습니다.",
@@ -64,6 +64,13 @@ pub(super) fn ensure_app_capabilities() -> Result<(), String> {
         )
         .into());
     }
+    if has_biz_meta && !payment::app_supports(crate::policy::CAP_BIZ_MEMO_V1) {
+        return Err(ts!(
+            "켜져 있는 지갑 앱이 구버전이라 비즈니스 데이터 암호화 첨부를 지원하지 않아요. 지갑 앱을 최신 버전으로 다시 실행한 뒤 시도하세요. 아무것도 결제하지 않았습니다.",
+            "The running wallet app doesn't support encrypted business metadata attachments yet. Reopen the latest wallet app, then try again. Nothing was paid."
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -71,6 +78,7 @@ pub(super) fn ensure_app_capabilities() -> Result<(), String> {
 pub(super) async fn preflight_before_approval(
     picked: &crate::chain::ChainConfig,
     pay_to: &str,
+    has_biz_meta: bool,
 ) -> Result<(), String> {
     // 3) 승인할 앱이 켜져 있는지 + 능력 확인 + single-flight. **조회보다 먼저** 본다 — 어차피 못 띄울
     // 요청이면 레지스트리를 4번 읽어 봐야 결과를 버릴 뿐이고, 느린 RPC 만큼 즉시 줘야 할
@@ -78,7 +86,7 @@ pub(super) async fn preflight_before_approval(
     if !payment::ensure_app_alive().await {
         return Err(app_unavailable());
     }
-    ensure_app_capabilities()?;
+    ensure_app_capabilities(has_biz_meta)?;
     if payment::has_pending() {
         return Err(ts!(
             "이미 승인 대기 중인 결제가 있어요. 먼저 처리한 뒤 다시 요청하세요.",

@@ -177,6 +177,11 @@ pub(crate) struct Settings {
     /// 앱 관리 필드다(enable_business_mode 가 즉시 저장 — preserve_managed).
     #[serde(default)]
     pub(crate) business_mode: bool,
+
+    /// 비즈니스 데이터 암호화 첨부 설정(SHA-256 / X25519 공개키 — `biz_privacy.rs`).
+    /// 앱 관리 필드다(set_biz_privacy 가 즉시 저장 — preserve_managed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) biz_privacy: Option<crate::biz_privacy::BizPrivacyConfig>,
 }
 
 fn default_true() -> bool {
@@ -227,6 +232,7 @@ impl Default for Settings {
             priority_fee: default_priority_fee(),
             auto_check_update: true,
             business_mode: false,
+            biz_privacy: None,
         }
     }
 }

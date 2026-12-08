@@ -137,6 +137,15 @@ function dispatch(cmd: string, a: Args): unknown {
       return reject(str("id"), str("reason"));
     case "verify_link":
       return verifierUrl();
+    case "get_biz_privacy":
+      return { mode: "sha256", pubkey: "" };
+    case "set_biz_privacy":
+      return { mode: str("mode") === "x25519" ? "x25519" : "sha256", pubkey: str("pubkey") };
+    case "generate_biz_keypair":
+      return {
+        pubkey: "budu-x25519-pub:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        seckey: "budu-x25519-sec:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      };
     case "export_job_receipt":
       return exportReceipt(str("job"));
     case "get_job_names":

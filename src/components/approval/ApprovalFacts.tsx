@@ -45,7 +45,6 @@ export function ApprovalFacts({
   onToggleDetails: () => void;
 }) {
   const factGrid = "mt-4 grid grid-cols-[88px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-sm leading-5";
-  // 어느 계정에서 나가는지 — 계정이 둘 이상이거나 각인된 주소가 이 지갑 계정이 아닐 때만. 모르는 계정이면 경고라 접지 않는다.
   const acctRow = !!request.from && (multiAccount || !fromAccount);
   const acctWarn = !fromAccount;
   const accountFact = (
@@ -58,7 +57,6 @@ export function ApprovalFacts({
       </dd>
     </>
   );
-  // 판매자가 정한 온체인 메모 — tx 에 그대로 새겨진다. 없으면 지갑이 정하니(난수 또는 AI 예산 해시) 말할 게 없다.
   const memoRow = !!chainMemo;
   const memoFact = (
     <>
@@ -75,9 +73,6 @@ export function ApprovalFacts({
 
   return (
     <>
-      {/* 사실 표 — 사람이 승인 전에 맞춰 볼 것. 판단에 꼭 필요한 줄만 펴 두고 나머지는 «상세 보기» 로 접는다.
-          🔴 경고가 걸린 줄(등록 안 된·틀린 키 · 화이트리스트 밖 · 알 수 없는 계정 · 숨은 문자 메모 · 이름 겹침)은
-          절대 접지 않는다 — 접힌 곳의 경고는 없는 경고다. */}
       <dl className={factGrid}>
         {who && (
           <>
@@ -132,6 +127,19 @@ export function ApprovalFacts({
         <dd className={cn("min-w-0 break-words", reason ? "text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" : "text-[var(--color-ink-300)]")}>
           {reason || t("AI가 사유를 안 적었습니다", "No reason given")}
         </dd>
+        {request.biz_meta && (
+          <>
+            <dt className="text-[var(--color-ink-500)]">{t("기밀 첨부", "Confidential")}</dt>
+            <dd className="min-w-0 break-words text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
+              <span className="block font-mono whitespace-pre-wrap break-all">{request.biz_meta}</span>
+              <span className="block text-[var(--color-ink-500)]">
+                {request.svm?.memo
+                  ? t("판매자 메모 결제라 온체인에 기록되지 않으며, X25519 모드에서는 링크 번들에만 암호화됩니다(SHA-256 모드는 차단).", "Seller-set memo: not anchored on-chain. X25519 stores ciphertext in the link bundle only; SHA-256 mode blocks this payment.")
+                  : t("온체인에는 평문 대신 해시 또는 암호문만 기록됩니다.", "Hashed or encrypted before going on-chain.")}
+              </span>
+            </dd>
+          </>
+        )}
         {acctRow && acctWarn && accountFact}
         {memoRow && memoHidden && memoFact}
       </dl>
@@ -346,19 +354,13 @@ export function ApprovalWarnings({
       )}
       {openJob && (
         <p className="text-sm leading-snug text-[var(--color-ink-500)] num">
-          {t(
-            `프로젝트 예산 ${money(openJob.spent)} / ${money(openJob.budget)} USDC 사용 중`,
-            `Project budget ${money(openJob.spent)} / ${money(openJob.budget)} USDC used`,
-          )}
+          {t(`프로젝트 예산 ${money(openJob.spent)} / ${money(openJob.budget)} USDC 사용 중`, `Project budget ${money(openJob.spent)} / ${money(openJob.budget)} USDC used`)}
         </p>
       )}
       {repeatSecs != null && (
         <p className={caution}>
           <AlertTriangle size={12} className="shrink-0 mt-px" />
-          {t(
-            `${Math.max(1, Math.round(repeatSecs / 60))}분 전에도 같은 곳에 같은 금액 결제가 있었습니다`,
-            `A payment of the same amount to this address was made ${Math.max(1, Math.round(repeatSecs / 60))} min ago`,
-          )}
+          {t(`${Math.max(1, Math.round(repeatSecs / 60))}분 전에도 같은 곳에 같은 금액 결제가 있었습니다`, `A payment of the same amount to this address was made ${Math.max(1, Math.round(repeatSecs / 60))} min ago`)}
         </p>
       )}
       {locked && (

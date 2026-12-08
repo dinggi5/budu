@@ -215,12 +215,23 @@ pub(crate) async fn check_identity() -> IdentityCheck {
 }
 
 /// 검증 링크 묶음(순수 — 테스트용). `#` 뒤는 서버로 가지 않는다.
-fn link_for(settle_tx: &str, payment_sig: &str, chain_id: u64, mandate: Option<&crate::agent_shared::SignedNote>, receipt: Option<&crate::agent_shared::SignedNote>, org: &str) -> String {
+fn link_for(
+    settle_tx: &str,
+    payment_sig: &str,
+    chain_id: u64,
+    mandate: Option<&crate::agent_shared::SignedNote>,
+    receipt: Option<&crate::agent_shared::SignedNote>,
+    org: &str,
+    biz_cipher: &str,
+) -> String {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
     let net = if chain_id == crate::policy::SOLANA_DEVNET_ID { "devnet" } else { "mainnet" };
     let mut url = format!("{VERIFY_PAGE}#tx={settle_tx}&net={net}");
     // `s` = 우리 부분 서명 — 판매자가 말한 정산 tx 가 정말 이 결제인지 페이지가 대조한다(영수증이 없어도).
-    let bundle = serde_json::json!({ "m": mandate, "r": receipt, "o": org, "s": payment_sig });
+    let mut bundle = serde_json::json!({ "m": mandate, "r": receipt, "o": org, "s": payment_sig });
+    if !biz_cipher.is_empty() {
+        bundle["b"] = serde_json::Value::String(biz_cipher.to_string());
+    }
     url.push_str("&p=");
     url.push_str(&B64.encode(bundle.to_string()));
     url
@@ -252,7 +263,7 @@ pub(crate) fn verify_link(signature: String) -> Result<String, String> {
         .filter(|o| !o.wallet.is_empty() && o.wallet == addr)
         .map(|o| o.domain)
         .unwrap_or_default();
-    Ok(link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), e.receipt.as_ref(), &org))
+    Ok(link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), e.receipt.as_ref(), &org, &e.biz_cipher))
 }
 
 #[cfg(test)]
@@ -286,9 +297,9 @@ mod tests {
 
     #[test]
     fn link_carries_payment_sig_and_bundle() {
-        assert!(link_for("TX", "SIG", 103, None, None, "").starts_with(&format!("{VERIFY_PAGE}#tx=TX&net=devnet&p=")));
+        assert!(link_for("TX", "SIG", 103, None, None, "", "").starts_with(&format!("{VERIFY_PAGE}#tx=TX&net=devnet&p=")));
         let n = crate::agent_shared::SignedNote { message: "{}".into(), signer: "S".into(), sig: "G".into() };
-        let url = link_for("TX", "SIG", 101, Some(&n), None, "haeun.co.kr");
+        let url = link_for("TX", "SIG", 101, Some(&n), None, "haeun.co.kr", "CIPHER_B64");
         let p = url.split("&p=").nth(1).unwrap();
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
         let j: serde_json::Value = serde_json::from_slice(&B64.decode(p).unwrap()).unwrap();
@@ -296,6 +307,7 @@ mod tests {
         assert_eq!(j["m"]["signer"], "S");
         assert!(j["r"].is_null());
         assert_eq!(j["s"], "SIG");
+        assert_eq!(j["b"], "CIPHER_B64");
         assert!(j.get("w").is_none(), "계정 이름은 링크에 싣지 않는다");
         assert!(url.contains("net=mainnet"));
     }

@@ -3,7 +3,7 @@ use super::*;
 /// 어떤 실제 체인도 id 0 이 아니라 활성 체인이 무엇이든 어긋난다 — 파일을 안 건드리고 돌아온다.
 #[test]
 fn x402_request_refuses_when_chain_moved() {
-    let err = write_request("USDC", "0xabc", "0.01", "", crate::policy::KIND_X402, "", Some(0), None, "", "")
+    let err = write_request("USDC", "0xabc", "0.01", "", crate::policy::KIND_X402, "", Some(0), None, "", "", "")
         .expect_err("체인이 다르면 거절");
     assert!(err.contains("네트워크") || err.contains("network"), "{err}");
 }
@@ -35,6 +35,7 @@ fn payment_request_roundtrip() {
         job: "오슬로호 입항 준비".into(),
         tainted_from: "https://source.example".into(),
         taint_checked: true,
+        biz_meta: String::new(),
         agent: None,
     };
     let json = serde_json::to_string(&r).unwrap();
@@ -159,6 +160,7 @@ fn write_req(path: &Path, id: &str) {
         job: String::new(),
         tainted_from: String::new(),
         taint_checked: true,
+        biz_meta: String::new(),
         agent: None,
     };
     fs::write(path, serde_json::to_string(&r).unwrap()).unwrap();

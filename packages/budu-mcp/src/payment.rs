@@ -75,6 +75,9 @@ pub struct PaymentRequest {
     /// 1.4.2+ MCP 가 출처 추적 검사를 거쳤음을 나타내는 서명된 플래그(구버전 요청과 구분).
     #[serde(default)]
     pub taint_checked: bool,
+    /// 1.5.3+ 비즈니스 기밀 메타데이터(선박명·B/L·인보이스 등). GUI 가 해시·X25519 암호화 후 온체인에 기록.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub biz_meta: String,
     /// 이 AI 의 에이전트 키 서명(위 칸 전부, `agent_shared::request_message`). 키가 없으면 칸째 안 쓴다 —
     /// GUI 는 «키 없는 연결» 로 보고 늘 사람에게 묻는다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -100,6 +103,7 @@ impl PaymentRequest {
             svm: self.svm.as_ref(),
             tainted_from: &self.tainted_from,
             taint_checked: self.taint_checked,
+            biz_meta: &self.biz_meta,
         }
     }
 }
@@ -224,6 +228,7 @@ pub fn write_x402_request(
     terms: crate::policy::SvmTerms,
     job: &str,
     tainted_from: &str,
+    biz_meta: &str,
 ) -> Result<WrittenRequest, String> {
     write_request(
         "USDC",
@@ -236,6 +241,7 @@ pub fn write_x402_request(
         Some(terms),
         job,
         tainted_from,
+        biz_meta,
     )
 }
 

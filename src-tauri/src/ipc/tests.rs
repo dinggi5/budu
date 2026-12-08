@@ -308,6 +308,7 @@ pub(crate) fn req_created(created: u64) -> PaymentRequest {
         job: String::new(),
         tainted_from: String::new(),
         taint_checked: true,
+        biz_meta: String::new(),
         agent: None,
     }
 }
@@ -481,6 +482,7 @@ fn payment_request_roundtrip() {
         job: String::new(),
         tainted_from: "https://source.example".into(),
         taint_checked: true,
+        biz_meta: String::new(),
         agent: None,
     };
     let json = serde_json::to_string(&r).unwrap();

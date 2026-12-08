@@ -12,8 +12,12 @@ serde_json = "1"
 base64 = "0.22"
 bs58 = "0.5"
 curve25519-dalek = "4"
+aes-gcm = { version = "0.10", features = ["zeroize"] }
+hmac = "0.12"
+rand = "0.8"
 sha2 = "0.10"
 ed25519-dalek = { version = "2", features = ["zeroize"] }
+zeroize = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 # solana.rs 가 RPC 둘을 동시에 부른다(tokio::join!).
 tokio = { version = "1", features = ["macros", "time"] }

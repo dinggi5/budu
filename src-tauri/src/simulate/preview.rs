@@ -68,8 +68,21 @@ pub(crate) async fn simulate_x402_payment(id: String, seen: PaymentRequest) -> S
                 Ok(p) => p,
                 Err(e) => return SimPreview::failed(e, None),
             };
-            if let Ok(who) = crate::agents::who(&req) {
-                crate::x402::commit_mandate(&mut pay, terms, who.mandate.as_ref().map(|c| &c.note));
+            let biz_cfg = match crate::biz_privacy::active_biz_privacy_for_payment(&req.biz_meta) {
+                Ok(c) => c,
+                Err(e) => return SimPreview::failed(e, None),
+            };
+            let mandate_note = crate::agents::who(&req)
+                .ok()
+                .and_then(|w| w.mandate.map(|c| c.note));
+            if let Err(e) = crate::x402::commit_wallet_memo(
+                &mut pay,
+                terms,
+                mandate_note.as_ref(),
+                &req.biz_meta,
+                &biz_cfg,
+            ) {
+                return SimPreview::failed(e, None);
             }
             pay.blockhash = PREVIEW_BLOCKHASH;
             let msg = match svm_x402::build_message(&pay)

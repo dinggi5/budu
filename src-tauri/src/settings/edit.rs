@@ -179,4 +179,5 @@ pub(super) fn preserve_managed(settings: &mut Settings, from: &Settings) {
     settings.display_currency = from.display_currency.clone();
     settings.auto_check_update = from.auto_check_update;
     settings.business_mode = from.business_mode;
+    settings.biz_privacy = from.biz_privacy.clone();
 }

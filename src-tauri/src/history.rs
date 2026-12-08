@@ -158,6 +158,7 @@ pub(crate) struct RowExtra<'a> {
     pub(crate) agent: &'a str,
     /// 덮은 위임장 id.
     pub(crate) mandate: &'a str,
+    pub(crate) biz_cipher: &'a str,
     /// 실제 서명자 주소(비어 있으면 활성 계정에서 조회).
     pub(crate) from: &'a str,
 }
@@ -238,6 +239,7 @@ fn log_entry_with(
         sign_slot: extra.sign_slot,
         agent: extra.agent.into(),
         mandate: extra.mandate.into(),
+        biz_cipher: extra.biz_cipher.into(),
         ..Default::default()
     };
     // 디스크와 따로 메모리에도 — 저장이 실패해도 10분 중복 검사가 방금 나간 결제를 본다.

@@ -1,5 +1,6 @@
 // 부두 결제 검증 — 화면. 판정은 전부 verify.js 가 한다(여기는 입력·조회·표시만).
 import * as V from "./verify.js";
+import { buildBizPanel } from "./biz_ui.js";
 
 const ko = (navigator.language || "").toLowerCase().startsWith("ko");
 const T = ko
@@ -33,6 +34,7 @@ const T = ko
         scope: "AI 예산 범위 안",
         org: "회사 도메인",
         source: "원천 API 감사 증빙",
+        biz: "비즈니스 데이터 보호",
       },
       why: {
         "settled:failed": "체인에서 실패한 트랜잭션입니다 — 금액이 결제되지 않았습니다.",
@@ -98,8 +100,17 @@ const T = ko
         "source:receipt": "조달 영수증 검증이 실패해 원천 증빙을 신뢰할 수 없습니다.",
         "source:signer-unknown": "내용은 정산 tx 와 맞지만 AI 예산이 없어 영수증 서명자를 확인할 수 없습니다.",
         "source:skip": "원천 API 증빙 없음",
+        "biz:hash": (x) => `온체인 SHA-256 해시 고정(${x.hash.slice(0, 16)}…) · 아래에서 원문을 대조할 수 있습니다.`,
+        "biz:x25519": "온체인 X25519 암호문 기록 · 감사 비밀키로 아래에서 복호화할 수 있습니다.",
+        "biz:x25519-hash": (x) => `암호문 해시(${x.hash.slice(0, 16)}…)가 체인과 일치합니다 · 아래에서 복호화할 수 있습니다.`,
+        "biz:bundle": "판매자 메모 결제라 온체인 서명 대신 링크 번들에 암호문이 담겼습니다(체인 앵커링 없음).",
+        "biz:no-bundle": (x) => `온체인 암호문 해시(${x.hash.slice(0, 16)}…)는 있으나 검증 링크에 암호문이 없습니다.`,
+        "biz:cipher-hash": "검증 링크의 암호문이 체인에 기록된 해시와 다릅니다.",
+        "biz:unexpected-bundle": "지갑 메모 결제인데 온체인 해시 없이 링크 암호문만 붙어 있습니다.",
+        "biz:format": "검증 링크의 암호문 형식이 올바르지 않습니다.",
+        "biz:skip": "첨부된 비즈니스 데이터 없음",
       },
-      d: { tx: "정산 tx", payer: "지갑", seller: "판매자", amount: "금액", time: "블록 시각", mandate: "AI 예산", sourceProvider: "원천 출처", sourceHash: "원천 SHA-256", sourceAt: "수집 시각", explorer: "탐색기에서 보기", details: "자세히" },
+      d: { tx: "정산 tx", payer: "지갑", seller: "판매자", amount: "금액", time: "블록 시각", mandate: "AI 예산", sourceProvider: "원천 출처", sourceHash: "원천 SHA-256", sourceAt: "수집 시각", bizHash: "기밀 해시", explorer: "탐색기에서 보기", details: "자세히" },
     }
   : {
       eyebrow: "Budu payment verifier",
@@ -131,6 +142,7 @@ const T = ko
         scope: "Within the AI budget",
         org: "Company domain",
         source: "Source API evidence",
+        biz: "Confidential metadata",
       },
       why: {
         "settled:failed": "The transaction failed on-chain — no money moved.",
@@ -196,8 +208,17 @@ const T = ko
         "source:receipt": "Procurement receipt failed, so source evidence cannot be trusted.",
         "source:signer-unknown": "Matches this tx, but without an AI budget the receipt signer is unverified.",
         "source:skip": "No source API evidence",
+        "biz:hash": (x) => `Anchored on-chain with salted SHA-256 (${x.hash.slice(0, 16)}…) · verify plaintext below.`,
+        "biz:x25519": "Encrypted on-chain with X25519 · decrypt locally below using the audit secret key.",
+        "biz:x25519-hash": (x) => `Ciphertext hash (${x.hash.slice(0, 16)}…) matches on-chain · decrypt locally below.`,
+        "biz:bundle": "Seller-set memo: ciphertext is carried in the link bundle only (not anchored on-chain).",
+        "biz:no-bundle": (x) => `On-chain ciphertext hash (${x.hash.slice(0, 16)}…) found, but the link carries no ciphertext.`,
+        "biz:cipher-hash": "The link's ciphertext does not match the hash recorded on-chain.",
+        "biz:unexpected-bundle": "Link carries a ciphertext without a matching on-chain hash on a wallet memo.",
+        "biz:format": "Malformed ciphertext in the verification link.",
+        "biz:skip": "No confidential metadata",
       },
-      d: { tx: "Settlement tx", payer: "Wallet", seller: "Seller", amount: "Amount", time: "Block time", mandate: "AI budget", sourceProvider: "Source API", sourceHash: "Source SHA-256", sourceAt: "Collected at", explorer: "View in explorer", details: "Details" },
+      d: { tx: "Settlement tx", payer: "Wallet", seller: "Seller", amount: "Amount", time: "Block time", mandate: "AI budget", sourceProvider: "Source API", sourceHash: "Source SHA-256", sourceAt: "Collected at", bizHash: "Metadata hash", explorer: "View in explorer", details: "Details" },
     };
 
 const $ = (id) => document.getElementById(id);
@@ -289,8 +310,11 @@ function render(j, tx, chain) {
     add(T.d.sourceHash, se.source_hash, true);
     add(T.d.sourceAt, se.collected_at, false);
   }
+  const biz = j.rows.find((r) => r.key === "biz");
+  if (biz?.hash) add(T.d.bizHash, biz.hash, true);
   det.append(dl);
-  out.replaceChildren(head, ul, det);
+  const bizPanel = buildBizPanel(biz, ko);
+  out.replaceChildren(...(bizPanel ? [head, ul, bizPanel, det] : [head, ul, det]));
 }
 
 // 겹친 실행(해시 바뀜·다시 제출)에서 늦게 온 앞 결과가 새 결과를 덮지 않게 — 마지막 호출만 그린다.

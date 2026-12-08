@@ -16,6 +16,7 @@ pub(super) fn write_request(
     svm: Option<crate::policy::SvmTerms>,
     job: &str,
     tainted_from: &str,
+    biz_meta: &str,
 ) -> Result<WrittenRequest, String> {
     let id = new_id();
     let chain = crate::chain::active_chain();
@@ -43,6 +44,15 @@ pub(super) fn write_request(
             crate::saving::SELLER_PER_MIN
         ));
     }
+    let biz_meta = budu_shared::biz_memo::validate_biz_meta(biz_meta)
+        .map(str::to_string)
+        .map_err(|_| {
+            ts!(
+                "비즈니스 데이터 첨부는 2,048바이트 이하의 일반 텍스트여야 해요.",
+                "biz_meta must be valid UTF-8 up to 2,048 bytes without control or bidi characters."
+            )
+            .to_string()
+        })?;
     let req = PaymentRequest {
         id: id.clone(),
         token: token.to_string(),
@@ -60,6 +70,7 @@ pub(super) fn write_request(
         job: crate::policy::clip_job(job),
         tainted_from: crate::policy::clip_tainted_from(tainted_from),
         taint_checked: true,
+        biz_meta,
         agent: None,
     };
     let mut req = req;

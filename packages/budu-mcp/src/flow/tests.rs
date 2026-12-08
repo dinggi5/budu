@@ -176,7 +176,7 @@ async fn paid_retry_repeats_method_headers_and_body() {
     let url = format!("{base}/search");
     let request = sample_request();
 
-    let first = run_x402(&url, &request, None, None, false).await.unwrap();
+    let first = run_x402(&url, &request, None, None, false, None).await.unwrap();
     assert!(matches!(
         first,
         X402Outcome::NotPaid {
@@ -321,14 +321,14 @@ async fn probe_redirect_location_is_resolved() {
         "Location: /v2/search\r\n",
         "",
     )]);
-    let err = match run_x402(&format!("{base}/search"), &sample_request(), None, None, false).await {
+    let err = match run_x402(&format!("{base}/search"), &sample_request(), None, None, false, None).await {
         Err(e) => e,
         Ok(_) => panic!("리다이렉트를 따라갔다"),
     };
     assert!(err.contains(&format!("{base}/v2/search")), "{err}");
 
     let (base, _rx) = spawn_mock(vec![http("304 Not Modified", "", "")]);
-    let out = run_x402(&format!("{base}/x"), &sample_request(), None, None, false)
+    let out = run_x402(&format!("{base}/x"), &sample_request(), None, None, false, None)
         .await
         .unwrap();
     assert!(matches!(
@@ -350,7 +350,7 @@ async fn probe_with_body_stops_at_redirect() {
         &format!("Location: {elsewhere}/new\r\n"),
         "",
     )]);
-    let err = match run_x402(&format!("{base}/old"), &sample_request(), None, None, false).await {
+    let err = match run_x402(&format!("{base}/old"), &sample_request(), None, None, false, None).await {
         Err(e) => e,
         Ok(_) => panic!("리다이렉트를 따라갔다"),
     };
@@ -466,7 +466,7 @@ fn display_safe_url_strips_query_fragment_and_userinfo() {
 
 #[tokio::test]
 async fn cleartext_http_with_headers_or_body_is_blocked_before_probe() {
-    let err = match run_x402("http://api.example.com/paid", &sample_request(), None, None, false).await {
+    let err = match run_x402("http://api.example.com/paid", &sample_request(), None, None, false, None).await {
         Err(e) => e,
         Ok(_) => panic!("평문 HTTP 로 헤더·본문이 나가면 안 된다"),
     };

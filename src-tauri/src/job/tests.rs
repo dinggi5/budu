@@ -22,6 +22,7 @@ fn req(job: &str, to: &str, amount: &str) -> crate::ipc::PaymentRequest {
         job: job.into(),
         tainted_from: String::new(),
         taint_checked: true,
+        biz_meta: String::new(),
         agent: None,
     }
 }

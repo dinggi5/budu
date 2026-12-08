@@ -57,6 +57,9 @@ pub(crate) struct PaymentRequest {
     /// 1.4.2+ MCP 가 출처 추적 검사를 거쳤음을 나타내는 서명된 플래그(구버전 요청과 구분).
     #[serde(default)]
     pub(crate) taint_checked: bool,
+    /// 1.5.3+ 비즈니스 기밀 메타데이터(선박명·B/L·인보이스 등). 온체인엔 평문을 쓰지 않고 해시·암호화한다.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) biz_meta: String,
     /// 에이전트 키 서명(`agent_shared::AgentSig`). 없으면 키 없는 연결 — 늘 사람에게 묻는다(`agents.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) agent: Option<crate::agent_shared::AgentSig>,
@@ -87,6 +90,7 @@ impl PaymentRequest {
             svm: self.svm.as_ref(),
             tainted_from: &self.tainted_from,
             taint_checked: self.taint_checked,
+            biz_meta: &self.biz_meta,
         }
     }
 }

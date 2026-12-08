@@ -39,14 +39,17 @@ pub async fn run_x402(
     memo: Option<&str>,
     job: Option<&str>,
     fresh: bool,
+    biz_meta: Option<&str>,
 ) -> Result<X402Outcome, String> {
+    let biz_meta = biz_meta
+        .map(budu_shared::biz_memo::validate_biz_meta)
+        .transpose()
+        .map_err(|_| ts!("비즈니스 데이터 첨부는 2,048바이트 이하의 일반 텍스트여야 해요.", "biz_meta must be valid UTF-8 up to 2,048 bytes without control or bidi characters.").to_string())?
+        .unwrap_or("")
+        .to_string();
     let url = url.trim().to_string();
-    let parsed_url = reqwest::Url::parse(&url).map_err(|e| {
-        tf!(
-            "요청 주소가 올바르지 않아요: {e}",
-            "Invalid request URL: {e}"
-        )
-    })?;
+    let parsed_url = reqwest::Url::parse(&url)
+        .map_err(|e| tf!("요청 주소가 올바르지 않아요: {e}", "Invalid request URL: {e}"))?;
     // URL 에 자격 증명(userinfo)이 박혀 있으면 최초 probe 전부터 차단한다.
     if !parsed_url.username().is_empty() || parsed_url.password().is_some() {
         return Err(ts!(
@@ -213,7 +216,7 @@ pub async fn run_x402(
         .unwrap_or_default();
 
     // 3) 승인 전 사전 점검 — 앱 생존 · single-flight · 판매자 빈도 한도 · 판매자 ATA.
-    preflight_before_approval(&picked, req.pay_to.trim()).await?;
+    preflight_before_approval(&picked, req.pay_to.trim(), !biz_meta.is_empty()).await?;
 
     // 4) GUI에 서명 요청 → 사람 승인 → 서명 트랜잭션 수신.
     // 요청을 쓰기 직전에 **고를 때의 체인 그대로인지** 본다. 바뀌었으면 아직 아무것도
@@ -225,7 +228,7 @@ pub async fn run_x402(
         )
         .into());
     }
-    ensure_app_capabilities()?;
+    ensure_app_capabilities(!biz_meta.is_empty())?;
     let tainted_from =
         crate::taint::check_payment(&parsed_url, &final_url, &hops, req.pay_to.trim())
             .unwrap_or_default();
@@ -238,6 +241,7 @@ pub async fn run_x402(
         req.terms.clone(),
         job.unwrap_or_default(),
         &tainted_from,
+        &biz_meta,
     )?;
     // 캐시 저장 열쇠는 실제로 요청에 각인된 계정과 인증된 에이전트에 정확히 묶는다.
     let cache_key = cache_key.map(|mut k| {
