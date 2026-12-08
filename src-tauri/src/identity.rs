@@ -275,11 +275,12 @@ fn link_for(
     url
 }
 
-/// 정산된 결제 한 줄의 Budu Verify 링크를 만든다(정산서·ERP 증빙 링크용, 실패 시 빈 문자열).
+/// 정산된 결제 한 줄의 Budu Verify 링크를 만든다(정산서·ERP 증빙 링크용, 위임장 캐시 재사용).
 pub(crate) fn verify_link_for_entry(
     e: &crate::history::HistoryEntry,
     chain_id: u64,
     org_domain: &str,
+    mandate_cache: &mut std::collections::HashMap<String, Option<crate::agent_shared::SignedNote>>,
 ) -> String {
     if e.status != "settled" || e.settle_tx.is_empty() || !crate::history::is_signature_row(&e.status) {
         return String::new();
@@ -287,9 +288,12 @@ pub(crate) fn verify_link_for_entry(
     let mandate = if e.mandate.is_empty() {
         None
     } else {
-        crate::agents::mandate_note(chain_id, &e.mandate)
+        mandate_cache
+            .entry(e.mandate.clone())
+            .or_insert_with(|| crate::agents::mandate_note(chain_id, &e.mandate))
+            .as_ref()
     };
-    link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), e.receipt.as_ref(), org_domain, &e.biz_cipher)
+    link_for(&e.settle_tx, &e.detail, chain_id, mandate, e.receipt.as_ref(), org_domain, &e.biz_cipher)
 }
 
 /// 결제 내역의 한 줄(지갑 서명 = `detail`) → 웹 검증 링크. 체인에서 정산된 결제만.

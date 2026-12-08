@@ -124,8 +124,9 @@ export function renderDemoReport(params: {
   creditAcc: string;
   networkLabel: string;
   company: DemoCompany;
+  lang?: "ko" | "en";
 }): { body: string; ext: "csv" | "html" | "json"; mime: string } {
-  const { format, rows, fx, groupBy, debitAcc, creditAcc, networkLabel, company } = params;
+  const { format, rows, fx, groupBy, debitAcc, creditAcc, networkLabel, company, lang = "ko" } = params;
   const totalUnits = rows.reduce((s, r) => s + r.units, 0n);
   const totalMinor = fx ? rows.reduce((s, r) => s + (r.fiatMinor ?? 0n), 0n) : null;
   const totalUsdc = unitsToDecimal(totalUnits, 6);
@@ -239,13 +240,29 @@ export function renderDemoReport(params: {
   }
 
   if (format === "statement-html") {
+    const groups = new Map<string, { count: number; units: bigint; minor: bigint }>();
+    for (const r of rows) {
+      const g = groups.get(r.groupKey) ?? { count: 0, units: 0n, minor: 0n };
+      g.count += 1;
+      g.units += r.units;
+      g.minor += r.fiatMinor ?? 0n;
+      groups.set(r.groupKey, g);
+    }
+    const groupRows = [...groups.entries()]
+      .map(
+        ([k, g]) =>
+          `<tr><td>${htmlEsc(k)}</td><td>${g.count}</td><td>${htmlEsc(unitsToDecimal(g.units, 6))} USDC</td><td>${fx ? `${htmlEsc(fmtMinor(g.minor, fx.currency))} ${fx.currency}` : "-"}</td></tr>`,
+      )
+      .join("\n");
     const itemRows = rows
       .map(
         (r) =>
-          `<tr><td>${htmlEsc(utcIsoParts(r.ts).text)}</td><td>${htmlEsc(r.projectLabel)}</td><td>${htmlEsc(r.vendorName)}</td><td>${htmlEsc(r.amountUsdc)} USDC${fx && r.fiatMinor !== null ? ` (${htmlEsc(fmtMinor(r.fiatMinor, fx.currency))} ${fx.currency})` : ""}</td></tr>`,
+          `<tr><td>${htmlEsc(utcIsoParts(r.ts).text)}</td><td>${htmlEsc(r.groupKey)}</td><td>${htmlEsc(r.projectLabel)}</td><td>${htmlEsc(r.vendorName)}</td><td>${htmlEsc(r.amountUsdc)} USDC${fx && r.fiatMinor !== null ? ` (${htmlEsc(fmtMinor(r.fiatMinor, fx.currency))} ${fx.currency})` : ""}</td></tr>`,
       )
       .join("\n");
-    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>Trade Expense Statement (Budu)</title></head><body><h1>Budu Trade Expense Statement</h1><p>${htmlEsc(company.name)} · ${htmlEsc(totalUsdc)} USDC${totalFiat && fx ? ` (${htmlEsc(totalFiat)} ${fx.currency})` : ""}</p><table>${itemRows}</table></body></html>`;
+    const fxLine = fx ? `1 USDC = ${htmlEsc(fx.rateText)} ${fx.currency}` : "USDC only";
+    const title = lang === "en" ? "Trade Expense Statement (Budu)" : "무역 경비 정산서 (Budu)";
+    const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${title}</title></head><body><h1>${title}</h1><p>${htmlEsc(company.name || "-")} · ${htmlEsc(groupBy)} · ${fxLine} · ${htmlEsc(totalUsdc)} USDC${totalFiat && fx ? ` (${htmlEsc(totalFiat)} ${fx.currency})` : ""}</p><table>${groupRows}</table><table>${itemRows}</table></body></html>`;
     return { body: html, ext: "html", mime: "text/html;charset=utf-8" };
   }
 

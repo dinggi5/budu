@@ -2,11 +2,12 @@
 
 import type { JobTradeMeta } from "@/lib/jobMeta";
 import { decimalToUnits, unitsToDecimal } from "@/lib/vault";
-import { address, network, PROJECT, state, wallet } from "./model";
+import { address, network, OWNER, PROJECT, state, wallet } from "./model";
 import type { Args } from "./operations";
 import { fmtMinor, parseDemoFx, pickGroupKey, renderDemoReport, toMinorUnits, type DemoRow } from "./tradeFormats";
 
 const metaByChain = new Map<number, Map<string, JobTradeMeta>>();
+let demoOrgWallet = OWNER;
 let demoBizRegNo = "601-81-12345";
 let demoLei = "5493001KJTIIGC8Y1R12";
 
@@ -23,15 +24,18 @@ function metaMap(chainId: number): Map<string, JobTradeMeta> {
 }
 
 function demoIdentity() {
+  const active = address();
+  const orgWallet = state.domain ? demoOrgWallet || active : active;
+  const other = Boolean(state.domain && orgWallet !== active);
   return {
     name: state.company,
     domain: state.domain,
     biz_reg_no: demoBizRegNo,
     lei: demoLei,
-    wallet: address(),
-    other: false,
+    wallet: orgWallet,
+    other,
     url: state.domain ? `https://${state.domain}/.well-known/budu.json` : "",
-    json: JSON.stringify({ v: 1, name: state.company, wallets: [address()] }, null, 2),
+    json: state.company && orgWallet ? JSON.stringify({ v: 1, name: state.company, wallets: [orgWallet] }, null, 2) : "",
   };
 }
 
@@ -50,12 +54,24 @@ export function dispatchTradeCommand(cmd: string, a: Args): { handled: true; val
   switch (cmd) {
     case "get_identity":
       return { handled: true, value: demoIdentity() };
-    case "set_identity":
-      state.company = str("name");
-      state.domain = str("domain");
-      if (typeof a.bizRegNo === "string") demoBizRegNo = a.bizRegNo.trim();
-      if (typeof a.lei === "string") demoLei = a.lei.trim().toUpperCase();
+    case "set_identity": {
+      const nextDomain = str("domain").trim();
+      const nextName = str("name").trim();
+      if (!nextDomain && !nextName) {
+        state.domain = "";
+        state.company = "";
+        demoOrgWallet = "";
+        demoBizRegNo = "";
+        demoLei = "";
+      } else {
+        if (!demoOrgWallet) demoOrgWallet = address();
+        state.company = nextName;
+        state.domain = nextDomain;
+        if (typeof a.bizRegNo === "string") demoBizRegNo = a.bizRegNo.trim();
+        if (typeof a.lei === "string") demoLei = a.lei.trim().toUpperCase();
+      }
       return { handled: true, value: demoIdentity() };
+    }
     case "check_identity":
       return { handled: true, value: { state: "missing", name: state.company } };
     case "get_job_names":
@@ -116,12 +132,14 @@ export function dispatchTradeCommand(cmd: string, a: Args): { handled: true; val
           amountUsdc: unitsToDecimal(units, 6),
           units,
           fiatMinor: fx ? toMinorUnits(units, fx) : null,
-          settleTx: r.detail ?? "",
+          settleTx: r.settle_tx ?? "",
           agent: r.agent ?? "",
         });
       }
       if (rows.length === 0) throw new Error("내보낼 정산 완료 결제 내역이 없습니다.");
       rows.sort((x, y) => x.groupKey.localeCompare(y.groupKey) || x.ts - y.ts);
+      const activeWallet = address();
+      const ownedCompany = Boolean(demoOrgWallet && demoOrgWallet === activeWallet);
       const rendered = renderDemoReport({
         format,
         rows,
@@ -130,7 +148,14 @@ export function dispatchTradeCommand(cmd: string, a: Args): { handled: true; val
         debitAcc: String(req.debit_account ?? ""),
         creditAcc: String(req.credit_account ?? ""),
         networkLabel: activeChainId === 101 ? "solana-mainnet" : "solana-devnet",
-        company: { name: state.company, domain: state.domain, bizRegNo: demoBizRegNo, lei: demoLei, wallet: address() },
+        company: {
+          name: ownedCompany ? state.company : "",
+          domain: ownedCompany ? state.domain : "",
+          bizRegNo: ownedCompany ? demoBizRegNo : "",
+          lei: ownedCompany ? demoLei : "",
+          wallet: activeWallet,
+        },
+        lang: (new URLSearchParams(location.search).get("lang") ?? localStorage.getItem("budu.lang") ?? "ko") === "en" ? "en" : "ko",
       });
       const filename = `budu-${format}-${job || "all"}.${rendered.ext}`;
       triggerDownload(filename, rendered.body, rendered.mime);

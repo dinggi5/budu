@@ -1,13 +1,13 @@
 // 영수증 CSV 및 무역 경비 정산서 · 회계/ERP 전표(더존 · QuickBooks · CargoWise · 인쇄용 HTML) 내보내기.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::history::HistoryEntry;
-use crate::i18n::ts;
+use crate::i18n::{tf, ts};
 use crate::job_meta::JobTradeMeta;
 
 mod csv;
@@ -79,9 +79,9 @@ pub(crate) struct TradeExportRequest {
     pub(crate) group_by: String,
     #[serde(default)]
     pub(crate) fx_currency: Option<String>,
-    /// 십진 문자열(`"1450.25"`) 또는 JSON 숫자(최대 소수 6자리) 모두 수용한다.
+    /// 정밀 십진 환율 문자열(`"1450.25"`, 최대 소수 6자리 · 부동소수점 변환 배제).
     #[serde(default)]
-    pub(crate) fx_rate: Option<serde_json::Value>,
+    pub(crate) fx_rate: Option<String>,
     #[serde(default)]
     pub(crate) fx_source: Option<String>,
     #[serde(default)]
@@ -160,8 +160,9 @@ fn collect_export_rows(
     job_meta: &BTreeMap<String, JobTradeMeta>,
     vendors: &BTreeMap<String, String>,
     fx: Option<&FxConfig>,
-) -> Vec<ExportRow> {
+) -> Result<Vec<ExportRow>, String> {
     let mut rows = Vec::new();
+    let mut mandate_cache: HashMap<String, Option<crate::agent_shared::SignedNote>> = HashMap::new();
     for e in entries.iter().rev() {
         if e.status != "settled" {
             continue;
@@ -171,10 +172,13 @@ fn collect_export_rows(
                 continue;
             }
         }
-        let units = crate::job::usdc_units(&e.amount).unwrap_or(0);
-        if units == 0 {
-            continue;
-        }
+        let amt = &e.amount;
+        let units = crate::job::usdc_units(amt).filter(|&u| u > 0).ok_or_else(|| {
+            tf!(
+                "정산 완료 기록의 금액 형식이 손상되어 내보낼 수 없습니다: {amt}",
+                "Corrupt settled payment amount cannot be exported: {amt}"
+            )
+        })?;
         let meta = job_meta.get(&e.job).cloned().unwrap_or_default();
         let project_label = job_names.get(&e.job).cloned().unwrap_or_else(|| e.job.clone());
         let group_key = pick_group_key(group_by, &project_label, &meta);
@@ -192,7 +196,7 @@ fn collect_export_rows(
         } else {
             format!("https://explorer.solana.com/tx/{}{explorer_suffix}", e.settle_tx)
         };
-        let verify_url = crate::identity::verify_link_for_entry(e, chain_id, org_domain);
+        let verify_url = crate::identity::verify_link_for_entry(e, chain_id, org_domain, &mut mandate_cache);
         let source_hash = e
             .receipt
             .as_ref()
@@ -223,7 +227,7 @@ fn collect_export_rows(
         });
     }
     rows.sort_by(|a, b| a.group_key.cmp(&b.group_key).then(a.ts.cmp(&b.ts)));
-    rows
+    Ok(rows)
 }
 
 fn render_format(format: &str, ctx: &ExportContext, rows: &[ExportRow]) -> Result<(String, &'static str, &'static str), String> {
@@ -273,7 +277,7 @@ pub(crate) fn export_trade_report(req: TradeExportRequest) -> Result<TradeExport
         "bl_no" | "vessel" | "voyage" | "project_code" | "project" => req.group_by.trim().to_string(),
         _ => "project".into(),
     };
-    let fx = csv::parse_fx(req.fx_currency.as_deref(), req.fx_rate.as_ref(), req.fx_source.as_deref())?;
+    let fx = csv::parse_fx(req.fx_currency.as_deref(), req.fx_rate.as_deref(), req.fx_source.as_deref())?;
     let job_filter = req
         .job
         .as_deref()
@@ -310,7 +314,7 @@ pub(crate) fn export_trade_report(req: TradeExportRequest) -> Result<TradeExport
         &job_meta,
         &vendors,
         fx.as_ref(),
-    );
+    )?;
     if rows.is_empty() {
         return Err(ts!("내보낼 정산 완료 결제 내역이 없습니다.", "There are no settled payments to export.").into());
     }

@@ -1,6 +1,7 @@
 import type { Settings } from "@/lib/types";
 import type { VaultStatusView } from "@/lib/vault";
 import { SOL_ADDR_RE } from "@/lib/vault";
+import { csvCell } from "./tradeFormats";
 import {
   network,
   address,
@@ -193,9 +194,7 @@ export function exportReceipt(job: string) {
     ["시각", "프로젝트", "AI", "구매 대상", "USDC", "상태"],
     ...rows.map((r) => [new Date(r.ts * 1000).toISOString(), r.job, r.agent, r.resource, r.amount, r.status]),
   ];
-  const content = csv
-    .map((row) => row.map((cell) => '"' + (cell ?? "").replace(/"/g, '""') + '"').join(","))
-    .join("\r\n");
+  const content = csv.map((row) => row.map((cell) => csvCell(String(cell ?? ""))).join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob(["\uFEFF", content], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;
