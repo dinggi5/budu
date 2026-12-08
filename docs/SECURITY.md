@@ -6,8 +6,8 @@
 
 | 버전 | 보안 업데이트 지원 |
 | :--- | :---: |
-| `1.6.x` | 지원 |
-| `< 1.6.0` | 미지원 (최신 버전 업그레이드 권장) |
+| `1.7.x` | 지원 |
+| `< 1.7.0` | 미지원 (최신 버전 업그레이드 권장) |
 
 ## 보안 취약점 제보
 
@@ -29,7 +29,7 @@
 
 ## Security Policy (English Summary)
 
-- **Supported Versions:** Only the latest `1.6.x` release line receives security fixes.
+- **Supported Versions:** Only the latest `1.7.x` release line receives security fixes.
 - **Private Reporting:** Please report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/dinggi5/budu/security/advisories/new) rather than opening a public issue.
 - **Threat Model & Test Matrix:** Full trust boundaries, defense layers, attack test results (B01–B19, 562 automated CI tests), and known limitations are documented in the [Budu GitHub Wiki](https://github.com/dinggi5/budu/wiki/Security-Model).
 - **Binary Verification:** See [Code Signing Policy](CODE-SIGNING-POLICY.md) for macOS notarization and Windows release verification details.
