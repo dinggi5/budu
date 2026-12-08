@@ -85,18 +85,22 @@
   <img src=".github/readme/architecture.svg" width="100%" alt="부두 아키텍처" />
 </p>
 
+> 프로세스 분리·결제 시퀀스·프로토콜 상세: [**시스템 아키텍처 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture) · [**x402 결제 · 정산 (Wiki)**](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement) · [**Squads v4 금고 (Wiki)**](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault)
+
 <br />
 
 ### 보안 핵심 요약
 
 판매자와 통신하는 프로세스(`budu-mcp`)와 키를 보관하는 앱(`Budu.app`)을 분리하고, **공격 시나리오 B01–B19**와 전체 자동 테스트 **551건**을 CI(macOS · Windows)에서 매 커밋 검증합니다.
 
-| 방어 계층 | 핵심 장치 | Wiki 상세 |
-| :--- | :--- | :--- |
-| **프로세스 · 자금 격리** | `budu-mcp`(키 없음) ↔ `Budu.app`(Argon2id + AES-256-GCM) 분리 · 회사 본체 자금은 Squads v4 온체인 `SpendingLimit` 금고에 격리 | [보안 모델](https://github.com/dinggi5/budu/wiki/Security-Model) · [Squads v4 금고](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
-| **서명 전 검증 · 시뮬레이션** | 닫힌 4명령 v0 직접 조립(공식 `@x402/svm` 바이트 100% 일치) · 독립 역파서 검증 · `simulateTransaction` 전후 잔액 변화 대조(fail-closed) | [x402 결제 · 시뮬레이션](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement) |
-| **변조 · 공격 상시 탐지** | 계정 0 서명 설정 보호(`seal.json` + `wallet.enc` v4 AAD) · 연타/금액 변조 차단 · 판매자 주소 고정 · 유사 주소 경고(`similar.rs`) · 외부 응답 출처 추적(`taint.rs`) | [공격 테스트 B01–B19](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix) |
-| **감사 · 기밀 프라이버시** | 원천 API 메타 영수증(`source_hash` · `verify_url`) · 기밀 메타데이터 솔트 SHA-256 / X25519 암호화 첨부 · 무서버 웹 검증기 9항목 · `did:web` 도메인 증명 | [위임장 · X25519 · 웹 검증기](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy) |
+| 방어 계층 | 핵심 장치 |
+| :--- | :--- |
+| **프로세스 · 자금 격리** | `budu-mcp`(키 없음) ↔ `Budu.app`(Argon2id + AES-256-GCM) 분리 · 회사 본체 자금은 Squads v4 온체인 `SpendingLimit` 금고에 격리 |
+| **서명 전 검증 · 시뮬레이션** | 닫힌 4명령 v0 직접 조립(공식 `@x402/svm` 바이트 100% 일치) · 독립 역파서 검증 · `simulateTransaction` 전후 잔액 변화 대조(fail-closed) |
+| **변조 · 공격 상시 탐지** | 계정 0 서명 설정 보호(`seal.json` + `wallet.enc` v4 AAD) · 연타/금액 변조 차단 · 판매자 주소 고정 · 유사 주소 경고(`similar.rs`) · 외부 응답 출처 추적(`taint.rs`) |
+| **감사 · 기밀 프라이버시** | 원천 API 메타 영수증(`source_hash` · `verify_url`) · 기밀 메타데이터 솔트 SHA-256 / X25519 암호화 첨부 · 무서버 웹 검증기 9항목 · `did:web` 도메인 증명 |
+
+> 위협 모델·공격 차단 상세·남아 있는 한계: [**보안 모델 · 한계 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model) · [**공격 시나리오 B01–B19 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix) · [**위임장 · X25519 · 웹 검증기 (Wiki)**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy)
 
 <br />
 
@@ -109,24 +113,7 @@
 | **부산항 실데이터 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 성공 후 정산(Pay-on-Success) · 메타 영수증(`source_hash` · `verify_url`) · 응답 캐시 · `/busan-arrival-brief` |
 | **무서버 웹 검증기 · 배포 앱** | 정적 페이지 9항목 검증(X25519 로컬 복호화 · Rust 교차 테스트 23건) · Apple 공증 macOS DMG · 자동 업데이트 · Windows NSIS 설치본 |
 
-> 지원 범위(`x402` V2 Solana USDC `exact`, macOS · Windows)와 세부 사항·남아 있는 한계는 [아키텍처 및 지원 범위 (Wiki)](https://github.com/dinggi5/budu/wiki/Architecture#6-현재-지원-범위-및-구조적-제약)와 [보안 모델 · 한계 (Wiki)](https://github.com/dinggi5/budu/wiki/Security-Model#4-남아-있는-한계)에서 확인할 수 있습니다.
-
-<br />
-
-### 기술 · 보안 위키 (Documentation)
-
-상세한 아키텍처, 프로토콜 명세, 공격 차단 테스트 기록, 온체인 실행 증명과 배포 절차는 [**GitHub Wiki**](https://github.com/dinggi5/budu/wiki)에 체계적으로 정리해 두었습니다.
-
-| 문서 | 다루는 내용 |
-| :--- | :--- |
-| [**시스템 아키텍처 & 신뢰 경계**](https://github.com/dinggi5/budu/wiki/Architecture) | 3개 프로세스 분리, 결제 시퀀스 다이어그램, 기술 스택·디렉터리 지도, `~/.budu/` 파일 명세 |
-| [**x402 결제 · 시뮬레이션 · 정산**](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement) | v0 4명령 손 직렬화, 서명 전 `simulateTransaction`, `budu-port` Pay-on-Success, 응답 캐시, 정산 확정 규칙 |
-| [**Squads v4 온체인 금고**](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) | 페이실리테이터 실측 근거, Vault PDA / `SpendingLimit`, Borsh 손 직렬화 및 역파서 검증 |
-| [**보안 모델 · 다층 방어 · 한계**](https://github.com/dinggi5/budu/wiki/Security-Model) | 주체별 위협 모델, 설정 보호(`seal.rs`), 상시 안전장치 4종, 남아 있는 한계 |
-| [**공격 시나리오 테스트 (B01–B19)**](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix) | B01–B19 공격별 기대 결과·구현 파일·테스트 매핑 및 `npm run check` 551건 재현 |
-| [**위임장 · 원천 증빙 · X25519 · 웹 검증기**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy) | 에이전트 키·위임장·조달 영수증, `source_hash`, X25519 암호화 규격, `Budu Verify` 9항목 |
-| [**Mainnet · Devnet 온체인 실행 기록**](https://github.com/dinggi5/budu/wiki/Onchain-Proofs) | Mainnet x402 실결제 TX, Devnet Squads 금고 PDA, 1클릭 웹 검증 및 `curl` 확인 |
-| [**개발 · CI 검증 · 배포 및 서명**](https://github.com/dinggi5/budu/wiki/Build-and-Release) | `npm run check`, macOS 서명·공증, Windows NSIS·코드 서명, `budu-port` Docker 배포 |
+> 지원 범위·제약과 온체인 실행 증명: [**지원 범위 및 제약 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture#6-현재-지원-범위-및-구조적-제약) · [**남아 있는 한계 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model#4-남아-있는-한계) · [**Mainnet · Devnet 실행 기록 (Wiki)**](https://github.com/dinggi5/budu/wiki/Onchain-Proofs)
 
 <br />
 
@@ -150,6 +137,8 @@ npm run tauri dev
 ```bash
 npm run check
 ```
+
+> CI 검증·macOS 공증·Windows NSIS·`budu-port` Docker 배포: [**개발 · 배포 및 서명 (Wiki)**](https://github.com/dinggi5/budu/wiki/Build-and-Release) · [**전체 위키 홈 →**](https://github.com/dinggi5/budu/wiki)
 
 <br />
 
