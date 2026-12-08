@@ -290,7 +290,7 @@ export function SellersPage({
           {s.paths.map((p) => (
             <li
               key={p.path}
-              className="grid grid-cols-[minmax(0,1fr)_auto_72px] gap-x-4 items-center rounded-[10px] px-3 py-2 bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-800)]/70 text-md"
+              className="grid grid-cols-[minmax(0,1fr)_auto_72px] gap-x-4 items-center rounded-[10px] px-3 py-2 bg-[var(--color-ivory-200)]/60 dark:bg-[var(--color-night-800)]/70 text-md"
             >
               <span className={cn("min-w-0 truncate", ink)} title={p.path}>
                 {p.path}

@@ -67,7 +67,7 @@ export function VaultSummaryCard({
 }) {
   const [copied, copy, copiedText] = useCopy();
   const pill =
-    "h-8 px-3.5 rounded-full text-sm shrink-0 inline-flex items-center gap-1.5 bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-900)] shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] hover:bg-[var(--color-ivory-100)] dark:hover:bg-[var(--color-night-700)] transition-colors";
+    "h-8 px-3.5 rounded-full text-sm shrink-0 inline-flex items-center gap-1.5 bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-900)] shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] hover:bg-[var(--color-ivory-200)] dark:hover:bg-[var(--color-night-700)] transition-colors";
 
   return (
     <div className="rounded-[var(--radius-card)] bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-800)] p-5 space-y-5">

@@ -352,7 +352,7 @@ export function DirectoryDetail({
         {provider.endpoints.map((ep) => (
           <li
             key={ep.path}
-            className="rounded-[10px] px-3.5 py-2.5 bg-[var(--color-ivory-50)] dark:bg-[var(--color-night-800)]/70 flex items-center justify-between gap-4"
+            className="rounded-[10px] px-3.5 py-2.5 bg-[var(--color-ivory-200)]/60 dark:bg-[var(--color-night-800)]/70 flex items-center justify-between gap-4"
           >
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
