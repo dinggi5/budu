@@ -73,7 +73,10 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
             왼쪽 메뉴 <b className={em}>비즈니스 → 회사 신원</b>에 회사 도메인(예: <b className={em}>haeun.co.kr</b>), 회사 이름과
             선택적 사업자등록번호·LEI를 입력하고 저장합니다.
           </li>
-          <li>저장하면 아래에 인증 파일(<b className={em}>budu.json</b>)과 올릴 주소(<b className={em}>/.well-known/budu.json</b>)가 만들어집니다.</li>
+          <li>
+            저장한 뒤 <b className={em}>«인증 파일 보기»</b>를 눌러 올릴 주소(<b className={em}>/.well-known/budu.json</b>)를 확인하고,
+            인증 파일(<b className={em}>budu.json</b>) 내용을 복사할 수 있습니다.
+          </li>
           <li>이 파일을 회사 웹 서버에 올려 두면 영수증 검증 페이지가 도메인을 직접 확인해 «이 회사가 확인한 결제»로 표시하고, 무역 경비 정산서·ERP 전표에도 회사 신원이 함께 기재됩니다.</li>
         </ol>
       </div>,
@@ -87,7 +90,10 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
             Enter your company domain (e.g. <b className={em}>haeun.co.kr</b>), company name, and optional business registration number or
             LEI in <b className={em}>Business → Company identity</b> and save.
           </li>
-          <li>Budu generates <b className={em}>budu.json</b> and the exact path (<b className={em}>/.well-known/budu.json</b>) to host it at.</li>
+          <li>
+            After saving, click <b className={em}>«Show verification file»</b> to check the upload path (
+            <b className={em}>/.well-known/budu.json</b>) and copy the <b className={em}>budu.json</b> file contents.
+          </li>
           <li>Once uploaded, the web verifier displays your verified company identity and trade statements include your company metadata.</li>
         </ol>
       </div>,

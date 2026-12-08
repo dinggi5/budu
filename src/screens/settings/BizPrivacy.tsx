@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Lock } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { inputBase } from "@/components/ui";
+import { HelpTip } from "@/components/HelpTip";
 import { t } from "@/lib/i18n";
 import { useCopy } from "@/lib/useCopy";
 import { Section } from "./Section";
@@ -84,6 +85,22 @@ export function BizPrivacySection({ group }: { group?: string }) {
       icon={<Lock size={13} className="text-[var(--color-ok)]" />}
       title={t("비즈니스 데이터 보호", "Confidential metadata")}
       group={group}
+      help={
+        <HelpTip label={t("비즈니스 데이터 보호", "Confidential metadata")} topic="biz-privacy">
+          <p>
+            {t(
+              "«비공개 확인값만 기록»은 업무 정보 원문 대신 확인값만 남겨, 나중에 원본 자료와 일치하는지만 대조할 때 씁니다.",
+              "«Private checksum only» records a checksum instead of plain text so you can match it against your original records later.",
+            )}
+          </p>
+          <p>
+            {t(
+              "유추하기 쉬운 정보까지 감추거나 재무·감사 담당자가 웹 검증 페이지에서 내용을 직접 풀어 봐야 한다면 «감사자 전용 암호화»를 고르세요.",
+              "Choose «Auditor-only encryption» if outsiders could guess the details or when finance and auditors need to unlock them on the web verification page.",
+            )}
+          </p>
+        </HelpTip>
+      }
       delay={0.2}
     >
       <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
