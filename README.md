@@ -20,6 +20,18 @@
 
 <br />
 
+### 화면 미리보기
+
+| 홈 | AI 결제 승인 창 |
+| :---: | :---: |
+| ![홈 화면](docs/screenshots/01-home.png) | ![AI 결제 승인 창](docs/screenshots/02-approval.png) |
+
+| AI 에이전트 연결 | 결제 내역 |
+| :---: | :---: |
+| ![AI 연결과 예산](docs/screenshots/03-ai-budget.png) | ![결제 내역과 절약](docs/screenshots/04-history-savings.png) |
+
+<br />
+
 ### 한눈에 보기
 
 '부두'는 부산항 업무를 하는 AI 에이전트 전용 솔라나 블록체인 지갑입니다. AI 에이전트가 '부두'의 `x402` 결제 기능을 통해 USDC 등 스테이블 코인을 지불하여 부산항 무역에 필요한 데이터를 호출할 수 있습니다. 이때 AI에게 지갑을 통째로 맡기면 사고가 나기 쉬워, AI(`budu-mcp`)나 설정 파일이 외부에서 조작되더라도 **지갑(`Budu.app`) 서명 없이는 개인키가 새지 않도록 하고, 한도 설정 기능을 넣어 한도 상한을 넘는 결제는 거부**하도록 만들었습니다.
@@ -33,18 +45,6 @@
 | [**메인넷 x402 실결제 기록**](https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu) | AI 에이전트가 솔라나 메인넷에서 부산항 데이터를 `0.06 USDC`로 실제 결제한 온체인 기록 · [`curl` 확인 (Wiki)](https://github.com/dinggi5/budu/wiki/Onchain-Proofs) |
 | [**메인넷 Squads v4 금고 실충전**](https://explorer.solana.com/tx/4gpUn2avAM2npiy4rNQRumuj45dnsY9DUdQjsTWdPjjEbMtcLHg7NU3XgaAie4SiqdffPE6xnH9XQAf2sh4ZdDbf) | 외부 관리자 멀티시그 금고에서 온체인 `SpendingLimit`으로 부두 지갑에 `0.1 USDC` 실제 충전한 메인넷 기록 · [금고 구조 · PDA (Wiki)](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
 | [**기술 · 보안 위키 전체 보기**](https://github.com/dinggi5/budu/wiki) | 아키텍처 · 위협 모델 · 공격 차단 테스트 **B01–B19** · 자동 테스트 **562건** · macOS 공증 / Windows 배포(`v1.6.0`) |
-
-<br />
-
-### 화면 미리보기
-
-| 홈 | AI 결제 승인 창 |
-| :---: | :---: |
-| ![홈 화면](docs/screenshots/01-home.png) | ![AI 결제 승인 창](docs/screenshots/02-approval.png) |
-
-| AI 에이전트 연결 | 결제 내역 |
-| :---: | :---: |
-| ![AI 연결과 예산](docs/screenshots/03-ai-budget.png) | ![결제 내역과 절약](docs/screenshots/04-history-savings.png) |
 
 <br />
 
