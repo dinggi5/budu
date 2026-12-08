@@ -1,6 +1,6 @@
 [package]
 name = "budu-shared"
-version = "1.5.2"
+version = "1.5.3"
 edition = "2021"
 description = "부두 공유 규칙 — 앱(src-tauri)과 MCP(budu-mcp)가 같이 쓰는 ~/.budu 해석·에이전트 키·솔라나 주소"
 publish = false
