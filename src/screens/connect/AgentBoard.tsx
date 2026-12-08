@@ -20,7 +20,7 @@ import { NAME, type Runner } from "./bits";
 type Pick = AgentId | "other";
 
 /** 목록 순서 = 이 순서. */
-const IDS: AgentId[] = ["claude-code", "codex", "antigravity"];
+const IDS: AgentId[] = ["antigravity", "claude-code", "codex"];
 const isAgent = (p: Pick): p is AgentId => p !== "other";
 
 /** 목록 한 줄 — 점(연결) · 이름 · 한 줄 상태. */
@@ -66,7 +66,7 @@ export function AgentBoard({
   const wide = pageW >= 690;
   const [lib, setLib] = usePref<"open" | "closed">("agents.lib", "open");
   const showLib = wide && lib === "open";
-  const [pick, setPick] = useState<Pick>("claude-code");
+  const [pick, setPick] = useState<Pick>("antigravity");
   const [agents, setAgents] = useState<AgentView[] | null>(null);
   const [agentsError, setAgentsError] = useState<string | null>(null);
   const agentsSeq = useRef(0);

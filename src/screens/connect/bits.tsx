@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 import type { AgentId, ConnectError } from "@/lib/types";
 import { muted } from "@/components/win";
 
-export const NAME: Record<AgentId, string> = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity" };
+export const NAME: Record<AgentId, string> = { antigravity: "Antigravity", "claude-code": "Claude Code", codex: "Codex" };
 
 export type Runner = { busy: boolean; error: ConnectError | null; connect: () => void };
 

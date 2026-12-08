@@ -96,9 +96,9 @@ function dispatch(cmd: string, a: Args): unknown {
     case "get_request_agent":
       return {
         state: "registered",
-        id: "claude-code",
-        key_tail: agentView("claude-code").key_tail,
-        mandate: agentView("claude-code").mandate?.id ?? "",
+        id: "antigravity",
+        key_tail: agentView("antigravity").key_tail,
+        mandate: agentView("antigravity").mandate?.id ?? "",
       };
     case "limit_room":
       return room(str("amount"));

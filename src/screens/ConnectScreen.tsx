@@ -1,4 +1,4 @@
-// AI 연결 화면 — 앱 안에서 AI를 등록하고(Claude Code·Codex·Antigravity 대행), AI마다 에이전트 키·AI 예산을 본다.
+// AI 연결 화면 — 앱 안에서 AI를 등록하고(Antigravity·Claude Code·Codex 대행), AI마다 에이전트 키·AI 예산을 본다.
 //
 // 감지(설치·등록)는 3초 폴링 — 전부 로컬 파일 읽기라 싸고, 사용자가 터미널에서 등록하고 돌아오면
 // 화면이 스스로 따라잡는다. 이 화면은 큰 창에만 있다(팝오버엔 들어오는 길이 없다 — `WalletScreen` 의 goPage).
@@ -100,10 +100,10 @@ export function ConnectScreen() {
     };
   }, [refresh]);
 
-  // Claude Code·Codex 는 CLI 대행, Antigravity 는 설정 파일을 직접 고친다(connect_antigravity).
+  // Antigravity 는 설정 파일을 직접 고치고(connect_antigravity), Claude Code·Codex 는 CLI 대행.
+  const ag = useRunner("connect_antigravity", refresh);
   const cli = useRunner("connect_claude_code", refresh);
   const codex = useRunner("connect_codex", refresh);
-  const ag = useRunner("connect_antigravity", refresh);
 
   // 수동 등록 명령에 쓰는 경로. 백엔드가 실제 사이드카 경로를 주지 못하면(임시 실행 또는 파일 누락)
   // 깨진 가짜 경로가 등록·복사되지 않도록 연결·복사 UI 를 숨기고 안내만 띄운다.
@@ -116,7 +116,7 @@ export function ConnectScreen() {
   return (
     <AgentBoard
       status={status}
-      runners={{ "claude-code": cli, codex, antigravity: ag }}
+      runners={{ antigravity: ag, "claude-code": cli, codex }}
       mcpPath={mcpPath}
       shellQuoted={shellQuoted}
       tempNoPath={missingMcp}

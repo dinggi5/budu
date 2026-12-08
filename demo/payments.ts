@@ -37,7 +37,7 @@ export function room(value: string) {
   };
 }
 
-const mandateExceeded = "Claude Code에 위임한 예산 범위를 넘었습니다.";
+const mandateExceeded = "Antigravity에 위임한 예산 범위를 넘었습니다.";
 
 function check(req: PaymentRequest) {
   if (state.locked) throw "긴급 잠금 중입니다.";
@@ -46,8 +46,8 @@ function check(req: PaymentRequest) {
   room(req.amount);
   const cost = amount(req.amount);
   if (wallet().usdc < cost) throw "USDC 잔액이 부족합니다.";
-  const agent = agentView("claude-code");
-  if (!agent.registered) throw "Claude Code 연결을 확인해 주세요.";
+  const agent = agentView("antigravity");
+  if (!agent.registered) throw "Antigravity 연결을 확인해 주세요.";
   const m = agent.mandate;
   if (
     m &&
@@ -69,8 +69,8 @@ function record(req: PaymentRequest, status: "settled" | "blocked", detail: stri
     amount: req.amount,
     resource: req.resource,
     job: req.job,
-    agent: "claude-code",
-    mandate: status === "settled" || detail === mandateExceeded ? agentView("claude-code").mandate?.id : undefined,
+    agent: "antigravity",
+    mandate: status === "settled" || detail === mandateExceeded ? agentView("antigravity").mandate?.id : undefined,
     status,
     detail,
     delivered: status === "settled",
@@ -102,7 +102,7 @@ export function requestPayment(overLimit: boolean) {
     account: state.active,
     from: address(),
     taint_checked: true,
-    agent: { id: "claude-code", pubkey: "6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD", sig: "demo-request" },
+    agent: { id: "antigravity", pubkey: "6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD", sig: "demo-request" },
     memo: "입항 브리핑에 필요한 부산항 파고와 바람 정보를 조회합니다.",
     svm: {
       network: state.settings.chain_id === 103 ? "solana-devnet" : "solana-mainnet",
@@ -118,7 +118,7 @@ export function requestPayment(overLimit: boolean) {
   try {
     check(req);
     state.pending = req;
-    announce("Claude Code가 결제 승인을 요청했습니다.");
+    announce("Antigravity가 결제 승인을 요청했습니다.");
   } catch (reason) {
     record(req, "blocked", String(reason));
     announce(`${value} USDC 차단 · ${String(reason)}`);

@@ -2,7 +2,7 @@
 
 > **문서 안내:** 최신 기술·아키텍처 문서는 GitHub Wiki의 [**시스템 아키텍처 & 신뢰 경계**](https://github.com/dinggi5/budu/wiki/Architecture), [**x402 결제 · 시뮬레이션 · 정산**](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement), [**Squads v4 온체인 금고**](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault), [**위임장 · 원천 증빙 · X25519 · 웹 검증기**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy)에서 주제별로 정리해 두고 있습니다.
 
-부두는 **AI 에이전트가 쓰는 로컬 솔라나 지갑**이다. 에이전트(Claude Code 등)가 x402 유료 API 를 부르면
+부두는 **AI 에이전트가 쓰는 로컬 솔라나 지갑**이다. 에이전트(Antigravity · Claude Code · Codex 등)가 x402 유료 API 를 부르면
 402 응답의 결제 조건을 지갑에 넘기고, 지갑은 사람의 승인(또는 사람이 미리 연 예산) 안에서만 USDC 결제에 서명한다.
 **키는 사용자 기기 밖으로 안 나가고, 키를 만지는 프로세스는 GUI 하나뿐이다.**
 
@@ -64,8 +64,8 @@
 
 화면 이름은 «AI 예산», 코드·파일·헤더 이름은 mandate(이 문서의 «위임장»). AI 에게 가는 거절 표시는 «[AI 예산 밖]» / «[Outside mandate]».
 
-AI 마다 등록할 때 다른 **에이전트 키**(ed25519)를 준다 — Claude Code 는 `claude-code`, Codex 는 `codex`, Antigravity 는 `antigravity`.
-Claude Code·Codex 는 CLI 등록을 대행하고, Antigravity 는 CLI 를 부르지 않고 `~/.gemini/config/mcp_config.json` 의 `mcpServers.budu` 를 직접 고친다(다른 항목은 그대로).
+AI 마다 등록할 때 다른 **에이전트 키**(ed25519)를 준다 — Antigravity 는 `antigravity`, Claude Code 는 `claude-code`, Codex 는 `codex`.
+Antigravity 는 CLI 를 부르지 않고 `~/.gemini/config/mcp_config.json` 의 `mcpServers.budu` 를 직접 고치고(다른 항목은 그대로), Claude Code·Codex 는 CLI 등록을 대행한다.
 GUI 가 키를 만들어 `~/.budu/agents/<이름>.key`(0600)에 두고 공개키를 `agents.json` 에 적고, MCP 등록에 `BUDU_AGENT=<이름>` 을 싣는다.
 다른 MCP 서버는 설치하지도 지우지도 않는다. 이 키는 돈을 못 옮긴다 — 결제 서명은 여전히 GUI 의 지갑 키만 한다.
 

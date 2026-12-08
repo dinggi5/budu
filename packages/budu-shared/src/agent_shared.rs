@@ -24,7 +24,7 @@ pub use source::*;
 pub const AGENT_ENV: &str = "BUDU_AGENT";
 
 /// 부두가 등록을 대행하는 AI 클라이언트. 키 파일 이름이 되므로 목록 밖 값은 받지 않는다.
-pub const AGENTS: &[&str] = &["claude-code", "codex", "antigravity"];
+pub const AGENTS: &[&str] = &["antigravity", "claude-code", "codex"];
 
 pub fn agent_id_ok(id: &str) -> bool {
     AGENTS.contains(&id)

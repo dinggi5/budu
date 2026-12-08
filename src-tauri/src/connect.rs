@@ -1,4 +1,4 @@
-// AI 연결 — Claude Code·Codex·Antigravity 연결을 앱 밖(릴리스 페이지·터미널)이
+// AI 연결 — Antigravity·Claude Code·Codex 연결을 앱 밖(릴리스 페이지·터미널)이
 // 아니라 앱 안에서 끝낸다. 각 CLI·설정 파일을 찾아 사용자 범위 MCP 등록을 대행한다.
 //
 // 여기의 "감지"는 전부 이 맥의 파일 상태를 읽는 것뿐이다(네트워크 0). 파일이 있다고
@@ -193,7 +193,7 @@ pub(crate) trait AiClient: Sync {
 }
 
 /// 연결을 대행하는 AI 전부 — `AGENTS` 와 같은 순서.
-pub(crate) static CLIENTS: &[&dyn AiClient] = &[&ClaudeCode, &Codex, &Antigravity];
+pub(crate) static CLIENTS: &[&dyn AiClient] = &[&Antigravity, &ClaudeCode, &Codex];
 
 pub(crate) fn client(id: &str) -> Option<&'static dyn AiClient> {
     CLIENTS.iter().copied().find(|c| c.id() == id)
