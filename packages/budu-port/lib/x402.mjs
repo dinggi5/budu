@@ -1,6 +1,7 @@
 // x402 페이실리테이터 보안 래퍼 및 유료 경로 사전 가드 미들웨어.
 
 import { canonicalPaidPath, isValidSolanaSignature, PAID_PATHS, safeErrorDetail } from "./config.mjs";
+import { PAY_ON_SUCCESS_HEADER } from "./pay-on-success.mjs";
 import { secondsUntilEndOfKstDay } from "./time.mjs";
 
 /** 페이실리테이터 클라이언트를 감싸 정산 응답(네트워크·솔라나 서명)을 검증하고 오류 원문 노출을 막는다.
@@ -155,7 +156,14 @@ export function createPaidGuardMiddleware({ reqStore, sold, isShuttingDown, onPa
     delete req.headers["if-modified-since"];
 
     const ac = new AbortController();
-    const ctx = { res, aborted: false, signal: ac.signal, relativeDateYmd: null, relativeMaxSecs: null };
+    const ctx = {
+      res,
+      paidPath,
+      aborted: false,
+      signal: ac.signal,
+      relativeDateYmd: null,
+      relativeMaxSecs: null,
+    };
     onPaidStart();
     let released = false;
     const release = () => {
@@ -185,10 +193,18 @@ export function createPaidGuardMiddleware({ reqStore, sold, isShuttingDown, onPa
       const status = typeof code === "number" ? code : res.statusCode;
       if (status !== 200) {
         res.setHeader("Cache-Control", "no-store");
-      } else if (ctx.relativeDateYmd && ctx.relativeMaxSecs != null) {
-        // 정산이 KST 자정을 넘겨 끝난 경우 어제 날짜 자료가 캐시되지 않게 응답 직전에 TTL 을 다시 계산한다.
-        const rem = Math.min(ctx.relativeMaxSecs, secondsUntilEndOfKstDay(ctx.relativeDateYmd));
-        res.setHeader("Cache-Control", rem <= 0 ? "no-store" : `max-age=${rem}, private`);
+        if (status >= 400 && status !== 402 && !res.getHeader(PAY_ON_SUCCESS_HEADER)) {
+          res.setHeader(PAY_ON_SUCCESS_HEADER, "not-settled");
+        }
+      } else {
+        if (res.getHeader("payment-response") || res.getHeader("x-payment-response")) {
+          res.setHeader(PAY_ON_SUCCESS_HEADER, "settled");
+        }
+        if (ctx.relativeDateYmd && ctx.relativeMaxSecs != null) {
+          // 정산이 KST 자정을 넘겨 끝난 경우 어제 날짜 자료가 캐시되지 않게 응답 직전에 TTL 을 다시 계산한다.
+          const rem = Math.min(ctx.relativeMaxSecs, secondsUntilEndOfKstDay(ctx.relativeDateYmd));
+          res.setHeader("Cache-Control", rem <= 0 ? "no-store" : `max-age=${rem}, private`);
+        }
       }
       return writeHead.call(this, code, ...rest);
     };

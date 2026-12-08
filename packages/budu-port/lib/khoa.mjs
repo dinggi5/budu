@@ -2,6 +2,7 @@
 
 import { MAX_UPSTREAM_BYTES, UPSTREAM_TIMEOUT_MS } from "./config.mjs";
 import { xmlTag } from "./mof.mjs";
+import { hasExplicitErrorField } from "./pay-on-success.mjs";
 import { combineSignals, formatYmd, isValidCalendarDate, kstDate, now, readTextWithLimit } from "./time.mjs";
 
 const TIDE_STATION = { code: "DT_0005", name: "부산" };
@@ -12,7 +13,13 @@ const TIDE_STATION = { code: "DT_0005", name: "부산" };
  * expectedDateYmd(`YYYYMMDD`)를 넘기면 해당 날짜의 유효한 시각(00:00~23:59)만 채택한다.
  */
 export function parseTideFcst(payload, expectedDateYmd = null) {
+  if (!payload || typeof payload !== "object" || hasExplicitErrorField(payload)) {
+    throw new Error("국립해양조사원 응답에 명시적 오류 필드가 포함됨");
+  }
   const root = payload?.response ?? payload;
+  if (root !== payload && (!root || typeof root !== "object" || hasExplicitErrorField(root))) {
+    throw new Error("국립해양조사원 응답 내부에 명시적 오류 필드가 포함됨");
+  }
   const code = String(root?.header?.resultCode ?? "");
   if (code !== "00") {
     const msg = String(root?.header?.resultMsg ?? "알 수 없는 오류").trim();

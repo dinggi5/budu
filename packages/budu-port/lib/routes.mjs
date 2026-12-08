@@ -1,15 +1,26 @@
 // budu-port 무료·유료 Express 라우트 및 최종 오류 핸들러 등록.
 
-import { FRESH_SECS, isValidSolanaAddress, PRICES, safeErrorDetail } from "./config.mjs";
+import { FRESH_SECS, isValidSolanaAddress, PRICES, ROUTE_DEADLINE_MS, safeErrorDetail } from "./config.mjs";
 import { arrivalBrief } from "./mof.mjs";
+import {
+  buildUnsettledErrorBody,
+  PAY_ON_SUCCESS_HEADER,
+  PAY_ON_SUCCESS_POLICY,
+  UpstreamTimeoutError,
+  validatePaidResponse,
+  withUpstreamDeadline,
+} from "./pay-on-success.mjs";
 import { extractTideDateQuery, kstDate, secondsUntilEndOfKstDay } from "./time.mjs";
 
-const WAVE_FAILED = "기상청 관측을 가져오지 못했어요 — 결제는 정산되지 않습니다. 잠시 뒤 다시 시도하세요.";
-const TIDE_FAILED = "국립해양조사원 조석 예보를 가져오지 못했어요 — 결제는 정산되지 않습니다. 잠시 뒤 다시 시도하세요.";
-const CONGESTION_FAILED = "해양수산부 선박운항 정보를 가져오지 못했어요 — 결제는 정산되지 않습니다. 잠시 뒤 다시 시도하세요.";
-const BRIEF_FAILED = "부산항 실데이터를 가져오지 못했어요 — 결제는 정산되지 않습니다. 잠시 뒤 다시 시도하세요.";
+const WAVE_FAILED = "기상청 관측을 가져오지 못했어요 — 결제는 정산되지 않았습니다(0 USDC). 잠시 뒤 다시 시도하세요.";
+const TIDE_FAILED = "국립해양조사원 조석 예보를 가져오지 못했어요 — 결제는 정산되지 않았습니다(0 USDC). 잠시 뒤 다시 시도하세요.";
+const CONGESTION_FAILED = "해양수산부 선박운항 정보를 가져오지 못했어요 — 결제는 정산되지 않았습니다(0 USDC). 잠시 뒤 다시 시도하세요.";
+const BRIEF_FAILED = "부산항 실데이터를 가져오지 못했어요 — 결제는 정산되지 않았습니다(0 USDC). 잠시 뒤 다시 시도하세요.";
 
-export function registerFreeRoutes(app, { net, payTo, kmaKey, dataGoKrKey, liveSources, safeClient, sold, started, isShuttingDown }) {
+export function registerFreeRoutes(
+  app,
+  { net, payTo, kmaKey, dataGoKrKey, liveSources, safeClient, sold, started, isShuttingDown, routeDeadlineMs = ROUTE_DEADLINE_MS },
+) {
   app.get("/", (_req, res) => {
     res.json({
       name: "budu-port",
@@ -17,6 +28,13 @@ export function registerFreeRoutes(app, { net, payTo, kmaKey, dataGoKrKey, liveS
       network: net.id,
       mode: net.key,
       payTo,
+      pay_on_success: {
+        enabled: true,
+        policy: PAY_ON_SUCCESS_POLICY,
+        scope: "budu-gateway",
+        upstream_deadline_ms: routeDeadlineMs,
+        guarantee: "업스트림 장애·타임아웃·스키마 검증 실패 시 정산을 실행하지 않습니다(0 USDC).",
+      },
       endpoints: [
         { path: "/wave", price: "0.01 USDC", data: "부산 인근 파고·풍속·수온 최신 관측", source: kmaKey ? "kma (기상청 API허브 해양관측)" : "sample (기상청 키 미설정)" },
         { path: "/tide", price: "0.01 USDC", data: "부산항 만조·간조 예보", source: dataGoKrKey ? "khoa (국립해양조사원 조석예보)" : "sample (공공데이터포털 키 미설정)" },
@@ -61,26 +79,64 @@ export function registerFreeRoutes(app, { net, payTo, kmaKey, dataGoKrKey, liveS
   });
 }
 
-export function registerPaidRoutes(app, { reqStore, waveData, tideData, congestionData, secrets }) {
+export function registerPaidRoutes(
+  app,
+  { reqStore, waveData, tideData, congestionData, secrets, routeDeadlineMs = ROUTE_DEADLINE_MS },
+) {
   const fresh = (res, path, maxAgeSecs = FRESH_SECS[path]) => {
     const secs = Math.floor(maxAgeSecs);
     res.set("Cache-Control", secs <= 0 ? "no-store" : `max-age=${secs}`);
   };
-  const sendUpstreamError = (res, userMessage, err) => {
-    console.error("upstream error:", safeErrorDetail(err, secrets));
+  const sendUnsettledError = (res, status, userMessage, code, err = null) => {
+    if (err) console.error("upstream error:", safeErrorDetail(err, secrets));
     res.set("Cache-Control", "no-store");
-    res.status(502).json({ error: userMessage, code: "UPSTREAM_UNAVAILABLE" });
+    res.set(PAY_ON_SUCCESS_HEADER, "not-settled");
+    res.status(status).json(buildUnsettledErrorBody(userMessage, code));
+  };
+  const sendUpstreamError = (res, userMessage, err, ctx = null) => {
+    const isTimeout =
+      err instanceof UpstreamTimeoutError ||
+      err?.code === "UPSTREAM_TIMEOUT" ||
+      err?.name === "TimeoutError" ||
+      (err?.name === "AbortError" && !ctx?.aborted);
+    if (isTimeout) {
+      sendUnsettledError(
+        res,
+        504,
+        `${userMessage} (업스트림 제한 시간 초과)`,
+        "UPSTREAM_TIMEOUT",
+        err,
+      );
+      return;
+    }
+    sendUnsettledError(res, 502, userMessage, "UPSTREAM_UNAVAILABLE", err);
+  };
+  const runUpstream = (ctx, fn) => {
+    if (ctx) ctx.deadlineAt = performance.now() + routeDeadlineMs;
+    return withUpstreamDeadline(fn, ctx?.signal ?? null, routeDeadlineMs);
+  };
+  const sendValidatedJson = (res, paidPath, data, ttlSecs, failMessage, ctx = null) => {
+    const check = validatePaidResponse(paidPath, 200, "application/json", data);
+    if (!check.ok) {
+      sendUnsettledError(res, 502, failMessage, "UPSTREAM_INVALID_SCHEMA", new Error(check.reason));
+      return;
+    }
+    if (ctx?.deadlineAt != null && performance.now() > ctx.deadlineAt) {
+      sendUpstreamError(res, failMessage, new UpstreamTimeoutError(routeDeadlineMs), ctx);
+      return;
+    }
+    fresh(res, paidPath, ttlSecs);
+    res.json(data);
   };
 
   app.get("/wave", async (_req, res) => {
     const ctx = reqStore.getStore();
     try {
-      const data = await waveData(ctx?.signal ?? null);
+      const data = await runUpstream(ctx, (sig) => waveData(sig));
       if (ctx?.aborted) return void res.status(499).end();
-      fresh(res, "/wave");
-      res.json(data);
+      sendValidatedJson(res, "/wave", data, FRESH_SECS["/wave"], WAVE_FAILED, ctx);
     } catch (e) {
-      sendUpstreamError(res, WAVE_FAILED, e);
+      sendUpstreamError(res, WAVE_FAILED, e, ctx);
     }
   });
 
@@ -88,34 +144,36 @@ export function registerPaidRoutes(app, { reqStore, waveData, tideData, congesti
     const ctx = reqStore.getStore();
     const { explicit, dateYmd } = extractTideDateQuery(req.query);
     if (!dateYmd) {
-      res.set("Cache-Control", "no-store");
-      res.status(400).json({ error: "date 형식이 올바르지 않아요 (YYYY-MM-DD 또는 YYYYMMDD) — 결제는 정산되지 않습니다." });
+      sendUnsettledError(
+        res,
+        400,
+        "date 형식이 올바르지 않아요 (YYYY-MM-DD 또는 YYYYMMDD) — 결제는 정산되지 않았습니다(0 USDC).",
+        "INVALID_QUERY",
+      );
       return;
     }
     try {
-      const data = await tideData(dateYmd, ctx?.signal ?? null);
+      const data = await runUpstream(ctx, (sig) => tideData(dateYmd, sig));
       if (ctx?.aborted) return void res.status(499).end();
       if (!explicit && ctx) {
         ctx.relativeDateYmd = dateYmd;
         ctx.relativeMaxSecs = FRESH_SECS["/tide"];
       }
       const ttl = explicit ? FRESH_SECS["/tide"] : Math.min(FRESH_SECS["/tide"], secondsUntilEndOfKstDay(dateYmd));
-      fresh(res, "/tide", ttl);
-      res.json(data);
+      sendValidatedJson(res, "/tide", data, ttl, TIDE_FAILED, ctx);
     } catch (e) {
-      sendUpstreamError(res, TIDE_FAILED, e);
+      sendUpstreamError(res, TIDE_FAILED, e, ctx);
     }
   });
 
   app.get("/congestion", async (_req, res) => {
     const ctx = reqStore.getStore();
     try {
-      const data = await congestionData(ctx?.signal ?? null);
+      const data = await runUpstream(ctx, (sig) => congestionData(sig));
       if (ctx?.aborted) return void res.status(499).end();
-      fresh(res, "/congestion");
-      res.json(data);
+      sendValidatedJson(res, "/congestion", data, FRESH_SECS["/congestion"], CONGESTION_FAILED, ctx);
     } catch (e) {
-      sendUpstreamError(res, CONGESTION_FAILED, e);
+      sendUpstreamError(res, CONGESTION_FAILED, e, ctx);
     }
   });
 
@@ -123,11 +181,13 @@ export function registerPaidRoutes(app, { reqStore, waveData, tideData, congesti
     const ctx = reqStore.getStore();
     const briefDateYmd = kstDate();
     try {
-      const brief = await arrivalBrief(
-        (sig) => waveData(sig),
-        (sig) => tideData(briefDateYmd, sig),
-        (sig) => congestionData(sig),
-        ctx?.signal ?? null,
+      const brief = await runUpstream(ctx, (sig) =>
+        arrivalBrief(
+          (s) => waveData(s),
+          (s) => tideData(briefDateYmd, s),
+          (s) => congestionData(s),
+          sig,
+        ),
       );
       if (ctx?.aborted) return void res.status(499).end();
       if (ctx) {
@@ -135,10 +195,9 @@ export function registerPaidRoutes(app, { reqStore, waveData, tideData, congesti
         ctx.relativeMaxSecs = FRESH_SECS["/busan-arrival-brief"];
       }
       const ttl = Math.min(FRESH_SECS["/busan-arrival-brief"], secondsUntilEndOfKstDay(briefDateYmd));
-      fresh(res, "/busan-arrival-brief", ttl);
-      res.json(brief);
+      sendValidatedJson(res, "/busan-arrival-brief", brief, ttl, BRIEF_FAILED, ctx);
     } catch (e) {
-      sendUpstreamError(res, BRIEF_FAILED, e);
+      sendUpstreamError(res, BRIEF_FAILED, e, ctx);
     }
   });
 
@@ -146,7 +205,6 @@ export function registerPaidRoutes(app, { reqStore, waveData, tideData, congesti
   app.use((err, _req, res, _next) => {
     console.error("unhandled server error:", safeErrorDetail(err, secrets));
     if (res.headersSent) return;
-    res.set("Cache-Control", "no-store");
-    res.status(500).json({ error: "서버 내부 오류가 발생했습니다 — 결제는 정산되지 않습니다." });
+    sendUnsettledError(res, 500, "서버 내부 오류가 발생했습니다 — 결제는 정산되지 않았습니다(0 USDC).", "INTERNAL_ERROR");
   });
 }

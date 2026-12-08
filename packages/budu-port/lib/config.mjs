@@ -20,7 +20,8 @@ export const NETWORKS = {
 };
 
 export const UPSTREAM_TIMEOUT_MS = 8000;
-export const BRIEF_DEADLINE_MS = 12000;
+export const ROUTE_DEADLINE_MS = 9500;
+export const BRIEF_DEADLINE_MS = 9500;
 export const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024;
 export const SHUTDOWN_GRACE_MS = 15000;
 

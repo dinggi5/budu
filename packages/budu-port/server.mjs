@@ -30,10 +30,12 @@ import {
   PRICES,
   resolveNetwork,
   resolvePayTo,
+  ROUTE_DEADLINE_MS,
   SHUTDOWN_GRACE_MS,
   validateFacilitatorUrl,
   validatePublicUrl,
 } from "./lib/config.mjs";
+import { validatePaidResponse } from "./lib/pay-on-success.mjs";
 import { kstDate, now } from "./lib/time.mjs";
 import { fetchLiveWave, sampleWave } from "./lib/kma.mjs";
 import { fetchLiveTide, sampleTide } from "./lib/khoa.mjs";
@@ -71,6 +73,15 @@ export { num, parseSeaObs, selectWaveStationObservation } from "./lib/kma.mjs";
 export { parseTideFcst } from "./lib/khoa.mjs";
 export { arrivalBrief, facilityGroup, parseVsslXml, summarizeCongestion } from "./lib/mof.mjs";
 export { wrapFacilitatorClient } from "./lib/x402.mjs";
+export {
+  buildUnsettledErrorBody,
+  hasExplicitErrorField,
+  PAY_ON_SUCCESS_HEADER,
+  PAY_ON_SUCCESS_POLICY,
+  UpstreamTimeoutError,
+  validatePaidResponse,
+  withUpstreamDeadline,
+} from "./lib/pay-on-success.mjs";
 
 /** Express 앱과 제어 핸들을 생성한다. import 시 네트워크 호출을 하지 않도록 분리했다. */
 export function createApp(options = {}) {
@@ -125,18 +136,27 @@ export function createApp(options = {}) {
   });
   const resourceServer = new x402ResourceServer(safeClient).register(net.id, new ExactSvmScheme());
 
-  // 정산 직전: 클라이언트 연결 종료·비정상 상태코드·빈 본문이면 정산을 중단한다.
+  // 성공 후 정산(Pay-on-Success) 최종 관문:
+  // 클라이언트 연결 종료 · HTTP 2xx 아님 · JSON 스키마 위반 · 명시적 최상위 에러 필드 중 하나라도 걸리면
+  // `facilitator.settle()` 을 절대 실행하지 않는다(단순 `"error"` 부분 문자열 매칭은 사용하지 않음).
   resourceServer.onBeforeSettle(async (context) => {
     const ctx = reqStore.getStore();
     if (ctx && (ctx.aborted || ctx.res.destroyed || ctx.res.socket?.destroyed)) {
       return { abort: true, reason: "client_disconnected", message: "클라이언트 연결이 종료되어 정산을 취소했습니다." };
     }
-    if (ctx && ctx.res.statusCode !== 200) {
-      return { abort: true, reason: "non_200_response", message: "200 응답이 아니어서 정산을 취소했습니다." };
+    if (ctx?.deadlineAt != null && performance.now() > ctx.deadlineAt) {
+      return { abort: true, reason: "upstream_deadline_exceeded", message: "업스트림 제한 시간을 초과해 정산을 취소했습니다." };
     }
+    const statusCode = ctx ? ctx.res.statusCode : 200;
+    const headers = context?.transportContext?.responseHeaders ?? {};
+    const contentType = headers["content-type"] ?? headers["Content-Type"] ?? (ctx ? String(ctx.res.getHeader("content-type") ?? "") : "");
     const body = context?.transportContext?.responseBody;
-    if (!body || body.length === 0) {
-      return { abort: true, reason: "empty_response_body", message: "응답 본문이 비어 있어 정산을 취소했습니다." };
+    const check = validatePaidResponse(ctx?.paidPath ?? null, statusCode, contentType, body);
+    if (!check.ok) {
+      return { abort: true, reason: check.reason, message: check.message };
+    }
+    if (ctx?.deadlineAt != null && performance.now() > ctx.deadlineAt) {
+      return { abort: true, reason: "upstream_deadline_exceeded", message: "업스트림 제한 시간을 초과해 정산을 취소했습니다." };
     }
     return undefined;
   });
@@ -196,6 +216,7 @@ export function createApp(options = {}) {
     });
   }
 
+  const routeDeadlineMs = options.routeDeadlineMs ?? ROUTE_DEADLINE_MS;
   const started = new Date().toISOString();
   const sold = Object.fromEntries(PAID_PATHS.map((p) => [p, 0]));
   registerFreeRoutes(app, {
@@ -208,6 +229,7 @@ export function createApp(options = {}) {
     sold,
     started,
     isShuttingDown: () => shuttingDown,
+    routeDeadlineMs,
   });
 
   app.use(
@@ -257,7 +279,7 @@ export function createApp(options = {}) {
     });
   });
 
-  registerPaidRoutes(app, { reqStore, waveData, tideData, congestionData, secrets });
+  registerPaidRoutes(app, { reqStore, waveData, tideData, congestionData, secrets, routeDeadlineMs });
 
   async function beginShutdown(graceMs = SHUTDOWN_GRACE_MS) {
     shuttingDown = true;

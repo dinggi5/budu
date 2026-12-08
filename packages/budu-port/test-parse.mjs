@@ -551,3 +551,5 @@ try {
 } finally {
   server.close();
 }
+
+await import("./test-pay-on-success.mjs");

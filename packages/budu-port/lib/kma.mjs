@@ -99,17 +99,30 @@ export async function fetchLiveWave(kmaKey, signal = null) {
   if (!kmaKey) throw new Error("KMA_AUTH_KEY 가 설정되지 않음");
   const reqDate = new Date();
   const stamp = kstStamp(reqDate);
-  const out = [];
-  for (const st of WAVE_STATIONS) {
-    const url = new URL("https://apihub.kma.go.kr/api/typ01/url/sea_obs.php");
-    url.search = new URLSearchParams({ tm: stamp, stn: st.id, help: "0", authKey: kmaKey }).toString();
-    const res = await fetch(url, { signal: combineSignals(signal, UPSTREAM_TIMEOUT_MS) });
-    if (!res.ok) {
-      await res.body?.cancel().catch(() => {});
-      throw new Error(`기상청 API HTTP ${res.status}`);
-    }
-    const text = await readTextWithLimit(res, MAX_UPSTREAM_BYTES, "기상청");
-    out.push(selectWaveStationObservation(parseSeaObs(text), st, reqDate.getTime()));
+  const ac = new AbortController();
+  const onParentAbort = () => ac.abort(signal.reason);
+  if (signal) {
+    if (signal.aborted) ac.abort(signal.reason);
+    else signal.addEventListener("abort", onParentAbort, { once: true });
   }
-  return out;
+  try {
+    return await Promise.all(
+      WAVE_STATIONS.map(async (st) => {
+        const url = new URL("https://apihub.kma.go.kr/api/typ01/url/sea_obs.php");
+        url.search = new URLSearchParams({ tm: stamp, stn: st.id, help: "0", authKey: kmaKey }).toString();
+        const res = await fetch(url, { signal: combineSignals(ac.signal, UPSTREAM_TIMEOUT_MS) });
+        if (!res.ok) {
+          await res.body?.cancel().catch(() => {});
+          throw new Error(`기상청 API HTTP ${res.status}`);
+        }
+        const text = await readTextWithLimit(res, MAX_UPSTREAM_BYTES, "기상청");
+        return selectWaveStationObservation(parseSeaObs(text), st, reqDate.getTime());
+      }),
+    );
+  } catch (err) {
+    ac.abort(err);
+    throw err;
+  } finally {
+    signal?.removeEventListener("abort", onParentAbort);
+  }
 }
