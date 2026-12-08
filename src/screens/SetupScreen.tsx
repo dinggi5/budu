@@ -11,6 +11,7 @@ import type { WalletInfo } from "@/lib/types";
 import { cardBase, enter, primaryBtn, shell, FieldHint, FlowIcon, PwInput } from "@/components/ui";
 import { BackupFlow } from "@/screens/BackupFlow";
 import { holdLangReload, t } from "@/lib/i18n";
+import { useClearOnHidden } from "@/lib/privacy";
 
 // BIP-39 표준 길이. 백엔드(import_wallet)와 같은 집합으로 버튼 활성을 가볍게 게이팅한다.
 const VALID_WORD_COUNTS = [12, 15, 18, 21, 24];
@@ -33,6 +34,11 @@ export function SetupScreen({
   const [created, setCreated] = useState<{ address: string; pw: string } | null>(null);
 
   useEffect(() => (busy || created ? holdLangReload() : undefined), [busy, created]);
+  useClearOnHidden(() => {
+    setPhrase("");
+    setPw("");
+    setPw2("");
+  });
 
   const isImport = mode === "import";
 

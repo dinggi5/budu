@@ -389,10 +389,7 @@ pub fn receipt_within(mandate: &SignedNote, receipt: &SignedNote) -> Result<(Man
     if !m.sellers.is_empty() && !m.sellers.iter().any(|s| s == &r.pay_to) {
         return Err("seller");
     }
-    if m.expires_at > 0 && r.received_at > m.expires_at.saturating_add(600) {
-        // 결제는 만료 전에 서명돼도 응답은 조금 뒤에 온다 — 10분 여유.
-        return Err("expired");
-    }
+    source::check_receipt_scope(&m, &r)?;
     Ok((m, r))
 }
 

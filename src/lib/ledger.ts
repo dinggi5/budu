@@ -97,6 +97,7 @@ const NOUNS: Record<string, [string, string]> = {
   "/wave": ["파고·바람 정보", "wave and wind data"],
   "/tide": ["조석 정보", "tide data"],
   "/congestion": ["터미널 대기 정보", "terminal wait data"],
+  "/busan-arrival-brief": ["부산항 입항 브리핑", "Busan arrival brief"],
   "/carbon": ["탄소 배출 계산", "carbon estimate"],
 };
 

@@ -11,6 +11,7 @@ import { shortenAddress } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
 import { dayLabel, fromUnits, money, sellersOf } from "@/lib/ledger";
+import { MASK, usePrivacy } from "@/lib/privacy";
 import { useContacts } from "@/lib/useContacts";
 import type { HistoryEntry, JobView } from "@/lib/types";
 import { Addr, Eyebrow, GhostButton, IconButton, PageTitle, Tag, ink, inkSoft, muted, usePref, useWidth } from "@/components/win";
@@ -36,6 +37,7 @@ export function SellersPage({
   suspended?: boolean;
 }) {
   const chain = useChain();
+  const { hideBalances: hide } = usePrivacy();
   const names = useJobNames();
   const dir = useDirectory();
   const contacts = useContacts(chain.id);
@@ -158,7 +160,10 @@ export function SellersPage({
               on={s?.key === x.key}
               onPick={() => setPicked({ kind: "seller", key: x.key })}
               name={x.host || shortenAddress(x.key)}
-              meta={t(`${x.count}건 · ${fromUnits(x.paid)} USDC`, `${x.count} · ${fromUnits(x.paid)} USDC`)}
+              meta={t(
+                `${x.count}건 · ${hide ? MASK : `${fromUnits(x.paid)} USDC`}`,
+                `${x.count} · ${hide ? MASK : `${fromUnits(x.paid)} USDC`}`,
+              )}
               accent={jobHere != null && x.payTos.some((a) => approved.has(a.trim()))}
             />
           ))}
@@ -257,7 +262,10 @@ export function SellersPage({
         <Eyebrow className="mb-1">{t("거래한 구매처", "Past seller")}</Eyebrow>
         <PageTitle
           title={s.host || shortenAddress(s.key)}
-          sub={t(`${s.count}건 · 총 결제 금액 ${fromUnits(s.paid)} USDC`, `${s.count} payments · Total paid ${fromUnits(s.paid)} USDC`)}
+          sub={t(
+            `${s.count}건 · 총 결제 금액 ${hide ? MASK : `${fromUnits(s.paid)} USDC`}`,
+            `${s.count} payments · Total paid ${hide ? MASK : `${fromUnits(s.paid)} USDC`}`,
+          )}
         />
         <div className={cn("mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm", muted)}>
           <span>{t("받는 주소", "Pays to")}</span>
@@ -298,7 +306,7 @@ export function SellersPage({
               <span className={cn("text-sm num", muted)}>
                 {t(`${p.count}번, 마지막 ${dayLabel(p.last)}`, `${p.count}×, last ${dayLabel(p.last)}`)}
               </span>
-              <span className={cn("text-right num text-md", ink)}>{money(p.price)}</span>
+              <span className={cn("text-right num text-md", ink)}>{hide ? MASK : money(p.price)}</span>
             </li>
           ))}
         </ul>

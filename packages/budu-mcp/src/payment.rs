@@ -213,6 +213,7 @@ pub fn new_id() -> String {
 pub struct WrittenRequest {
     pub id: String,
     pub account: crate::wallet::Account,
+    pub agent_pubkey: Option<String>,
 }
 
 /// x402 솔라나 결제 요청을 파일에 쓴다 (kind=`x402-svm`, USDC 고정).

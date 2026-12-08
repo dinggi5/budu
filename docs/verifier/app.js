@@ -47,6 +47,8 @@ const T = ko
         "payment:authority": "이체한 지갑이 서명한 지갑과 다릅니다.",
         "payment:payTo": "받는 주소를 읽지 못했습니다.",
         "payment:amount": "금액을 읽지 못했습니다.",
+        "payment:self": "같은 지갑으로 보낸 자기 이체입니다 — 외부 결제가 아닙니다.",
+        "payment:balance": "실제 토큰 잔액 변동이 이체 금액 또는 소유자와 다릅니다.",
         "payment:extra": "결제 말고 다른 명령이 함께 들어 있습니다 — 부두가 만든 결제가 아닙니다.",
         "payment:sig": "이 tx 는 검증 링크가 가리키는 결제가 아닙니다(판매자가 알려 준 정산 tx 가 다름).",
         "mandate:": (x) => `${x.m.agent} · 예산 ${budget(x.m)} · ${sellers(x.m)}`,
@@ -57,10 +59,13 @@ const T = ko
         "receipt:": (x) => `${x.r.url} · 응답 SHA-256 ${x.r.sha256.slice(0, 16)}…`,
         "receipt:signature": "서명이 맞지 않거나 영수증 문서가 아닙니다.",
         "receipt:payment": "영수증이 가리키는 결제가 이 tx 가 아닙니다.",
+        "receipt:tx": "영수증에 적힌 정산 tx 가 조회한 tx 와 다릅니다.",
         "receipt:terms": "영수증의 금액·판매자가 체인과 다릅니다.",
         "receipt:chain": "영수증의 네트워크가 다릅니다.",
         "receipt:agent": "AI 예산이 정한 AI 키가 서명하지 않았습니다.",
         "receipt:mandate": "영수증이 다른 AI 예산을 가리킵니다.",
+        "receipt:before": "AI 예산을 서명하기 전에 발급된 영수증입니다.",
+        "receipt:expired": "AI 예산 기간이 끝난 뒤에 발급된 영수증입니다.",
         "receipt:skip": "영수증 없음",
         "receipt:browser": "이 브라우저는 Ed25519 서명을 검증하지 못합니다.",
         "receipt:signer-unknown": "내용은 체인과 맞지만, AI 예산이 없어 누가 서명했는지 확인할 수 없습니다.",
@@ -155,6 +160,8 @@ const T = ko
         "payment:authority": "The transferring wallet isn't the signing wallet.",
         "payment:payTo": "Couldn't read the recipient.",
         "payment:amount": "Couldn't read the amount.",
+        "payment:self": "Self-transfer within the same wallet — not an external payment.",
+        "payment:balance": "Actual token balance changes don't match the transfer amount or owners.",
         "payment:extra": "Other instructions ride along with the payment — not a Budu payment.",
         "payment:sig": "This tx isn't the payment the link points to (the seller-reported settlement differs).",
         "mandate:": (x) => `${x.m.agent} · budget ${budget(x.m)} · ${sellers(x.m)}`,
@@ -165,10 +172,13 @@ const T = ko
         "receipt:": (x) => `${x.r.url} · response SHA-256 ${x.r.sha256.slice(0, 16)}…`,
         "receipt:signature": "Bad signature, or not a receipt document.",
         "receipt:payment": "The receipt points to a different payment.",
+        "receipt:tx": "The receipt's settlement tx doesn't match this tx.",
         "receipt:terms": "The receipt's amount or seller differs from the chain.",
         "receipt:chain": "The receipt is for another network.",
         "receipt:agent": "Not signed by the AI key the budget names.",
         "receipt:mandate": "The receipt points to a different AI budget.",
+        "receipt:before": "Receipt was issued before the AI budget was signed.",
+        "receipt:expired": "Receipt was issued after the AI budget expired.",
         "receipt:skip": "No receipt",
         "receipt:browser": "This browser can't verify Ed25519 signatures.",
         "receipt:signer-unknown": "Matches the chain, but with no AI budget there's no telling who signed it.",
@@ -320,6 +330,9 @@ function render(j, tx, chain) {
 // 겹친 실행(해시 바뀜·다시 제출)에서 늦게 온 앞 결과가 새 결과를 덮지 않게 — 마지막 호출만 그린다.
 let seq = 0;
 async function run(input) {
+  const my = ++seq;
+  const live = () => my === seq;
+  $("go").disabled = false;
   const link = V.parseLink(input);
   if (!link.tx) return message(T.bad, "fail");
   if (link.broken) return message(T.error, "fail");
@@ -327,9 +340,6 @@ async function run(input) {
   const chain = V.CHAINS[$("net").value];
   const rpcUrl = $("rpc").value.trim() || chain.rpc;
   if (!/^https:\/\//.test(rpcUrl)) return message(T.rpcfail, "fail");
-  // 번호는 입력 검사를 지난 뒤에 — 앞에서 돌아간 호출이 진행 중인 실행의 버튼 복구를 막지 않게.
-  const my = ++seq;
-  const live = () => my === seq;
   $("go").disabled = true;
   message(T.loading);
   try {
@@ -373,7 +383,13 @@ $("sample").addEventListener("click", () => {
 
 // 검증 링크로 열렸으면 바로 검증한다. 주소창의 `#…` 는 서버로 가지 않는다.
 function fromHash() {
-  if (location.hash.length <= 1) return;
+  if (location.hash.length <= 1) {
+    seq += 1;
+    $("go").disabled = false;
+    $("q").value = "";
+    $("out").replaceChildren();
+    return;
+  }
   $("q").value = location.href;
   run(location.href);
 }

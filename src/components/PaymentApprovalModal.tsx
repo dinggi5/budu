@@ -14,6 +14,7 @@ import { modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/co
 import { SimilarAddressAlert } from "@/components/SimilarAddressAlert";
 import { SimulationPreview } from "@/components/SimulationPreview";
 import { holdLangReload, t } from "@/lib/i18n";
+import { useClearOnHidden } from "@/lib/privacy";
 import { useJobNames } from "@/lib/jobNames";
 import { agentName, toBaseUnits, useApprovalData } from "./approval/useApprovalData";
 import { ApprovalFacts, ApprovalWarnings } from "./approval/ApprovalFacts";
@@ -36,7 +37,6 @@ export function PaymentApprovalModal({
   /** 앱이 읽어 둔 현재 활성 체인 ID(아직 못 읽었으면 null). */
   activeChainId: number | null;
   balances: Balances | null;
-  /** 잔액이 어느 체인·주소에서 언제 읽혔는지(실패로 오래된 값이면 사전 차단에 쓰지 않는다). */
   balanceScope: BalanceScope | null;
   accounts: Account[];
   onResolved: () => void;
@@ -60,6 +60,7 @@ export function PaymentApprovalModal({
     : null;
   const multiAccount = accounts.length > 1;
   const [pw, setPw] = useState<string>(import.meta.env.BUDU_DEMO_APPROVAL_INPUT ?? "");
+  useClearOnHidden(() => setPw(""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 사실 표의 «상세 보기» — 기본 접힘. 경고가 걸린 줄은 접는 쪽에 들어가지 않는다(아래 표).

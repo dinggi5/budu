@@ -47,20 +47,16 @@ fn settings_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join("settings.json"))
 }
 
-/// 잔액·내역 조회·x402 제출이 붙는 RPC. 판정은 `policy::rpc_url_for` + `policy::pick_rpc` — GUI
-/// `effective_rpc` 와 **같은 함수**로 같은 settings.json 을 읽으므로 두 프로세스의 RPC 가 어긋날 길이
-/// 없다(그 전엔 GUI 가 Settings 전체를 파싱해 한도 필드 하나 깨진 파일에서 공식 RPC 로 접는
-/// 동안 여기는 rpc_url 만 읽어 커스텀 RPC 를 썼다 — 실물 하네스 실측). 지정한 게 없으면 활성 체인의
-/// 공식 RPC. 단, 환경변수로 체인을 갈아탄 경우엔 그 rpc_url 이 딴 체인 것이므로 쓰지 않는다(pick_rpc 주석).
+/// 지정 체인의 RPC URL — 현재 활성 체인과 같고 환경변수 강제 전환이 아닐 때만 사용자 지정 RPC 를 쓴다.
+pub fn effective_rpc_for(chain: &crate::chain::ChainConfig) -> String {
+    let use_custom = chain.chain_id == active_chain().chain_id && !crate::chain::env_forces_other_chain();
+    let file = settings_path().map(|p| SettingsFile::read(&p)).unwrap_or(SettingsFile::Unreadable);
+    policy::pick_rpc(&policy::rpc_url_for(&file), !use_custom, chain.default_rpc)
+}
+
+/// 잔액·내역 조회·x402 제출이 붙는 RPC — GUI `effective_rpc` 와 같은 `policy::pick_rpc` 규칙을 쓴다.
 pub fn effective_rpc() -> String {
-    let file = settings_path()
-        .map(|p| SettingsFile::read(&p))
-        .unwrap_or(SettingsFile::Unreadable);
-    policy::pick_rpc(
-        &policy::rpc_url_for(&file),
-        crate::chain::env_forces_other_chain(),
-        active_chain().default_rpc,
-    )
+    effective_rpc_for(&active_chain())
 }
 
 /// AI(MCP)로 나가는 문자열의 URL 을 `[RPC]` 로 가린다 — 정본은 `policy::redact_urls`(GUI 와 같은 함수).
@@ -299,6 +295,8 @@ pub async fn get_balances(address: &str) -> Result<Balances, String> {
     let rpc = effective_rpc();
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .referer(false)
         .build()
         .map_err(|e| tf!("HTTP 준비 실패: {e}", "Couldn't set up HTTP: {e}"))?;
     let q = BalanceQuery {

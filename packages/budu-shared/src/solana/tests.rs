@@ -71,15 +71,19 @@ fn owner_token_balances_sums_aux_accounts_and_preserves_ui_amount() {
             {"account": {"owner": TOKEN_2022_PROGRAM_ID, "data": {"parsed": {"info": {
                 "owner": owner, "mint": "MINT_SCALED",
                 "tokenAmount": {"amount": "10000000", "uiAmountString": "20"}
+            }}}}},
+            {"account": {"owner": TOKEN_2022_PROGRAM_ID, "data": {"parsed": {"info": {
+                "owner": owner, "mint": "MINT_SCALED",
+                "tokenAmount": {"amount": "0", "uiAmountString": "0"}
             }}}}}
         ]
     });
     let mut by_mint = std::collections::HashMap::new();
     collect_owner_token_balances(&resp, owner, TOKEN_PROGRAM_ID, &mut by_mint).unwrap();
     collect_owner_token_balances(&resp, owner, TOKEN_2022_PROGRAM_ID, &mut by_mint).unwrap();
-    // 보조 계정 2개 합산: 1.5 + 0.5 = 2.000000
-    assert_eq!(by_mint.get("MINT_A"), Some(&(2_000_000u128, None, 2usize)));
-    // 단일 Token-2022 ScaledUiAmount 계정은 uiAmountString("20") 보존
+    // 보조 계정 2개 합산: 1.5 + 0.5 = 2
+    assert_eq!(by_mint.get("MINT_A"), Some(&(2_000_000u128, Some("2".into()), 2usize)));
+    // Token-2022 ScaledUiAmount 계정은 빈 보조 계정이 함께 있어도 uiAmountString("20") 보존
     assert_eq!(by_mint.get("MINT_SCALED"), Some(&(10_000_000u128, Some("20".into()), 1usize)));
 }
 

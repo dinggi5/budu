@@ -7,12 +7,12 @@ import {
   agentReg,
   agentView,
   amount,
+  chainSpent,
   decimal,
   now,
   PORT,
   PROJECT,
   SELLER,
-  spent,
   state,
   wallet,
 } from "./model";
@@ -26,7 +26,7 @@ export function announce(text: string, proof = false) {
 export function room(value: string) {
   const cost = amount(value);
   const { daily_usdc: daily, single_usdc: single } = state.settings;
-  const used = spent();
+  const used = chainSpent();
   const left = amount(daily) > used ? amount(daily) - used : 0n;
   if (amount(daily) && cost > left) throw formatReason(`reason:precheck.limit.daily|${decimal(left)}|USDC`);
   if (amount(single) && cost > amount(single)) throw formatReason(`reason:precheck.limit.single|${single}|USDC`);
@@ -74,6 +74,7 @@ function record(req: PaymentRequest, status: "settled" | "blocked", detail: stri
     mandate: status === "settled" || detail === mandateExceeded ? agentView("antigravity").mandate?.id : undefined,
     status,
     detail,
+    checked: status === "settled",
     delivered: status === "settled",
   };
   wallet().history.unshift(row);
@@ -88,7 +89,7 @@ export function requestPayment(overLimit: boolean) {
     announce("일일 한도가 무제한입니다. 설정에서 한도를 지정하거나 데모를 초기화해 주세요.");
     return;
   }
-  const left = daily > spent() ? daily - spent() : 0n;
+  const left = daily > chainSpent() ? daily - chainSpent() : 0n;
   const value = overLimit ? decimal(left + 10000n) : "0.01";
   const req: PaymentRequest = {
     id: crypto.randomUUID(),
@@ -148,22 +149,26 @@ export function approve(id: string, budget?: string) {
   const used = cost + amount(previous?.spent ?? "0");
   if (budget) {
     if (amount(budget) < used) throw new Error("프로젝트 예산이 부족합니다.");
+    const idleSecs = Math.max(0, Number(state.settings.auto_lock_mins) * 60);
     net.job = {
       job: req.job!,
       spent: decimal(used),
       budget,
       left: decimal(amount(budget) - used),
-      secs_left: 900,
+      secs_left: idleSecs,
       sellers: 1,
       seller_addrs: [req.to],
       chain_id: state.settings.chain_id,
       from: address(),
       agent_key: req.agent?.pubkey ?? null,
     };
+    net.jobUpdatedAt = now();
+    net.jobIdleSecs = idleSecs;
     net.ended = null;
   } else if (previous && amount(previous.left) >= cost) {
     previous.spent = decimal(used);
     previous.left = decimal(amount(previous.left) - cost);
+    net.jobUpdatedAt = now();
   }
   wallet().usdc -= cost;
   record(req, "settled", req.id);

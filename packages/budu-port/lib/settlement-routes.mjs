@@ -55,8 +55,8 @@ export function initGatewayAccounting({ options = {}, env = process.env, net, pa
         recipientAddress,
         amountUnits,
       });
-    broadcastTransferFn = ({ networkKey, tx, signedWireBase64, lastValidBlockHeight }) =>
-      broadcastAndConfirmPayout({ networkKey, rpcUrl, tx, signedWireBase64, lastValidBlockHeight });
+    broadcastTransferFn = ({ networkKey, tx, signedWireBase64, lastValidBlockHeight, signSlot }) =>
+      broadcastAndConfirmPayout({ networkKey, rpcUrl, tx, signedWireBase64, lastValidBlockHeight, signSlot });
   }
   const runPayout = createPayoutRunner({
     ledger,

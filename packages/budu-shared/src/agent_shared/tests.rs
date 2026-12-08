@@ -334,3 +334,61 @@ fn request_signature_covers_every_field() {
     let y = request_message(&ReqFields { memo: "a", resource: "bc", ..f });
     assert_ne!(x, y);
 }
+
+#[test]
+fn receipt_within_checks_budget_daily_and_issued_at() {
+    let wallet = SigningKey::from_bytes(&[11u8; 32]);
+    let agent = SigningKey::from_bytes(&[22u8; 32]);
+    let wallet_pk = bs58::encode(wallet.verifying_key().to_bytes()).into_string();
+    let agent_pk = bs58::encode(agent.verifying_key().to_bytes()).into_string();
+    let sign = |k: &SigningKey, pk: &str, json: String| SignedNote {
+        signer: pk.into(),
+        message: json.clone(),
+        sig: bs58::encode(k.sign(&offchain_message(json.as_bytes()).unwrap()).to_bytes()).into_string(),
+    };
+    let mandate = MandateBody {
+        v: 1,
+        kind: MANDATE_KIND.into(),
+        id: "m-1".into(),
+        chain_id: 103,
+        from: wallet_pk.clone(),
+        signer_role: "wallet".into(),
+        agent: "codex".into(),
+        agent_key: agent_pk.clone(),
+        budget: "2000000".into(),
+        daily: "1500000".into(),
+        sellers: vec!["Seller111".into()],
+        expires_at: 2_000,
+        issued_at: 1_000,
+        prev: String::new(),
+        revoked: false,
+    };
+    let m_note = sign(&wallet, &wallet_pk, serde_json::to_string(&mandate).unwrap());
+    let make_r = |amount: &str, received_at: u64| {
+        let rb = ReceiptBody {
+            v: 1,
+            kind: RECEIPT_KIND.into(),
+            chain_id: 103,
+            payment_sig: "psig".into(),
+            settle_tx: "stx".into(),
+            pay_to: "Seller111".into(),
+            amount: amount.into(),
+            method: "GET".into(),
+            url: "https://seller.example/a".into(),
+            received_at,
+            sha256: "00".repeat(32),
+            bytes: 10,
+            content_type: "application/json".into(),
+            job: String::new(),
+            mandate: "m-1".into(),
+            agent: "codex".into(),
+            source_evidence: None,
+        };
+        sign(&agent, &agent_pk, serde_json::to_string(&rb).unwrap())
+    };
+    assert!(receipt_within(&m_note, &make_r("1500000", 1_000)).is_ok());
+    assert_eq!(receipt_within(&m_note, &make_r("2000001", 1_000)).unwrap_err(), "budget");
+    assert_eq!(receipt_within(&m_note, &make_r("1500001", 1_000)).unwrap_err(), "daily");
+    assert_eq!(receipt_within(&m_note, &make_r("1000000", 399)).unwrap_err(), "before");
+    assert_eq!(receipt_within(&m_note, &make_r("1000000", 2_601)).unwrap_err(), "expired");
+}

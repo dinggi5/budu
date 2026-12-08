@@ -223,13 +223,13 @@ pub fn record_response(source_url: &Url, body: &FetchedBody) -> bool {
         return true;
     };
     let mut combined = body.text.clone();
-    let mut extra_partial = body.save_pending;
+    let mut extra_partial = body.save_pending || body.image.is_some() || body.binary;
 
     // 100K 자를 넘어 파일로 저장된 텍스트 응답도 상한(512 KiB)까지 읽는다.
-    // 읽기에 실패하거나 상한을 넘기면 `partial = true` 로 남겨 후속 교차 출처 결제를 보수적으로 막는다.
+    // 비텍스트(이미지·PDF·바이너리)이거나 읽기 실패·상한 초과이면 `partial = true` 로 남겨 후속 교차 출처 자동 승인을 막는다.
     if !body.saved_file.is_empty() {
         let ct = body.content_type.as_str();
-        let text_like = ct.is_empty() || crate::fetch::is_textual(ct);
+        let text_like = !body.binary && (ct.is_empty() || crate::fetch::is_textual(ct));
         if text_like {
             match std::fs::File::open(&body.saved_file) {
                 Ok(mut f) => {
@@ -248,6 +248,8 @@ pub fn record_response(source_url: &Url, body: &FetchedBody) -> bool {
                 }
                 Err(_) => extra_partial = true,
             }
+        } else {
+            extra_partial = true;
         }
     }
 

@@ -61,8 +61,9 @@ pub struct FetchedBody {
     /// 받은 바이트 전체의 SHA-256(hex) — 조달 영수증에 싣는다. 끝까지 못 받았으면 받은 만큼의 해시다(그땐 영수증을 안 만든다).
     pub sha256: String,
     /// 긴 JSON 본문을 표시 상한(`MAX_BODY_CHARS`)으로 자르기 전에 추출한 `{"meta_receipt": ...}` 조각.
-    /// 100,000자 초과 응답에서도 원천 API 감사 증빙을 서명 영수증·MCP 응답에 보존한다.
     pub meta_receipt_raw: Option<String>,
+    /// 비텍스트(바이너리·비UTF-8) 응답 여부 — Content-Type 이 비어도 출처 추적(`taint`)이 `partial` 로 기록한다.
+    pub binary: bool,
 }
 
 impl FetchedBody {
@@ -265,30 +266,28 @@ fn extract_meta_receipt_slice(content_type: &str, bytes: &[u8]) -> Option<String
     (wrapped.len() <= 16_384).then_some(wrapped)
 }
 
-fn classify_tracked(
-    content_type: String,
-    bytes: Vec<u8>,
-    truncated: bool,
-    trying: Option<&Trying>,
-) -> FetchedBody {
+fn non_utf8_charset(content_type: &str) -> bool {
+    content_type.split(';').skip(1).any(|p| {
+        let Some((k, v)) = p.split_once('=') else { return false };
+        if !k.trim().eq_ignore_ascii_case("charset") { return false; }
+        let cs = v.trim().trim_matches('"').trim_matches('\'');
+        !cs.is_empty() && !matches!(cs.to_ascii_lowercase().as_str(), "utf-8" | "utf8" | "us-ascii" | "ascii")
+    })
+}
+
+fn classify_tracked(content_type: String, bytes: Vec<u8>, truncated: bool, trying: Option<&Trying>) -> FetchedBody {
     let len = bytes.len();
-    let textual = if content_type.is_empty() {
-        std::str::from_utf8(&bytes).is_ok()
-    } else {
-        is_textual(&content_type)
-    };
+    let valid_utf8 = std::str::from_utf8(&bytes).is_ok();
+    let textual = if content_type.is_empty() { valid_utf8 } else { is_textual(&content_type) };
 
     if textual {
+        let opaque_encoding = !valid_utf8 || non_utf8_charset(&content_type);
         let meta_receipt_raw = (!truncated)
             .then(|| extract_meta_receipt_slice(&content_type, &bytes))
             .flatten();
         let full = String::from_utf8_lossy(&bytes).into_owned();
         let over_chars = full.chars().count() > MAX_BODY_CHARS;
-        let mut text = if over_chars {
-            full.chars().take(MAX_BODY_CHARS).collect()
-        } else {
-            full
-        };
+        let mut text = if over_chars { full.chars().take(MAX_BODY_CHARS).collect() } else { full };
         let mut saved_file = String::new();
         let mut save_failed = false;
         if over_chars || truncated {
@@ -317,18 +316,9 @@ fn classify_tracked(
             }
         }
         return FetchedBody {
-            text,
-            content_type,
-            bytes: len,
-            saved_file,
-            saving_file: String::new(),
-            save_failed,
-            image: None,
-            // 상한에서 끊긴 응답은 다 받은 게 아니다 — 결제 결과에 재결제 경고가 붙게 한다.
-            incomplete: truncated,
-            save_pending: false,
-            sha256: String::new(),
-            meta_receipt_raw,
+            text, content_type, bytes: len, saved_file, saving_file: String::new(), save_failed,
+            image: None, incomplete: truncated, save_pending: false, sha256: String::new(),
+            meta_receipt_raw, binary: opaque_encoding,
         };
     }
 
@@ -348,6 +338,7 @@ fn classify_tracked(
             content_type,
             bytes: len,
             incomplete: true,
+            binary: true,
             ..FetchedBody::default()
         };
     }
@@ -389,6 +380,7 @@ fn classify_tracked(
         save_pending: false,
         sha256: String::new(),
         meta_receipt_raw: None,
+        binary: true,
     }
 }
 

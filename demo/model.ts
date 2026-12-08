@@ -41,6 +41,10 @@ export function today() {
   midnight.setHours(0, 0, 0, 0);
   return midnight.getTime() / 1000;
 }
+export function todayUtc() {
+  const d = new Date();
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 1000;
+}
 export const verifierUrl = () => new URL("../#tx=" + PROOF_TX + "&net=devnet", location.href).href;
 
 export const vaultConfig: VaultConfig = {
@@ -109,6 +113,7 @@ function accountData(seeded: boolean) {
         mandate: m?.id,
         status: "settled",
         detail: `demo-seed-${i}`,
+        checked: true,
         delivered: true,
       });
     }
@@ -163,20 +168,29 @@ function accountData(seeded: boolean) {
   };
 }
 
+const ED_P = (1n << 255n) - 19n;
+const ED_D = 37095705934669439343138083508754565189542113879843219016388785533085940283555n;
+function modPow(base: bigint, exp: bigint, mod: bigint) {
+  let r = 1n, b = ((base % mod) + mod) % mod, e = exp;
+  for (; e > 0n; e >>= 1n, b = (b * b) % mod) if (e & 1n) r = (r * b) % mod;
+  return r;
+}
+function isOffCurve(bytes: Uint8Array) {
+  let y = 0n;
+  for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(i === 31 ? bytes[i] & 0x7f : bytes[i]);
+  if (y >= ED_P) return true;
+  const y2 = (y * y) % ED_P;
+  const x2 = (((y2 - 1n + ED_P) % ED_P) * modPow((ED_D * y2 + 1n) % ED_P, ED_P - 2n, ED_P)) % ED_P;
+  return x2 !== 0n && modPow(x2, (ED_P - 1n) >> 1n, ED_P) !== 1n;
+}
 export function randomAddr() {
   const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  let n = 0n;
+  const bytes = new Uint8Array(32);
+  do { crypto.getRandomValues(bytes); } while (!isOffCurve(bytes));
+  let n = 0n, out = "";
   for (const b of bytes) n = (n << 8n) | BigInt(b);
-  let out = "";
-  while (n > 0n) {
-    out = alphabet[Number(n % 58n)] + out;
-    n /= 58n;
-  }
-  for (const b of bytes) {
-    if (b === 0) out = "1" + out;
-    else break;
-  }
+  for (; n > 0n; n /= 58n) out = alphabet[Number(n % 58n)] + out;
+  for (const b of bytes) { if (b === 0) out = "1" + out; else break; }
   return out || "1";
 }
 
@@ -207,6 +221,8 @@ function createNetwork(devnet: boolean) {
   return {
     wallets: [firstWallet],
     job,
+    jobUpdatedAt: devnet ? now() : 0,
+    jobIdleSecs: devnet ? 900 : 0,
     ended: null as JobView | null,
     tokens: [] as CustomToken[],
     trusted: devnet ? [SELLER] : [],
@@ -280,6 +296,9 @@ function createModel() {
     password: DEMO_PASSWORD,
     locked: false,
     unlocked: false,
+    unlockedAt: 0,
+    unlockedIdleSecs: 0,
+    bizPrivacy: { mode: "sha256" as "sha256" | "x25519", pubkey: "" },
     theme: "light",
     menubar: true,
     autostart: false,
@@ -301,6 +320,8 @@ export function addAccount() {
 }
 export const spent = (rows = wallet().history, since = today()) =>
   rows.reduce((sum, row) => (row.status === "settled" && row.ts >= since ? sum + amount(row.amount) : sum), 0n);
+export const chainSpent = (since = todayUtc()) =>
+  network().wallets.reduce((sum, acc) => sum + spent(acc.history, since), 0n);
 export function agentReg(id: string): AgentReg {
   const reg = state.agents.find((a) => a.id === id);
   if (!reg) throw new Error("알 수 없는 AI입니다.");
@@ -346,7 +367,7 @@ export function agentView(id: string): AgentView {
     const ids = new Set(wallet().mandateIds[reg.id]);
     const covered = all.filter((row) => row.mandate != null && ids.has(row.mandate));
     m.used = decimal(spent(covered, 0));
-    m.used_today = decimal(spent(covered));
+    m.used_today = decimal(spent(covered, todayUtc()));
     m.expired = m.expires_at > 0 && m.expires_at <= now();
   }
   return {

@@ -15,6 +15,7 @@ pub(crate) fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
+        .referer(false)
         .build()
         .map_err(|e| e.to_string())
 }

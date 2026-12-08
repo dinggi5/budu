@@ -201,6 +201,7 @@ fn collect_export_rows(
             .receipt
             .as_ref()
             .and_then(crate::agent_shared::parse_receipt)
+            .filter(|r| e.settle_tx.is_empty() || r.settle_tx == e.settle_tx)
             .and_then(|r| r.source_evidence)
             .map(|se| se.source_hash)
             .unwrap_or_default();

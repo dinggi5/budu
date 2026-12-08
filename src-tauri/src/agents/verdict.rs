@@ -57,6 +57,8 @@ pub(crate) fn grant_key(req: &PaymentRequest) -> Result<Option<String>, ()> {
 pub(crate) struct Who {
     /// 등록된 에이전트 이름. 빈 값 = 키 없는 연결·등록 안 된 키.
     pub(crate) agent: String,
+    /// 요청 서명을 검증한 에이전트 공개키(위임장이 없어도 서명 직전 키 교체 여부를 대조한다).
+    pub(crate) agent_key: String,
     /// 그 에이전트의 지금 위임장(서명·사슬 확인됨).
     pub(crate) mandate: Option<Current>,
 }
@@ -157,7 +159,7 @@ pub(crate) fn who(req: &PaymentRequest) -> Result<Who, String> {
         Verdict::Registered { id, pubkey } => {
             let chain = if req.chain_id != 0 { req.chain_id } else { crate::chain::active_chain().chain_id };
             let mandate = current_mandate(&id, &pubkey, chain, req.from.trim()).map_err(|e| outside_message(&e))?;
-            Ok(Who { agent: id, mandate })
+            Ok(Who { agent: id, agent_key: pubkey, mandate })
         }
         _ => Ok(Who::default()),
     }
@@ -175,7 +177,7 @@ pub(crate) fn who_registered(
         Verdict::Registered { id, pubkey } if id == expected_id && pubkey == expected_pubkey => {
             let chain = if req.chain_id != 0 { req.chain_id } else { crate::chain::active_chain().chain_id };
             let mandate = current_mandate(&id, &pubkey, chain, req.from.trim()).map_err(|e| outside_message(&e))?;
-            Ok(Who { agent: id, mandate })
+            Ok(Who { agent: id, agent_key: pubkey, mandate })
         }
         _ => Err(crate::session::NEEDS_PASSWORD.into()),
     }

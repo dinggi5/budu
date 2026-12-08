@@ -1,6 +1,6 @@
 // 승인 전 점검(앱 생존·single-flight·판매자 빈도 한도·판매자 ATA)과 제출 전 블록해시 만료 확인.
 
-use super::http::{http_client, http_client_no_redirect};
+use super::http::http_client_no_redirect;
 use crate::payment;
 use crate::{tf, ts};
 
@@ -107,8 +107,8 @@ pub(super) async fn preflight_before_approval(
     // 3-1) 판매자 토큰 계정(ATA)이 있는지 — 승인 창 **전에**. 없으면 사람이 비번을 넣어 봐야 정산이 실패한다.
     // 못 확인하면(RPC 오류) 결제하지 않는다(닫힌 쪽). «있음» 은 잠시 기억한다(saving.rs) — «없음»·오류는 매번 다시 본다.
     if !crate::saving::ata_known(picked.chain_id, pay_to, picked.usdc_mint) {
-        let client = http_client()?;
-        let rpc = crate::wallet::effective_rpc();
+        let client = http_client_no_redirect()?;
+        let rpc = crate::wallet::effective_rpc_for(picked);
         match crate::solana::token_account_exists(
             &client,
             &rpc,
@@ -139,17 +139,27 @@ pub(super) async fn preflight_before_approval(
     Ok(())
 }
 
-/// 모든 대기·재확인이 끝난 직후 제출 전에 블록해시가 이미 만료됐는지 확인한다(리다이렉트 금지 — API 키 Referer 유출 차단).
-pub(super) async fn blockhash_expired(last_valid_block_height: u64) -> bool {
+/// 모든 대기·재확인이 끝난 직후 제출 전에 서명 체인의 블록해시가 이미 만료됐는지 확인한다(리다이렉트 금지).
+pub(super) async fn blockhash_expired(
+    chain: &crate::chain::ChainConfig,
+    last_valid_block_height: u64,
+) -> bool {
     if last_valid_block_height == 0 {
         return false;
     }
     let Ok(c) = http_client_no_redirect() else {
         return false;
     };
+    let rpc = crate::wallet::effective_rpc_for(chain);
+    let Ok(g) = crate::solana::rpc_call(&c, &rpc, "getGenesisHash", serde_json::json!([])).await else {
+        return false;
+    };
+    if g.as_str() != Some(chain.genesis_hash) {
+        return false;
+    }
     let Ok(h) = crate::solana::rpc_call(
         &c,
-        &crate::wallet::effective_rpc(),
+        &rpc,
         "getBlockHeight",
         serde_json::json!([{"commitment": "confirmed"}]),
     )

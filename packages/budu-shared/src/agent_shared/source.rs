@@ -206,3 +206,30 @@ pub fn extract_source_evidence(body_text: &str, expected_settle_tx: &str, chain_
     };
     source_evidence_valid(&out, tx, chain_id).then_some(out)
 }
+
+fn parse_strict_units(s: &str) -> Option<u64> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse::<u64>().ok()
+}
+
+/// 영수증 1건이 위임장의 금액 상한(건당 예산·일일 한도)과 유효 기간([issued_at - 600, expires_at + 600]) 안인지 검증한다.
+pub(super) fn check_receipt_scope(m: &super::MandateBody, r: &super::ReceiptBody) -> Result<(), &'static str> {
+    let amt = parse_strict_units(&r.amount).ok_or("amount")?;
+    let budget = parse_strict_units(&m.budget).ok_or("budget")?;
+    let daily = parse_strict_units(&m.daily).ok_or("daily")?;
+    if budget > 0 && amt > budget {
+        return Err("budget");
+    }
+    if daily > 0 && amt > daily {
+        return Err("daily");
+    }
+    if r.received_at.saturating_add(600) < m.issued_at {
+        return Err("before");
+    }
+    if m.expires_at > 0 && r.received_at > m.expires_at.saturating_add(600) {
+        return Err("expired");
+    }
+    Ok(())
+}

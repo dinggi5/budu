@@ -172,6 +172,7 @@ pub(crate) fn unlock_session(
 /// 세션을 수동으로 잠근다 — 메모리의 키를 즉시 소멸시킨다.
 #[tauri::command]
 pub(crate) fn lock_session(session: tauri::State<'_, SessionKey>) {
+    let _gate = crate::lock::lock_gate();
     bump_lock_gen();
     if let Ok(mut g) = session.0.lock() {
         *g = None;
@@ -203,6 +204,7 @@ pub(crate) fn session_status(session: tauri::State<'_, SessionKey>) -> SessionSt
                 let elapsed = now_secs().saturating_sub(inner.last_active);
                 if idle > 0 && elapsed > idle {
                     *g = None; // 유휴 → 자동 잠금
+                    bump_lock_gen();
                     (false, 0)
                 } else {
                     let rem = if idle > 0 {

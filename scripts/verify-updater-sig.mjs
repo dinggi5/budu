@@ -16,15 +16,28 @@ if (!artifactPath || !sigPath || !expectedVersion) {
   process.exit(1);
 }
 
+function decodeStrictBase64(raw, label) {
+  const s = String(raw ?? "");
+  if (!s || s.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(s)) {
+    throw new Error(`${label} is not strict single-line standard Base64`);
+  }
+  const buf = Buffer.from(s, "base64");
+  if (buf.toString("base64") !== s) {
+    throw new Error(`${label} is not canonical padded Base64`);
+  }
+  return buf;
+}
+
 const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
 const pubB64 = conf?.plugins?.updater?.pubkey;
-if (typeof pubB64 !== "string" || !pubB64.trim()) {
+if (typeof pubB64 !== "string" || !pubB64) {
   throw new Error(`Missing plugins.updater.pubkey in ${confPath}`);
 }
 
-const pubLines = Buffer.from(pubB64.trim(), "base64").toString("utf8").trim().split(/\r?\n/);
-if (pubLines.length < 2) throw new Error("Malformed minisign public key box");
-const pubRaw = Buffer.from(pubLines[1].trim(), "base64");
+const pubText = decodeStrictBase64(pubB64, "Updater pubkey").toString("utf8").replace(/\r?\n$/, "");
+const pubLines = pubText.split(/\r?\n/);
+if (pubLines.length !== 2) throw new Error("Malformed minisign public key box");
+const pubRaw = decodeStrictBase64(pubLines[1], "Minisign public key line");
 if (pubRaw.length !== 42 || pubRaw.subarray(0, 2).toString("ascii") !== "Ed") {
   throw new Error("Unsupported minisign public key format");
 }
@@ -37,17 +50,14 @@ const publicKey = crypto.createPublicKey({
   type: "spki",
 });
 
+// release.sh 가 latest.json 에 넣는 바깥 문자열 정규화(.trim)와 동일하게 맞추되, 내부 줄은 원문 그대로 엄격히 검사한다.
 const rawSigB64 = fs.readFileSync(sigPath, "utf8").trim();
-// Rust tauri-plugin-updater 의 엄격한 표준 Base64 디코더와 동일하게 내부 공백·줄바꿈·비표준 문자를 거부한다.
-if (!rawSigB64 || rawSigB64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(rawSigB64)) {
-  throw new Error("Signature file is not strict single-line standard Base64");
-}
-const sigText = Buffer.from(rawSigB64, "base64").toString("utf8").trim();
+const sigText = decodeStrictBase64(rawSigB64, "Signature file").toString("utf8").replace(/\r?\n$/, "");
 const sigLines = sigText.split(/\r?\n/);
-if (sigLines.length < 4 || !sigLines[2].startsWith("trusted comment: ")) {
+if (sigLines.length !== 4 || !sigLines[2].startsWith("trusted comment: ")) {
   throw new Error("Malformed minisign signature box");
 }
-const sigRaw = Buffer.from(sigLines[1].trim(), "base64");
+const sigRaw = decodeStrictBase64(sigLines[1], "Minisign signature line");
 if (sigRaw.length !== 74) throw new Error("Invalid minisign signature payload length");
 const alg = sigRaw.subarray(0, 2).toString("ascii");
 const sigKeyId = sigRaw.subarray(2, 10);
@@ -71,7 +81,7 @@ if (!crypto.verify(null, signedPayload, publicKey, fileSig)) {
 }
 
 const trustedComment = sigLines[2].slice("trusted comment: ".length);
-const globalSig = Buffer.from(sigLines[3].trim(), "base64");
+const globalSig = decodeStrictBase64(sigLines[3], "Minisign global signature line");
 if (globalSig.length !== 64) throw new Error("Invalid global signature length");
 const globalPayload = Buffer.concat([fileSig, Buffer.from(trustedComment, "utf8")]);
 if (!crypto.verify(null, globalPayload, publicKey, globalSig)) {

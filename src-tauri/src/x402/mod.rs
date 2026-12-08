@@ -31,7 +31,7 @@ mod terms;
 #[cfg(test)]
 pub(crate) use terms::{caip2_of, commit_mandate};
 pub(crate) use terms::{commit_wallet_memo, resolve_terms, seal_seller_biz_cipher};
-use terms::{lock_blocked, revalidate_mandate_before_sign};
+use terms::{commit_signed_row, lock_blocked, revalidate_mandate_before_sign, session_locked, CommitOutcome};
 
 /// x402 결제를 서명한다 — 비번 승인 경로. 서명 성공 + 자동 학습 켬 = 신뢰 주소 학습.
 /// **`#[tauri::command]` 가 아니다** — 시작점은 승인(`approve_payment`) 하나뿐이다.
@@ -62,7 +62,7 @@ pub(crate) async fn sign_x402_payment(
                 }
             };
             let to_addr = to.clone();
-            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, biz_meta, &who).await?;
+            let signed = do_sign_x402(&signer, to, amount_usdc, terms, resource, job, biz_meta, &who, None).await?;
             // 자동 학습은 사용자가 켰고 출처 검증을 통과한 일반 결제일 때만 — 외부 응답 연쇄 결제 주소는
             // 한 번 승인해도 화이트리스트에 자동으로 굳히지 않는다.
             if allow_auto_learn && crate::settings::read_settings().auto_learn_trusted {
@@ -75,6 +75,7 @@ pub(crate) async fn sign_x402_payment(
 }
 
 /// x402 서명 코어 — 서명자가 이미 있는 상태에서 실행한다(비번 래퍼와 자율 승인 경로가 공유).
+/// `session_gen` 이 Some 이면(자율 결제·작업 예산) 서명 직전과 커밋 시점에 세션 잠금 세대를 다시 확인한다.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn do_sign_x402(
     signer: &SolKeypair,
@@ -85,12 +86,13 @@ pub(crate) async fn do_sign_x402(
     job: String,
     biz_meta: String,
     who: &crate::agents::Who,
+    session_gen: Option<u64>,
 ) -> Result<SvmSigned, String> {
     with_pinned_chain(
         active_chain().chain_id,
         with_pinned_account(
             active_account_index(),
-            Box::pin(do_sign_x402_inner(signer, to, amount_usdc, terms, resource, job, biz_meta, who)),
+            Box::pin(do_sign_x402_inner(signer, to, amount_usdc, terms, resource, job, biz_meta, who, session_gen)),
         ),
     )
     .await
@@ -106,6 +108,7 @@ async fn do_sign_x402_inner(
     job: String,
     biz_meta: String,
     who: &crate::agents::Who,
+    session_gen: Option<u64>,
 ) -> Result<SvmSigned, String> {
     let chain = active_chain();
     let dec = chain.usdc_decimals;
@@ -177,6 +180,8 @@ async fn do_sign_x402_inner(
     let rpc = effective_rpc();
     let http = match reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .referer(false)
         .build()
     {
         Ok(c) => c,
@@ -227,6 +232,10 @@ async fn do_sign_x402_inner(
         release_reservation(reserved_day, &res_id).await;
         return Err(lock_blocked(to, amt));
     }
+    if session_locked(session_gen) {
+        release_reservation(reserved_day, &res_id).await;
+        return Err(crate::session::NEEDS_PASSWORD.into());
+    }
 
     // 조립 → 자체 검증 → RPC 시뮬레이션 검증 → (잠금·위임장 최종 재확인) → 서명.
     if signer.public_key() != pay.owner {
@@ -260,6 +269,10 @@ async fn do_sign_x402_inner(
     if read_lock() || crate::lock::lock_generation() != lock_gen {
         release_reservation(reserved_day, &res_id).await;
         return Err(lock_blocked(to, amt));
+    }
+    if session_locked(session_gen) {
+        release_reservation(reserved_day, &res_id).await;
+        return Err(crate::session::NEEDS_PASSWORD.into());
     }
 
     let signer_addr = encode_pubkey(&signer.public_key());
@@ -350,27 +363,15 @@ async fn do_sign_x402_inner(
         from: &signer_addr,
         biz_cipher: biz_cipher.as_deref().unwrap_or(""),
     };
-    enum CommitOutcome {
-        Ok,
-        Locked,
-        LogFailed(Option<String>),
-    }
-    let committed = {
-        let _gate = crate::lock::lock_gate();
-        if read_lock() || crate::lock::lock_generation() != lock_gen {
-            CommitOutcome::Locked
-        } else {
-            match crate::history::log_signed("USDC", to, amt, &signature, extra) {
-                Ok(_) => CommitOutcome::Ok,
-                Err(row) => CommitOutcome::LogFailed(row),
-            }
-        }
-    };
-    match committed {
+    match commit_signed_row(lock_gen, session_gen, to, amt, &signature, extra) {
         CommitOutcome::Ok => {}
         CommitOutcome::Locked => {
             release_reservation(reserved_day, &res_id).await;
             return Err(lock_blocked(to, amt));
+        }
+        CommitOutcome::SessionLocked => {
+            release_reservation(reserved_day, &res_id).await;
+            return Err(crate::session::NEEDS_PASSWORD.into());
         }
         CommitOutcome::LogFailed(row) => {
             if row.is_none() {

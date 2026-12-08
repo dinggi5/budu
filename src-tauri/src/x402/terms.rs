@@ -264,16 +264,16 @@ pub(super) fn revalidate_mandate_before_sign(
         .to_string();
         return Err(("reason:mandate.stale".into(), why));
     };
-    // 원래 승인에 쓰인 위임장의 에이전트 키와 지금 등록된 키가 다르면 키 교체가 일어난 것 → 중단.
-    if let Some(orig) = &who.mandate {
-        if orig.body.agent_key != pk {
-            let why = ts!(
-                "결제 도중 이 AI의 등록 키가 바뀌어 결제를 막았습니다",
-                "this AI's registered key changed during approval, so the payment was blocked"
-            )
-            .to_string();
-            return Err(("reason:mandate.stale".into(), why));
-        }
+    // 원래 요청을 검증한 키(또는 위임장의 에이전트 키)와 지금 등록된 키가 다르면 키 교체가 일어난 것 → 중단.
+    let key_changed = (!who.agent_key.is_empty() && who.agent_key != pk)
+        || who.mandate.as_ref().is_some_and(|orig| orig.body.agent_key != pk);
+    if key_changed {
+        let why = ts!(
+            "결제 도중 이 AI의 등록 키가 바뀌어 결제를 막았습니다",
+            "this AI's registered key changed during approval, so the payment was blocked"
+        )
+        .to_string();
+        return Err(("reason:mandate.stale".into(), why));
     }
     let fresh = crate::agents::current_mandate(&who.agent, pk, chain_id, from)
         .map_err(|e| ("reason:mandate.unreadable".to_string(), e))?;
@@ -293,4 +293,37 @@ pub(super) fn revalidate_mandate_before_sign(
         return Err(("reason:mandate.revoked".into(), why));
     }
     Ok(String::new())
+}
+
+pub(super) fn session_locked(expected: Option<u64>) -> bool {
+    expected.is_some_and(|g| crate::session::lock_gen() != g)
+}
+
+pub(super) enum CommitOutcome {
+    Ok,
+    Locked,
+    SessionLocked,
+    LogFailed(Option<String>),
+}
+
+/// 긴급 잠금·세션 잠금 세대를 잠금 게이트 안에서 최종 대조하고 서명 완료 내역을 기록한다.
+pub(super) fn commit_signed_row(
+    lock_gen: u64,
+    session_gen: Option<u64>,
+    to: &str,
+    amt: &str,
+    signature: &str,
+    extra: crate::history::RowExtra<'_>,
+) -> CommitOutcome {
+    let _gate = crate::lock::lock_gate();
+    if crate::lock::read_lock() || crate::lock::lock_generation() != lock_gen {
+        return CommitOutcome::Locked;
+    }
+    if session_locked(session_gen) {
+        return CommitOutcome::SessionLocked;
+    }
+    match crate::history::log_signed("USDC", to, amt, signature, extra) {
+        Ok(_) => CommitOutcome::Ok,
+        Err(row) => CommitOutcome::LogFailed(row),
+    }
 }

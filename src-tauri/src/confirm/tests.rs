@@ -79,23 +79,17 @@ async fn live_unsent_signature_expires() {
         amount: "0.01".into(),
         ..Default::default()
     };
-    let height = || async {
-        rpc_call(&c, rpc, "getBlockHeight", json!([{"commitment": "finalized"}]))
-            .await
-            .unwrap()
-            .as_u64()
-            .unwrap()
-    };
-    let h0 = height().await;
+    let epoch = || async { solana::finalized_epoch_info(&c, rpc).await.unwrap() };
+    let (h0, s0) = epoch().await;
     let min_ledger = rpc_call(&c, rpc, "minimumLedgerSlot", json!([])).await.ok().and_then(|v| v.as_u64());
     println!("signed {sig}\nvalid until {lvh}, finalized now {h0}");
-    assert_eq!(judge(&c, rpc, chain.genesis_hash, solana::USDC_MINT_DEVNET, &e, h0, min_ledger).await, None, "만료 전엔 보류");
+    assert_eq!(judge(&c, rpc, chain.genesis_hash, solana::USDC_MINT_DEVNET, &e, Some((h0, s0)), min_ledger).await, None, "만료 전엔 보류");
     let mut verdict = None;
     for _ in 0..40 {
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        let h = height().await;
+        let (h, s) = epoch().await;
         if h > lvh + EXPIRY_MARGIN {
-            verdict = judge(&c, rpc, chain.genesis_hash, solana::USDC_MINT_DEVNET, &e, h, min_ledger).await;
+            verdict = judge(&c, rpc, chain.genesis_hash, solana::USDC_MINT_DEVNET, &e, Some((h, s)), min_ledger).await;
             println!("finalized {h} > {lvh} → {verdict:?}");
             if verdict.is_some() {
                 break;
@@ -127,7 +121,7 @@ async fn live_confirm_reads_devnet_payment() {
     .unwrap()
     .address();
     let ata = solana::associated_token_address(&owner, solana::USDC_MINT_DEVNET).unwrap();
-    let (txs, seen) = list_ata(&c, rpc, &ata, 0, "finalized").await.unwrap(); // slot 모름 → 끝까지
+    let (txs, seen) = list_ata(&c, rpc, &ata, 0, "finalized", None).await.unwrap(); // slot 모름 → 끝까지
     println!("ATA {ata}: {} txs, seen={seen:?}", txs.len());
     let found = find_ours(&c, rpc, gen, &txs, &got.0, "finalized").await;
     println!("found = {found:?}");

@@ -2,6 +2,7 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { isValidSolanaAddress } from "./config.mjs";
 
@@ -205,12 +206,35 @@ function isPidAlive(pid) {
   }
 }
 
+const FSYNC_DIR_UNSUPPORTED = new Set(["EINVAL", "EROFS", "EBADF", "EPERM", "ENOSYS", "ENOTSUP", "EISDIR"]);
+
+function fsyncParentDir(dir) {
+  if (process.platform === "win32") return;
+  let dfd = null;
+  try {
+    dfd = fs.openSync(dir, "r");
+    fs.fsyncSync(dfd);
+  } catch (err) {
+    // 디렉터리 fsync 미지원 가상 파일시스템 오류만 예외 처리하고 EIO 등 실장애는 호출자에게 전파한다.
+    if (!FSYNC_DIR_UNSUPPORTED.has(err?.code)) throw err;
+  } finally {
+    if (dfd !== null) {
+      try {
+        fs.closeSync(dfd);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
 /** 원장 파일에 단일 프로세스 배타적 잠금(`.lock`)을 획득한다. 실행 중인 서버와 CLI 동시 덮어쓰기를 차단한다. */
 export function acquireLedgerLock(filePath) {
   const lockPath = `${filePath}.lock`;
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
   const token = crypto.randomBytes(12).toString("hex");
-  const payload = `${JSON.stringify({ pid: process.pid, token, started_at: new Date().toISOString() })}\n`;
+  const host = os.hostname();
+  const payload = `${JSON.stringify({ pid: process.pid, host, token, started_at: new Date().toISOString() })}\n`;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let fd = null;
@@ -244,14 +268,17 @@ export function acquireLedgerLock(filePath) {
       }
       if (e?.code !== "EEXIST") throw e;
       if (attempt === 0) {
-        // 배타적 `.reap` 잠금 안에서만 죽은 PID 의 잔여 잠금을 제거해 동시 시작 경쟁으로 둘이 진입하는 일을 막는다.
+        // 배타적 `.reap` 잠금 안에서 동일 호스트의 종료 확인 가능한 PID(>1) 잔여 잠금만 정리한다(컨테이너 PID 1 충돌 방지).
         const reapPath = `${lockPath}.reap`;
         let reapFd = null;
         let reaped = false;
         try {
           reapFd = fs.openSync(reapPath, "wx", 0o600);
           const existing = JSON.parse(fs.readFileSync(lockPath, "utf8"));
-          if (existing?.pid && existing.pid !== process.pid && !isPidAlive(existing.pid)) {
+          const sameHost = typeof existing?.host === "string" && existing.host === host;
+          const deadOtherPid =
+            sameHost && Number.isInteger(existing?.pid) && existing.pid > 1 && existing.pid !== process.pid && !isPidAlive(existing.pid);
+          if (deadOtherPid) {
             fs.unlinkSync(lockPath);
             reaped = true;
           }
@@ -298,6 +325,7 @@ export function writeJsonAtomic(filePath, data, maxBytes = 0) {
     fs.closeSync(fd);
     fd = null;
     fs.renameSync(tmp, filePath);
+    fsyncParentDir(dir);
     return buf.byteLength;
   } finally {
     if (fd !== null) {

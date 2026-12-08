@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { Account, Balances, CustomToken, PaymentRequest, SessionStatus, WalletStatus } from "@/lib/types";
 import type { BalanceScope } from "@/lib/useBalances";
@@ -6,6 +7,7 @@ import { ChainProvider } from "@/lib/chain";
 import type { RailPage } from "@/screens/WindowHome";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import { modalCard, modalOverlay, secondaryBtn } from "@/components/ui";
 import { AccountSheet } from "@/components/AccountSheet";
 import { AddTokenSheet } from "@/components/AddTokenSheet";
@@ -206,20 +208,7 @@ export function HomeModals({
   return (
     <AnimatePresence>
       {mode === "receive" && (
-        <motion.div
-          key="receive"
-          className={modalOverlay}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMode("balance");
-          }}
-        >
-          <div className="w-full max-w-sm my-auto">
-            <ReceiveCard address={address} onClose={() => setMode("balance")} />
-          </div>
-        </motion.div>
+        <ReceiveModal key="receive" address={address} suspended={topBlockingModal} onClose={() => setMode("balance")} />
       )}
       {mode === "send" && (
         <SendSheet
@@ -274,5 +263,49 @@ export function HomeModals({
         />
       )}
     </AnimatePresence>
+  );
+}
+
+function ReceiveModal({
+  address,
+  suspended,
+  onClose,
+}: {
+  address: string;
+  suspended: boolean;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, !suspended);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (suspended || e.key !== "Escape") return;
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [suspended, onClose]);
+
+  return (
+    <motion.div
+      className={modalOverlay}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("받기", "Receive")}
+        tabIndex={-1}
+        className="w-full max-w-sm my-auto outline-none"
+      >
+        <ReceiveCard address={address} onClose={onClose} />
+      </div>
+    </motion.div>
   );
 }

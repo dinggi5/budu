@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { fmtExact } from "@/lib/format";
 import { holdLangReload, t } from "@/lib/i18n";
+import { useClearOnHidden } from "@/lib/privacy";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { SimilarAddressAlert, useSimilarAddress } from "@/components/SimilarAddressAlert";
 import { cardBase, CloseButton, inputBase, modalOverlay, primaryBtn } from "@/components/ui";
@@ -59,6 +60,7 @@ export function SendSheet({
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const [pw, setPw] = useState("");
+  useClearOnHidden(() => setPw(""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ signature: string; status: string; chainId: number; symbol: string } | null>(null);

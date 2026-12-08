@@ -215,12 +215,14 @@ pub(super) fn legacy_receipt_csv(job: &str, entries: &[HistoryEntry], network: &
         if e.status == "settled" {
             settled = settled.saturating_add(crate::job::usdc_units(&e.amount).unwrap_or(0));
         }
-        let (hash, src_provider, src_hash, src_verify_url, receipt) = match &e.receipt {
-            Some(n) => {
-                let parsed = crate::agent_shared::parse_receipt(n);
-                let hash = parsed.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
+        let (hash, src_provider, src_hash, src_verify_url, receipt) = match e.receipt.as_ref().and_then(|n| {
+            let parsed = crate::agent_shared::parse_receipt(n)?;
+            (e.settle_tx.is_empty() || parsed.settle_tx == e.settle_tx).then_some((n, parsed))
+        }) {
+            Some((n, parsed)) => {
+                let hash = parsed.sha256.clone();
                 let (sp, sh, sv) = parsed
-                    .and_then(|r| r.source_evidence)
+                    .source_evidence
                     .map(|se| (format!("{} ({})", se.provider, se.source), se.source_hash, se.verify_url))
                     .unwrap_or_default();
                 (hash, sp, sh, sv, serde_json::to_string(n).unwrap_or_default())

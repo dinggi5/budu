@@ -150,15 +150,12 @@ pub(super) async fn reconcile_topups() -> bool {
     if assert_cluster(&c, &rpc, chain.genesis_hash).await.is_err() {
         return false;
     }
-    let (h_res, s_res, m_res) = tokio::join!(
-        rpc_call(&c, &rpc, "getBlockHeight", json!([{"commitment": "finalized"}])),
-        rpc_call(&c, &rpc, "getSlot", json!([{"commitment": "finalized"}])),
+    let (epoch_res, m_res) = tokio::join!(
+        crate::solana::finalized_epoch_info(&c, &rpc),
         rpc_call(&c, &rpc, "minimumLedgerSlot", json!([])),
     );
-    let Some(finalized_height) = h_res.ok().and_then(|v| v.as_u64()) else {
-        return false;
-    };
-    let finalized_slot = s_res.ok().and_then(|v| v.as_u64());
+    let finalized_height = epoch_res.map(|(h, _)| h);
+    let finalized_slot = epoch_res.map(|(_, s)| s);
     let min_ledger = m_res.ok().and_then(|v| v.as_u64());
     let now = now_secs();
     let mut changed = false;
@@ -174,7 +171,7 @@ pub(super) async fn reconcile_topups() -> bool {
             Ok((SigStatus::FinalizedFailed, _)) => update_topup(&r.signature, "failed", "", true),
             Ok((SigStatus::Absent, ctx_slot))
                 if matches!(r.status.as_str(), "sending" | "unknown")
-                    && finalized_height > r.valid_until.saturating_add(EXPIRY_MARGIN) =>
+                    && finalized_height.is_some_and(|fh| fh > r.valid_until.saturating_add(EXPIRY_MARGIN)) =>
             {
                 let recent_enough = now.saturating_sub(r.ts) <= 600;
                 let after_expiry = ctx_slot.is_some_and(|cs| {

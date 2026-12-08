@@ -109,6 +109,7 @@ pub(super) fn idle_over_at(now: u64, last_active: u64, idle: u64) -> bool {
 pub(super) fn expire(g: &mut Option<Grant>, idle: u64) {
     if g.as_ref().is_some_and(|x| idle_over(x.last_active, idle)) {
         *g = None;
+        crate::session::bump_lock_gen();
     }
 }
 

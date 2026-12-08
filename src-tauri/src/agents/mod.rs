@@ -79,6 +79,7 @@ pub(crate) async fn set_mandate(
     daily: String,
     sellers: Vec<String>,
     expires_days: u64,
+    preserve_expires_at: Option<u64>,
 ) -> Result<(), String> {
     let password = Zeroizing::new(password);
     let reg = registry();
@@ -100,7 +101,7 @@ pub(crate) async fn set_mandate(
     if expires_days > 3650 {
         return Err(ts!("기간이 너무 깁니다", "That period is too long").into());
     }
-    write_mandate(&password, &agent, &agent_key, budget, daily, sellers, expires_days, false)
+    write_mandate(&password, &agent, &agent_key, budget, daily, sellers, expires_days, preserve_expires_at, false)
 }
 
 /// 위임장을 끝낸다(끝낸 판을 서명해 덧붙인다). 이 뒤로 이 AI는 위임장 없이 지갑 한도만 받는다.
@@ -109,7 +110,7 @@ pub(crate) async fn end_mandate(agent: String, password: String) -> Result<(), S
     let password = Zeroizing::new(password);
     let reg = registry();
     let agent_key = reg.key_of(&agent).unwrap_or_default().to_string();
-    write_mandate(&password, &agent, &agent_key, "0".into(), "0".into(), Vec::new(), 0, true)
+    write_mandate(&password, &agent, &agent_key, "0".into(), "0".into(), Vec::new(), 0, None, true)
 }
 
 /// AI 연결 화면의 목록 — 부두가 등록을 대행하는 AI마다 한 줄.

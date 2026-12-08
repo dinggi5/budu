@@ -71,36 +71,23 @@ pub(super) fn chain_of(notes: Vec<SignedNote>, agent: &str, chain_id: u64, from:
     (c.last, c.ids, c.since)
 }
 
-fn chain_of_full(
-    notes: Vec<SignedNote>,
-    agent: &str,
-    chain_id: u64,
-    from: &str,
-) -> MandateChain {
+fn chain_of_full(notes: Vec<SignedNote>, agent: &str, chain_id: u64, from: &str) -> MandateChain {
     let mut last: Option<(SignedNote, MandateBody)> = None;
     let mut ids: Vec<String> = Vec::new();
     let mut all_ids: Vec<String> = Vec::new();
     let mut since = 0;
     for n in notes {
         let Some(m) = a::parse_mandate(&n) else { continue };
-        if m.agent != agent || m.chain_id != chain_id || m.from != from {
-            continue;
-        }
+        if m.agent != agent || m.chain_id != chain_id || m.from != from { continue; }
         let linked = match &last {
             None => m.prev.is_empty(),
             Some((_, p)) => m.prev == p.id && m.issued_at >= p.issued_at,
         };
-        if !linked {
-            continue;
-        }
+        if !linked { continue; }
         all_ids.push(m.id.clone());
-        if m.revoked || last.as_ref().is_some_and(|(_, p)| p.revoked) {
-            ids.clear();
-        }
+        if m.revoked || last.as_ref().is_some_and(|(_, p)| p.revoked) { ids.clear(); }
         if !m.revoked {
-            if ids.is_empty() {
-                since = m.issued_at;
-            }
+            if ids.is_empty() { since = m.issued_at; }
             ids.push(m.id.clone());
         }
         last = Some((n, m));
@@ -150,7 +137,14 @@ pub(crate) fn current_mandate(agent: &str, pubkey: &str, chain_id: u64, from: &s
 
 /// id 로 위임장 한 장 — 서명이 맞는 것만(검증 링크가 그대로 싣는다).
 pub(crate) fn mandate_note(chain_id: u64, id: &str) -> Option<SignedNote> {
-    read_notes(chain_id).ok()?.into_iter().find(|n| a::parse_mandate(n).is_some_and(|m| m.id == id))
+    read_notes(chain_id).ok()?.into_iter().find(|n| a::parse_mandate(n).is_some_and(|m| m.chain_id == chain_id && m.id == id))
+}
+
+/// 체인·지불 지갑·에이전트·ID 가 모두 일치하는 위임장의 에이전트 키를 찾는다(파일 읽기 오류는 전파).
+pub(crate) fn mandate_agent_key(chain_id: u64, id: &str, agent: &str, from: &str) -> Result<Option<String>, String> {
+    Ok(read_notes(chain_id)?.into_iter().filter_map(|n| a::parse_mandate(&n))
+        .find(|m| m.chain_id == chain_id && m.id == id && m.agent == agent && (from.is_empty() || m.from == from))
+        .map(|m| m.agent_key))
 }
 
 /// 마지막 판(끝낸 판 포함) — 다음 판의 `prev` 를 잇는 데 쓴다(되감긴 사슬 위엔 덧붙이지 않는다).
@@ -340,6 +334,7 @@ pub(super) fn write_mandate(
     daily: String,
     sellers: Vec<String>,
     expires_days: u64,
+    preserve_expires_at: Option<u64>,
     revoked: bool,
 ) -> Result<(), String> {
     if !a::agent_id_ok(agent) {
@@ -355,8 +350,17 @@ pub(super) fn write_mandate(
     }
     let _w = MANDATE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let last = latest(agent, chain_id, &from)?;
-    // 시각은 앞 판보다 이르면 안 된다(사슬 검증) — 시계가 뒤로 갔어도 «끝내기» 가 조용히 버려지지 않게 앞 판 시각에 맞춘다.
     let now = now_secs().max(last.as_ref().map_or(0, |(_, m)| m.issued_at));
+    let expires_at = match preserve_expires_at {
+        Some(exp) => {
+            if !last.as_ref().is_some_and(|(_, m)| !m.revoked && m.expires_at == exp) {
+                return Err(ts!("편집하는 사이 AI 예산 기간이 변경되었습니다. 다시 열어 확인하십시오.", "The mandate period changed while editing. Reopen and try again.").into());
+            }
+            exp
+        }
+        None if expires_days == 0 => 0,
+        None => now_secs() + expires_days * 86_400,
+    };
     let prev = last.map(|(_, m)| m.id).unwrap_or_default();
     let body = MandateBody {
         v: 1,
@@ -370,8 +374,7 @@ pub(super) fn write_mandate(
         budget,
         daily,
         sellers,
-        // 기간은 실제 지금부터 — 시각 보정(앞 판에 맞춤)이 기간까지 늘리지 않게.
-        expires_at: if expires_days == 0 { 0 } else { now_secs() + expires_days * 86_400 },
+        expires_at,
         issued_at: now,
         prev,
         revoked,
