@@ -40,7 +40,7 @@ mod build;
 mod chain;
 mod execute;
 mod priority;
-mod record;
+pub(crate) mod record;
 pub(crate) use amount::*;
 pub(crate) use build::*;
 use chain::*;

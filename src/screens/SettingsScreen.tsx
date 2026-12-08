@@ -32,6 +32,7 @@ export function SettingsScreen({
   current,
   accounts = [],
   businessOn = false,
+  suspended = false,
   onClose,
   onSaved,
   onGuard,
@@ -42,6 +43,8 @@ export function SettingsScreen({
   accounts?: Account[];
   /** 비즈니스 모드 활성화 여부 — 켜지면 설정 «비즈니스 모드» 메뉴를 숨기고 왼쪽 레일 «비즈니스» 화면으로 일원화한다. */
   businessOn?: boolean;
+  /** 최상위 모달(결제 승인 등)이 열려 있을 때 설정 내부 확인창을 닫는다. */
+  suspended?: boolean;
   onClose: () => void;
   /** 저장이 끝났다 — 부모가 설정·한도를 다시 읽는다(화면은 설정에 머문다). */
   onSaved: () => void;
@@ -306,6 +309,7 @@ export function SettingsScreen({
             rpcCustom={rpcCustom}
             setRpcCustom={setRpcCustom}
             dirty={dirty}
+            suspended={suspended}
             savedChain={savedChain}
             book={book}
             autostart={autostart}

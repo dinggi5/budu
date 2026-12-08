@@ -213,6 +213,7 @@ export function WalletScreen({
           current={settings}
           accounts={accounts}
           businessOn={businessOn}
+          suspended={topBlockingModal}
           initialGroup={nav.settingsGroup}
           onGuard={nav.onSettingsGuard}
           onOpenBusiness={() => nav.goPage("vault")}
