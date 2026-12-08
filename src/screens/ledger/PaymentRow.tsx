@@ -12,6 +12,7 @@ import { entryFacts, formatReason, hhmm, money, shortReason } from "@/lib/ledger
 import { MASK, usePrivacy } from "@/lib/privacy";
 import type { HistoryEntry } from "@/lib/types";
 import { Addr, FactRow, Selectable, Tag, faint, hairline, ink, muted, sunken } from "@/components/win";
+import { buildHistoryStepper, PaymentStepper } from "@/components/approval/PaymentStepper";
 
 /** 결제 한 줄 — 무엇 + 금액 / 두 줄 미리보기 / 꼬리표. 누르면 그 줄 바로 아래에 세부가 펼쳐진다(옆 패널 없음). */
 export function PaymentRow({
@@ -95,8 +96,10 @@ export function PaymentDetail({ entry, chainId }: { entry: HistoryEntry; chainId
     second: "2-digit",
     hour12: false,
   });
+  const stepper = buildHistoryStepper(entry);
   return (
     <div className="px-3 pb-4 pt-1" aria-label={t("결제 상세", "Payment details")}>
+      <PaymentStepper steps={stepper.steps} note={stepper.note} noteTone={stepper.noteTone} className="mb-2.5" />
       {(f.undelivered || reason) && (
         <p className="mb-2 rounded-[10px] bg-[var(--color-danger-tint)] px-3 py-2.5 text-sm leading-relaxed text-[var(--color-danger)]">
           {f.undelivered ? f.why : reason}

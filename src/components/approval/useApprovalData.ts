@@ -31,17 +31,25 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
   const [trusted, setTrusted] = useState<boolean | null>(null);
   // 설정 보호 — 앱 밖에서 설정이 바뀌어 자율 결제가 멈춘 상태면 이 창이 왜 떴는지 한 줄로 알린다.
   const [sealHeld, setSealHeld] = useState(false);
+  const [sealChecked, setSealChecked] = useState(false);
+  const [sealFailed, setSealFailed] = useState(false);
   // 한도 상황 — «건당 한도 · 오늘 남은 한도 → 결제 뒤». 한도를 넘는 요청은 백엔드가 창 전에 돌려보내므로
   // 여기서 오류가 나는 건 창이 뜬 뒤 다른 결제로 한도가 줄었거나 장부를 못 읽은 경우뿐이다(서명 단계가 어차피 막는다).
   const [room, setRoom] = useState<LimitRoom | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
   // 누가 요청했나 — 에이전트 키 서명으로 가른다(AI 이름은 키가 증명한 것만 보인다).
   const [who, setWho] = useState<RequestAgentView | null>(null);
+  const [whoLoaded, setWhoLoaded] = useState(false);
+  const [whoFailed, setWhoFailed] = useState(false);
   // 같은 곳으로 같은 금액이 방금(10분 안) 나갔는가 — 자율 결제가 이 창으로 넘어온 흔한 이유이고,
   // AI가 응답을 놓치고 다시 요청한 중복 결제를 사람이 알아보는 유일한 자리다. 몇 초 전인지, 없으면 null.
   const [repeatSecs, setRepeatSecs] = useState<number | null>(null);
+  const [repeatLoaded, setRepeatLoaded] = useState(false);
+  const [repeatFailed, setRepeatFailed] = useState(false);
   // 늘 켜져 있는 안전장치(연타 차단 · 판매자 주소 고정)가 이 결제를 사람에게 넘긴 이유 — 자율 결제 판정과 같은 함수의 답.
-  const [risks, setRisks] = useState<PaymentRisk[]>([]);
+  // null = 조회 중, risksFailed = 조회 실패(통과로 오인하지 않게).
+  const [risks, setRisks] = useState<PaymentRisk[] | null>(null);
+  const [risksFailed, setRisksFailed] = useState(false);
   // 같은 작업에 이미 열린 예산 — 이 창이 뜬 이유(처음 보는 판매자·예산 초과)를 사람이 알아보게.
   const [openJob, setOpenJob] = useState<JobView | null>(null);
   // 유사 주소 검사 — 로컬 코퍼스(내 계정·화이트리스트·과거 결제/송금)와 앞뒤가 비슷한 주소면 경고한다.
@@ -56,10 +64,25 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
   }, [request.created]);
 
   useEffect(() => {
+    let live = true;
+    setSealChecked(false);
+    setSealFailed(false);
     invoke<{ state: string }>("seal_check")
-      .then((c) => setSealHeld(c.state !== "ok"))
-      .catch(() => {});
-  }, []);
+      .then((c) => {
+        if (!live) return;
+        setSealHeld(c.state !== "ok");
+        setSealFailed(false);
+        setSealChecked(true);
+      })
+      .catch(() => {
+        if (!live) return;
+        setSealFailed(true);
+        setSealChecked(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [request.id]);
 
   useEffect(() => {
     // 요청의 체인으로 묻는다 — 자율 결제 판정과 같은 목록(창이 떠 있는 동안 네트워크를 바꿔도).
@@ -87,25 +110,71 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
   }, [request.amount, busyRef]);
 
   useEffect(() => {
+    let live = true;
+    setWhoLoaded(false);
+    setWhoFailed(false);
     invoke<RequestAgentView | null>("get_request_agent", { id: request.id })
-      .then(setWho)
-      .catch(() => setWho(null));
+      .then((v) => {
+        if (!live) return;
+        setWho(v);
+        setWhoFailed(false);
+        setWhoLoaded(true);
+      })
+      .catch(() => {
+        if (!live) return;
+        setWho(null);
+        setWhoFailed(true);
+        setWhoLoaded(true);
+      });
+    return () => {
+      live = false;
+    };
   }, [request.id]);
 
   useEffect(() => {
+    let live = true;
+    setRepeatLoaded(false);
+    setRepeatFailed(false);
     invoke<number | null>("recent_same_payment_secs", {
       token: request.token,
       to: request.to,
       amount: request.amount,
     })
-      .then(setRepeatSecs)
-      .catch(() => setRepeatSecs(null));
-  }, [request.token, request.to, request.amount]);
+      .then((secs) => {
+        if (!live) return;
+        setRepeatSecs(secs);
+        setRepeatFailed(false);
+        setRepeatLoaded(true);
+      })
+      .catch(() => {
+        if (!live) return;
+        setRepeatSecs(null);
+        setRepeatFailed(true);
+        setRepeatLoaded(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [request.id, request.token, request.to, request.amount]);
 
   useEffect(() => {
+    let live = true;
+    setRisks(null);
+    setRisksFailed(false);
     invoke<PaymentRisk[]>("payment_risks", { id: request.id })
-      .then(setRisks)
-      .catch(() => setRisks([]));
+      .then((list) => {
+        if (!live) return;
+        setRisks(list);
+        setRisksFailed(false);
+      })
+      .catch(() => {
+        if (!live) return;
+        setRisks([]);
+        setRisksFailed(true);
+      });
+    return () => {
+      live = false;
+    };
   }, [request.id]);
 
   useEffect(() => {
@@ -165,5 +234,8 @@ export function useApprovalData(request: PaymentRequest, busyRef: MutableRefObje
     };
   }, [job, request.chain_id, request.from, request.agent?.pubkey]);
 
-  return { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob, risks, similar };
+  return {
+    remaining, trusted, sealHeld, sealChecked, sealFailed, room, roomError,
+    who, whoLoaded, whoFailed, repeatSecs, repeatLoaded, repeatFailed, openJob, risks, risksFailed, similar,
+  };
 }
