@@ -2,13 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, Copy, ExternalLink, Loader2, Plus, Search } from "lucide-react";
+import { Loader2, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { fmtExact, shortenAddress } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { useCopy } from "@/lib/useCopy";
 import { inputBase, PwInput } from "@/components/ui";
 import {
   periodLabel,
@@ -17,6 +15,7 @@ import {
   type VaultCreateResult,
   type VaultStatusView,
 } from "@/lib/vault";
+import { VaultSetupGuide } from "./VaultSetupGuide";
 
 export function VaultConnectForm({
   address,
@@ -42,7 +41,6 @@ export function VaultConnectForm({
   const [devBusy, setDevBusy] = useState(false);
   const [devError, setDevError] = useState("");
   const [devNote, setDevNote] = useState("");
-  const [copied, copy, copiedText] = useCopy();
 
   const discoverSeq = useRef(0);
   const scopeRef = useRef({ chainId: chain.id, address });
@@ -154,58 +152,7 @@ export function VaultConnectForm({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-xl bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-800)] px-4 py-3.5 space-y-2 text-sm">
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-semibold text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]">
-            {t("Squads 금고 만드는 법", "How to set up a Squads vault")}
-          </p>
-          <button
-            type="button"
-            onClick={() => void openUrl("https://app.squads.so")}
-            className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--color-ok)] hover:underline shrink-0"
-          >
-            {t("Squads 앱 열기", "Open Squads")}
-            <ExternalLink size={12} />
-          </button>
-        </div>
-        <ol className="list-decimal list-inside space-y-1 text-[var(--color-ink-500)] leading-relaxed">
-          <li>
-            {t(
-              "Squads 앱(app.squads.so)에서 회사 멀티시그 금고를 만들고 USDC 를 입금합니다.",
-              "Create a multisig vault in Squads (app.squads.so) and deposit USDC.",
-            )}
-          </li>
-          <li>
-            {t(
-              "Squads 의 Spending Limits 메뉴에서 USDC 한도를 추가하고, 서명자(Member)에 아래 부두 지갑 주소를 넣습니다.",
-              "Add a USDC Spending Limit in Squads with this Budu wallet address as the Member.",
-            )}
-          </li>
-          <li>
-            {t(
-              "Squads 설정의 멀티시그 주소를 아래에 붙여 넣고 «한도 찾기» 를 누르면 바로 연결됩니다.",
-              "Paste the Squads Multisig address below and click Find limits.",
-            )}
-          </li>
-        </ol>
-        {address && (
-          <div className="pt-1 flex items-center justify-between gap-2">
-            <span className="text-[var(--color-ink-500)]">{t("내 지갑 주소", "My wallet address")}</span>
-            <button
-              type="button"
-              onClick={() => void copy(address)}
-              className="inline-flex items-center gap-1.5 font-mono text-sm text-[var(--color-ink-700)] dark:text-[var(--color-night-ink)] hover:underline"
-            >
-              <span>{shortenAddress(address)}</span>
-              {copied && copiedText === address ? (
-                <Check size={12} className="text-[var(--color-ok)]" />
-              ) : (
-                <Copy size={12} />
-              )}
-            </button>
-          </div>
-        )}
-      </div>
+      <VaultSetupGuide address={address} />
 
       <div className="space-y-2.5">
         <div className="flex items-center gap-2">

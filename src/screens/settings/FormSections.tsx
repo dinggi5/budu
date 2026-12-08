@@ -167,21 +167,39 @@ export function SettingsFormSections({
         <div className="grid grid-cols-2 gap-2">
           {CHAINS.map((c) => {
             const active = c.id === s.chain_id;
+            const isMainnet = !c.testnet;
             return (
               <button
                 key={c.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => selectChain(c.id)}
                 className={cn(
                   "rounded-[var(--radius-card)] border px-2 py-3 text-sm transition-colors",
                   active
-                    ? "border-[var(--color-ok)] bg-[var(--color-ok)]/10 text-[var(--color-ok)] font-semibold"
+                    ? isMainnet
+                      ? "border-[var(--color-ok)] bg-[var(--color-ok)]/10 text-[var(--color-ok)] font-semibold"
+                      : "border-[var(--color-ink-500)] bg-[var(--color-ivory-200)]/80 dark:bg-[var(--color-night-700)] text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)] font-semibold"
                     : "border-[var(--color-ivory-300)] dark:border-[var(--color-night-700)] text-[var(--color-ink-500)] hover:border-[var(--color-ink-300)]",
                 )}
               >
-                {c.name}
-                <span className="block mt-0.5 text-sm text-[var(--color-ink-300)]">
-                  {c.testnet ? t("연습용", "Practice") : t("실제 자금", "Real funds")}
+                <span className="inline-flex items-center justify-center gap-1.5">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "w-1.5 h-1.5 shrink-0 rounded-full",
+                      isMainnet ? "bg-[var(--color-ok)]" : "bg-[var(--color-ink-300)]",
+                    )}
+                  />
+                  <span>{c.name}</span>
+                </span>
+                <span
+                  className={cn(
+                    "block mt-0.5 text-sm font-normal",
+                    active && isMainnet ? "text-[var(--color-ok)]/80" : "text-[var(--color-ink-500)]",
+                  )}
+                >
+                  {c.testnet ? t("테스트용", "Testnet") : t("실제 자금", "Real funds")}
                 </span>
               </button>
             );

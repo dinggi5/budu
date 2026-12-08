@@ -80,17 +80,17 @@ export function DirectoryImportSheet({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={t("파트너 데이터 공급사 추가", "Add partner data provider")}
+        aria-label={t("외부 데이터 공급사 추가", "Add external data provider")}
         className={cn(modalCard, "max-w-lg p-6")}
       >
         <CloseButton onClose={() => !busy && onClose()} />
         <h2 className={cn("text-lg font-semibold pr-8", ink)}>
-          {t("파트너 공급사 JSON 추가", "Import partner provider JSON")}
+          {t("외부 데이터 공급사 추가", "Add external data provider")}
         </h2>
         <p className={cn("mt-1.5 text-sm leading-relaxed", muted)}>
           {t(
-            "해외 항만·민간 AIS·운임·탄소 데이터 파트너의 디렉터리 JSON(v1)을 로컬에 추가합니다. 앱은 외부 서버로 자동 연결하지 않습니다.",
-            "Add an external port, AIS, freight, or carbon provider using the v1 directory JSON schema. Budu never fetches third-party catalogs automatically.",
+            "해외 항만·민간 선박 위치·운임·탄소 데이터 공급사 파일을 불러오거나 양식을 붙여 넣어 목록에 추가합니다. 앱은 외부 서버로 자동 연결하지 않습니다.",
+            "Load a provider file or paste a provider format to add external port, vessel tracking, freight, or carbon data sources locally. Budu never fetches third-party catalogs automatically.",
           )}
         </p>
 
@@ -98,11 +98,11 @@ export function DirectoryImportSheet({
           <input ref={fileRef} type="file" accept=".json,application/json" onChange={handleFile} className="hidden" />
           <button type="button" onClick={() => fileRef.current?.click()} className={cn(secondaryBtn, "h-8 px-3 text-sm")}>
             <Upload size={13} />
-            {t("JSON 파일 열기", "Open JSON file")}
+            {t("공급사 파일 불러오기", "Load provider file")}
           </button>
           <button type="button" onClick={() => copy(PARTNER_JSON_TEMPLATE)} className={cn(secondaryBtn, "h-8 px-3 text-sm")}>
             {copied ? <Check size={13} className="text-[var(--color-ok)]" /> : <Copy size={13} />}
-            {copied ? t("예시 복사됨", "Template copied") : t("스키마 예시 복사", "Copy schema template")}
+            {copied ? t("양식 복사됨", "Sample copied") : t("양식 예시 복사", "Copy sample format")}
           </button>
         </div>
 
@@ -112,7 +112,7 @@ export function DirectoryImportSheet({
           rows={9}
           spellCheck={false}
           placeholder={PARTNER_JSON_TEMPLATE}
-          aria-label={t("파트너 디렉터리 JSON", "Partner directory JSON")}
+          aria-label={t("외부 데이터 공급사 등록 양식", "External data provider format")}
           className={cn(
             "mt-3 w-full rounded-[var(--radius-card)] p-3 font-mono text-sm outline-none resize-y",
             "bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]",
@@ -128,7 +128,7 @@ export function DirectoryImportSheet({
             {t("취소", "Cancel")}
           </button>
           <button type="button" onClick={() => void submit()} disabled={busy || !raw.trim()} className={cn(primaryBtn, "w-auto px-5")}>
-            {busy ? t("검증 중…", "Validating…") : t("디렉터리에 추가", "Add to directory")}
+            {busy ? t("확인 중…", "Checking…") : t("목록에 추가", "Add to list")}
           </button>
         </div>
       </div>

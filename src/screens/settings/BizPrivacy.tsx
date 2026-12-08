@@ -88,16 +88,16 @@ export function BizPrivacySection({ group }: { group?: string }) {
     >
       <p className="text-sm leading-relaxed text-[var(--color-ink-500)]">
         {t(
-          "선박명·B/L·인보이스 같은 비즈니스 기밀이 온체인 평문 메모로 노출되지 않도록 SHA-256 해시 또는 X25519 공개키 암호화로 기록합니다.",
-          "Protect vessel names, B/Ls, invoices, and API params from appearing in plaintext on-chain using salted SHA-256 hashing or X25519 encryption.",
+          "선박명·항차·B/L·인보이스 같은 거래 기밀이 블록체인에 평문으로 노출되지 않도록 보호해 기록합니다.",
+          "Protect vessel names, voyages, B/Ls, and invoices from appearing in plaintext on-chain.",
         )}
       </p>
 
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         {(
           [
-            ["sha256", t("SHA-256 해시", "SHA-256 hash")],
-            ["x25519", t("X25519 암호화", "X25519 encryption")],
+            ["sha256", t("비공개 확인값만 기록 (기본)", "Private checksum only (default)")],
+            ["x25519", t("감사자 전용 암호화", "Auditor-only encryption")],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -121,10 +121,22 @@ export function BizPrivacySection({ group }: { group?: string }) {
         ))}
       </div>
 
+      <p className="mt-2.5 text-sm leading-relaxed text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">
+        {mode === "sha256"
+          ? t(
+              "외부에서는 내용을 볼 수 없고, 나중에 원본과 일치하는지만 확인합니다. (단방향 SHA-256)",
+              "Hidden from public view; verifies exact match against the original record later. (One-way SHA-256)",
+            )
+          : t(
+              "아래에 암호화용 공개키를 등록해 두면, 대응하는 복호화 비밀키를 가진 재무·감사 담당자만 Budu Verify 브라우저에서 복호화해 볼 수 있습니다. (X25519 암호화)",
+              "Save an encryption public key below; only finance or auditors holding the matching decryption secret key can decrypt locally in Budu Verify. (X25519 encryption)",
+            )}
+      </p>
+
       {mode === "x25519" && (
         <div className="mt-4 flex flex-col gap-2">
           <label className="text-sm text-[var(--color-ink-500)]">
-            {t("감사·재무팀 X25519 공개키", "Audit / finance X25519 public key")}
+            {t("암호화용 공개키 (감사·재무팀)", "Encryption public key (audit / finance)")}
           </label>
           <input
             value={pubkey}
@@ -134,7 +146,7 @@ export function BizPrivacySection({ group }: { group?: string }) {
               setSaved(false);
             }}
             placeholder="budu-x25519-pub:…"
-            aria-label={t("감사 X25519 공개키", "Audit X25519 public key")}
+            aria-label={t("암호화용 공개키", "Encryption public key")}
             spellCheck={false}
             autoCapitalize="off"
             className={cn(inputBase, "h-9 font-mono text-sm")}
@@ -146,7 +158,7 @@ export function BizPrivacySection({ group }: { group?: string }) {
               disabled={busy}
               className="h-8 px-3.5 rounded-full text-sm shadow-[inset_0_0_0_1px_var(--color-ivory-300)] dark:shadow-[inset_0_0_0_1px_var(--color-night-600)] disabled:opacity-50"
             >
-              {t("감사 키 쌍 새로 만들기", "Generate audit keypair")}
+              {t("감사 열람 키 만들기", "Create auditor keypair")}
             </button>
             {pubkey.trim() && (
               <button
@@ -162,14 +174,14 @@ export function BizPrivacySection({ group }: { group?: string }) {
             <div className="mt-2 rounded-xl bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-800)] px-4 py-3">
               <p className="text-sm font-semibold text-[var(--color-danger)]">
                 {t(
-                  "복호화 개인키(1회 표시 — 이 기기에 저장되지 않습니다)",
-                  "Decryption secret key (shown once — not saved on this device)",
+                  "복호화 비밀키 (1회 표시 · 이 기기에 저장되지 않습니다)",
+                  "Decryption secret key (shown once · not saved on this device)",
                 )}
               </p>
               <p className="mt-1 text-sm leading-relaxed text-[var(--color-ink-500)]">
                 {t(
-                  "내부 재무팀·감사자에게 안전하게 전달해 보관하세요. Budu Verify 에서 이 키를 입력하면 암호화된 온체인 상세를 열람할 수 있습니다.",
-                  "Share securely with your finance or audit team. Entering this key in Budu Verify decrypts attached on-chain metadata locally in the browser.",
+                  "내부 재무팀·감사자에게 안전하게 전달해 보관하세요. Budu Verify에 이 비밀키를 입력하면 암호화된 거래 상세를 브라우저에서 바로 복호화할 수 있습니다.",
+                  "Share securely with your finance or audit team. Entering this secret key in Budu Verify decrypts attached transaction details locally in the browser.",
                 )}
               </p>
               <pre className="mt-2 font-mono text-sm break-all whitespace-pre-wrap select-text">
@@ -181,7 +193,7 @@ export function BizPrivacySection({ group }: { group?: string }) {
                   onClick={() => copySec(freshSecret)}
                   className="h-8 px-3.5 rounded-full text-sm font-medium bg-[var(--color-ok)] text-[var(--color-ok-fg)]"
                 >
-                  {copiedSec ? t("복사됨", "Copied") : t("개인키 복사", "Copy secret key")}
+                  {copiedSec ? t("복사됨", "Copied") : t("비밀키 복사", "Copy secret key")}
                 </button>
                 <button
                   type="button"

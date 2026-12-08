@@ -131,8 +131,8 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
           목록에서 뺄 수 있습니다.
         </p>
         <p>
-          외부 파트너 공급사는 JSON(v1) 스키마로 로컬에서 바로 추가할 수 있으며, 화면을 열어도 앱이 외부 판매자 서버로 자동 요청을 보내지
-          않습니다.
+          외부 데이터 공급사는 공급사 등록 파일이나 양식(JSON v1)을 불러와 로컬에서 바로 추가할 수 있으며, 화면을 열어도 앱이 외부 판매자
+          서버로 자동 요청을 보내지 않습니다.
         </p>
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
@@ -152,8 +152,8 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
           <b className={em}>Pay-on-Success</b> support, then add or remove them from your auto-approve whitelist in one click.
         </p>
         <p>
-          External partners can be added locally via the v1 directory JSON schema; opening the directory never sends background requests to
-          seller servers.
+          External data providers can be added locally from a provider file or sample format (JSON v1); opening the directory never sends
+          background requests to seller servers.
         </p>
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
