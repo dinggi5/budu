@@ -106,8 +106,20 @@ pub(super) fn popover_origin(
     };
 
     // 상단 바(macOS 메뉴바)는 가로는 모니터 전체 기준으로 잘라 좌우 독에 밀리지 않게 하고,
-    // 하단/측면 트레이(Windows 작업표시줄)는 작업 영역으로 잘라 좌우 세로 작업표시줄과 겹치지 않게 한다.
-    let x_bounds = if bottom { work.or(screen) } else { screen.or(work) };
+    // 하단 작업표시줄이거나 트레이가 작업 영역 좌우 바깥(세로 작업표시줄 상/하단 모두)에 있으면
+    // 작업 영역으로 잘라 작업표시줄과 겹치지 않게 한다.
+    let tray_in_side_bar = match (tray, work) {
+        (Some((tx, _, tw, _)), Some((wx, _, ww, _))) => {
+            let cx = tx + tw / 2.0;
+            cx < wx || cx >= wx + ww
+        }
+        _ => false,
+    };
+    let x_bounds = if bottom || tray_in_side_bar {
+        work.or(screen)
+    } else {
+        screen.or(work)
+    };
     let x = match x_bounds {
         Some((sx, _, sw, _)) => {
             let min_x = sx + pad;
@@ -242,12 +254,17 @@ pub(super) fn position_at_tray<R: Runtime>(app: &AppHandle<R>, win: &WebviewWind
     let target_pos = popover_origin(tray, win_w, win_h, screen, work, scale);
     // Windows 혼합 배율 멀티모니터에서는 먼저 대상 모니터로 이동해 WM_DPICHANGED 를 끝낸 뒤
     // 최종 물리 크기와 좌표를 적용해야 Windows 가 창을 한 번 더 확대하는 현상을 피할 수 있다.
+    // 배율이 달라지는 이동이면 grow=false 로 이동 전 needs_resize 가 false 여도 재보정한다.
     #[cfg(target_os = "windows")]
     {
+        let scale_changed = win
+            .scale_factor()
+            .ok()
+            .is_none_or(|cur_scale| (cur_scale - scale).abs() > 0.01);
         if let Some((x, y)) = target_pos {
             let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
         }
-        if needs_resize {
+        if needs_resize || scale_changed {
             let _ = win.set_size(tauri::PhysicalSize::new(win_w, win_h));
             if let Some((x, y)) = target_pos {
                 let _ = win.set_position(tauri::PhysicalPosition::new(x, y));

@@ -357,6 +357,16 @@ fn vertical_side_taskbar_does_not_overlap_popover() {
     assert_eq!(xl, 64.0 + SCREEN_MARGIN);
     assert!(xl >= 64.0, "좌측 작업표시줄과 겹치면 안 된다");
     assert_eq!(yl, 1080.0 - H - SCREEN_MARGIN);
+
+    // 세로 작업표시줄 상단 절반에 아이콘이 있어도 작업표시줄과 겹치지 않는다.
+    let (xr_top, _) =
+        popover_origin(Some((1876.0, 100.0, 24.0, 24.0)), W, H, screen, right_work, 1.0).unwrap();
+    assert_eq!(xr_top, 1856.0 - W - SCREEN_MARGIN);
+    assert!(xr_top + W <= 1856.0);
+    let (xl_top, _) =
+        popover_origin(Some((20.0, 100.0, 24.0, 24.0)), W, H, screen, left_work, 1.0).unwrap();
+    assert_eq!(xl_top, 64.0 + SCREEN_MARGIN);
+    assert!(xl_top >= 64.0);
 }
 
 #[test]

@@ -209,6 +209,9 @@ pub(super) fn watchdog(app: tauri::AppHandle) {
         }
         if out.remind {
             let handle = app.clone();
+            #[cfg(target_os = "windows")]
+            std::thread::spawn(move || crate::appwin::show(&handle));
+            #[cfg(not(target_os = "windows"))]
             let _ = app.run_on_main_thread(move || crate::appwin::show(&handle));
         }
         // WebView 가 죽었다고 판정된 순간, **기다리는 요청을 5분 침묵으로 두지 않는다**.
@@ -250,6 +253,16 @@ pub(super) fn watchdog(app: tauri::AppHandle) {
         if let Some(pinned) = out.set_pinned {
             let wake = out.wake;
             let handle = app.clone();
+            // Windows 는 메인 스레드 콜백 안에서 첫 WebView2 창을 동기 생성하면 교착될 수 있으므로
+            // 감시 스레드에서 별도 스레드로 분리해 하트비트 루프도 막지 않는다.
+            #[cfg(target_os = "windows")]
+            std::thread::spawn(move || {
+                crate::appwin::set_pinned(&handle, pinned);
+                if wake {
+                    crate::appwin::show(&handle);
+                }
+            });
+            #[cfg(not(target_os = "windows"))]
             let _ = app.run_on_main_thread(move || {
                 crate::appwin::set_pinned(&handle, pinned);
                 if wake {
