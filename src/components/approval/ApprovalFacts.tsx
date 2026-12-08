@@ -101,7 +101,7 @@ export function ApprovalFacts({
         <dt className="text-[var(--color-ink-500)]">{t("받는 주소", "Pays to")}</dt>
         <dd className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <Addr value={request.to} className="text-[var(--color-ink-900)] dark:text-[var(--color-night-ink)]" />
-          {/* 화이트리스트 여부 — 개발 14 부터 승인해도 저절로 들어가지 않아 «승인한 적 있음» 은 거짓이 된다. 목록 기준으로만 말한다. */}
+          {/* 화이트리스트 여부 — 승인만으로 자동 등록되지 않으므로 목록 기준으로만 표시한다. */}
           {trusted === true && (
             <span className="text-[var(--color-ink-500)]">{t("· 화이트리스트", "· on whitelist")}</span>
           )}
