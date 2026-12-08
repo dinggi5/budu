@@ -20,6 +20,7 @@ import {
   wallet,
 } from "./model";
 import { checkSimilarAddress, exportReceipt, saveSettings, send, sendableTokens, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
+import { dispatchDirectoryCommand } from "./directory";
 import { approve, pendingRequest, reject, room, simulateSend, simulateVaultTopup, simulateX402 } from "./payments";
 
 const walletStatus = () => ({
@@ -73,6 +74,8 @@ export async function invoke<T>(command: string, args: Args = {}): Promise<T> {
   return structuredClone(dispatch(command, args)) as T;
 }
 function dispatch(cmd: string, a: Args): unknown {
+  const dirRes = dispatchDirectoryCommand(cmd, a);
+  if (dirRes.handled) return dirRes.value;
   const str = (key: string) => String(a[key] ?? "");
   const w = wallet();
   const net = network();
@@ -277,17 +280,6 @@ function dispatch(cmd: string, a: Args): unknown {
       return identity();
     case "check_identity":
       return { state: "missing", name: state.company };
-    case "get_trusted_addrs":
-      return { chain_id: state.settings.chain_id, addrs: net.trusted };
-    case "add_trusted_addr":
-      if (!SOL_ADDR_RE.test(str("to"))) throw new Error("주소를 확인해 주세요.");
-      if (!net.trusted.includes(str("to"))) net.trusted.push(str("to"));
-      return;
-    case "remove_trusted_addr":
-      net.trusted = net.trusted.filter((to) => to !== a.to);
-      return;
-    case "is_trusted_addr":
-      return net.trusted.includes(str("to"));
     case "get_vault_config":
       return net.vault;
     case "has_any_vault":

@@ -40,6 +40,7 @@ mod chain;
 mod confirm;
 mod connect;
 mod contacts;
+mod directory;
 mod history;
 mod i18n;
 mod identity;
@@ -308,6 +309,10 @@ pub fn run() {
             contacts::set_contact_auto,
             contacts::remove_contact,
             contacts::rename_contact_company,
+            directory::get_custom_directory,
+            directory::import_directory_partner,
+            directory::remove_directory_partner,
+            directory::verify_directory_domain,
             similar::check_similar_address,
             raise_main_window,
             release_main_window,

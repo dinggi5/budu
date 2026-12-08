@@ -268,7 +268,9 @@ export function WalletScreen({
     );
   }
   if (nav.showSellers) {
-    return withModal(framed(<SellersPage entries={history} job={jobHere} partial={partial} address={address} />));
+    return withModal(
+      framed(<SellersPage entries={history} job={jobHere} partial={partial} address={address} suspended={topBlockingModal} />),
+    );
   }
   if (nav.showHelp) {
     return withModal(framed(<HelpScreen initialTopic={nav.helpTopic} />));
