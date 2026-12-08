@@ -1,6 +1,7 @@
 // budu-port 무료·유료 Express 라우트 및 최종 오류 핸들러 등록.
 
 import { FRESH_SECS, isValidSolanaAddress, PRICES, ROUTE_DEADLINE_MS, safeErrorDetail } from "./config.mjs";
+import { buildSourceAudit, readSourceAudit, runAttestationHooks } from "./meta-receipt.mjs";
 import { arrivalBrief } from "./mof.mjs";
 import {
   buildUnsettledErrorBody,
@@ -81,7 +82,7 @@ export function registerFreeRoutes(
 
 export function registerPaidRoutes(
   app,
-  { reqStore, waveData, tideData, congestionData, secrets, routeDeadlineMs = ROUTE_DEADLINE_MS },
+  { reqStore, waveData, tideData, congestionData, secrets, routeDeadlineMs = ROUTE_DEADLINE_MS, attestationHooks = [] },
 ) {
   const fresh = (res, path, maxAgeSecs = FRESH_SECS[path]) => {
     const secs = Math.floor(maxAgeSecs);
@@ -111,30 +112,68 @@ export function registerPaidRoutes(
     }
     sendUnsettledError(res, 502, userMessage, "UPSTREAM_UNAVAILABLE", err);
   };
-  const runUpstream = (ctx, fn) => {
-    if (ctx) ctx.deadlineAt = performance.now() + routeDeadlineMs;
-    return withUpstreamDeadline(fn, ctx?.signal ?? null, routeDeadlineMs);
+  const prepareSourceAudit = (paidPath, data) => {
+    const existing = readSourceAudit(data);
+    if (existing) return existing;
+    const src = String(data?.source ?? paidPath.replace(/^\//, ""));
+    return buildSourceAudit({
+      source: src,
+      provider: String(data?.provider ?? "budu-port"),
+      collectedAt: String(data?.fetched_at ?? data?.observed_at ?? new Date().toISOString()),
+      parts: [{ id: `fallback:${paidPath}`, raw: JSON.stringify(data), rawCaptured: false }],
+      rawCaptured: false,
+      hasSample: src === "sample",
+    });
   };
-  const sendValidatedJson = (res, paidPath, data, ttlSecs, failMessage, ctx = null) => {
-    const check = validatePaidResponse(paidPath, 200, "application/json", data);
-    if (!check.ok) {
-      sendUnsettledError(res, 502, failMessage, "UPSTREAM_INVALID_SCHEMA", new Error(check.reason));
+  const runPaidPipeline = async (ctx, paidPath, fn) => {
+    const deadlineAt = performance.now() + routeDeadlineMs;
+    if (ctx) ctx.deadlineAt = deadlineAt;
+    return withUpstreamDeadline(
+      async (sig) => {
+        const data = await fn(sig);
+        const check = validatePaidResponse(paidPath, 200, "application/json", data);
+        if (!check.ok) {
+          return { invalidReason: check.reason, data: null, audit: null, attestations: [] };
+        }
+        const audit = prepareSourceAudit(paidPath, data);
+        const remainMs = Math.max(0, deadlineAt - performance.now() - 25);
+        const attestations =
+          ctx && attestationHooks.length > 0
+            ? await runAttestationHooks(
+                attestationHooks,
+                { paidPath, sourceAudit: audit, data },
+                { signal: sig, deadlineMs: remainMs },
+              )
+            : [];
+        return { invalidReason: null, data, audit, attestations };
+      },
+      ctx?.signal ?? null,
+      routeDeadlineMs,
+    );
+  };
+  const sendPipelineResult = (res, paidPath, result, ttlSecs, failMessage, ctx) => {
+    if (ctx?.aborted) return void res.status(499).end();
+    if (result.invalidReason) {
+      sendUnsettledError(res, 502, failMessage, "UPSTREAM_INVALID_SCHEMA", new Error(result.invalidReason));
       return;
     }
     if (ctx?.deadlineAt != null && performance.now() > ctx.deadlineAt) {
       sendUpstreamError(res, failMessage, new UpstreamTimeoutError(routeDeadlineMs), ctx);
       return;
     }
+    if (ctx) {
+      ctx.sourceAudit = result.audit;
+      ctx.attestations = result.attestations;
+    }
     fresh(res, paidPath, ttlSecs);
-    res.json(data);
+    res.json(result.data);
   };
 
   app.get("/wave", async (_req, res) => {
     const ctx = reqStore.getStore();
     try {
-      const data = await runUpstream(ctx, (sig) => waveData(sig));
-      if (ctx?.aborted) return void res.status(499).end();
-      sendValidatedJson(res, "/wave", data, FRESH_SECS["/wave"], WAVE_FAILED, ctx);
+      const result = await runPaidPipeline(ctx, "/wave", (sig) => waveData(sig));
+      sendPipelineResult(res, "/wave", result, FRESH_SECS["/wave"], WAVE_FAILED, ctx);
     } catch (e) {
       sendUpstreamError(res, WAVE_FAILED, e, ctx);
     }
@@ -153,14 +192,13 @@ export function registerPaidRoutes(
       return;
     }
     try {
-      const data = await runUpstream(ctx, (sig) => tideData(dateYmd, sig));
-      if (ctx?.aborted) return void res.status(499).end();
-      if (!explicit && ctx) {
+      const result = await runPaidPipeline(ctx, "/tide", (sig) => tideData(dateYmd, sig));
+      if (!result.invalidReason && !explicit && ctx) {
         ctx.relativeDateYmd = dateYmd;
         ctx.relativeMaxSecs = FRESH_SECS["/tide"];
       }
       const ttl = explicit ? FRESH_SECS["/tide"] : Math.min(FRESH_SECS["/tide"], secondsUntilEndOfKstDay(dateYmd));
-      sendValidatedJson(res, "/tide", data, ttl, TIDE_FAILED, ctx);
+      sendPipelineResult(res, "/tide", result, ttl, TIDE_FAILED, ctx);
     } catch (e) {
       sendUpstreamError(res, TIDE_FAILED, e, ctx);
     }
@@ -169,9 +207,8 @@ export function registerPaidRoutes(
   app.get("/congestion", async (_req, res) => {
     const ctx = reqStore.getStore();
     try {
-      const data = await runUpstream(ctx, (sig) => congestionData(sig));
-      if (ctx?.aborted) return void res.status(499).end();
-      sendValidatedJson(res, "/congestion", data, FRESH_SECS["/congestion"], CONGESTION_FAILED, ctx);
+      const result = await runPaidPipeline(ctx, "/congestion", (sig) => congestionData(sig));
+      sendPipelineResult(res, "/congestion", result, FRESH_SECS["/congestion"], CONGESTION_FAILED, ctx);
     } catch (e) {
       sendUpstreamError(res, CONGESTION_FAILED, e, ctx);
     }
@@ -181,7 +218,7 @@ export function registerPaidRoutes(
     const ctx = reqStore.getStore();
     const briefDateYmd = kstDate();
     try {
-      const brief = await runUpstream(ctx, (sig) =>
+      const result = await runPaidPipeline(ctx, "/busan-arrival-brief", (sig) =>
         arrivalBrief(
           (s) => waveData(s),
           (s) => tideData(briefDateYmd, s),
@@ -189,13 +226,12 @@ export function registerPaidRoutes(
           sig,
         ),
       );
-      if (ctx?.aborted) return void res.status(499).end();
-      if (ctx) {
+      if (!result.invalidReason && ctx) {
         ctx.relativeDateYmd = briefDateYmd;
         ctx.relativeMaxSecs = FRESH_SECS["/busan-arrival-brief"];
       }
       const ttl = Math.min(FRESH_SECS["/busan-arrival-brief"], secondsUntilEndOfKstDay(briefDateYmd));
-      sendValidatedJson(res, "/busan-arrival-brief", brief, ttl, BRIEF_FAILED, ctx);
+      sendPipelineResult(res, "/busan-arrival-brief", result, ttl, BRIEF_FAILED, ctx);
     } catch (e) {
       sendUpstreamError(res, BRIEF_FAILED, e, ctx);
     }

@@ -79,12 +79,41 @@ export function PaymentRow({
   );
 }
 
+/** 조달 영수증 JSON 에서 원천 API 감사 증빙(`source_evidence`)을 안전하게 읽는다. */
+function parseSourceEvidence(entry: HistoryEntry): {
+  source_hash: string;
+  source: string;
+  provider: string;
+  collected_at: string;
+  attestations?: { kind: string }[];
+} | null {
+  if (!entry.receipt?.message) return null;
+  try {
+    const parsed = JSON.parse(entry.receipt.message);
+    const se = parsed?.source_evidence;
+    if (
+      se &&
+      typeof se === "object" &&
+      typeof se.source_hash === "string" &&
+      /^[0-9a-f]{64}$/.test(se.source_hash) &&
+      typeof se.provider === "string" &&
+      typeof se.source === "string"
+    ) {
+      return se;
+    }
+  } catch {
+    /* ignore malformed receipt */
+  }
+  return null;
+}
+
 /** 줄 아래에 펼쳐지는 세부 — 고른 결제 하나의 모든 사실. 금액·무엇·상태는 위 줄에 이미 있어 되풀이하지 않는다. */
 export function PaymentDetail({ entry, chainId }: { entry: HistoryEntry; chainId?: number }) {
   const activeChain = useChain();
   const chain = chainId !== undefined ? chainFromId(chainId) : activeChain;
   const names = useJobNames();
   const f = entryFacts(entry);
+  const sourceEv = parseSourceEvidence(entry);
   const reason = entry.status === "blocked" || entry.status === "failed" ? formatReason(entry.detail) : "";
   const job = (entry.job ?? "").trim();
   const full = new Date(entry.ts * 1000).toLocaleString(locale(), {
@@ -126,6 +155,15 @@ export function PaymentDetail({ entry, chainId }: { entry: HistoryEntry; chainId
         {entry.settle_tx && (
           <FactRow name={t("정산 거래", "Settlement tx")}>
             <Addr value={entry.settle_tx} explorer={f.link ? explorerTxUrl(chain, f.link) : undefined} />
+          </FactRow>
+        )}
+        {sourceEv && (
+          <FactRow name={t("원천 증빙", "Source audit")}>
+            <span className="block break-words">{sourceEv.provider}</span>
+            <span className={cn("block font-mono text-sm", muted)} title={sourceEv.source_hash}>
+              SHA-256 {sourceEv.source_hash.slice(0, 16)}…
+              {sourceEv.attestations?.length ? ` · ${sourceEv.attestations.map((a) => a.kind).join(", ")}` : ""}
+            </span>
           </FactRow>
         )}
         <FactRow name={t("확인", "Checked")}>

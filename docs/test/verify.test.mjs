@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as V from "../verify.js";
+import { judgeSourceRow, sourceEvidenceShaped } from "../source.js";
 
 const vec = JSON.parse(readFileSync(new URL("./vector.json", import.meta.url), "utf8"));
 const chain = V.CHAINS.mainnet;
@@ -94,7 +95,7 @@ const why = (j, k) => j.rows.find((x) => x.key === k).why;
 
 await t("all-ok", async () => {
   const j = await run();
-  assert.deepEqual(states(j), { settled: "ok", payment: "ok", mandate: "ok", receipt: "ok", link: "ok", scope: "ok", org: "ok" });
+  assert.deepEqual(states(j), { settled: "ok", payment: "ok", mandate: "ok", receipt: "ok", link: "ok", scope: "ok", org: "ok", source: "skip" });
   assert.deepEqual(j.headline, { state: "ok", signer: { name: "부두 팀", org: "dinggi5.github.io/budu" } });
 });
 
@@ -213,6 +214,76 @@ await t("old-link-name-ignored", async () => {
   const j = await run({ bundle: { ...full, o: "", w: "부두" } });
   assert.equal(j.headline.state, "ok");
   assert.deepEqual(j.headline.signer, { wallet: m.from });
+});
+
+await t("source-evidence-validation-and-judge", () => {
+  const validSe = {
+    source_hash: "a".repeat(64),
+    source: "kma",
+    provider: "기상청 API허브 해양관측(sea_obs)",
+    collected_at: "2026-12-08T06:00:00.000Z",
+    verify_url: "https://dinggi5.github.io/budu/#tx=TXID",
+    attestations: [{ kind: "zktls", verifier: "tlsn-v1", proof_hash: "b".repeat(64) }],
+  };
+  const mainnet = V.CHAINS.mainnet;
+  const devnet = V.CHAINS.devnet;
+  assert.equal(sourceEvidenceShaped(undefined), true);
+  assert.equal(sourceEvidenceShaped(validSe), true);
+  assert.equal(sourceEvidenceShaped({ ...validSe, source_hash: "short" }), false);
+  assert.equal(sourceEvidenceShaped({ ...validSe, verify_url: "https://evil.example/#tx=TXID" }), false);
+  // 원천 기관 서명·zkTLS 미검증 상태에서는 ok 가 아니라 정직한 warn(gateway-claimed)
+  const claimed = judgeSourceRow({
+    receipt: { settle_tx: "TXID", source_evidence: validSe },
+    receiptRowState: "ok",
+    tx: { txid: "TXID" },
+    chain: mainnet,
+  });
+  assert.equal(claimed.state, "warn");
+  assert.equal(claimed.why, "gateway-claimed");
+  // 서명된 settle_tx 누락 또는 조회 tx 불일치는 fail(tx-mismatch)
+  assert.equal(
+    judgeSourceRow({ receipt: { settle_tx: "", source_evidence: validSe }, receiptRowState: "ok", tx: { txid: "TXID" }, chain: mainnet }).why,
+    "tx-mismatch",
+  );
+  assert.equal(
+    judgeSourceRow({ receipt: { settle_tx: "DIFF_TX", source_evidence: validSe }, receiptRowState: "ok", tx: { txid: "TXID" }, chain: mainnet }).why,
+    "tx-mismatch",
+  );
+  // 네트워크 불일치 또는 추가 파라미터(&p=...)가 붙은 verify_url 은 fail(tx-mismatch)
+  assert.equal(
+    judgeSourceRow({ receipt: { settle_tx: "TXID", source_evidence: validSe }, receiptRowState: "ok", tx: { txid: "TXID" }, chain: devnet }).why,
+    "tx-mismatch",
+  );
+  assert.equal(
+    judgeSourceRow({
+      receipt: { settle_tx: "TXID", source_evidence: { ...validSe, verify_url: "https://dinggi5.github.io/budu/#tx=TXID&p=forged" } },
+      receiptRowState: "ok",
+      tx: { txid: "TXID" },
+      chain: mainnet,
+    }).why,
+    "tx-mismatch",
+  );
+  // 샘플·부분 샘플·원문 미확보 구분 경고
+  assert.equal(
+    judgeSourceRow({ receipt: { settle_tx: "TXID", source_evidence: { ...validSe, source: "sample" } }, receiptRowState: "ok", tx: { txid: "TXID" }, chain: mainnet }).why,
+    "sample",
+  );
+  assert.equal(
+    judgeSourceRow({ receipt: { settle_tx: "TXID", source_evidence: { ...validSe, has_sample: true } }, receiptRowState: "ok", tx: { txid: "TXID" }, chain: mainnet }).why,
+    "partial-sample",
+  );
+  assert.equal(
+    judgeSourceRow({ receipt: { settle_tx: "TXID", source_evidence: { ...validSe, raw_captured: false } }, receiptRowState: "ok", tx: { txid: "TXID" }, chain: mainnet }).why,
+    "not-raw",
+  );
+  assert.equal(
+    judgeSourceRow({ receipt: { settle_tx: "OTHER", source_evidence: validSe }, receiptRowState: "ok", tx: { txid: "OTHER" }, chain: mainnet }).why,
+    "tx-mismatch",
+  );
+  assert.equal(
+    judgeSourceRow({ receipt: { settle_tx: "TXID", source_evidence: validSe }, receiptRowState: "fail", tx: { txid: "TXID" }, chain: mainnet }).why,
+    "receipt",
+  );
 });
 
 console.log(`verify ok (${n})`);

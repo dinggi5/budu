@@ -372,6 +372,7 @@ fn no_content(reason: &str) -> X402Outcome {
 fn paid(ok: bool, tx: &str, settlement_tx: &str) -> X402Outcome {
     X402Outcome::Paid {
         notice: String::new(),
+        chain_id: crate::policy::SOLANA_DEVNET_ID,
         tx: tx.into(),
         explorer: String::new(),
         http_status: if ok { 200 } else { 402 },
@@ -523,4 +524,80 @@ async fn paid_retry_does_not_leak_mandate_header() {
     );
     let parsed: serde_json::Value = serde_json::from_str(&rcpt).unwrap();
     assert_eq!(parsed["mandate"], "mnd-privacy-test");
+}
+
+/// 100,000자를 넘는 큰 JSON 응답에서도 표시용 본문이 잘리기 전에 추출한 `meta_receipt` 가
+/// 서명 영수증(`source_evidence`)과 MCP 응답(`verify_url`·`source_hash`)에 보존돼야 한다.
+#[test]
+fn large_json_preserves_source_evidence_after_truncation() {
+    let tx = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW";
+    let hash = "d".repeat(64);
+    let huge = "x".repeat(crate::fetch::MAX_BODY_CHARS + 5_000);
+    let huge_sources: Vec<_> = (0..120)
+        .map(|i| {
+            serde_json::json!({
+                "id": format!("part-{i}"),
+                "source": "kma",
+                "provider": "x".repeat(200),
+                "raw_captured": i != 0
+            })
+        })
+        .collect();
+    let payload = serde_json::json!({
+        "payload": huge,
+        "meta_receipt": {
+            "v": 1,
+            "verify_url": format!("https://dinggi5.github.io/budu/#tx={tx}&net=devnet"),
+            "source_hash": hash,
+            "source": "kma",
+            "provider": "기상청 API허브 해양관측(sea_obs)",
+            "collected_at": "2026-12-08T06:00:00.000Z",
+            "sources": huge_sources
+        }
+    })
+    .to_string();
+    let body = crate::fetch::classify("application/json".into(), payload.into_bytes(), false);
+    assert!(body.text.contains("잘랐") || body.text.contains("truncated"));
+    assert!(body.meta_receipt_raw.is_some());
+
+    let rcpt = receipt_body(
+        crate::policy::SOLANA_DEVNET_ID,
+        &sample_signed(),
+        tx,
+        "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk",
+        "10000",
+        "GET",
+        "https://port.example/wave",
+        &body,
+        "job-1",
+        "m-1",
+        "claude-code",
+    );
+    let parsed: serde_json::Value = serde_json::from_str(&rcpt).unwrap();
+    assert_eq!(parsed["source_evidence"]["source_hash"], hash);
+    assert_eq!(
+        parsed["source_evidence"]["verify_url"],
+        format!("https://dinggi5.github.io/budu/#tx={tx}&net=devnet")
+    );
+
+    let out = X402Outcome::Paid {
+        notice: String::new(),
+        chain_id: crate::policy::SOLANA_DEVNET_ID,
+        tx: String::new(),
+        explorer: String::new(),
+        http_status: 200,
+        ok: true,
+        amount: "0.01".into(),
+        pay_to: "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk".into(),
+        resource: "https://port.example/wave".into(),
+        settlement: String::new(),
+        settlement_tx: tx.into(),
+        settlement_explorer: String::new(),
+        body,
+    };
+    let j = out.to_json();
+    assert_eq!(j["source_hash"], hash);
+    assert_eq!(j["verify_url"], format!("https://dinggi5.github.io/budu/#tx={tx}&net=devnet"));
+    assert_eq!(j["source_raw_captured"], false);
+    assert_eq!(j["source_has_sample"], false);
 }

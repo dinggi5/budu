@@ -116,9 +116,9 @@ export function extractTideDateQuery(query) {
   return { explicit: true, dateYmd: parseQueryDate(trimmed) };
 }
 
-/** 업스트림 응답 본문을 바이트 상한 안에서 읽는다. 비정상 상태 응답은 본문을 취소해 소켓을 해제한다. */
-export async function readTextWithLimit(res, maxBytes = MAX_UPSTREAM_BYTES, label = "업스트림") {
-  if (!res.body) return "";
+/** 업스트림 응답 본문을 바이트 상한 안에서 원본 Buffer 그대로 읽는다(비 UTF-8 바이트도 변형 없이 해시 가능). */
+export async function readBufferWithLimit(res, maxBytes = MAX_UPSTREAM_BYTES, label = "업스트림") {
+  if (!res.body) return Buffer.alloc(0);
   const reader = res.body.getReader();
   const chunks = [];
   let total = 0;
@@ -136,7 +136,12 @@ export async function readTextWithLimit(res, maxBytes = MAX_UPSTREAM_BYTES, labe
   } finally {
     reader.releaseLock();
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+/** 업스트림 응답 본문을 바이트 상한 안에서 UTF-8 문자열로 읽는다. */
+export async function readTextWithLimit(res, maxBytes = MAX_UPSTREAM_BYTES, label = "업스트림") {
+  return (await readBufferWithLimit(res, maxBytes, label)).toString("utf8");
 }
 
 export function combineSignals(parentSignal, timeoutMs) {

@@ -857,6 +857,7 @@ fn receipt_attaches_only_when_everything_matches() {
             job: String::new(),
             mandate: mandate.into(),
             agent: agent.into(),
+            source_evidence: None,
         };
         let message = serde_json::to_string(&body).unwrap();
         let bytes = crate::agent_shared::offchain_message(message.as_bytes()).unwrap();

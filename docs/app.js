@@ -32,6 +32,7 @@ const T = ko
         link: "결제 ↔ AI 예산 연결",
         scope: "AI 예산 범위 안",
         org: "회사 도메인",
+        source: "원천 API 감사 증빙",
       },
       why: {
         "settled:failed": "체인에서 실패한 트랜잭션입니다 — 금액이 결제되지 않았습니다.",
@@ -86,8 +87,19 @@ const T = ko
         "org:format": (x) => `${x.org} 의 budu.json 형식이 틀렸습니다.`,
         "org:unreachable": (x) => `${x.org} 에 닿지 못했습니다(CORS 허용이 없거나 꺼져 있음) — 틀린 게 아니라 확인 못 한 것입니다.`,
         "org:skip": "회사 도메인 없음",
+        "source:gateway-claimed": (x) =>
+          `에이전트 서명 보관(게이트웨이 보고 · 원천 기관 서명/zkTLS 미검증) · ${x.se.provider} · SHA-256 ${x.se.source_hash.slice(0, 16)}… · 수집 ${x.se.collected_at}` +
+          (x.se.attestations?.length ? ` · 첨부 증명(${x.se.attestations.map((a) => a.kind).join(", ")}, 미검증)` : ""),
+        "source:sample": (x) => `시연 샘플 데이터(${x.se.provider}) · SHA-256 ${x.se.source_hash.slice(0, 16)}…`,
+        "source:partial-sample": (x) => `일부 시연 샘플 포함(${x.se.provider}) · SHA-256 ${x.se.source_hash.slice(0, 16)}…`,
+        "source:not-raw": (x) => `원천 원문 미확보(가공 응답 대체 해시 · ${x.se.provider}) · SHA-256 ${x.se.source_hash.slice(0, 16)}…`,
+        "source:tx-mismatch": "메타 영수증의 verify_url 이 이 정산 tx 또는 네트워크와 다릅니다.",
+        "source:format": "원천 API 감사 증빙 형식이 올바르지 않습니다.",
+        "source:receipt": "조달 영수증 검증이 실패해 원천 증빙을 신뢰할 수 없습니다.",
+        "source:signer-unknown": "내용은 정산 tx 와 맞지만 AI 예산이 없어 영수증 서명자를 확인할 수 없습니다.",
+        "source:skip": "원천 API 증빙 없음",
       },
-      d: { tx: "정산 tx", payer: "지갑", seller: "판매자", amount: "금액", time: "블록 시각", mandate: "AI 예산", explorer: "탐색기에서 보기", details: "자세히" },
+      d: { tx: "정산 tx", payer: "지갑", seller: "판매자", amount: "금액", time: "블록 시각", mandate: "AI 예산", sourceProvider: "원천 출처", sourceHash: "원천 SHA-256", sourceAt: "수집 시각", explorer: "탐색기에서 보기", details: "자세히" },
     }
   : {
       eyebrow: "Budu payment verifier",
@@ -118,6 +130,7 @@ const T = ko
         link: "Payment ↔ AI budget",
         scope: "Within the AI budget",
         org: "Company domain",
+        source: "Source API evidence",
       },
       why: {
         "settled:failed": "The transaction failed on-chain — no money moved.",
@@ -172,8 +185,19 @@ const T = ko
         "org:format": (x) => `${x.org}'s budu.json is malformed.`,
         "org:unreachable": (x) => `Couldn't reach ${x.org} (no CORS, or offline) — unverified, not wrong.`,
         "org:skip": "No company domain",
+        "source:gateway-claimed": (x) =>
+          `Agent-signed gateway claim (origin signature/zkTLS not verified) · ${x.se.provider} · SHA-256 ${x.se.source_hash.slice(0, 16)}… · collected ${x.se.collected_at}` +
+          (x.se.attestations?.length ? ` · attached proofs(${x.se.attestations.map((a) => a.kind).join(", ")}, unverified)` : ""),
+        "source:sample": (x) => `Sample dataset (${x.se.provider}) · SHA-256 ${x.se.source_hash.slice(0, 16)}…`,
+        "source:partial-sample": (x) => `Contains sample sub-source (${x.se.provider}) · SHA-256 ${x.se.source_hash.slice(0, 16)}…`,
+        "source:not-raw": (x) => `Raw upstream bytes not captured (hashed processed JSON · ${x.se.provider}) · SHA-256 ${x.se.source_hash.slice(0, 16)}…`,
+        "source:tx-mismatch": "Meta receipt verify_url doesn't match this settlement tx or network.",
+        "source:format": "Malformed source API evidence.",
+        "source:receipt": "Procurement receipt failed, so source evidence cannot be trusted.",
+        "source:signer-unknown": "Matches this tx, but without an AI budget the receipt signer is unverified.",
+        "source:skip": "No source API evidence",
       },
-      d: { tx: "Settlement tx", payer: "Wallet", seller: "Seller", amount: "Amount", time: "Block time", mandate: "AI budget", explorer: "View in explorer", details: "Details" },
+      d: { tx: "Settlement tx", payer: "Wallet", seller: "Seller", amount: "Amount", time: "Block time", mandate: "AI budget", sourceProvider: "Source API", sourceHash: "Source SHA-256", sourceAt: "Collected at", explorer: "View in explorer", details: "Details" },
     };
 
 const $ = (id) => document.getElementById(id);
@@ -259,6 +283,12 @@ function render(j, tx, chain) {
   add(T.d.time, when(tx.blockTime), false);
   const m = j.rows.find((r) => r.key === "mandate" && r.m)?.m;
   if (m) add(T.d.mandate, m.id);
+  const se = j.rows.find((r) => r.key === "source" && r.se)?.se;
+  if (se) {
+    add(T.d.sourceProvider, `${se.provider} (${se.source})`, false);
+    add(T.d.sourceHash, se.source_hash, true);
+    add(T.d.sourceAt, se.collected_at, false);
+  }
   det.append(dl);
   out.replaceChildren(head, ul, det);
 }

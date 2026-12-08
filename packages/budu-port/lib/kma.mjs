@@ -1,7 +1,8 @@
 // 기상청 해양관측(sea_obs) 파서 및 실데이터·샘플 조회.
 
 import { MAX_UPSTREAM_BYTES, UPSTREAM_TIMEOUT_MS } from "./config.mjs";
-import { combineSignals, kstStamp, now, parseKmaTmMs, readTextWithLimit } from "./time.mjs";
+import { attachSourceAudit, buildSourceAudit } from "./meta-receipt.mjs";
+import { combineSignals, kstStamp, now, parseKmaTmMs, readBufferWithLimit } from "./time.mjs";
 
 // 부산 인근 두 지점: 거제도 부이(파고 있음) · 부산 조위관측소(파고 없음, 바람·수온·기압).
 const WAVE_STATIONS = [
@@ -84,15 +85,27 @@ export function selectWaveStationObservation(rows, station, nowMs = Date.now()) 
 }
 
 export function sampleWave(liveError) {
-  return {
+  const collectedAt = now();
+  const payload = {
     source: "sample",
     live_error: liveError,
-    observed_at: now(),
+    observed_at: collectedAt,
     stations: [
       { id: "22104", name: "거제도 부이", wave_height_m: 1.2, wind_speed_ms: 6.4 },
       { id: "158650", name: "부산", wave_height_m: null, wind_speed_ms: 5.1, note: "파고 관측 없는 지점" },
     ],
   };
+  return attachSourceAudit(
+    payload,
+    buildSourceAudit({
+      source: "sample",
+      provider: "budu-port 시연 샘플 (KMA 키 미설정)",
+      collectedAt,
+      parts: [{ id: "sample:wave", raw: JSON.stringify(payload), rawCaptured: false }],
+      rawCaptured: false,
+      hasSample: true,
+    }),
+  );
 }
 
 export async function fetchLiveWave(kmaKey, signal = null) {
@@ -106,7 +119,7 @@ export async function fetchLiveWave(kmaKey, signal = null) {
     else signal.addEventListener("abort", onParentAbort, { once: true });
   }
   try {
-    return await Promise.all(
+    const entries = await Promise.all(
       WAVE_STATIONS.map(async (st) => {
         const url = new URL("https://apihub.kma.go.kr/api/typ01/url/sea_obs.php");
         url.search = new URLSearchParams({ tm: stamp, stn: st.id, help: "0", authKey: kmaKey }).toString();
@@ -115,8 +128,22 @@ export async function fetchLiveWave(kmaKey, signal = null) {
           await res.body?.cancel().catch(() => {});
           throw new Error(`기상청 API HTTP ${res.status}`);
         }
-        const text = await readTextWithLimit(res, MAX_UPSTREAM_BYTES, "기상청");
-        return selectWaveStationObservation(parseSeaObs(text), st, reqDate.getTime());
+        const rawBuf = await readBufferWithLimit(res, MAX_UPSTREAM_BYTES, "기상청");
+        const text = rawBuf.toString("utf8");
+        return {
+          station: selectWaveStationObservation(parseSeaObs(text), st, reqDate.getTime()),
+          part: { id: `kma:${st.id}`, raw: rawBuf, collectedAt: now() },
+        };
+      }),
+    );
+    const stations = entries.map((e) => e.station);
+    return attachSourceAudit(
+      stations,
+      buildSourceAudit({
+        source: "kma",
+        provider: "기상청 API허브 해양관측(sea_obs)",
+        collectedAt: now(),
+        parts: entries.map((e) => e.part),
       }),
     );
   } catch (err) {

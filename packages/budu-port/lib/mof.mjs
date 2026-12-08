@@ -1,7 +1,8 @@
 // 해양수산부 선박운항정보(Port-MIS) XML 파서·집계·조회 및 입항 판단 묶음 조립.
 
 import { BRIEF_DEADLINE_MS, MAX_UPSTREAM_BYTES, UPSTREAM_TIMEOUT_MS } from "./config.mjs";
-import { combineSignals, formatYmd, kstDate, now, parseKstMs, readTextWithLimit } from "./time.mjs";
+import { attachSourceAudit, buildSourceAudit, combineSourceAudits, readSourceAudit } from "./meta-receipt.mjs";
+import { combineSignals, formatYmd, kstDate, now, parseKstMs, readBufferWithLimit } from "./time.mjs";
 
 const BUSAN_PORT_CODE = "020";
 const VSSL_PAGE_SIZE = 50;
@@ -227,7 +228,8 @@ export function summarizeCongestion(vessels, nowMs = Date.now(), meta = {}) {
 }
 
 export function sampleCongestion(liveError) {
-  return {
+  const collectedAt = now();
+  const payload = {
     source: "sample",
     live_error: liveError,
     notice: "공공데이터포털 인증키(DATA_GO_KR_KEY)가 설정되지 않아 시연용 샘플을 반환합니다.",
@@ -237,6 +239,17 @@ export function sampleCongestion(liveError) {
       { name: "북항 신선대", waiting_vessels: 4, est_wait_hours: 9 },
     ],
   };
+  return attachSourceAudit(
+    payload,
+    buildSourceAudit({
+      source: "sample",
+      provider: "budu-port 시연 샘플 (공공데이터포털 키 미설정)",
+      collectedAt,
+      parts: [{ id: "sample:congestion", raw: JSON.stringify(payload), rawCaptured: false }],
+      rawCaptured: false,
+      hasSample: true,
+    }),
+  );
 }
 
 async function fetchVsslPage(dataGoKrKey, sde, ede, pageNo, signal = null) {
@@ -255,12 +268,13 @@ async function fetchVsslPage(dataGoKrKey, sde, ede, pageNo, signal = null) {
     await res.body?.cancel().catch(() => {});
     throw new Error(`해양수산부 선박운항 API HTTP ${res.status}`);
   }
-  const text = await readTextWithLimit(res, MAX_UPSTREAM_BYTES, "해양수산부");
+  const rawBuf = await readBufferWithLimit(res, MAX_UPSTREAM_BYTES, "해양수산부");
+  const text = rawBuf.toString("utf8");
   const parsed = parseVsslXml(text);
   if (parsed.pageNo != null && parsed.pageNo !== pageNo) {
     throw new Error(`해양수산부 페이지 번호 불일치(요청 ${pageNo}, 응답 ${parsed.pageNo})`);
   }
-  return parsed;
+  return { ...parsed, rawBuf, collectedAt: now(), pageIndex: pageNo };
 }
 
 export async function fetchLiveCongestion(dataGoKrKey, signal = null) {
@@ -278,12 +292,26 @@ export async function fetchLiveCongestion(dataGoKrKey, signal = null) {
   const allPages = [first, ...rest];
   const maxReported = Math.max(...allPages.map((p) => p.totalCount));
   const allVessels = allPages.flatMap((p) => p.vessels);
-  return summarizeCongestion(allVessels, nowDate.getTime(), {
+  const collectedAt = now();
+  const out = summarizeCongestion(allVessels, nowDate.getTime(), {
     window_kst: { from: formatYmd(sde), to: formatYmd(ede) },
     total_reported: maxReported,
     truncated: totalPages > MAX_VSSL_PAGES || allPages.some((p) => p.totalCount !== first.totalCount),
-    fetched_at: now(),
+    fetched_at: collectedAt,
   });
+  return attachSourceAudit(
+    out,
+    buildSourceAudit({
+      source: "mof",
+      provider: out.provider,
+      collectedAt,
+      parts: allPages.map((p) => ({
+        id: `mof:page-${p.pageIndex}`,
+        raw: p.rawBuf,
+        collectedAt: p.collectedAt,
+      })),
+    }),
+  );
 }
 
 /** 입항 판단 묶음 — 세 데이터를 병렬로 조회하며, 하나라도 실패하면 형제 요청을 즉시 취소하고 실패한다. */
@@ -297,7 +325,38 @@ export async function arrivalBrief(wave, tide, congestion, parentSignal = null) 
   const timer = setTimeout(() => ac.abort(new Error("입항 묶음 조회 시간 초과")), BRIEF_DEADLINE_MS);
   try {
     const [w, t, c] = await Promise.all([wave(ac.signal), tide(ac.signal), congestion(ac.signal)]);
-    return { port: "부산항", fetched_at: now(), wave: w, tide: t, congestion: c };
+    const collectedAt = now();
+    const out = { port: "부산항", fetched_at: collectedAt, wave: w, tide: t, congestion: c };
+    const subEntries = [
+      ["wave", w],
+      ["tide", t],
+      ["congestion", c],
+    ];
+    const subAudits = subEntries.map(([key, sub]) => {
+      const existing = readSourceAudit(sub);
+      if (existing) return existing;
+      const src = String(sub?.source ?? key);
+      return buildSourceAudit({
+        source: src,
+        provider: String(sub?.provider ?? "budu-port"),
+        collectedAt: String(sub?.fetched_at ?? sub?.observed_at ?? collectedAt),
+        parts: [{ id: `fallback:${key}`, raw: JSON.stringify(sub), rawCaptured: false }],
+        rawCaptured: false,
+        hasSample: src === "sample",
+      });
+    });
+    const allSample = subAudits.every((a) => a.source === "sample");
+    const providers = [...new Set(subAudits.map((a) => a.provider))].join(" · ");
+    attachSourceAudit(
+      out,
+      combineSourceAudits({
+        source: allSample ? "sample" : "busan-arrival-brief",
+        provider: providers || "부산항 입항 브리핑(KMA·KHOA·MOF)",
+        collectedAt,
+        items: subAudits,
+      }),
+    );
+    return out;
   } catch (e) {
     ac.abort(e);
     throw e;
