@@ -170,7 +170,7 @@ export async function broadcastAndConfirmPayout({
   await assertGenesis(rpc, sendRpc, meta);
 
   const checkStatus = async () => {
-    const { value } = await sendRpc(rpc.getSignatureStatuses([tx]));
+    const { value } = await sendRpc(rpc.getSignatureStatuses([tx], { searchTransactionHistory: true }));
     return value?.[0] ?? null;
   };
 
@@ -217,13 +217,23 @@ export async function broadcastAndConfirmPayout({
       return { state: "confirmed", tx, explorer_url: explorerTxUrl(tx, networkKey) };
     }
     if (lastValidBlockHeight != null) {
-      const h = Number(await sendRpc(rpc.getBlockHeight()));
+      let h;
+      try {
+        h = Number(await sendRpc(rpc.getBlockHeight()));
+      } catch {
+        return { state: "pending", tx, reason: "block_height_unavailable" };
+      }
       if (h > lastValidBlockHeight) {
-        const finalSt = await checkStatus();
+        let finalSt;
+        try {
+          finalSt = await checkStatus();
+        } catch {
+          return { state: "pending", tx, reason: "status_check_unavailable" };
+        }
+        if (finalSt?.err) return { state: "failed", tx, reason: JSON.stringify(finalSt.err) };
         if (finalSt?.confirmationStatus === "confirmed" || finalSt?.confirmationStatus === "finalized") {
           return { state: "confirmed", tx, explorer_url: explorerTxUrl(tx, networkKey) };
         }
-        if (finalSt?.err) return { state: "failed", tx, reason: JSON.stringify(finalSt.err) };
         return { state: "expired", tx, reason: "blockhash_expired" };
       }
     }

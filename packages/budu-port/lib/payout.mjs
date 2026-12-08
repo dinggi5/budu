@@ -73,11 +73,11 @@ export function planSupplierPayouts({
   return items;
 }
 
-function deriveBatchId(baseBatchId, supplierId, multiSupplier, nowMs) {
+function deriveBatchId(baseBatchId, supplierId, scopedToSingleSupplier, nowMs) {
   if (!baseBatchId) {
     return `payout-${supplierId}-${nowMs}-${crypto.randomBytes(3).toString("hex")}`;
   }
-  const derived = multiSupplier ? `${baseBatchId}:${supplierId}` : baseBatchId;
+  const derived = scopedToSingleSupplier ? baseBatchId : `${baseBatchId}:${supplierId}`;
   if (!BATCH_ID_RE.test(derived)) {
     throw new Error(`유효하지 않은 batch_id 입니다(3~96자 영숫자·._:-): "${derived}"`);
   }
@@ -139,14 +139,20 @@ export function createPayoutRunner({
       throw new Error("원장 저장소가 비정상 상태입니다 — 복구 전까지 정산을 실행할 수 없습니다.");
     }
 
+    const requestedMode = cleanManualTx ? "manual_recorded" : "onchain_transfer";
+
     // 기존 완료·예약 배치의 멱등 재시도(잔액이 이미 0 이어도 동일 batchId 로 재호출 가능)를 먼저 처리한다.
     if (!dryRun && cleanBatch) {
-      const existingDone = ledger.getPayoutByBatch(cleanBatch);
-      const existingPending = ledger.getPendingByBatch(cleanBatch);
+      const lookupBatch = cleanSup ? cleanBatch : null;
+      const existingDone = lookupBatch ? ledger.getPayoutByBatch(lookupBatch) : ledger.getPayoutByBatch(cleanBatch);
+      const existingPending = lookupBatch ? ledger.getPendingByBatch(lookupBatch) : ledger.getPendingByBatch(cleanBatch);
       if (existingDone || existingPending) {
         const ref = existingDone ?? existingPending;
         if (cleanSup && ref.supplier_id !== cleanSup) {
           throw new Error(`batch_id("${cleanBatch}") 가 다른 공급사(${ref.supplier_id})에 이미 사용되었습니다.`);
+        }
+        if (ref.mode !== requestedMode) {
+          throw new Error(`batch_id("${cleanBatch}") 정산 모드(${ref.mode})가 요청 모드(${requestedMode})와 다릅니다.`);
         }
         const targetUnits = explicitAmount ?? BigInt(ref.amount_units);
         if (targetUnits.toString() !== ref.amount_units) {
@@ -167,10 +173,10 @@ export function createPayoutRunner({
             }],
           };
         }
-        // 진행 중(pending) 배치 복구 경로: 아래 실행 루프로 단일 항목을 넘긴다.
+        // 진행 중(pending) 배치 복구 경로: 저장된 mode 그대로 단일 항목을 복구한다.
         return await executeTargets(
           [{ supplier_id: ref.supplier_id, payout_wallet: ref.payout_wallet, recover_pending: true, amount_units: ref.amount_units }],
-          { cleanBatch, explicitAmount: BigInt(ref.amount_units), force: true, cleanManualTx, nowMs },
+          { cleanBatch, scopedToSingle: true, explicitAmount: BigInt(ref.amount_units), force: true, cleanManualTx, nowMs },
         );
       }
     }
@@ -194,17 +200,16 @@ export function createPayoutRunner({
       throw new Error("온체인 자동 송금 실행기가 설정되지 않았습니다 — dry_run 또는 manual_tx 증빙 기록을 사용하세요.");
     }
 
-    // 모든 대상의 배치 ID 유효성을 송금 전에 미리 검증한다.
-    const multi = plan.length > 1;
+    // supplier_id 를 명시하지 않은 다중 공급사 배치는 남은 대상이 1곳이어도 항상 `batch:supplier_id` 로 안정 파생한다.
+    const scopedToSingle = Boolean(cleanSup);
     for (const item of plan) {
-      deriveBatchId(cleanBatch, item.supplier_id, multi, nowMs);
+      deriveBatchId(cleanBatch, item.supplier_id, scopedToSingle, nowMs);
     }
 
-    return await executeTargets(plan, { cleanBatch, explicitAmount, force, cleanManualTx, nowMs });
+    return await executeTargets(plan, { cleanBatch, scopedToSingle, explicitAmount, force, cleanManualTx, nowMs });
   };
 
-  async function executeTargets(targets, { cleanBatch, explicitAmount, force, cleanManualTx, nowMs }) {
-    const multi = targets.length > 1;
+  async function executeTargets(targets, { cleanBatch, scopedToSingle, explicitAmount, force, cleanManualTx, nowMs }) {
     const results = [];
 
     for (const target of targets) {
@@ -214,7 +219,7 @@ export function createPayoutRunner({
       }
       inFlight.add(supId);
       try {
-        const effectiveBatch = deriveBatchId(cleanBatch, supId, multi, nowMs);
+        const effectiveBatch = deriveBatchId(cleanBatch, supId, scopedToSingle, nowMs);
         const liveRow = ledger.getSupplier(supId, nowMs);
         let units;
         if (target.recover_pending) {
@@ -260,13 +265,18 @@ export function createPayoutRunner({
         const reservation = reserved.reservation;
         let finalTx = "";
 
-        if (cleanManualTx) {
+        // 저장된 예약 모드 기준으로 분기한다 — 수동 TX 예약은 복구 시에도 반드시 온체인 수신자·민트·금액 검증을 거친다.
+        if (reservation.mode === "manual_recorded") {
+          const verifyTx = reservation.tx || cleanManualTx;
+          if (!isValidSolanaSignature(verifyTx)) {
+            throw new Error(`수동 정산 예약(${effectiveBatch})에 검증할 TX 서명이 없습니다.`);
+          }
           try {
             await manualVerifier({
               supplierId: supId,
               recipientAddress: reservation.payout_wallet,
               amountUnits: units,
-              tx: cleanManualTx,
+              tx: verifyTx,
               networkKey: net.key,
             });
           } catch (err) {
@@ -274,7 +284,7 @@ export function createPayoutRunner({
             await rel.flush.catch(() => {});
             throw err;
           }
-          finalTx = cleanManualTx;
+          finalTx = verifyTx;
         } else if (hasTwoPhase) {
           let tx = reservation.tx;
           let wire = reservation.signed_wire_base64;
@@ -327,6 +337,12 @@ export function createPayoutRunner({
             );
           }
         } else {
+          // 단일 단계 어댑터는 이미 브로드캐스트된 서명이 남아 있으면 절대 재전송(transferFn 재호출)하지 않는다.
+          if (reservation.tx) {
+            throw new Error(
+              `정산 예약(${effectiveBatch}, tx=${reservation.tx})이 보류 중입니다 — 2단계 복구 실행기(prepare/broadcast)로 대사하세요.`,
+            );
+          }
           let sent;
           try {
             sent = await transferFn({

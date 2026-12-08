@@ -143,6 +143,8 @@ export function createApp(options = {}) {
       }
     },
     onSettleEnd: () => {
+      const ctx = reqStore.getStore();
+      ctx?.releaseSaleCap?.();
       inFlightSettles = Math.max(0, inFlightSettles - 1);
       notifyDrained();
     },
@@ -174,6 +176,11 @@ export function createApp(options = {}) {
     if (ctx?.deadlineAt != null && performance.now() > ctx.deadlineAt) {
       return { abort: true, reason: "upstream_deadline_exceeded", message: "업스트림 제한 시간을 초과해 정산을 취소했습니다." };
     }
+    const releaseCap = ledger.reserveSaleCapacity(4096);
+    if (!releaseCap) {
+      return { abort: true, reason: "ledger_capacity_exhausted", message: "원장 저장 용량이 부족해 정산을 취소했습니다." };
+    }
+    if (ctx) ctx.releaseSaleCap = releaseCap;
     return undefined;
   });
 

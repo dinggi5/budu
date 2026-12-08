@@ -77,40 +77,52 @@ export function normalizeDomain(raw) {
   return segs.length > 0 ? `${host}/${segs.join("/")}` : host;
 }
 
-/** 응답 본문을 스트림으로 읽으며 `maxBytes` 초과 즉시 취소한다. */
+/** 응답 본문을 스트림으로 읽으며 `maxBytes` 초과 즉시 취소한다(비스트림 대용량 버퍼링 거부). */
 async function readBoundedResponseBuffer(res, maxBytes) {
-  if (!res.body || typeof res.body.getReader !== "function") {
+  const cl = Number(res.headers?.get?.("content-length"));
+  if (Number.isFinite(cl) && cl > maxBytes) return { ok: false, reason: "too_large" };
+
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
     try {
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.byteLength > maxBytes) return { ok: false, reason: "too_large" };
-      return { ok: true, buf };
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          try {
+            await reader.cancel();
+          } catch {
+            /* ignore cancel error */
+          }
+          return { ok: false, reason: "too_large" };
+        }
+        chunks.push(chunk);
+      }
+      return { ok: true, buf: Buffer.concat(chunks, total) };
     } catch {
       return { ok: false, reason: "read_error" };
     }
   }
-  const reader = res.body.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const chunk = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-      total += chunk.byteLength;
-      if (total > maxBytes) {
-        try {
-          await reader.cancel();
-        } catch {
-          /* ignore cancel error */
-        }
-        return { ok: false, reason: "too_large" };
+  if (res.body && typeof res.body[Symbol.asyncIterator] === "function") {
+    const chunks = [];
+    let total = 0;
+    try {
+      for await (const raw of res.body) {
+        const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+        total += chunk.byteLength;
+        if (total > maxBytes) return { ok: false, reason: "too_large" };
+        chunks.push(chunk);
       }
-      chunks.push(chunk);
+      return { ok: true, buf: Buffer.concat(chunks, total) };
+    } catch {
+      return { ok: false, reason: "read_error" };
     }
-    return { ok: true, buf: Buffer.concat(chunks, total) };
-  } catch {
-    return { ok: false, reason: "read_error" };
   }
+  return { ok: false, reason: "read_error" };
 }
 
 /** 공급사 도메인의 `https://<domain>/.well-known/budu.json` 에 수취 지갑이 등재되어 있는지 검증한다(리다이렉트 금지). */
@@ -232,15 +244,34 @@ export function acquireLedgerLock(filePath) {
       }
       if (e?.code !== "EEXIST") throw e;
       if (attempt === 0) {
+        // 배타적 `.reap` 잠금 안에서만 죽은 PID 의 잔여 잠금을 제거해 동시 시작 경쟁으로 둘이 진입하는 일을 막는다.
+        const reapPath = `${lockPath}.reap`;
+        let reapFd = null;
+        let reaped = false;
         try {
+          reapFd = fs.openSync(reapPath, "wx", 0o600);
           const existing = JSON.parse(fs.readFileSync(lockPath, "utf8"));
           if (existing?.pid && existing.pid !== process.pid && !isPidAlive(existing.pid)) {
             fs.unlinkSync(lockPath);
-            continue;
+            reaped = true;
           }
         } catch {
-          /* active or unreadable lock */
+          /* active lock or another starter is already reaping */
+        } finally {
+          if (reapFd !== null) {
+            try {
+              fs.closeSync(reapFd);
+            } catch {
+              /* ignore */
+            }
+            try {
+              fs.unlinkSync(reapPath);
+            } catch {
+              /* ignore */
+            }
+          }
         }
+        if (reaped) continue;
       }
       throw new Error(
         "LEDGER_FILE 이 이미 다른 프로세스(실행 중인 게이트웨이 서버 등)에서 사용 중입니다 — 실행 중인 서버에는 `--server <URL>` 와 `ADMIN_API_TOKEN` 으로 정산을 요청하세요.",
