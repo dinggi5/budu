@@ -66,7 +66,7 @@
     </tr>
     <tr>
       <td nowrap><a href="https://github.com/dinggi5/budu/wiki"><strong>개발 과정 · 기술 위키</strong></a></td>
-      <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · 공격 테스트 <strong>B01–B19</strong> · 자동 테스트 <strong>562건</strong></td>
+      <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · <strong>19가지 공격 차단 검증</strong> · 자동 테스트 <strong>562건</strong></td>
     </tr>
   </tbody>
 </table>
@@ -206,7 +206,7 @@
 
 ### 핵심 보안 요약
 
-판매자 통신(`budu-mcp`)과 키 보관(`Budu.app`)을 프로세스 단위로 분리하고, **공격 시나리오 B01–B19**와 자동 테스트 **562건**을 macOS · Windows CI에서 매 커밋 검증합니다. 암호화·프로토콜 상세 명세는 기술 위키에 공개했습니다.
+AI와 통신하는 프로그램과 개인키를 지키는 지갑을 아예 분리해, 예상되는 **19가지 공격 시나리오**를 구조적으로 원천 차단했습니다. 이 방어 규칙을 포함한 **562건의 자동 테스트**가 macOS·Windows에서 상시 검증되며, 세부 보안 설계와 암호화 명세는 기술 위키에 공개했습니다.
 
 <table>
   <thead>
@@ -217,25 +217,25 @@
   </thead>
   <tbody>
     <tr>
-      <td nowrap><strong>프로세스 · 자금 격리</strong></td>
-      <td>외부 통신(<code>budu-mcp</code>, 키 없음)과 로컬 암호화 금고(<code>Budu.app</code>) 분리 · 회사 본체 자금은 <strong>Squads v4 온체인 금고</strong>에 격리해 지정 한도 안에서만 충전</td>
+      <td nowrap><strong>역할 · 자금 분리</strong></td>
+      <td>외부 통신(<code>budu-mcp</code>, 키 없음)과 지갑(<code>Budu.app</code>)을 아예 분리 · 회사 본체 자금은 <strong>Squads v4 온체인 금고</strong>에 두고 정한 한도 안에서만 충전</td>
     </tr>
     <tr>
-      <td nowrap><strong>서명 전 이중 검증</strong></td>
-      <td>외부 임의 트랜잭션 서명(블라인드 서명) 차단 · 결제용 4개 고정 명령 직접 조립 및 역파서 재검증 · 서명 직전 온체인 시뮬레이션으로 잔액 변화 사전 대조</td>
+      <td nowrap><strong>결제 전 이중 확인</strong></td>
+      <td>외부가 만든 결제 요청을 그대로 서명하지 않고 지갑이 직접 조립·재확인 · 서명 직전 실제 잔액 변화를 미리 시뮬레이션해 대조</td>
     </tr>
     <tr>
-      <td nowrap><strong>변조 · 공격 차단</strong></td>
-      <td>지갑 서명 기반 설정 보호(외부에서 한도·허용 목록 변조 시 자동 중단) · 소액 연타 차단 · 판매자 주소 고정 · 유사 주소 경고 · 외부 응답 출처 추적</td>
+      <td nowrap><strong>변조 · 사기 차단</strong></td>
+      <td>외부에서 한도·허용 목록을 몰래 바꾸면 자동 결제 즉시 중단 · 소액 연타 차단 · 판매자 주소 변경 감지 · 비슷한 가짜 주소 경고 · 외부 응답을 통한 연쇄 결제 차단</td>
     </tr>
     <tr>
       <td nowrap><strong>감사 · 기밀 보호</strong></td>
-      <td>원천 데이터 위변조 검증 영수증 · 선박명·B/L 기밀 암호화 첨부(재무팀만 복호화) · 무서버 웹 검증기(9항목) · 회사 도메인 소유 증명</td>
+      <td>원천 데이터 위변조 검증 영수증 · 선박명·B/L 기밀 암호화 첨부(재무팀만 열람) · 무서버 웹 검증기(9항목) · 회사 도메인 소유 증명</td>
     </tr>
   </tbody>
 </table>
 
-> 위협 모델·암호화 명세·공격 차단 상세: [**보안 모델 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model) · [**공격 시나리오 B01–B19 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix) · [**위임장 · 기밀 암호화 · 웹 검증기 (Wiki)**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy)
+> 위협 모델·암호화 명세·공격 차단 상세: [**보안 모델 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model) · [**19가지 공격 차단 검증 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix) · [**위임장 · 기밀 암호화 · 웹 검증기 (Wiki)**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy)
 
 <br />
 
