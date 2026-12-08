@@ -69,8 +69,8 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
           호출합니다.
         </li>
         <li>
-          <b className={em}>결제 증빙과 회계 전표</b>: 온체인 정산 기록과 에이전트 서명 영수증이 남아, 항차·B/L별 정산서(인쇄용 HTML/CSV)와
-          더존·QuickBooks·CargoWise 중 원하는 형식의 전표로 내보내고 웹 검증 페이지(dinggi5.github.io/budu)에서 가용 증빙을 확인할 수 있습니다.
+          <b className={em}>결제 증빙과 회계 전표</b>: 블록체인 결제 기록과 영수증이 남아, 항차·B/L별 정산서(인쇄용 HTML · 부두 표준 CSV)와
+          더존·QuickBooks·CargoWise 중 원하는 형식의 전표로 내보내고 웹 검증 페이지(dinggi5.github.io/budu)에서 결제 기록을 확인할 수 있습니다.
         </li>
         <li>
           <b className={em}>다른 x402 판매자</b>: 개방형 x402 표준을 따르므로 외부 x402 판매자가 늘어날수록 별도 연동 없이 바로 결제할 수
@@ -87,9 +87,9 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
           whenever needed.
         </li>
         <li>
-          <b className={em}>Receipts and ERP vouchers</b>: on-chain settlement records and agent-signed receipts are kept for voyage/B/L
-          statements (printable HTML/CSV), your choice of Douzone, QuickBooks or CargoWise voucher format, and the web verifier
-          (dinggi5.github.io/budu).
+          <b className={em}>Receipts and ERP vouchers</b>: on-chain payment records and receipts are kept for voyage/B/L statements
+          (printable HTML and Budu standard CSV), your choice of Douzone, QuickBooks or CargoWise voucher format, and verification on the
+          web verification page (dinggi5.github.io/budu).
         </li>
         <li>
           <b className={em}>Other x402 sellers</b>: because Budu follows the open x402 standard, it works with new x402 sellers without
@@ -127,43 +127,49 @@ const CORE_HELP_SECTIONS: HelpSection[] = [
       <div className="space-y-2.5">
         <p>
           왼쪽 메뉴 <b className={em}>데이터 구매처</b>에서 AI가 호출할 수 있는 무역·항만 데이터 공급사와 건당 단가,{" "}
-          <b className={em}>성공 후 정산(Pay-on-Success)</b> 지원 여부를 확인하고 버튼 한 번으로 자동 승인 목록(화이트리스트)에 추가하거나
-          목록에서 뺄 수 있습니다.
+          <b className={em}>성공 후 정산(Pay-on-Success)</b> 지원 여부를 확인하고 <b className={em}>자동 승인 허용</b> 버튼으로 한도 내
+          자동 결제 목록에 넣거나 해제할 수 있습니다.
         </p>
         <p>
-          외부 데이터 공급사는 공급사 등록 파일이나 양식(JSON v1)을 불러와 로컬에서 바로 추가할 수 있으며, 화면을 열어도 앱이 외부 판매자
-          서버로 자동 요청을 보내지 않습니다.
+          외부 데이터 공급사는 등록 파일(JSON)을 불러와 로컬에서 바로 추가할 수 있으며, 목록에 추가하거나 화면을 열어도 앱이 외부 서버로
+          자동 연결하거나 결제하지 않습니다.
         </p>
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>구매자 추가 수수료 0원</b>: 부두 지갑이 붙이는 추가 수수료는 없으며, 최종 청구 금액은 실제 x402 결제 요청 시
-            지갑이 한도·시뮬레이션으로 다시 확인합니다(외부 파트너 단가는 공급사 신고값 기준).
+            <b className={em}>구매자 추가 수수료 0원 · 로컬 등록 무료</b>: 부두 지갑이 구매자에게 붙이는 추가 수수료는 없으며, 로컬
+            등록 파일(JSON)로 외부 공급사를 내 목록에 추가하는 것도 무료입니다(부두 게이트웨이를 거치지 않고 직접 연결하는 외부 공급사에는
+            부두 중계 수수료가 붙지 않습니다). 실제 청구 금액은 결제할 때 지갑이 한도와 사전 확인으로 다시 검증합니다(외부 공급사 단가는
+            공급사 신고값 기준).
           </li>
           <li>
-            <b className={em}>공급사 입점 안내</b>: 등록은 무료이며, 민간 API 결제가 실제로 성사될 때만 기본 10%(공급사별 예외율 설정 가능)
-            수수료가 적용됩니다. 회사 도메인(<b className={em}>/.well-known/budu.json</b>) 인증을 완료하면 첫 <b className={em}>100 USDC</b>(최대
-            90일)까지 수수료 0%가 적용됩니다.
+            <b className={em}>민간 데이터 파트너 중계(연동)</b>: 부두 x402 게이트웨이를 통해 민간 API를 중계 연동할 때는 초기 연동비가
+            무료이며, 결제가 실제로 성사될 때만 기본 10%(파트너별 예외율 가능) 중계 수수료가 적용됩니다. 회사 도메인(
+            <b className={em}>/.well-known/budu.json</b>) 인증을 완료하면 첫 <b className={em}>100 USDC</b>(최대 90일)까지 수수료 0%가
+            적용됩니다.
           </li>
         </ul>
       </div>,
       <div className="space-y-2.5">
         <p>
-          Open <b className={em}>Data sources</b> in the left rail to browse port and trade API providers, per-call USDC prices, and{" "}
-          <b className={em}>Pay-on-Success</b> support, then add or remove them from your auto-approve whitelist in one click.
+          Open <b className={em}>Data sources</b> in the left rail to browse port and trade data providers, per-call USDC prices, and{" "}
+          <b className={em}>Pay-on-Success</b> support, then use <b className={em}>Allow auto-approve</b> to add or remove them from your
+          auto-approve list within your limits.
         </p>
         <p>
-          External data providers can be added locally from a provider file or sample format (JSON v1); opening the directory never sends
-          background requests to seller servers.
+          You can add external providers locally from a registration file (JSON); adding a provider or opening the directory never connects
+          to external servers or triggers payments automatically.
         </p>
         <ul className="space-y-1 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>0 extra buyer fees</b>: Budu adds no buyer surcharge, and your wallet verifies the final amount against your
-            limits and pre-sign simulation on each live x402 request (partner prices in the directory are self-reported).
+            <b className={em}>0 extra buyer fees · free local registration</b>: Budu adds no buyer surcharge, and registering an external
+            provider locally via JSON is free (direct calls to third-party servers outside Budu gateways incur no Budu mediation fee). Your
+            wallet always verifies the final amount against your limits and pre-sign check on each live x402 request (partner prices in the
+            directory are self-reported).
           </li>
           <li>
-            <b className={em}>Provider fees</b>: listing is free; a default 10% fee (with optional partner overrides) applies only to settled
-            private API calls. Domain-verified providers (<b className={em}>/.well-known/budu.json</b>) pay 0% on their first{" "}
-            <b className={em}>100 USDC</b> (up to 90 days).
+            <b className={em}>Private data partner mediation</b>: onboarding private APIs through the Budu x402 gateway has no upfront
+            setup fee; a default 10% mediation fee (with optional partner overrides) applies only to settled calls. Domain-verified partners
+            (<b className={em}>/.well-known/budu.json</b>) pay 0% on their first <b className={em}>100 USDC</b> (up to 90 days).
           </li>
         </ul>
       </div>,

@@ -105,8 +105,8 @@
       <td><strong>상품별 건당 차등 과금 (100% 직영 매출)</strong> · 월 고정 구독 없이 호출한 만큼만 과금하며, 분석 깊이와 데이터 가치에 따라 단가를 차등 책정(<code>budu-port</code> Cloud Run 상시 운영 중)</td>
     </tr>
     <tr>
-      <td nowrap><strong>민간 API 중개 (10%)</strong></td>
-      <td><strong>입점 무료 · 성사 거래 기본 <code>10%</code></strong> (도메인 인증 시 첫 <code>100 USDC</code> · 90일 0%, 구매자 추가 수수료 0원) · 민간 AIS·기상·관세·IoT 공급사 x402 중계 — 수수료 원장 및 공급사 수익 정산 구현 완료</td>
+      <td nowrap><strong>민간 데이터 파트너 중계 (10%)</strong></td>
+      <td><strong>초기 연동비 무료 · 성사 거래 기본 <code>10%</code></strong> (도메인 인증 시 첫 <code>100 USDC</code> · 90일 0%, 구매자 추가 수수료 0원 · 로컬 JSON 등록 무료) · 민간 AIS·기상·관세·IoT 파트너 x402 중계 — 수수료 원장 및 파트너 수익 정산 구현 완료</td>
     </tr>
     <tr>
       <td nowrap><strong>Team · Enterprise</strong></td>
@@ -191,11 +191,11 @@
     </tr>
     <tr>
       <td nowrap><strong>디렉터리 · 무역 ERP</strong></td>
-      <td>항만·공급사 원클릭 허용 · 외부 파트너 추가 및 도메인 확인 · 선박/항차/B/L 태그 · <strong>더존 · QuickBooks · CargoWise 전표</strong> 및 인쇄용 정산서</td>
+      <td>항만·공급사 자동 승인 허용 · 외부 파트너 추가 및 도메인 확인 · 선박/항차/B/L 태그 · <strong>부두 표준 CSV · 더존 · QuickBooks · CargoWise 전표</strong> 및 인쇄용 정산서</td>
     </tr>
     <tr>
       <td nowrap><strong>감사 검증 · 배포 앱</strong></td>
-      <td>원천 데이터 위변조 검증 영수증 · 선박명·B/L 기밀 암호화 첨부 · 무서버 웹 검증기(9항목 · 기밀 첨부 복호화) · <strong>Apple 공증 macOS DMG</strong> · 자동 업데이트 · Windows 설치본</td>
+      <td>원천 데이터 위변조 검증 영수증 · 선박명·B/L 기밀 암호화 첨부 · 웹 검증 페이지(9항목 · 기밀 첨부 복호화) · <strong>Apple 공증 macOS DMG</strong> · 자동 업데이트 · Windows 설치본</td>
     </tr>
   </tbody>
 </table>
@@ -230,7 +230,7 @@ AI와 통신하는 프로그램과 개인키를 지키는 지갑을 아예 분�
     </tr>
     <tr>
       <td nowrap><strong>감사 · 기밀 보호</strong></td>
-      <td>원천 데이터 위변조 검증 영수증 · 선박명·B/L 기밀 암호화 첨부(재무팀만 열람) · 무서버 웹 검증기(9항목) · 회사 도메인 소유 증명</td>
+      <td>원천 데이터 위변조 검증 영수증 · 선박명·B/L 기밀 암호화 첨부(재무팀만 열람) · 웹 검증 페이지(9항목) · 회사 도메인 소유 증명</td>
     </tr>
   </tbody>
 </table>

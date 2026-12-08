@@ -138,8 +138,8 @@ export function SellersPage({
               onPick={() => setPicked({ kind: "dir", id: p.id })}
               name={t(p.name, p.name_en || p.name)}
               meta={t(
-                `${t(p.port_label, p.port_label_en || p.port_label)} · ${p.endpoints.length}개${isAllowed ? " · 허용됨" : ""}`,
-                `${t(p.port_label, p.port_label_en || p.port_label)} · ${p.endpoints.length}${isAllowed ? " · Allowed" : ""}`,
+                `${t(p.port_label, p.port_label_en || p.port_label)} · ${p.endpoints.length}개${isAllowed ? " · 자동 승인" : ""}`,
+                `${t(p.port_label, p.port_label_en || p.port_label)} · ${p.endpoints.length}${isAllowed ? " · Auto-approve" : ""}`,
               )}
               accent={isAllowed}
             />

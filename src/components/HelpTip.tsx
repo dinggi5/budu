@@ -58,12 +58,6 @@ export function VaultHelpTip({ align = "left" }: { align?: "left" | "center" | "
           "Company vault separates three roles: ① admin signer wallets (Tangem, Ledger, Phantom) approve vault changes, ② the Squads Vault holds main USDC, and ③ Budu tops up within a periodic spending limit for AI payments.",
         )}
       </p>
-      <p>
-        {t(
-          "참고: app.squads.so 웹 앱의 Spending Limits는 유료 플랜 기능이며, 데브넷에서는 부두의 «데브넷 테스트 금고 만들기»로 무료 체험할 수 있습니다.",
-          "Note: the Spending Limits UI on app.squads.so requires a paid Squads plan. On Devnet, you can test it free with Budu's Devnet test vault builder.",
-        )}
-      </p>
     </HelpTip>
   );
 }
@@ -85,6 +79,7 @@ export function HelpTip({
   const { showTips, openHelp } = useHelp();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -92,13 +87,19 @@ export function HelpTip({
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && !rootRef.current?.closest("[inert]")) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setOpen(false);
+        btnRef.current?.focus();
+      }
     };
     document.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [open]);
 
@@ -107,6 +108,7 @@ export function HelpTip({
   return (
     <span ref={rootRef} className="relative inline-flex items-center align-middle">
       <button
+        ref={btnRef}
         type="button"
         onClick={(e) => {
           e.stopPropagation();

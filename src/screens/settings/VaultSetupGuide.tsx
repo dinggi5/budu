@@ -67,13 +67,6 @@ export function VaultSetupGuide({ address }: { address: string }) {
         </li>
       </ol>
 
-      <p className="text-sm text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)] leading-relaxed">
-        {t(
-          "참고: app.squads.so 웹 앱의 Spending Limits 메뉴는 Squads 유료 플랜 기능입니다. 온체인 프로그램 자체는 개방돼 있어 데브넷에서는 아래 «데브넷 테스트 금고 만들기»로 무료 체험할 수 있습니다.",
-          "Note: the Spending Limits UI on app.squads.so requires a paid Squads plan. On Devnet, you can test the same on-chain program for free using Create a Devnet test vault below.",
-        )}
-      </p>
-
       {address && (
         <div className="pt-1 flex items-center justify-between gap-2">
           <span className="text-[var(--color-ink-700)] dark:text-[var(--color-night-ink-soft)]">{t("내 부두 지갑 주소", "This Budu wallet address")}</span>

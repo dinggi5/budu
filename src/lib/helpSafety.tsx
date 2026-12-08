@@ -24,9 +24,8 @@ export const SAFETY_HELP_SECTIONS: HelpSection[] = [
           주소(주소 오염), 외부 응답이 유도한 연쇄 결제를 감지해 자율 결제를 멈추고 승인 창에 경고합니다.
         </li>
         <li>
-          <b className={em}>정산·영수증 검증</b>: 온체인 정산은 블록체인 탐색기에서 확인하고, 지원하는 게이트웨이 영수증은{" "}
-          <b className={em}>source_hash</b>·<b className={em}>verify_url</b> 등 가용 증빙을 웹 검증 페이지(dinggi5.github.io/budu)에서
-          대조할 수 있습니다.
+          <b className={em}>정산·영수증 확인</b>: 실제 정산 여부는 솔라나 탐색기에서 확인하고, 영수증에 담긴 출처·검증 기록은 웹 검증
+          페이지(dinggi5.github.io/budu)에서 바로 대조할 수 있습니다.
         </li>
       </ul>,
       <ul className="space-y-2">
@@ -42,9 +41,8 @@ export const SAFETY_HELP_SECTIONS: HelpSection[] = [
           seller addresses, lookalike addresses (address poisoning), and payment links triggered by untrusted external responses.
         </li>
         <li>
-          <b className={em}>Settlement and receipt checks</b>: confirm settlement on-chain, and inspect available receipt evidence
-          (including gateway <b className={em}>source_hash</b> and <b className={em}>verify_url</b> when provided) at
-          dinggi5.github.io/budu.
+          <b className={em}>Settlement and receipt checks</b>: confirm settlement on Solana Explorer, and check the receipt's data-source
+          and verification details on the web verification page (dinggi5.github.io/budu).
         </li>
       </ul>,
     ),
@@ -83,43 +81,46 @@ export const SAFETY_HELP_SECTIONS: HelpSection[] = [
   {
     id: "receipt-verify",
     group: "safety",
-    title: t("영수증과 웹 검증기는 어떻게 확인하나요?", "How do receipts and the web verifier work?"),
+    title: t("영수증과 웹 검증 페이지는 어떻게 확인하나요?", "How do receipts and the web verification page work?"),
     body: t(
       <div className="space-y-2.5">
         <p>
-          정산 트랜잭션 ID가 기록된 정산 완료 결제는 <b className={em}>결제 내역</b>에서 항목을 펼쳐 <b className={em}>검증 링크 복사</b>로
-          무서버 웹 검증기(<b className={em}>dinggi5.github.io/budu</b>)에서 바로 확인할 수 있습니다.
+          정산 거래 기록이 남은 정산 완료 결제는 <b className={em}>결제 내역</b>에서 항목을 펼쳐 <b className={em}>열기</b>를 누르거나{" "}
+          <b className={em}>검증 링크 복사</b>로 주소를 공유해, 별도 로그인이나 부두 중계 서버 없이 브라우저의{" "}
+          <b className={em}>웹 검증 페이지(dinggi5.github.io/budu)</b>에서 바로 확인할 수 있습니다. (정산·도메인 확인을 위해 솔라나
+          네트워크와 회사 도메인만 조회하며, 영수증 내용과 복호화 비밀키는 브라우저 밖으로 나가지 않습니다.)
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>원천 API 메타 영수증</b>: 지원하는 부두 게이트웨이 응답에는 출처 기관, 수집 시각, 응답 해시(
-            <b className={em}>source_hash</b>)와 1클릭 검증 링크(<b className={em}>verify_url</b>)가 포함될 수 있습니다. 게이트웨이
-            해시는 가공·샘플 데이터를 포함할 수 있으며, 웹 검증기는 게이트웨이 보고와 원천 기관 직접 서명 증빙을 구분해 표시합니다.
+            <b className={em}>데이터 출처 영수증</b>: 지원하는 부두 게이트웨이 결제에는 어느 기관 데이터인지, 언제 받아 왔는지, 데이터가
+            중간에 바뀌지 않았는지 대조하는 확인값과 검증 링크가 함께 담깁니다. 가공·샘플 데이터 여부와 게이트웨이 보고 항목인지 여부를
+            웹 검증 페이지에서 구분해 보여 줍니다(원천 기관 자체 서명 증빙은 미확인으로 별도 표시).
           </li>
           <li>
-            <b className={em}>9항목 독립 검증</b>: 온체인 정산, 결제 형태(<b className={em}>payment shape</b>), AI 예산 서명, 에이전트
-            서명 영수증(<b className={em}>agent-signed receipt</b>), 온체인 메모 해시, 예산 범위, 회사 도메인, 원천 API 출처, 비즈니스
-            기밀 첨부 중 해당 결제에 존재하는 가용 증빙을 브라우저 안에서 대조합니다(미제공 항목은 건너뜀·미검증으로 표시).
+            <b className={em}>9가지 항목 한눈에 확인</b>: 실제 솔라나 정산 여부, 결제 금액·수취인 일치, AI 예산 승인 기록, AI 요청
+            영수증, 거래 메모 일치, 예산 범위 준수, 회사 도메인 인증, 데이터 출처, 비공개 업무 첨부 등 해당 결제에 담긴 증빙 항목을
+            브라우저 안에서 바로 대조합니다. 첨부되지 않은 항목은 건너뜀·미확인으로 표시됩니다.
           </li>
         </ul>
       </div>,
       <div className="space-y-2.5">
         <p>
-          Expand any settled entry that has a settlement transaction ID in <b className={em}>Payments</b> and copy its verification link to
-          inspect it in the serverless web verifier (<b className={em}>dinggi5.github.io/budu</b>).
+          For any settled payment with a recorded settlement transaction, expand it in <b className={em}>Payments</b> and click{" "}
+          <b className={em}>Open</b> — or use <b className={em}>Copy verification link</b> to share it — to inspect it in your browser on
+          the <b className={em}>web verification page (dinggi5.github.io/budu)</b> with no sign-in or Budu backend. (The page only queries
+          Solana RPC and, when present, the company domain; the receipt bundle and any decryption key never leave your browser.)
         </p>
         <ul className="space-y-1.5 list-disc pl-5 marker:text-[var(--color-ink-500)]">
           <li>
-            <b className={em}>Source API meta-receipt</b>: supported Budu gateway responses may include upstream provider metadata,
-            collection timestamp, response <b className={em}>source_hash</b>, and a one-click <b className={em}>verify_url</b>. Gateway
-            hashes can cover processed or sample data, and the verifier distinguishes a gateway claim from proof signed directly by the
-            upstream provider.
+            <b className={em}>Data-source receipt</b>: supported Budu gateway payments can include the upstream agency name, collection
+            time, a tamper-check fingerprint, and a direct verification link. The verification page clearly distinguishes gateway-reported
+            records (including processed or sample data) from attached upstream origin proofs, which are marked separately as unverified.
           </li>
           <li>
-            <b className={em}>9 independent checks</b>: the chain confirms settlement, and the verifier locally reports the evidence
-            available for that payment — on-chain settlement, <b className={em}>payment shape</b>, AI mandate signature,{" "}
-            <b className={em}>agent-signed receipt</b>, on-chain memo link, budget scope, company domain, upstream source evidence, and
-            optional encrypted business attachment (missing evidence is reported as skipped or unverified).
+            <b className={em}>9 independent checks</b>: directly in your browser, the page checks every proof attached to that payment —
+            on-chain settlement, recipient and amount match, signed AI budget approval, AI request receipt, on-chain memo match, budget
+            limits, verified company domain, data source details, and any encrypted business note (items not attached are shown as skipped
+            or unverified).
           </li>
         </ul>
       </div>,
