@@ -148,8 +148,8 @@ pub(super) fn entry_has_agent(entry: &serde_json::Value, id: &str) -> bool {
 }
 
 
-/// 외부 CLI 실행 전 안전성 검사 — 절대 경로·일반 파일 + OS별 실행 가능 검증.
-/// Unix 는 실행 비트·비-전역쓰기(파일 및 부모 디렉터리), Windows 는 `.exe`/`.cmd` 확장자를 확인한다.
+/// 외부 CLI 실행 전 안전성 검사 — 절대 경로·일반 파일 + OS별 실행 가능·권한 검증.
+/// Unix 는 실행 비트·비-전역쓰기(파일 및 부모 디렉터리), Windows 는 `.exe`/`.cmd` 확장자와 NTFS DACL 을 확인한다.
 pub(super) fn is_trusted_executable(p: &std::path::Path) -> bool {
     if !p.is_absolute() {
         return false;
@@ -187,11 +187,14 @@ pub(super) fn is_trusted_executable(p: &std::path::Path) -> bool {
     }
     #[cfg(windows)]
     {
-        let ext_ok = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("cmd"));
-        if !ext_ok {
+        let ext = p.extension().and_then(|e| e.to_str());
+        let is_exe = ext.is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+        let is_cmd = ext.is_some_and(|e| e.eq_ignore_ascii_case("cmd"));
+        if (!is_exe && !is_cmd) || !super::win_acl::windows_executable_dacl_safe(p) {
+            return false;
+        }
+        // npm/pnpm `.cmd` 심이면 해석된 실제 대상(.exe 또는 node.exe + script.js)까지 신뢰 가능해야 통과한다.
+        if is_cmd && matches!(super::process::resolve_cli_invocation(p), ShimResolution::Untrusted) {
             return false;
         }
     }

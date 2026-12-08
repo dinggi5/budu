@@ -15,6 +15,82 @@ pub fn sync_dir(_dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// UTF-16 코드 유닛 슬라이스에 `\\?\` 또는 `\\?\UNC\` 확장 길이 접두를 붙여 NUL 종료 버퍼로 만든다.
+/// `to_string_lossy` 를 거치지 않아 비정상 UTF-16 서로게이트가 든 Windows 경로도 손상 없이 보존한다.
+#[cfg(any(windows, test))]
+pub(crate) fn windows_extended_wide(raw: &[u16]) -> Vec<u16> {
+    const BS: u16 = b'\\' as u16;
+    const SL: u16 = b'/' as u16;
+    const Q: u16 = b'?' as u16;
+    const DOT: u16 = b'.' as u16;
+    const COLON: u16 = b':' as u16;
+    let mut out = Vec::with_capacity(raw.len() + 9);
+    if raw.len() >= 4 && raw[0] == BS && raw[1] == BS && (raw[2] == Q || raw[2] == DOT) && raw[3] == BS {
+        out.extend_from_slice(raw);
+        out.push(0);
+        return out;
+    }
+    let norm: Vec<u16> = raw.iter().map(|&c| if c == SL { BS } else { c }).collect();
+    if norm.len() >= 2 && norm[0] == BS && norm[1] == BS {
+        out.extend("\\\\?\\UNC\\".encode_utf16());
+        out.extend_from_slice(&norm[2..]);
+    } else if norm.len() >= 3
+        && u8::try_from(norm[0]).is_ok_and(|b| b.is_ascii_alphabetic())
+        && norm[1] == COLON
+        && norm[2] == BS
+    {
+        out.extend("\\\\?\\".encode_utf16());
+        out.extend_from_slice(&norm);
+    } else {
+        out.extend_from_slice(&norm);
+    }
+    out.push(0);
+    out
+}
+
+/// 내구성 원자 파일 교체 — Unix 는 `fs::rename`(이후 호출자가 `sync_dir`),
+/// Windows 는 `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)` 로
+/// 대상 덮어쓰기와 NTFS 메타데이터 쓰기 관통을 한 번에 요청한다.
+/// 다른 리더가 대상 파일을 열어 둔 채 `ERROR_ACCESS_DENIED` 가 나면 POSIX 교체 시맨틱을 지원하는 `fs::rename` 으로 폴백한다.
+pub fn replace_file_durable(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt as _;
+        const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+        const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+        const ERROR_ACCESS_DENIED: i32 = 5;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn MoveFileExW(src: *const u16, dst: *const u16, flags: u32) -> i32;
+        }
+        let abs_from = std::path::absolute(from).unwrap_or_else(|_| from.to_path_buf());
+        let abs_to = std::path::absolute(to).unwrap_or_else(|_| to.to_path_buf());
+        let raw_from: Vec<u16> = abs_from.as_os_str().encode_wide().collect();
+        let raw_to: Vec<u16> = abs_to.as_os_str().encode_wide().collect();
+        let src = windows_extended_wide(&raw_from);
+        let dst = windows_extended_wide(&raw_to);
+        let ok = unsafe {
+            MoveFileExW(
+                src.as_ptr(),
+                dst.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok == 0 {
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
+                return std::fs::rename(from, to);
+            }
+            return Err(err);
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(from, to)
+    }
+}
+
 /// NUL 종료 UTF-16 버퍼에서 첫 비어 있지 않은 문자열을 꺼낸다(Windows 로케일 버퍼 파싱용).
 #[cfg(any(target_os = "windows", test))]
 pub fn first_utf16_zstr(buf: &[u16]) -> Option<String> {
@@ -83,6 +159,51 @@ mod tests {
     #[test]
     fn sync_dir_succeeds_on_existing_dir() {
         assert!(sync_dir(&std::env::temp_dir()).is_ok());
+    }
+
+    #[test]
+    fn replace_file_durable_creates_and_overwrites() {
+        let dir = std::env::temp_dir().join(format!("budu-replace-durable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src1 = dir.join("tmp1");
+        let src2 = dir.join("tmp2");
+        let dst = dir.join("target.json");
+
+        std::fs::write(&src1, b"v1").unwrap();
+        replace_file_durable(&src1, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"v1");
+        assert!(!src1.exists());
+
+        std::fs::write(&src2, b"v2").unwrap();
+        replace_file_durable(&src2, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"v2");
+        assert!(!src2.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn windows_extended_wide_preserves_surrogates_and_adds_prefix() {
+        let to_u16 = |s: &str| -> Vec<u16> { s.encode_utf16().collect() };
+        assert_eq!(
+            windows_extended_wide(&to_u16(r"C:\Users\me\budu\spend.json")),
+            to_u16("\\\u{005c}?\\C:\\Users\\me\\budu\\spend.json\0")
+        );
+        assert_eq!(
+            windows_extended_wide(&to_u16(r"\\srv\share\budu\spend.json")),
+            to_u16("\\\\?\\UNC\\srv\\share\\budu\\spend.json\0")
+        );
+        assert_eq!(
+            windows_extended_wide(&to_u16(r"\\?\C:\already\prefixed")),
+            to_u16("\\\\?\\C:\\already\\prefixed\0")
+        );
+        // 짝 없는 UTF-16 서로게이트(0xD800)가 U+FFFD 로 바뀌지 않고 그대로 유지되어야 한다.
+        let mut with_surrogate = to_u16(r"C:\dir\");
+        with_surrogate.push(0xD800);
+        let got = windows_extended_wide(&with_surrogate);
+        assert!(got.contains(&0xD800));
+        assert!(!got.contains(&0xFFFD));
     }
 
     #[cfg(unix)]

@@ -96,17 +96,41 @@ pub(super) fn windows_claude_candidates(dirs: &WinDirs<'_>, path_dirs: &[PathBuf
         bundled_roots.push(appdata.join("Claude").join("claude-code"));
     }
     if let Some(local) = dirs.local_appdata {
-        // MSIX 패키지 및 Claude Desktop 3.1623+ 데이터 폴더
+        // MSIX 패키지(공식 패밀리 우선 + 대체 Claude_* 패키지 패밀리) 및 Claude Desktop 3.1623+ 데이터 폴더
+        let packages = local.join("Packages");
+        let default_pkg = packages.join("Claude_pzs8sxrjxfjjc");
         bundled_roots.push(
-            local
-                .join("Packages")
-                .join("Claude_pzs8sxrjxfjjc")
+            default_pkg
                 .join("LocalCache")
                 .join("Roaming")
                 .join("Claude")
                 .join("claude-code"),
         );
+        if let Ok(rd) = std::fs::read_dir(&packages) {
+            let mut pkgs: Vec<PathBuf> = rd
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| {
+                    p.is_dir()
+                        && p != &default_pkg
+                        && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                            // 공식 Anthropic 게시자 ID(`pzs8sxrjxfjjc`)로 서명된 대체 Claude MSIX 패밀리만 허용.
+                            let lower = n.to_ascii_lowercase();
+                            lower.starts_with("claude") && lower.ends_with("_pzs8sxrjxfjjc")
+                        })
+                })
+                .collect();
+            pkgs.sort();
+            for pkg in pkgs {
+                bundled_roots.push(
+                    pkg.join("LocalCache")
+                        .join("Roaming")
+                        .join("Claude")
+                        .join("claude-code"),
+                );
+            }
+        }
         let claude_data = local.join("Claude-Data");
+        bundled_roots.push(claude_data.join("claude-code"));
         if let Ok(rd) = std::fs::read_dir(&claude_data) {
             let mut entries: Vec<PathBuf> = rd
                 .filter_map(|e| e.ok().map(|e| e.path()))
@@ -246,14 +270,7 @@ pub(super) fn reregister(cli: &std::path::Path, add: AddWith) -> Result<(), Conn
                 ts!(" 기존 budu 등록을 복원하지 못했습니다 — 아래 명령으로 직접 등록하십시오.", " Couldn't restore your previous budu entry — register it yourself with the command below.")
             };
             // 원복이 성공했든 실패했든 이 명령을 준다(단 비밀 환경변수는 가린다).
-            (
-                note,
-                Some(format!(
-                    "{} mcp add-json --scope user budu {}",
-                    cli_cmd_head(cli, "claude"),
-                    shell_quote_json_arg(cli, &safe_old.to_string())
-                )),
-            )
+            (note, format_claude_restore_command(cli, &safe_old.to_string()))
         }
         None => ("", None),
     };

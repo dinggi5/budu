@@ -11,4 +11,4 @@ pub mod solana;
 /// OS 별 공통 저수준 헬퍼(디렉터리 동기화·로케일).
 pub mod platform;
 
-pub use platform::sync_dir;
+pub use platform::{replace_file_durable, sync_dir};

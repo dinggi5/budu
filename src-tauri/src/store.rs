@@ -215,7 +215,7 @@ fn write_durable(path: &PathBuf, bytes: &[u8], replace: bool) -> Result<(), Dura
         return Err(not(e));
     }
     if replace {
-        if let Err(e) = fs::rename(&tmp, path) {
+        if let Err(e) = budu_shared::replace_file_durable(&tmp, path) {
             let _ = fs::remove_file(&tmp);
             return Err(not(tf!("파일 교체 실패: {e}", "Couldn't replace the file: {e}")));
         }

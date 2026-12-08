@@ -16,6 +16,8 @@ mod codex;
 mod common;
 mod platform;
 mod process;
+#[cfg(windows)]
+mod win_acl;
 pub(crate) use antigravity::*;
 pub(crate) use claude_code::*;
 pub(crate) use codex::*;
