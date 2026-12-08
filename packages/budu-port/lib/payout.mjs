@@ -1,55 +1,34 @@
-// 부두 게이트웨이 공급사 USDC 일괄 정산 플래너 및 솔라나 SPL TransferChecked 실행기.
+// 부두 게이트웨이 공급사 USDC 일괄 정산 플래너 및 2단계 예약·복구 실행기.
 //
 // 원칙:
-//   - 주기 또는 최소 임계액(`min_payout_units`) 도달 공급사를 대상으로 미정산 USDC 를 일괄 정산한다.
-//   - 동일 공급사에 대한 동시 정산 요청은 프로세스 내 잠금(`inFlightSuppliers`)으로 직렬화해 이중 송금을 차단한다.
-//   - 온체인 송금 전 RPC genesis hash 로 데브넷/메인넷 네트워크 일치를 검증한다.
+//   - 서명·송금 전 `batch_id` 검증 및 원장 예약(`reservePayout`)을 먼저 영속화한다.
+//   - 브로드캐스트 전에 로컬 서명·와이어 바이트·블록해시 수명을 영속화해 타임아웃·재시작 후 동일 배치 재시도 시
+//     이중 송금 없이 기존 서명을 대사(reconcile)한다.
+//   - 공급사 잠금(`inFlight`)을 잡은 뒤 최신 가용 잔액을 다시 읽어 동시 정산 과지급을 차단한다.
 
 import crypto from "node:crypto";
-import {
-  appendTransactionMessageInstructions,
-  createKeyPairSignerFromPrivateKeyBytes,
-  createSolanaRpc,
-  createTransactionMessage,
-  getBase64EncodedWireTransaction,
-  pipe,
-  setTransactionMessageFeePayerSigner,
-  setTransactionMessageLifetimeUsingBlockhash,
-  signTransactionMessageWithSigners,
-} from "@solana/kit";
-import {
-  findAssociatedTokenPda,
-  getCreateAssociatedTokenIdempotentInstruction,
-  getTransferCheckedInstruction,
-  TOKEN_PROGRAM_ADDRESS,
-} from "@solana-program/token";
 import { isValidSolanaAddress, isValidSolanaSignature } from "./config.mjs";
-import { formatUsdcUnits, parseMicroUnits, USDC_DECIMALS } from "./suppliers.mjs";
+import { BATCH_ID_RE } from "./ledger-validate.mjs";
+import {
+  broadcastAndConfirmPayout,
+  buildSignedUsdcPayout,
+  CLUSTER_META,
+  executeUsdcPayout,
+  explorerTxUrl,
+  verifyOnChainUsdcTransfer,
+} from "./payout-chain.mjs";
+import { formatUsdcUnits, parseMicroUnits } from "./suppliers.mjs";
 
-export const CLUSTER_META = Object.freeze({
-  devnet: {
-    genesis: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
-    rpcUrl: "https://api.devnet.solana.com",
-    usdcMint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
-    explorerSuffix: "?cluster=devnet",
-  },
-  mainnet: {
-    genesis: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
-    rpcUrl: "https://api.mainnet-beta.solana.com",
-    usdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-    explorerSuffix: "",
-  },
-});
+export {
+  broadcastAndConfirmPayout,
+  buildSignedUsdcPayout,
+  CLUSTER_META,
+  executeUsdcPayout,
+  explorerTxUrl,
+  verifyOnChainUsdcTransfer,
+};
 
-const RPC_TIMEOUT_MS = 10_000;
-const CONFIRM_DEADLINE_MS = 45_000;
-
-export function explorerTxUrl(tx, networkKey = "mainnet") {
-  const meta = CLUSTER_META[networkKey] ?? CLUSTER_META.mainnet;
-  return `https://explorer.solana.com/tx/${tx}${meta.explorerSuffix}`;
-}
-
-/** 미정산 잔액이 임계액에 도달한 공급사(또는 지정 공급사)의 정산 계획을 생성한다. */
+/** 가용 미정산 잔액이 임계액에 도달한 공급사(또는 지정 공급사)의 정산 계획을 생성한다. */
 export function planSupplierPayouts({
   ledger,
   gatewayPayTo = "",
@@ -67,15 +46,15 @@ export function planSupplierPayouts({
     if (!isValidSolanaAddress(row.payout_wallet)) continue;
     if (!includeSelfWallet && gatewayPayTo && row.payout_wallet === gatewayPayTo) continue;
 
-    const unsettled = BigInt(row.unsettled_units);
-    if (unsettled <= 0n) continue;
+    const available = BigInt(row.available_unsettled_units);
+    if (available <= 0n) continue;
     if (!force && !row.eligible_for_payout) continue;
 
-    const plannedUnits = amountUnits != null ? parseMicroUnits(amountUnits, "amountUnits") : unsettled;
-    if (plannedUnits <= 0n) continue;
-    if (plannedUnits > unsettled) {
+    const plannedUnits = amountUnits != null ? parseMicroUnits(amountUnits, "amountUnits") : available;
+    if (plannedUnits <= 0n) throw new Error("정산 금액은 0보다 커야 합니다.");
+    if (plannedUnits > available) {
       throw new Error(
-        `공급사(${row.supplier_id}) 정산 금액(${formatUsdcUnits(plannedUnits)} USDC)이 미정산 잔액(${row.unsettled_usdc} USDC)을 초과합니다.`,
+        `공급사(${row.supplier_id}) 정산 금액(${formatUsdcUnits(plannedUnits)} USDC)이 가용 미정산 잔액(${row.available_unsettled_usdc} USDC)을 초과합니다.`,
       );
     }
 
@@ -87,119 +66,51 @@ export function planSupplierPayouts({
       amount_usdc: formatUsdcUnits(plannedUnits),
       unsettled_units: row.unsettled_units,
       unsettled_usdc: row.unsettled_usdc,
+      available_unsettled_units: row.available_unsettled_units,
+      available_unsettled_usdc: row.available_unsettled_usdc,
     });
   }
   return items;
 }
 
-/** 실제 솔라나 SPL Token TransferChecked 로 공급사 수취 지갑에 USDC 를 정산 송금한다. */
-export async function executeUsdcPayout({
-  networkKey = "devnet",
-  rpcUrl = "",
-  signerSecretBytes,
-  recipientAddress,
-  amountUnits,
-  createDestAta = true,
-}) {
-  const meta = CLUSTER_META[networkKey];
-  if (!meta) throw new Error(`지원하지 않는 네트워크입니다: "${networkKey}"`);
-  if (!isValidSolanaAddress(recipientAddress)) {
-    throw new Error("수취 솔라나 주소가 올바르지 않습니다.");
+function deriveBatchId(baseBatchId, supplierId, multiSupplier, nowMs) {
+  if (!baseBatchId) {
+    return `payout-${supplierId}-${nowMs}-${crypto.randomBytes(3).toString("hex")}`;
   }
-  const units = parseMicroUnits(amountUnits, "amountUnits");
-  if (units <= 0n) throw new Error("정산 송금 금액은 0보다 커야 합니다.");
-  if (!(signerSecretBytes instanceof Uint8Array) || signerSecretBytes.length !== 32) {
-    throw new Error("게이트웨이 서명자 비밀키는 32바이트 Uint8Array 여야 합니다.");
+  const derived = multiSupplier ? `${baseBatchId}:${supplierId}` : baseBatchId;
+  if (!BATCH_ID_RE.test(derived)) {
+    throw new Error(`유효하지 않은 batch_id 입니다(3~96자 영숫자·._:-): "${derived}"`);
   }
-
-  const rpc = createSolanaRpc(rpcUrl || meta.rpcUrl);
-  const sendRpc = (plan) => plan.send({ abortSignal: AbortSignal.timeout(RPC_TIMEOUT_MS) });
-
-  const genesis = await sendRpc(rpc.getGenesisHash());
-  if (genesis !== meta.genesis) {
-    throw new Error(`RPC genesis 불일치: 기대=${meta.genesis}, 실제=${genesis}`);
-  }
-
-  const signer = await createKeyPairSignerFromPrivateKeyBytes(signerSecretBytes);
-  const [sourceAta] = await findAssociatedTokenPda({
-    owner: signer.address,
-    mint: meta.usdcMint,
-    tokenProgram: TOKEN_PROGRAM_ADDRESS,
-  });
-  const [destAta] = await findAssociatedTokenPda({
-    owner: recipientAddress,
-    mint: meta.usdcMint,
-    tokenProgram: TOKEN_PROGRAM_ADDRESS,
-  });
-
-  const instructions = [];
-  if (createDestAta) {
-    instructions.push(
-      getCreateAssociatedTokenIdempotentInstruction({
-        payer: signer,
-        ata: destAta,
-        owner: recipientAddress,
-        mint: meta.usdcMint,
-      }),
-    );
-  }
-  instructions.push(
-    getTransferCheckedInstruction({
-      source: sourceAta,
-      mint: meta.usdcMint,
-      destination: destAta,
-      authority: signer,
-      amount: units,
-      decimals: USDC_DECIMALS,
-    }),
-  );
-
-  const { value: latest } = await sendRpc(rpc.getLatestBlockhash());
-  const msg = pipe(
-    createTransactionMessage({ version: 0 }),
-    (m) => setTransactionMessageFeePayerSigner(signer, m),
-    (m) => setTransactionMessageLifetimeUsingBlockhash(latest, m),
-    (m) => appendTransactionMessageInstructions(instructions, m),
-  );
-  const signed = await signTransactionMessageWithSigners(msg);
-  const tx = await sendRpc(
-    rpc.sendTransaction(getBase64EncodedWireTransaction(signed), {
-      encoding: "base64",
-      preflightCommitment: "confirmed",
-    }),
-  );
-  if (!isValidSolanaSignature(tx)) {
-    throw new Error("RPC 가 유효한 솔라나 거래 서명을 반환하지 않았습니다.");
-  }
-
-  const deadline = Date.now() + CONFIRM_DEADLINE_MS;
-  while (Date.now() < deadline) {
-    const { value } = await sendRpc(rpc.getSignatureStatuses([tx]));
-    const st = value[0];
-    if (st?.err) {
-      throw new Error(`정산 온체인 전송 실패(${tx}): ${JSON.stringify(st.err)}`);
-    }
-    if (st?.confirmationStatus === "confirmed" || st?.confirmationStatus === "finalized") {
-      return {
-        tx,
-        source_ata: sourceAta,
-        destination_ata: destAta,
-        amount_units: units.toString(),
-        amount_usdc: formatUsdcUnits(units),
-        explorer_url: explorerTxUrl(tx, networkKey),
-      };
-    }
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  throw new Error(`정산 트랜잭션 확정을 제한 시간 내에 확인하지 못했습니다(tx=${tx}).`);
+  return derived;
 }
 
 /**
- * 공급사 정산 배치를 실행하거나 외부 온체인 지급 TX 증빙을 원장에 기록한다.
- * 동일 공급사의 중복 동시 정산을 막기 위해 `inFlight` 세트로 보호한다.
+ * 공급사 정산 배치를 실행하거나 검증된 외부 온체인 지급 TX 증빙을 원장에 기록한다.
+ * `prepareTransferFn` + `broadcastTransferFn` 으로 브로드캐스트 전 복구 기록 영속화를 지원한다.
  */
-export function createPayoutRunner({ ledger, net, gatewayPayTo = "", transferFn = null }) {
+export function createPayoutRunner({
+  ledger,
+  net,
+  gatewayPayTo = "",
+  rpcUrl = "",
+  prepareTransferFn = null,
+  broadcastTransferFn = null,
+  transferFn = null,
+  verifyManualTxFn = null,
+}) {
   const inFlight = new Set();
+  const hasTwoPhase = typeof prepareTransferFn === "function" && typeof broadcastTransferFn === "function";
+  const manualVerifier =
+    verifyManualTxFn ??
+    ((p) =>
+      verifyOnChainUsdcTransfer({
+        networkKey: net.key,
+        rpcUrl,
+        tx: p.tx,
+        expectedGatewayAddress: gatewayPayTo,
+        recipientAddress: p.recipientAddress,
+        amountUnits: p.amountUnits,
+      }));
 
   return async function runPayout({
     supplierId = "",
@@ -211,11 +122,64 @@ export function createPayoutRunner({ ledger, net, gatewayPayTo = "", transferFn 
     manualTx = "",
     nowMs = Date.now(),
   } = {}) {
+    const cleanBatch = String(batchId ?? "").trim();
+    const cleanSup = String(supplierId ?? "").trim();
+    const cleanManualTx = String(manualTx ?? "").trim();
+    const explicitAmount = amountUnits != null ? parseMicroUnits(amountUnits, "amountUnits") : null;
+    if (explicitAmount !== null && explicitAmount <= 0n) {
+      throw new Error("정산 금액은 0보다 커야 합니다.");
+    }
+    if (cleanBatch && !BATCH_ID_RE.test(cleanBatch)) {
+      throw new Error(`유효하지 않은 batch_id 입니다: "${batchId}"`);
+    }
+    if (cleanManualTx && !isValidSolanaSignature(cleanManualTx)) {
+      throw new Error("수동 정산 TX 서명이 유효한 솔라나 서명이 아닙니다.");
+    }
+    if (!dryRun && !ledger.isHealthy()) {
+      throw new Error("원장 저장소가 비정상 상태입니다 — 복구 전까지 정산을 실행할 수 없습니다.");
+    }
+
+    // 기존 완료·예약 배치의 멱등 재시도(잔액이 이미 0 이어도 동일 batchId 로 재호출 가능)를 먼저 처리한다.
+    if (!dryRun && cleanBatch) {
+      const existingDone = ledger.getPayoutByBatch(cleanBatch);
+      const existingPending = ledger.getPendingByBatch(cleanBatch);
+      if (existingDone || existingPending) {
+        const ref = existingDone ?? existingPending;
+        if (cleanSup && ref.supplier_id !== cleanSup) {
+          throw new Error(`batch_id("${cleanBatch}") 가 다른 공급사(${ref.supplier_id})에 이미 사용되었습니다.`);
+        }
+        const targetUnits = explicitAmount ?? BigInt(ref.amount_units);
+        if (targetUnits.toString() !== ref.amount_units) {
+          throw new Error(`batch_id("${cleanBatch}") 요청 금액이 기존 기록(${ref.amount_units})과 다릅니다.`);
+        }
+        if (existingDone) {
+          if (cleanManualTx && existingDone.tx !== cleanManualTx) {
+            throw new Error(`batch_id("${cleanBatch}") 요청 TX 가 완료 기록과 다릅니다.`);
+          }
+          return {
+            dry_run: false,
+            count: 1,
+            items: [{
+              ...existingDone,
+              amount_usdc: formatUsdcUnits(existingDone.amount_units),
+              duplicate: true,
+              explorer_url: explorerTxUrl(existingDone.tx, net.key),
+            }],
+          };
+        }
+        // 진행 중(pending) 배치 복구 경로: 아래 실행 루프로 단일 항목을 넘긴다.
+        return await executeTargets(
+          [{ supplier_id: ref.supplier_id, payout_wallet: ref.payout_wallet, recover_pending: true, amount_units: ref.amount_units }],
+          { cleanBatch, explicitAmount: BigInt(ref.amount_units), force: true, cleanManualTx, nowMs },
+        );
+      }
+    }
+
     const plan = planSupplierPayouts({
       ledger,
       gatewayPayTo,
-      supplierId,
-      amountUnits,
+      supplierId: cleanSup,
+      amountUnits: explicitAmount,
       force,
       includeSelfWallet,
       nowMs,
@@ -223,60 +187,184 @@ export function createPayoutRunner({ ledger, net, gatewayPayTo = "", transferFn 
     if (dryRun || plan.length === 0) {
       return { dry_run: true, count: plan.length, items: plan };
     }
-    if (manualTx && plan.length > 1) {
+    if (cleanManualTx && plan.length > 1) {
       throw new Error("수동 TX 증빙 기록(manual_tx)은 공급사 한 곳(supplier_id)만 지정해야 합니다.");
     }
-    if (!manualTx && typeof transferFn !== "function") {
+    if (!cleanManualTx && !hasTwoPhase && typeof transferFn !== "function") {
       throw new Error("온체인 자동 송금 실행기가 설정되지 않았습니다 — dry_run 또는 manual_tx 증빙 기록을 사용하세요.");
     }
 
-    const results = [];
+    // 모든 대상의 배치 ID 유효성을 송금 전에 미리 검증한다.
+    const multi = plan.length > 1;
     for (const item of plan) {
-      if (inFlight.has(item.supplier_id)) {
-        throw new Error(`공급사(${item.supplier_id}) 정산이 이미 진행 중입니다.`);
+      deriveBatchId(cleanBatch, item.supplier_id, multi, nowMs);
+    }
+
+    return await executeTargets(plan, { cleanBatch, explicitAmount, force, cleanManualTx, nowMs });
+  };
+
+  async function executeTargets(targets, { cleanBatch, explicitAmount, force, cleanManualTx, nowMs }) {
+    const multi = targets.length > 1;
+    const results = [];
+
+    for (const target of targets) {
+      const supId = target.supplier_id;
+      if (inFlight.has(supId)) {
+        throw new Error(`공급사(${supId}) 정산이 이미 진행 중입니다.`);
       }
-      inFlight.add(item.supplier_id);
+      inFlight.add(supId);
       try {
-        const effectiveBatch =
-          batchId && plan.length === 1
-            ? batchId
-            : `payout-${item.supplier_id}-${nowMs}-${crypto.randomBytes(3).toString("hex")}`;
-        let tx;
-        let mode;
-        if (manualTx) {
-          tx = manualTx.trim();
-          mode = "manual_recorded";
+        const effectiveBatch = deriveBatchId(cleanBatch, supId, multi, nowMs);
+        const liveRow = ledger.getSupplier(supId, nowMs);
+        let units;
+        if (target.recover_pending) {
+          units = BigInt(target.amount_units);
         } else {
-          const sent = await transferFn({
-            supplierId: item.supplier_id,
-            recipientAddress: item.payout_wallet,
-            amountUnits: BigInt(item.amount_units),
-            batchId: effectiveBatch,
-            networkKey: net.key,
-          });
-          tx = String(sent?.tx ?? "").trim();
-          mode = "onchain_transfer";
+          const available = BigInt(liveRow.available_unsettled_units);
+          if (explicitAmount !== null) {
+            if (explicitAmount > available) {
+              throw new Error(
+                `공급사(${supId}) 정산 금액(${formatUsdcUnits(explicitAmount)} USDC)이 최신 가용 잔액(${formatUsdcUnits(available)} USDC)을 초과합니다.`,
+              );
+            }
+            units = explicitAmount;
+          } else {
+            const minReq = force ? 1n : BigInt(liveRow.min_payout_units || "1");
+            if (available <= 0n || available < minReq) continue;
+            units = available;
+          }
         }
-        const rec = ledger.recordPayout({
+
+        const mode = cleanManualTx ? "manual_recorded" : "onchain_transfer";
+        const reserved = ledger.reservePayout({
           batchId: effectiveBatch,
-          supplierId: item.supplier_id,
-          payoutWallet: item.payout_wallet,
-          amountUnits: BigInt(item.amount_units),
-          tx,
+          supplierId: supId,
+          payoutWallet: liveRow.payout_wallet || target.payout_wallet,
+          amountUnits: units,
           mode,
+          manualTx: cleanManualTx,
           nowMs,
         });
-        await rec.flush;
+        await reserved.flush;
+
+        if (reserved.state === "already_completed") {
+          results.push({
+            ...reserved.entry,
+            amount_usdc: formatUsdcUnits(reserved.entry.amount_units),
+            duplicate: true,
+            explorer_url: explorerTxUrl(reserved.entry.tx, net.key),
+          });
+          continue;
+        }
+
+        const reservation = reserved.reservation;
+        let finalTx = "";
+
+        if (cleanManualTx) {
+          try {
+            await manualVerifier({
+              supplierId: supId,
+              recipientAddress: reservation.payout_wallet,
+              amountUnits: units,
+              tx: cleanManualTx,
+              networkKey: net.key,
+            });
+          } catch (err) {
+            const rel = ledger.releasePendingPayout({ batchId: effectiveBatch });
+            await rel.flush.catch(() => {});
+            throw err;
+          }
+          finalTx = cleanManualTx;
+        } else if (hasTwoPhase) {
+          let tx = reservation.tx;
+          let wire = reservation.signed_wire_base64;
+          let lastValid = reservation.last_valid_block_height;
+          if (!tx) {
+            let prepared;
+            try {
+              prepared = await prepareTransferFn({
+                supplierId: supId,
+                recipientAddress: reservation.payout_wallet,
+                amountUnits: units,
+                batchId: effectiveBatch,
+                networkKey: net.key,
+              });
+            } catch (err) {
+              const rel = ledger.releasePendingPayout({ batchId: effectiveBatch });
+              await rel.flush.catch(() => {});
+              throw err;
+            }
+            tx = String(prepared?.tx ?? "").trim();
+            wire = String(prepared?.signedWireBase64 ?? "");
+            lastValid = prepared?.lastValidBlockHeight ?? null;
+            const attached = ledger.attachPayoutBroadcast({
+              batchId: effectiveBatch,
+              tx,
+              signedWireBase64: wire,
+              lastValidBlockHeight: lastValid,
+            });
+            await attached.flush;
+          }
+          const outcome = await broadcastTransferFn({
+            supplierId: supId,
+            recipientAddress: reservation.payout_wallet,
+            amountUnits: units,
+            batchId: effectiveBatch,
+            networkKey: net.key,
+            tx,
+            signedWireBase64: wire,
+            lastValidBlockHeight: lastValid,
+          });
+          if (outcome?.state === "confirmed") {
+            finalTx = tx;
+          } else if (outcome?.state === "failed" || outcome?.state === "expired") {
+            const rel = ledger.releasePendingPayout({ batchId: effectiveBatch });
+            await rel.flush.catch(() => {});
+            throw new Error(`정산 전송 실패 또는 만료(state=${outcome.state}, batch=${effectiveBatch}, tx=${tx})`);
+          } else {
+            throw new Error(
+              `정산 트랜잭션 확정이 아직 보류 중입니다(batch=${effectiveBatch}, tx=${tx}) — 동일 batch_id 로 재시도해 대사하세요.`,
+            );
+          }
+        } else {
+          let sent;
+          try {
+            sent = await transferFn({
+              supplierId: supId,
+              recipientAddress: reservation.payout_wallet,
+              amountUnits: units,
+              batchId: effectiveBatch,
+              networkKey: net.key,
+            });
+          } catch (err) {
+            if (err?.broadcasted !== true) {
+              const rel = ledger.releasePendingPayout({ batchId: effectiveBatch });
+              await rel.flush.catch(() => {});
+            }
+            throw err;
+          }
+          const tx = String(sent?.tx ?? "").trim();
+          if (sent?.state === "pending" && isValidSolanaSignature(tx)) {
+            const attached = ledger.attachPayoutBroadcast({ batchId: effectiveBatch, tx });
+            await attached.flush.catch(() => {});
+            throw new Error(`정산 트랜잭션 확정 보류(batch=${effectiveBatch}, tx=${tx}) — 동일 batch_id 로 재시도하세요.`);
+          }
+          finalTx = tx;
+        }
+
+        const fin = ledger.finalizePendingPayout({ batchId: effectiveBatch, tx: finalTx, nowMs });
+        await fin.flush;
         results.push({
-          ...rec.entry,
-          amount_usdc: formatUsdcUnits(rec.entry.amount_units),
-          duplicate: rec.duplicate,
-          explorer_url: explorerTxUrl(rec.entry.tx, net.key),
+          ...fin.entry,
+          amount_usdc: formatUsdcUnits(fin.entry.amount_units),
+          duplicate: fin.duplicate,
+          explorer_url: explorerTxUrl(fin.entry.tx, net.key),
         });
       } finally {
-        inFlight.delete(item.supplier_id);
+        inFlight.delete(supId);
       }
     }
+
     return { dry_run: false, count: results.length, items: results };
-  };
+  }
 }

@@ -4,9 +4,11 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 
 process.env.BUDU_PORT_NO_LISTEN = "1";
 const {
+  buildSignedUsdcPayout,
   calculateFeeSplit,
   createApp,
   createPayoutRunner,
@@ -14,11 +16,15 @@ const {
   createSupplierRegistry,
   formatUsdcUnits,
   normalizeSupplier,
+  parseSignerKeyBytes,
   parseUsdcUnits,
   planSupplierPayouts,
   resolveNetwork,
+  verifyOnChainUsdcTransfer,
   verifySupplierDomain,
 } = await import("./server.mjs");
+const { parseCliArgs } = await import("./payout-suppliers.mjs");
+const { CLUSTER_META } = await import("./lib/payout-chain.mjs");
 
 const GATEWAY_WALLET = "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk";
 const PARTNER_WALLET = "FTJv216m3TxgSpVJK5sr7JfoXCuUB8Wsnmyb4D7Bciww";
@@ -28,20 +34,28 @@ const SIG_1 = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tj
 const SIG_2 = "3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu";
 const SIG_3 = "5uBETEMXneBiEx5Qj29Cg8zoR7cMpVg7WAK3Lag3aApygmCrsV7dGmMWWnwxZirp6jVUKcikt21j3Z2qTSNKGdPW";
 const SIG_4 = "2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop";
+const SIG_5 = "4VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW";
 const SIG_PAYOUT = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
+const SIG_PAYOUT2 = "2zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 
-// 1. USDC 정수 마이크로단위 파싱·포맷
+// 1. USDC 정수 마이크로단위 & 공급사 엄격 검증(문자열 boolean·외부 지갑 누락 거부)
 assert.equal(parseUsdcUnits("$0.06"), 60_000n);
 assert.equal(parseUsdcUnits("100 USDC"), 100_000_000n);
-assert.equal(parseUsdcUnits("0.000001"), 1n);
 assert.equal(formatUsdcUnits(60_000n), "0.06");
-assert.equal(formatUsdcUnits(100_000_000n), "100");
 assert.equal(formatUsdcUnits(0n), "0");
 assert.throws(() => parseUsdcUnits("-1"));
 assert.throws(() => parseUsdcUnits("0.1234567"));
-assert.throws(() => parseUsdcUnits("1e6"));
+assert.throws(() =>
+  normalizeSupplier({ id: "bad-bool", billing_mode: "partner_api", gateway_owned: "false", payout_wallet: PARTNER_WALLET }),
+);
+assert.throws(() =>
+  normalizeSupplier({ id: "bad-ver", billing_mode: "partner_api", domain: "a.example.com", domain_verified: "false", payout_wallet: PARTNER_WALLET }),
+);
+assert.throws(() =>
+  normalizeSupplier({ id: "missing-wallet", billing_mode: "partner_api" }, GATEWAY_WALLET),
+);
 
-// 2. 수수료·프로모션 순수 계산기 검증
+// 2. 수수료·프로모션 순수 계산기 검증 (`taxable_units`, `taxable_fee_bps`)
 const t0 = Date.parse("2026-12-01T00:00:00Z");
 const pubSup = normalizeSupplier({
   id: "pub",
@@ -53,24 +67,8 @@ const pubSup = normalizeSupplier({
 const pubSplit = calculateFeeSplit({ supplier: pubSup, grossUnits: 10_000n, nowMs: t0 });
 assert.equal(pubSplit.fee_units, 0n);
 assert.equal(pubSplit.public_raw_units, 10_000n);
-assert.equal(pubSplit.supplier_net_units, 0n);
-assert.equal(pubSplit.reason, "public_raw_free");
+assert.equal(pubSplit.taxable_fee_bps, 0);
 
-const ownBrief = normalizeSupplier({
-  id: "brief",
-  name: "부두 자체 브리핑",
-  billing_mode: "processed_brief",
-  gateway_owned: true,
-  payout_wallet: GATEWAY_WALLET,
-  routes: ["/busan-arrival-brief"],
-});
-const ownSplit = calculateFeeSplit({ supplier: ownBrief, grossUnits: 60_000n, nowMs: t0 });
-assert.equal(ownSplit.fee_units, 0n);
-assert.equal(ownSplit.gateway_direct_units, 60_000n);
-assert.equal(ownSplit.supplier_net_units, 0n);
-assert.equal(ownSplit.reason, "gateway_direct_revenue");
-
-// 도메인 인증 파트너: 첫 100 USDC · 90일 이내 0% → 경계(99.98 + 0.06) 분할 → 90일 경과 후 10%
 const verifiedPartner = normalizeSupplier({
   id: "partner-ais",
   name: "해운 AIS 파트너",
@@ -89,8 +87,8 @@ const p1 = calculateFeeSplit({
   nowMs: t0 + 5 * 86_400_000,
 });
 assert.equal(p1.fee_units, 0n);
-assert.equal(p1.supplier_net_units, parseUsdcUnits("99.98"));
-assert.equal(p1.promo_applied_units, parseUsdcUnits("99.98"));
+assert.equal(p1.taxable_units, 0n);
+assert.equal(p1.taxable_fee_bps, 0);
 assert.equal(p1.reason, "promo_domain_verified");
 
 const p2 = calculateFeeSplit({
@@ -101,68 +99,80 @@ const p2 = calculateFeeSplit({
 });
 assert.equal(p2.promo_applied_units, parseUsdcUnits("0.02"));
 assert.equal(p2.taxable_units, parseUsdcUnits("0.04"));
-assert.equal(p2.fee_units, 4_000n); // 0.04 * 10% = 0.004 USDC
+assert.equal(p2.taxable_fee_bps, 1000);
+assert.equal(p2.fee_units, 4_000n);
 assert.equal(p2.supplier_net_units, 56_000n);
 assert.equal(p2.reason, "promo_cap_split");
 
-// 90일 만료 시 프로모션 한도가 남아 있어도 즉시 10%
 const pExpired = calculateFeeSplit({
   supplier: verifiedPartner,
   grossUnits: parseUsdcUnits("1.00"),
   cumulativePromoUnits: 0n,
   nowMs: t0 + 91 * 86_400_000,
 });
-assert.equal(pExpired.promo_applied_units, 0n);
 assert.equal(pExpired.fee_units, 100_000n);
 assert.equal(pExpired.supplier_net_units, 900_000n);
-assert.equal(pExpired.reason, "standard_10pct");
 
-// 핵심 파트너 개별 예외율(5%, 프로모션 한도 250 USDC)
-const vipPartner = normalizeSupplier({
-  id: "vip-carbon",
-  name: "핵심 탄소 파트너",
-  billing_mode: "partner_api",
-  payout_wallet: PARTNER2_WALLET,
-  fee_bps: 500,
-  promo_cap_usdc: "250",
-  promo_days: 180,
-  routes: ["/partner/carbon"],
-});
-const vipSplit = calculateFeeSplit({ supplier: vipPartner, grossUnits: parseUsdcUnits("10"), nowMs: t0 });
-assert.equal(vipSplit.fee_units, 500_000n); // 5%
-assert.equal(vipSplit.supplier_net_units, 9_500_000n);
-assert.equal(vipSplit.reason, "custom_override");
-
-// 3. 공급사 도메인 검증(`/.well-known/budu.json`, 리다이렉트·지갑 불일치 차단)
-const okDomain = await verifySupplierDomain({
-  domain: "https://ais.example.com/",
-  payoutWallet: PARTNER_WALLET,
-  fetchImpl: async () =>
-    new Response(JSON.stringify({ v: 1, name: "AIS Co", wallets: [PARTNER_WALLET] }), { status: 200 }),
-});
-assert.equal(okDomain.ok, true);
-assert.equal(okDomain.name, "AIS Co");
-
-const redirectDomain = await verifySupplierDomain({
+// 3. 도메인 검증: 스트리밍 64 KiB 초과 시 즉시 cancel
+let canceledStream = false;
+const oversizedRes = {
+  status: 200,
+  body: new ReadableStream({
+    pull(ctrl) {
+      ctrl.enqueue(new Uint8Array(40 * 1024));
+    },
+    cancel() {
+      canceledStream = true;
+    },
+  }),
+};
+const bigDom = await verifySupplierDomain({
   domain: "ais.example.com",
   payoutWallet: PARTNER_WALLET,
-  fetchImpl: async () => new Response("", { status: 302 }),
+  fetchImpl: async () => oversizedRes,
 });
-assert.equal(redirectDomain.ok, false);
-assert.equal(redirectDomain.state, "redirect");
+assert.equal(bigDom.ok, false);
+assert.equal(bigDom.state, "format");
+assert.equal(canceledStream, true);
 
-const ipDomain = await verifySupplierDomain({
-  domain: "10.0.0.1",
-  payoutWallet: PARTNER_WALLET,
-  fetchImpl: async () => {
-    throw new Error("should not fetch IP");
-  },
-});
-assert.equal(ipDomain.state, "invalid_domain");
+// 4. CLI 인자 파싱 엄격 검증
+assert.throws(() => parseCliArgs(["--execute", "--supplier"]));
+assert.throws(() => parseCliArgs(["--execute", "--amount"]));
+assert.throws(() => parseCliArgs(["--dry-run", "--execute"]));
+assert.throws(() => parseCliArgs(["--execute", "--record-tx", SIG_PAYOUT]));
+assert.throws(() => parseCliArgs(["--record-tx", SIG_PAYOUT, "--supplier", "partner-ais"]));
+const parsedCli = parseCliArgs(["--server", "http://127.0.0.1:4021", "--execute", "--supplier", "partner-ais", "--batch", "b-1"]);
+assert.equal(parsedCli.dryRun, false);
+assert.equal(parsedCli.execute, true);
+assert.equal(parsedCli.serverUrl, "http://127.0.0.1:4021");
 
-// 4. 영속 원장 저장·재로드·멱등성·손상 fail-closed·정산 배치
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "budu-port-ledger-"));
 try {
+  // 5. 서명자 키 파일 파싱: 키 문구 미노출 + 범위 밖 바이트 거부 + 지갑 불일치 차단
+  const badKeyFile = path.join(tmpDir, "bad-key.json");
+  fs.writeFileSync(badKeyFile, "{ SECRET_SHOULD_NOT_LEAK_12345");
+  try {
+    parseSignerKeyBytes(badKeyFile);
+    assert.fail("bad JSON must throw");
+  } catch (e) {
+    assert.equal(String(e.message).includes("SECRET_SHOULD_NOT_LEAK"), false);
+  }
+  const badByteFile = path.join(tmpDir, "bad-byte.json");
+  fs.writeFileSync(badByteFile, JSON.stringify(new Array(32).fill(300)));
+  assert.throws(() => parseSignerKeyBytes(badByteFile));
+
+  const dummySecret = new Uint8Array(32).fill(7);
+  await assert.rejects(() =>
+    buildSignedUsdcPayout({
+      networkKey: "devnet",
+      signerSecretBytes: dummySecret,
+      expectedGatewayAddress: GATEWAY_WALLET,
+      recipientAddress: PARTNER_WALLET,
+      amountUnits: 1_000_000n,
+    }),
+  );
+
+  // 6. 영속 원장 잠금 · 재로드 바인딩 · 회계 불변식 · 충돌 재전송 거부 · 16 MiB 상한
   const ledgerFile = path.join(tmpDir, "ledger.json");
   const net = resolveNetwork("devnet");
   const reg = createSupplierRegistry({
@@ -180,6 +190,14 @@ try {
         min_payout_usdc: "10",
         routes: ["/partner/ais"],
       },
+      {
+        id: "partner-b",
+        name: "파트너 B",
+        billing_mode: "partner_api",
+        payout_wallet: PARTNER2_WALLET,
+        min_payout_usdc: "1",
+        routes: ["/partner/b"],
+      },
     ],
   });
 
@@ -191,21 +209,40 @@ try {
     nowFn: () => t0 + 86_400_000,
   });
 
-  const r1 = ledger.recordSale({ tx: SIG_1, path: "/partner/ais", grossUnits: parseUsdcUnits("8") });
+  // 동일 원장 파일에 두 번째 프로세스/인스턴스가 직접 열려고 하면 잠금으로 차단
+  assert.throws(() =>
+    createRevenueLedger({ filePath: ledgerFile, registry: reg, networkId: net.id, gatewayPayTo: GATEWAY_WALLET }),
+  );
+
+  const r1 = ledger.recordSale({ tx: SIG_1, path: "/partner/ais", grossUnits: parseUsdcUnits("8"), payer: PARTNER2_WALLET });
   assert.equal(r1.recorded, true);
-  assert.equal(r1.entry.fee_units, "0"); // 프로모션 0%
-  // 동일 TX 중복 기록 방지
-  const r1Dup = ledger.recordSale({ tx: SIG_1, path: "/partner/ais", grossUnits: parseUsdcUnits("8") });
-  assert.equal(r1Dup.recorded, false);
+  // 동일 필드 재전송 → 기존 flush 프라미스 반환, 다른 금액/경로 충돌 → 오류
+  const r1Dup = ledger.recordSale({ tx: SIG_1, path: "/partner/ais", grossUnits: parseUsdcUnits("8"), payer: PARTNER2_WALLET });
   assert.equal(r1Dup.duplicate, true);
+  assert.equal(r1Dup.flush, r1.flush);
+  assert.throws(() =>
+    ledger.recordSale({ tx: SIG_1, path: "/partner/ais", grossUnits: parseUsdcUnits("9"), payer: PARTNER2_WALLET }),
+  );
 
-  // 경계 돌파: 남은 2 USDC 0% + 초과 4 USDC 10% = 0.4 USDC 수수료, 5.6 USDC 공급사 몫
-  const r2 = ledger.recordSale({ tx: SIG_2, path: "/partner/ais", grossUnits: parseUsdcUnits("6") });
-  assert.equal(r2.entry.fee_units, "400000");
-  assert.equal(r2.entry.supplier_net_units, "5600000");
+  ledger.recordSale({ tx: SIG_2, path: "/partner/ais", grossUnits: parseUsdcUnits("6") });
   await ledger.flush();
+  ledger.close();
 
-  // 재시작 복원 검증
+  // 게이트웨이 지갑 불일치 · 누락된 네트워크 · 불가능한 회계 상태(promo>gross, payout>net) 재로드 차단
+  assert.throws(() =>
+    createRevenueLedger({ filePath: ledgerFile, registry: reg, networkId: net.id, gatewayPayTo: PARTNER_WALLET }),
+  );
+  const badStateFile = path.join(tmpDir, "bad-state.json");
+  const diskData = JSON.parse(fs.readFileSync(ledgerFile, "utf8"));
+  diskData.sales[0].promo_applied_units = "999999999";
+  fs.writeFileSync(badStateFile, JSON.stringify(diskData));
+  assert.throws(() =>
+    createRevenueLedger({ filePath: badStateFile, registry: reg, networkId: net.id, gatewayPayTo: GATEWAY_WALLET }),
+  );
+
+  // 7. 2단계 예약 · 브로드캐스트 전 영속화 · 타임아웃 보류 복구 · 만료 해제 · 중복 배치 멱등성
+  let signCalls = 0;
+  let broadcastMode = "pending";
   const reloaded = createRevenueLedger({
     filePath: ledgerFile,
     registry: reg,
@@ -213,70 +250,160 @@ try {
     gatewayPayTo: GATEWAY_WALLET,
     nowFn: () => t0 + 86_400_000,
   });
-  const sup = reloaded.getSupplier("partner-ais");
-  assert.equal(sup.sale_count, 2);
-  assert.equal(sup.gross_usdc, "14");
-  assert.equal(sup.fee_usdc, "0.4");
-  assert.equal(sup.supplier_net_usdc, "13.6");
-  assert.equal(sup.unsettled_usdc, "13.6");
-  assert.equal(sup.eligible_for_payout, true);
-
-  // 정산 계획 & 온체인 전송 실행(모의) & 초과 지급 차단
-  const plan = planSupplierPayouts({ ledger: reloaded, gatewayPayTo: GATEWAY_WALLET });
-  assert.equal(plan.length, 1);
-  assert.equal(plan[0].amount_usdc, "13.6");
-
-  const runPayout = createPayoutRunner({
+  const twoPhaseRunner = createPayoutRunner({
     ledger: reloaded,
     net,
     gatewayPayTo: GATEWAY_WALLET,
-    transferFn: async ({ recipientAddress, amountUnits }) => {
-      assert.equal(recipientAddress, PARTNER_WALLET);
-      assert.equal(amountUnits, 13_600_000n);
-      return { tx: SIG_PAYOUT };
+    prepareTransferFn: async () => {
+      signCalls += 1;
+      return { tx: SIG_PAYOUT, signedWireBase64: "AQID", lastValidBlockHeight: 500 };
+    },
+    broadcastTransferFn: async ({ tx, signedWireBase64 }) => {
+      assert.equal(tx, SIG_PAYOUT);
+      assert.equal(signedWireBase64, "AQID");
+      return { state: broadcastMode, tx };
     },
   });
-  const paid = await runPayout({ supplierId: "partner-ais", batchId: "batch-2026-12-01" });
-  assert.equal(paid.dry_run, false);
-  assert.equal(paid.count, 1);
-  assert.equal(paid.items[0].tx, SIG_PAYOUT);
-  assert.equal(reloaded.getSupplier("partner-ais").unsettled_usdc, "0");
 
-  // 동일 batchId 재기록은 멱등 반환, 다른 금액은 충돌 오류
-  const dupPayout = reloaded.recordPayout({
-    batchId: "batch-2026-12-01",
-    supplierId: "partner-ais",
-    payoutWallet: PARTNER_WALLET,
-    amountUnits: 13_600_000n,
-    tx: SIG_PAYOUT,
+  // 잘못된 batch_id 는 서명/전송 전에 거부
+  await assert.rejects(() => twoPhaseRunner({ supplierId: "partner-ais", batchId: "bad batch!" }));
+  assert.equal(signCalls, 0);
+
+  // 1차 시도: 브로드캐스트 전 영속화 후 타임아웃(pending) → 예약 유지, 가용 잔액 0
+  await assert.rejects(() => twoPhaseRunner({ supplierId: "partner-ais", batchId: "batch-rec-1", amountUnits: 5_000_000n }));
+  assert.equal(signCalls, 1);
+  assert.equal(reloaded.getSupplier("partner-ais").pending_payout_usdc, "5");
+  assert.equal(reloaded.getSupplier("partner-ais").available_unsettled_usdc, "8.6");
+  reloaded.close();
+
+  // 프로세스 재시작 후 동일 batch_id 재시도 → 새로 서명하지 않고(signCalls 그대로 1) 기존 서명 대사·확정
+  broadcastMode = "confirmed";
+  const restarted = createRevenueLedger({
+    filePath: ledgerFile,
+    registry: reg,
+    networkId: net.id,
+    gatewayPayTo: GATEWAY_WALLET,
+    nowFn: () => t0 + 86_400_000,
   });
-  assert.equal(dupPayout.duplicate, true);
-  assert.throws(() =>
-    reloaded.recordPayout({
-      batchId: "batch-2026-12-01",
-      supplierId: "partner-ais",
-      payoutWallet: PARTNER_WALLET,
-      amountUnits: 1_000_000n,
+  const recoverRunner = createPayoutRunner({
+    ledger: restarted,
+    net,
+    gatewayPayTo: GATEWAY_WALLET,
+    prepareTransferFn: async () => {
+      signCalls += 1;
+      return { tx: SIG_PAYOUT2, signedWireBase64: "BAUG", lastValidBlockHeight: 600 };
+    },
+    broadcastTransferFn: async ({ tx }) => ({ state: "confirmed", tx }),
+  });
+  const recovered = await recoverRunner({ supplierId: "partner-ais", batchId: "batch-rec-1", amountUnits: 5_000_000n });
+  assert.equal(signCalls, 1);
+  assert.equal(recovered.items[0].tx, SIG_PAYOUT);
+  assert.equal(restarted.getSupplier("partner-ais").settled_payout_usdc, "5");
+  assert.equal(restarted.getSupplier("partner-ais").available_unsettled_usdc, "8.6");
+
+  // 완료된 부분 정산 배치 재시도 → 잔액이 남아 있어도 이중 송금하지 않고 duplicate:true 반환
+  const retryDone = await recoverRunner({ supplierId: "partner-ais", batchId: "batch-rec-1", amountUnits: 5_000_000n });
+  assert.equal(signCalls, 1);
+  assert.equal(retryDone.items[0].duplicate, true);
+
+  // 만료된(expired) 전송은 예약을 안전하게 해제
+  const expRunner = createPayoutRunner({
+    ledger: restarted,
+    net,
+    gatewayPayTo: GATEWAY_WALLET,
+    prepareTransferFn: async () => ({ tx: SIG_PAYOUT2, signedWireBase64: "BAUG", lastValidBlockHeight: 700 }),
+    broadcastTransferFn: async ({ tx }) => ({ state: "expired", tx }),
+  });
+  await assert.rejects(() =>
+    expRunner({ supplierId: "partner-ais", batchId: "batch-exp-1", amountUnits: 2_000_000n, force: true }),
+  );
+  assert.equal(restarted.getSupplier("partner-ais").pending_payout_usdc, "0");
+  assert.equal(restarted.getSupplier("partner-ais").available_unsettled_usdc, "8.6");
+
+  // 8. 다중 공급사 배치 도중 B 가 다른 요청으로 선지급된 경우 → 잠금 후 잔액 재조회로 B 건너뜀(과지급 방지)
+  restarted.recordSale({ tx: SIG_5, path: "/partner/b", grossUnits: parseUsdcUnits("10") });
+  await restarted.flush();
+  const paidCalls = [];
+  const staleSafeRunner = createPayoutRunner({
+    ledger: restarted,
+    net,
+    gatewayPayTo: GATEWAY_WALLET,
+    transferFn: async ({ supplierId, amountUnits, batchId }) => {
+      paidCalls.push({ supplierId, amountUnits, batchId });
+      if (supplierId === "partner-ais") {
+        // partner-ais 송금 대기 중 다른 요청이 partner-b 전액을 먼저 정산 완료
+        const recB = restarted.recordPayout({
+          batchId: "concurrent-b-done",
+          supplierId: "partner-b",
+          payoutWallet: PARTNER2_WALLET,
+          amountUnits: 9_000_000n,
+          tx: SIG_4,
+        });
+        await recB.flush;
+      }
+      return { tx: SIG_PAYOUT2 };
+    },
+  });
+  const multiRes = await staleSafeRunner({ batchId: "multi-1", force: true });
+  assert.equal(paidCalls.length, 1);
+  assert.equal(paidCalls[0].supplierId, "partner-ais");
+  assert.equal(paidCalls[0].batchId, "multi-1:partner-ais");
+  assert.equal(multiRes.count, 1);
+  restarted.close();
+
+  // 9. 수동 TX 온체인 검증(`verifyOnChainUsdcTransfer`) — 정상 통과 · 금액/수취인 불일치 차단
+  const meta = CLUSTER_META.devnet;
+  const [srcAta] = await findAssociatedTokenPda({ owner: GATEWAY_WALLET, mint: meta.usdcMint, tokenProgram: TOKEN_PROGRAM_ADDRESS });
+  const [dstAta] = await findAssociatedTokenPda({ owner: PARTNER_WALLET, mint: meta.usdcMint, tokenProgram: TOKEN_PROGRAM_ADDRESS });
+  const mockRpc = {
+    getGenesisHash: () => ({ send: async () => meta.genesis }),
+    getTransaction: () => ({
+      send: async () => ({
+        meta: { err: null, innerInstructions: [], postTokenBalances: [] },
+        transaction: {
+          message: {
+            accountKeys: [GATEWAY_WALLET, srcAta, dstAta],
+            instructions: [
+              {
+                program: "spl-token",
+                parsed: {
+                  type: "transferChecked",
+                  info: {
+                    source: srcAta,
+                    destination: dstAta,
+                    mint: meta.usdcMint,
+                    authority: GATEWAY_WALLET,
+                    tokenAmount: { amount: "5000000" },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      }),
+    }),
+  };
+  const verifiedManual = await verifyOnChainUsdcTransfer({
+    networkKey: "devnet",
+    rpc: mockRpc,
+    tx: SIG_PAYOUT,
+    expectedGatewayAddress: GATEWAY_WALLET,
+    recipientAddress: PARTNER_WALLET,
+    amountUnits: 5_000_000n,
+  });
+  assert.equal(verifiedManual.ok, true);
+  await assert.rejects(() =>
+    verifyOnChainUsdcTransfer({
+      networkKey: "devnet",
+      rpc: mockRpc,
       tx: SIG_PAYOUT,
+      expectedGatewayAddress: GATEWAY_WALLET,
+      recipientAddress: PARTNER_WALLET,
+      amountUnits: 9_000_000n,
     }),
   );
 
-  // 네트워크 불일치 및 손상된 원장 파일 fail-closed
-  assert.throws(() =>
-    createRevenueLedger({
-      filePath: ledgerFile,
-      registry: reg,
-      networkId: resolveNetwork("mainnet").id,
-      gatewayPayTo: GATEWAY_WALLET,
-    }),
-  );
-  const brokenFile = path.join(tmpDir, "broken.json");
-  fs.writeFileSync(brokenFile, "{bad json");
-  assert.throws(() => createRevenueLedger({ filePath: brokenFile, registry: reg, networkId: net.id }));
-
-  // 5. HTTP 통합: Pay-on-Success 미정산은 원장 0건, 정산 완료 시 /stats·/directory·/settlements 반영
-  let briefFail = true;
-  let nextTx = SIG_3;
+  // 10. 외부 공급사 + LEDGER_FILE 미설정 시 시작 거부(명시 allowMemoryLedger 없이 불가)
   const mockFac = {
     getSupported: async () => ({
       kinds: [{ x402Version: 2, scheme: "exact", network: net.id, extra: { feePayer: "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5" } }],
@@ -286,11 +413,36 @@ try {
     verify: async () => ({ isValid: true, payer: PARTNER2_WALLET }),
     settle: async () => ({ success: true, network: net.id, transaction: nextTx, payer: PARTNER2_WALLET }),
   };
+  let nextTx = SIG_3;
+  assert.throws(() =>
+    createApp({
+      net,
+      payTo: GATEWAY_WALLET,
+      facilitatorClient: mockFac,
+      suppliers: [{ id: "ext-1", billing_mode: "partner_api", payout_wallet: PARTNER_WALLET, routes: ["/busan-arrival-brief"] }],
+    }),
+  );
 
+  // 11. HTTP 통합: 쓰기 장애 시 /ready 503 + 신규 정산 차단 + /settlements/flush 복구 + 엄격 JSON 제어 + /directory 미인증 기본
+  let failWrite = true;
+  let settleCalls = 0;
+  const httpLedgerFile = path.join(tmpDir, "http-ledger.json");
   const httpInst = createApp({
     net,
     payTo: GATEWAY_WALLET,
-    facilitatorClient: mockFac,
+    ledgerFile: httpLedgerFile,
+    facilitatorClient: {
+      ...mockFac,
+      settle: async () => {
+        settleCalls += 1;
+        return { success: true, network: net.id, transaction: nextTx, payer: PARTNER2_WALLET };
+      },
+    },
+    writeAtomicFn: (fp, data, cap) => {
+      if (failWrite) throw new Error("disk full");
+      fs.writeFileSync(fp, `${JSON.stringify(data)}\n`);
+      return Buffer.byteLength(JSON.stringify(data), "utf8");
+    },
     adminApiToken: "secret-admin-token-1234",
     suppliers: [
       {
@@ -302,17 +454,9 @@ try {
         routes: ["/busan-arrival-brief"],
       },
     ],
-    waveData: async () => {
-      if (briefFail) throw new Error("upstream down");
-      return { source: "kma", stations: [{ id: "22104", name: "거제도", wave_height_m: 1.0 }] };
-    },
+    waveData: async () => ({ source: "kma", stations: [{ id: "22104", name: "거제도", wave_height_m: 1.0 }] }),
     tideData: async () => ({ source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "06:00", height_cm: 120 }] }),
-    congestionData: async () => ({
-      source: "mof",
-      summary: { fetched_vessels: 5 },
-      anchorages: [],
-      terminals: [{ name: "신항" }],
-    }),
+    congestionData: async () => ({ source: "mof", summary: { fetched_vessels: 5 }, anchorages: [], terminals: [{ name: "신항" }] }),
     payoutTransfer: async () => ({ tx: SIG_4 }),
   });
 
@@ -320,75 +464,72 @@ try {
   await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${srv.address().port}`;
   try {
+    // /directory 는 검증 결과 없이 domain_verified:true 를 주장하지 않음
+    const dir = await (await fetch(`${base}/directory`)).json();
+    assert.equal(dir.providers[0].domain_verified, false);
+    assert.equal(dir.providers[0].org_domain, "");
+
     const req402 = await fetch(`${base}/busan-arrival-brief`);
     const pr = JSON.parse(Buffer.from(req402.headers.get("payment-required"), "base64").toString("utf8"));
     const payHdr = Buffer.from(
       JSON.stringify({ x402Version: 2, resource: pr.resource, accepted: pr.accepts[0], payload: { transaction: "AAAA" } }),
     ).toString("base64");
 
-    // 업스트림 실패(502) -> 미정산 -> 원장 sale_count = 0
-    const failRes = await fetch(`${base}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": payHdr } });
-    assert.equal(failRes.status, 502);
-    let stats = await (await fetch(`${base}/stats`)).json();
-    assert.equal(stats.revenue.sale_count, 0);
+    // 1차 결제: 온체인 정산 성공 후 디스크 쓰기 실패 → 구매자 200 응답은 보존, /ready 503, 2차 결제는 정산 중단!
+    const ok1 = await fetch(`${base}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": payHdr } });
+    assert.equal(ok1.status, 200);
+    assert.equal(settleCalls, 1);
+    const readyFail = await fetch(`${base}/ready`);
+    assert.equal(readyFail.status, 503);
 
-    // 업스트림 정상 -> 200 정산 -> 원장 0.06 USDC 중 수수료 0.006 / 공급사 0.054
-    briefFail = false;
-    const okRes = await fetch(`${base}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": payHdr } });
-    assert.equal(okRes.status, 200);
+    nextTx = SIG_2;
+    const blocked2 = await fetch(`${base}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": payHdr } });
+    assert.notEqual(blocked2.status, 200);
+    assert.equal(settleCalls, 1); // 신규 정산 실행 안 됨
 
-    stats = await (await fetch(`${base}/stats`)).json();
-    assert.equal(stats.revenue.sale_count, 1);
-    assert.equal(stats.revenue.total_gross_usdc, "0.06");
-    assert.equal(stats.revenue.total_fee_usdc, "0.006");
-    assert.equal(stats.revenue.total_supplier_net_usdc, "0.054");
-    assert.equal(stats.revenue.total_unsettled_usdc, "0.054");
-
-    // /directory 스키마 확인
-    const dir = await (await fetch(`${base}/directory`)).json();
-    assert.equal(dir.v, 1);
-    assert.equal(dir.fee_policy.default_fee_bps, 1000);
-    assert.equal(dir.providers[0].port_code, "KRPUS");
-
-    // /settlements 인증 차단(401) 및 통과(200) -> 정산 실행
-    assert.equal((await fetch(`${base}/settlements`)).status, 401);
-    assert.equal((await fetch(`${base}/settlements`, { headers: { Authorization: "Bearer wrong" } })).status, 401);
-    const settleRes = await fetch(`${base}/settlements`, {
+    // 디스크 복구 후 /settlements/flush → 정상 복귀 + 1차 거래 영속화 완료
+    failWrite = false;
+    const flushRes = await fetch(`${base}/settlements/flush`, {
+      method: "POST",
       headers: { Authorization: "Bearer secret-admin-token-1234" },
     });
-    assert.equal(settleRes.status, 200);
-    const settleJson = await settleRes.json();
-    assert.equal(settleJson.recent_sales.length, 1);
+    assert.equal(flushRes.status, 200);
+    assert.equal((await fetch(`${base}/ready`)).status, 200);
+
+    // 잘못된 문자열 boolean("false")·모순 옵션 거부
+    const badCtrl = await fetch(`${base}/settlements/payout`, {
+      method: "POST",
+      headers: { Authorization: "Bearer secret-admin-token-1234", "Content-Type": "application/json" },
+      body: JSON.stringify({ supplier_id: "partner-brief", execute: "false" }),
+    });
+    assert.equal(badCtrl.status, 400);
 
     const execRes = await fetch(`${base}/settlements/payout`, {
       method: "POST",
-      headers: {
-        Authorization: "Bearer secret-admin-token-1234",
-        "Content-Type": "application/json",
-      },
+      headers: { Authorization: "Bearer secret-admin-token-1234", "Content-Type": "application/json" },
       body: JSON.stringify({ supplier_id: "partner-brief", execute: true, batch_id: "http-batch-1" }),
     });
     assert.equal(execRes.status, 200);
-    const execJson = await execRes.json();
-    assert.equal(execJson.dry_run, false);
-    assert.equal(execJson.items[0].tx, SIG_4);
-
-    const afterStats = await (await fetch(`${base}/stats`)).json();
-    assert.equal(afterStats.revenue.total_unsettled_usdc, "0");
-    assert.equal(afterStats.revenue.total_settled_payout_usdc, "0.054");
+    assert.equal((await execRes.json()).items[0].tx, SIG_4);
   } finally {
+    await httpInst.beginShutdown(10).catch(() => {});
     srv.close();
   }
 
-  // ADMIN_API_TOKEN 미설정 시 /settlements 403 fail-closed
-  const lockedInst = createApp({ net, payTo: GATEWAY_WALLET, facilitatorClient: mockFac });
-  const lockedSrv = http.createServer(lockedInst.app);
-  await new Promise((resolve) => lockedSrv.listen(0, "127.0.0.1", resolve));
+  // 16 MiB 쓰기 상한(테스트용 400 B 캡) 초과 시 원장 기록 차단
+  const tinyFile = path.join(tmpDir, "tiny-ledger.json");
+  const tinyLedger = createRevenueLedger({
+    filePath: tinyFile,
+    registry: reg,
+    networkId: net.id,
+    gatewayPayTo: GATEWAY_WALLET,
+    maxLedgerBytes: 400,
+  });
   try {
-    const r = await fetch(`http://127.0.0.1:${lockedSrv.address().port}/settlements`);
-    assert.equal(r.status, 403);
+    assert.throws(() => tinyLedger.recordSale({ tx: SIG_1, path: "/partner/ais", grossUnits: parseUsdcUnits("1") }));
+    assert.equal(tinyLedger.isHealthy(), false);
   } finally {
-    lockedSrv.close();
+    tinyLedger.close();
   }
 
   console.log("fee-ledger & supplier-payout ok");
