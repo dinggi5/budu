@@ -160,25 +160,30 @@ pub(super) async fn fetch_status_for(
     })
 }
 
-/// 활성 체인에 연결된 금고 설정을 디스크에서 빠르게 읽는다.
+/// 활성 체인·계정에 연결된 금고 설정을 디스크에서 빠르게 읽는다.
 #[tauri::command]
-pub(crate) fn get_vault_config() -> Option<VaultConfig> {
-    read_config()
+pub(crate) fn get_vault_config(expected_wallet: Option<String>) -> Option<VaultConfig> {
+    let acct = active_account().ok()?;
+    if expected_wallet.as_deref().map(str::trim).is_some_and(|exp| !exp.is_empty() && exp != acct.address) {
+        return None;
+    }
+    read_config_for(acct.index)
 }
 
 /// 연결된 금고의 실시간 온체인 잔액·지출 한도·권한 상태를 조회한다.
 #[tauri::command]
 pub(crate) async fn get_vault_status() -> Result<Option<VaultStatusView>, String> {
     let chain_id = active_chain().chain_id;
-    let active_wallet = active_account().map(|a| a.address)?;
-    with_pinned_chain(chain_id, async move {
+    let acct = active_account()?;
+    let active_wallet = acct.address;
+    with_pinned_chain(chain_id, with_pinned_account(acct.index, async move {
         let Some(cfg) = read_config() else {
             return Ok(None);
         };
         let rpc = effective_rpc();
         let c = client()?;
         fetch_status_for(&c, &rpc, &cfg, &active_wallet).await.map(Some)
-    })
+    }))
     .await
 }
 
@@ -190,11 +195,7 @@ pub(crate) async fn discover_vault_spending_limits(
 ) -> Result<Vec<DiscoveredSpendingLimit>, String> {
     let ms_str = multisig.trim().to_string();
     let ms_pk = parse_pubkey(&ms_str).ok_or_else(|| {
-        ts!(
-            "올바른 Squads 멀티시그 주소가 아닙니다",
-            "That isn't a valid Squads multisig address"
-        )
-        .to_string()
+        ts!("올바른 Squads 멀티시그 주소가 아닙니다", "That isn't a valid Squads multisig address").to_string()
     })?;
     if active_chain().chain_id != expected_chain_id {
         return Err(ts!("네트워크가 바뀌었습니다. 다시 시도하십시오.", "The network changed. Try again.").into());
@@ -239,13 +240,14 @@ pub(crate) async fn discover_vault_spending_limits(
     .await
 }
 
-/// 기존 Squads v4 멀티시그와 USDC 지출 한도를 온체인 검증 후 활성 체인에 연결한다.
+/// 기존 Squads v4 멀티시그와 USDC 지출 한도를 온체인 검증 후 활성 체인·계정에 연결한다.
 #[tauri::command]
 pub(crate) async fn connect_vault(
     multisig: String,
     spending_limit: String,
     label: Option<String>,
     expected_chain_id: u64,
+    expected_wallet: String,
 ) -> Result<VaultStatusView, String> {
     let ms_str = multisig.trim().to_string();
     let sl_str = spending_limit.trim().to_string();
@@ -259,9 +261,11 @@ pub(crate) async fn connect_vault(
     if active_chain().chain_id != expected_chain_id {
         return Err(ts!("네트워크가 바뀌었습니다. 다시 시도하십시오.", "The network changed. Try again.").into());
     }
-    let active_wallet = active_account().map(|a| a.address)?;
+    let acct = active_account()?;
+    let active_wallet = acct.address;
+    check_expected_wallet(&expected_wallet, &active_wallet)?;
     let active_pk = parse_pubkey(&active_wallet).ok_or("bad active wallet")?;
-    with_pinned_chain(expected_chain_id, async move {
+    with_pinned_chain(expected_chain_id, with_pinned_account(acct.index, async move {
         let chain = active_chain();
         let usdc_mint_pk = parse_pubkey(chain.usdc_mint).expect("상수");
         let rpc = effective_rpc();
@@ -270,11 +274,7 @@ pub(crate) async fn connect_vault(
         let _ms = fetch_multisig(&c, &rpc, &ms_str).await?;
         let sl = fetch_spending_limit(&c, &rpc, &ms_pk, &sl_str).await?;
         if sl.mint != usdc_mint_pk {
-            return Err(ts!(
-                "이 지출 한도는 활성 네트워크의 USDC 용이 아닙니다",
-                "That spending limit is not for this network's USDC mint"
-            )
-            .into());
+            return Err(ts!("이 지출 한도는 활성 네트워크의 USDC 용이 아닙니다", "That spending limit is not for this network's USDC mint").into());
         }
         if !sl.allows_member(&active_pk) {
             return Err(tf!(
@@ -284,11 +284,7 @@ pub(crate) async fn connect_vault(
             ));
         }
         if !sl.allows_destination(&active_pk) {
-            return Err(ts!(
-                "이 지출 한도의 허용 수취 주소에 현재 부두 지갑이 포함되어 있지 않습니다",
-                "This spending limit's allowed destinations don't include your active Budu wallet"
-            )
-            .into());
+            return Err(ts!("이 지출 한도의 허용 수취 주소에 현재 부두 지갑이 포함되어 있지 않습니다", "This spending limit's allowed destinations don't include your active Budu wallet").into());
         }
         let (vault_pk, _) = vault_pda(&ms_pk, sl.vault_index).ok_or("vault PDA")?;
         let cfg = VaultConfig {
@@ -303,47 +299,53 @@ pub(crate) async fn connect_vault(
         let view = fetch_status_for(&c, &rpc, &cfg, &active_wallet).await?;
         write_config(&cfg)?;
         Ok(view)
-    })
+    }))
     .await
 }
 
-/// 활성 체인의 금고 연결을 해제한다(비즈니스 모드 자체는 유지). 화면이 본 체인·금고와 일치할 때만 지운다.
+/// 활성 체인·계정의 금고 연결을 해제한다(비즈니스 모드 자체는 유지). 화면이 본 체인·계정·금고와 일치할 때만 지운다.
 #[tauri::command]
 pub(crate) async fn disconnect_vault(
     expected_chain_id: u64,
     expected_multisig: String,
     expected_spending_limit: String,
+    expected_wallet: String,
 ) -> Result<(), String> {
     let _guard = exec::VAULT_LOCK.lock().await;
     if active_chain().chain_id != expected_chain_id {
         return Err(ts!("네트워크가 바뀌었습니다. 다시 확인해 주십시오.", "The network changed. Please refresh.").into());
     }
-    with_pinned_chain(expected_chain_id, async move {
+    let acct = active_account()?;
+    check_expected_wallet(&expected_wallet, &acct.address)?;
+    with_pinned_chain(expected_chain_id, with_pinned_account(acct.index, async move {
         if let Some(cfg) = read_config() {
             if cfg.multisig != expected_multisig.trim() || cfg.spending_limit != expected_spending_limit.trim() {
                 return Err(ts!("연결된 금고가 이미 바뀌었습니다. 다시 확인해 주십시오.", "The connected vault has changed. Please refresh.").into());
             }
         }
         remove_config()
-    })
+    }))
     .await
 }
 
-/// 활성 체인의 금고 표시 이름을 수정한다.
+/// 활성 체인·계정의 금고 표시 이름을 수정한다.
 #[tauri::command]
 pub(crate) async fn rename_vault(
     label: String,
     expected_chain_id: u64,
     expected_multisig: String,
     expected_spending_limit: String,
+    expected_wallet: String,
 ) -> Result<VaultConfig, String> {
     let _guard = exec::VAULT_LOCK.lock().await;
     if active_chain().chain_id != expected_chain_id {
         return Err(ts!("네트워크가 바뀌었습니다. 다시 확인해 주십시오.", "The network changed. Please refresh.").into());
     }
-    with_pinned_chain(expected_chain_id, async move {
+    let acct = active_account()?;
+    check_expected_wallet(&expected_wallet, &acct.address)?;
+    with_pinned_chain(expected_chain_id, with_pinned_account(acct.index, async move {
         rename_config(&label, expected_chain_id, &expected_multisig, &expected_spending_limit)
-    })
+    }))
     .await
 }
 
@@ -356,11 +358,7 @@ pub(crate) fn get_vault_topups() -> Vec<VaultTopupRecord> {
 /// 미확정 금고 충전 기록의 체인 결말을 확인한다.
 #[tauri::command]
 pub(crate) async fn check_vault_topups() -> bool {
-    with_pinned_chain(
-        active_chain().chain_id,
-        with_pinned_account(active_account_index(), reconcile_topups()),
-    )
-    .await
+    with_pinned_chain(active_chain().chain_id, with_pinned_account(active_account_index(), reconcile_topups())).await
 }
 
 /// 연결된 Squads v4 금고에서 지출 한도를 사용해 활성 부두 지갑으로 USDC 를 충전한다.

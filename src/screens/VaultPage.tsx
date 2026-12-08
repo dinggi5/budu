@@ -121,19 +121,19 @@ function VaultWorkspace({
     setLoading(true);
     setError("");
     try {
-      const cfg = await invoke<VaultConfig | null>("get_vault_config");
+      const cfg = await invoke<VaultConfig | null>("get_vault_config", { expectedWallet: addr });
       if (loadSeq.current !== seq) return;
       const scopedCfg = cfg && cfg.chain_id === cid ? cfg : null;
       setConfig(scopedCfg);
       if (!scopedCfg) {
-        clearCachedVaultView(cid);
+        clearCachedVaultView(cid, addr);
         setView(null);
         setTopups([]);
         return;
       }
       const list = await invoke<VaultTopupRecord[]>("get_vault_topups").catch(() => [] as VaultTopupRecord[]);
       if (loadSeq.current !== seq) return;
-      const scopedList = list.filter((r) => r.chain_id === cid && r.vault === scopedCfg.vault).slice(0, 12);
+      const scopedList = list.filter((r) => r.chain_id === cid && r.vault === scopedCfg.vault && r.to === addr).slice(0, 12);
       setTopups(scopedList);
       if (scopedList.some((r) => r.status === "sending" || r.status === "unknown" || (r.status === "confirmed" && !r.finalized))) {
         void invoke<boolean>("check_vault_topups")
@@ -141,7 +141,7 @@ function VaultWorkspace({
             if (!changed || loadSeq.current !== seq) return;
             return invoke<VaultTopupRecord[]>("get_vault_topups").then((l) => {
               if (loadSeq.current === seq) {
-                setTopups(l.filter((r) => r.chain_id === cid && r.vault === scopedCfg.vault).slice(0, 12));
+                setTopups(l.filter((r) => r.chain_id === cid && r.vault === scopedCfg.vault && r.to === addr).slice(0, 12));
               }
             });
           })
@@ -160,6 +160,8 @@ function VaultWorkspace({
   }, []);
 
   useEffect(() => {
+    setShowTopup(false);
+    setShowDeposit(false);
     setConfirmDisconnect(false);
     const c = getCachedVaultView(chain.id, address);
     setConfig(c ? c.config : undefined);
@@ -174,23 +176,30 @@ function VaultWorkspace({
 
   async function disconnect() {
     if (!config) return;
+    const cid = config.chain_id;
+    const addr = address;
     setError("");
     try {
       await invoke("disconnect_vault", {
-        expectedChainId: config.chain_id,
+        expectedChainId: cid,
         expectedMultisig: config.multisig,
         expectedSpendingLimit: config.spending_limit,
+        expectedWallet: addr,
       });
-      loadSeq.current += 1;
-      clearCachedVaultView(config.chain_id);
-      setConfig(null);
-      setView(null);
-      setTopups([]);
-      setConfirmDisconnect(false);
+      clearCachedVaultView(cid, addr);
+      if (scopeRef.current.chainId === cid && scopeRef.current.address === addr) {
+        loadSeq.current += 1;
+        setConfig(null);
+        setView(null);
+        setTopups([]);
+        setConfirmDisconnect(false);
+      }
       notifySync();
       onVaultChanged();
     } catch (e) {
-      setError(String(e));
+      if (scopeRef.current.chainId === cid && scopeRef.current.address === addr) {
+        setError(String(e));
+      }
     }
   }
 
@@ -260,6 +269,7 @@ function VaultWorkspace({
             ) : (
               <VaultSummaryCard
                 chain={chain}
+                address={address}
                 config={config}
                 view={view}
                 verifiedVault={verifiedVault}
@@ -270,6 +280,7 @@ function VaultWorkspace({
                 setConfirmDisconnect={setConfirmDisconnect}
                 onRefresh={() => void load()}
                 onRenamed={(next) => {
+                  if (scopeRef.current.chainId !== next.chain_id || scopeRef.current.address !== address) return;
                   setConfig(next);
                   setView((prev) => {
                     const updated = prev ? { ...prev, config: next } : prev;

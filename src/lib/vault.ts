@@ -160,10 +160,14 @@ export function setCachedVaultView(v: VaultStatusView, epoch?: number) {
   vaultViewCache.set(cacheKey(v.config.chain_id, v.active_wallet), v);
 }
 
-export function clearCachedVaultView(chainId?: number) {
+export function clearCachedVaultView(chainId?: number, addr?: string) {
   vaultCacheEpoch += 1;
   if (chainId === undefined) {
     vaultViewCache.clear();
+    return;
+  }
+  if (addr !== undefined) {
+    vaultViewCache.delete(cacheKey(chainId, addr));
     return;
   }
   const prefix = `${chainId}:`;
@@ -255,25 +259,34 @@ export function useBusinessMode(
   return { on, loading, enable };
 }
 
-/** 활성 체인에 연결된 회사 금고 설정을 읽는다(홈 «금고 충전» 노출 판정용). */
+/** 활성 체인·계정에 연결된 회사 금고 설정을 읽는다(홈 «금고 충전» 노출 판정용). */
 export function useVaultConfig(chainId: number | undefined, address: string) {
-  const [vaultConfig, setVaultConfig] = useState<VaultConfig | null>(null);
+  const [entry, setEntry] = useState<{ addr: string; cfg: VaultConfig | null }>({ addr: address, cfg: null });
   const reqSeq = useRef(0);
   const reloadVault = useCallback(() => {
     const seq = ++reqSeq.current;
-    invoke<VaultConfig | null>("get_vault_config")
+    const targetAddr = address;
+    if (!targetAddr) {
+      setEntry({ addr: targetAddr, cfg: null });
+      return;
+    }
+    invoke<VaultConfig | null>("get_vault_config", { expectedWallet: targetAddr })
       .then((cfg) => {
         if (reqSeq.current !== seq) return;
-        setVaultConfig(cfg && (chainId === undefined || cfg.chain_id === chainId) ? cfg : null);
+        const ok = cfg && (chainId === undefined || cfg.chain_id === chainId) ? cfg : null;
+        setEntry({ addr: targetAddr, cfg: ok });
       })
       .catch(() => {
-        if (reqSeq.current === seq) setVaultConfig(null);
+        if (reqSeq.current === seq) setEntry({ addr: targetAddr, cfg: null });
       });
-  }, [chainId]);
+  }, [chainId, address]);
   useEffect(() => {
     reloadVault();
-  }, [reloadVault, address]);
+  }, [reloadVault]);
   useSync(reloadVault);
-  const scoped = vaultConfig && (chainId === undefined || vaultConfig.chain_id === chainId) ? vaultConfig : null;
+  const scoped =
+    entry.addr === address && entry.cfg && (chainId === undefined || entry.cfg.chain_id === chainId)
+      ? entry.cfg
+      : null;
   return { vaultConfig: scoped, reloadVault };
 }

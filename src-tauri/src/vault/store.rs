@@ -1,4 +1,4 @@
-// 금고 설정·충전 기록 저장 — 체인별 `~/.budu/vault(-체인번호).json` 과 계정별 충전 기록.
+// 금고 설정·충전 기록 저장 — 체인·계정별 `~/.budu/vault(-체인번호)(-a계정).json` 과 계정별 충전 기록.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -63,13 +63,73 @@ pub(crate) struct VaultTopupRecord {
     pub(crate) chain_id: u64,
 }
 
-pub(super) fn config_path() -> Result<PathBuf, String> {
-    // `chain_file` 이 `.json` 확장자를 직접 붙인다(`vault.json` · `vault-101.json`).
-    Ok(budu_dir()?.join(chain_file("vault")))
+pub(super) fn config_path_for(account_index: u32) -> Result<PathBuf, String> {
+    // 계정 0은 기존 `vault.json` · `vault-101.json` 유지(하위 호환), 계정 1+은 `vault-a1.json` · `vault-101-a1.json` 으로 분리.
+    Ok(budu_dir()?.join(account_file_name(
+        &chain_file("vault"),
+        account_index,
+    )))
 }
 
-pub(crate) fn read_config() -> Option<VaultConfig> {
-    let p = config_path().ok()?;
+pub(super) fn config_path() -> Result<PathBuf, String> {
+    config_path_for(active_account_index())
+}
+
+/// 화면이 보고 있던 계정이 비어 있거나 실행 시점의 활성 계정과 다르면 거절한다.
+pub(super) fn check_expected_wallet(expected: &str, active: &str) -> Result<(), String> {
+    let exp = expected.trim();
+    if exp.is_empty() || exp != active {
+        return Err(crate::i18n::ts!(
+            "계정이 바뀌었습니다. 다시 확인해 주십시오.",
+            "The active account changed. Please refresh."
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// 표준 금고 설정 파일명(`vault(-체인)(-a계정).json`)이면 대응하는 지원 체인 ID 를 돌려준다.
+pub(super) fn vault_file_chain_id(name: &str) -> Option<u64> {
+    let stem = name.strip_suffix(".json")?;
+    let base = if let Some((head, tail)) = stem.rsplit_once("-a") {
+        let idx: u32 = tail.parse().ok()?;
+        if idx == 0 || tail != idx.to_string() {
+            return None;
+        }
+        head
+    } else {
+        stem
+    };
+    if base == "vault" {
+        return Some(crate::policy::SOLANA_DEVNET_ID);
+    }
+    let cid_str = base.strip_prefix("vault-")?;
+    let cid: u64 = cid_str.parse().ok()?;
+    if cid == crate::policy::SOLANA_DEVNET_ID
+        || cid_str != cid.to_string()
+        || !crate::policy::SUPPORTED_CHAIN_IDS.contains(&cid)
+    {
+        return None;
+    }
+    Some(cid)
+}
+
+fn is_valid_vault_file(path: &Path, expected_chain_id: u64) -> bool {
+    let Ok(s) = read_to_string_limited(path, MAX_VAULT_FILE_BYTES) else {
+        return false;
+    };
+    let Ok(cfg) = serde_json::from_str::<VaultConfig>(&s) else {
+        return false;
+    };
+    cfg.chain_id == expected_chain_id
+        && parse_pubkey(&cfg.multisig)
+            .and_then(|ms| vault_pda(&ms, cfg.vault_index))
+            .is_some_and(|(derived, _)| parse_pubkey(&cfg.vault) == Some(derived))
+        && parse_pubkey(&cfg.spending_limit).is_some()
+}
+
+pub(super) fn read_config_for(account_index: u32) -> Option<VaultConfig> {
+    let p = config_path_for(account_index).ok()?;
     let s = read_to_string_limited(&p, MAX_VAULT_FILE_BYTES).ok()?;
     let cfg: VaultConfig = serde_json::from_str(&s).ok()?;
     let ms_pk = parse_pubkey(&cfg.multisig)?;
@@ -85,25 +145,27 @@ pub(crate) fn read_config() -> Option<VaultConfig> {
     Some(cfg)
 }
 
-/// 어느 체인에든 유효한 회사 금고가 연결되어 있는가(구버전 사용자의 비즈니스 모드 이관 판정용).
+pub(crate) fn read_config() -> Option<VaultConfig> {
+    read_config_for(active_account_index())
+}
+
+/// 어느 체인·계정에든 유효한 회사 금고가 연결되어 있는가(구버전 사용자의 비즈니스 모드 이관 판정용).
 #[tauri::command]
 pub(crate) fn has_any_vault() -> bool {
     let Ok(dir) = budu_dir() else {
         return false;
     };
-    crate::policy::SUPPORTED_CHAIN_IDS.iter().any(|&id| {
-        let p = dir.join(crate::policy::chain_file_name(id, "vault"));
-        let Ok(s) = read_to_string_limited(&p, MAX_VAULT_FILE_BYTES) else {
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             return false;
         };
-        let Ok(cfg) = serde_json::from_str::<VaultConfig>(&s) else {
+        let Some(cid) = vault_file_chain_id(&name) else {
             return false;
         };
-        cfg.chain_id == id
-            && parse_pubkey(&cfg.multisig)
-                .and_then(|ms| vault_pda(&ms, cfg.vault_index))
-                .is_some_and(|(derived, _)| parse_pubkey(&cfg.vault) == Some(derived))
-            && parse_pubkey(&cfg.spending_limit).is_some()
+        is_valid_vault_file(&entry.path(), cid)
     })
 }
 

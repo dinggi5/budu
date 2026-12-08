@@ -32,6 +32,7 @@ export function VaultCardSkeleton() {
 
 export function VaultSummaryCard({
   chain,
+  address,
   config,
   view,
   verifiedVault,
@@ -48,6 +49,7 @@ export function VaultSummaryCard({
   onDisconnect,
 }: {
   chain: ChainConfig;
+  address: string;
   config: VaultConfig;
   view: VaultStatusView | null;
   verifiedVault: string | null;
@@ -70,6 +72,7 @@ export function VaultSummaryCard({
   return (
     <div className="rounded-[var(--radius-card)] bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-800)] p-5 space-y-5">
       <VaultCardHeader
+        address={address}
         config={config}
         subtitle={`${chain.name}${view ? ` · ${view.threshold}/${view.member_count} ${t("서명", "signers")}` : ""}`}
         loading={loading}
