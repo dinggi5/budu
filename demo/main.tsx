@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { HelpCircle, RotateCcw, X } from "lucide-react";
 import App from "@/App";
 import { t } from "@/lib/i18n";
-import { listen } from "./bridge";
+import { applyTheme, listen } from "./bridge";
 import { DEMO_PASSWORD, state, verifierUrl } from "./model";
 import { announce, getNotice, requestPayment } from "./payments";
 import "./style.css";
@@ -113,6 +113,11 @@ function Demo() {
     </>
   );
 }
+applyTheme(state.theme);
+if (document.readyState !== "complete") {
+  window.addEventListener("load", () => applyTheme(state.theme), { once: true });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Demo />

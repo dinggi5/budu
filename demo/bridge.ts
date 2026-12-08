@@ -31,25 +31,55 @@ export async function openUrl(value: string) {
 // export_job_receipt starts the browser download at the user's click.
 export async function revealItemInDir() {}
 
+const DARK_QUERY_RE = /\(\s*prefers-color-scheme\s*:\s*dark\s*\)/gi;
 const darkQueries = new Map<MediaList, string>();
+const scannedSheets = new WeakSet<CSSStyleSheet>();
+let currentTheme = "light";
+let mediaListening = false;
+
+function syncThemeColor() {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) return;
+  const isDark =
+    currentTheme === "dark" ||
+    (currentTheme === "system" && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  meta.content = isDark ? "#304B67" : "#004B95";
+}
+
 export function applyTheme(theme: string) {
+  currentTheme = theme;
   // Tauri normally changes the webview's preferred color scheme. Apply the same
   // compiled media rules (including Tailwind's nested rules) in this document.
   function collect(rules: CSSRuleList) {
     for (const rule of Array.from(rules)) {
-      if (rule instanceof CSSMediaRule && rule.conditionText.includes("(prefers-color-scheme: dark)")) {
-        darkQueries.set(rule.media, rule.conditionText);
+      if (rule instanceof CSSMediaRule && DARK_QUERY_RE.test(rule.conditionText)) {
+        DARK_QUERY_RE.lastIndex = 0;
+        if (!darkQueries.has(rule.media)) darkQueries.set(rule.media, rule.conditionText);
       }
+      DARK_QUERY_RE.lastIndex = 0;
       if ("cssRules" in rule) collect((rule as CSSGroupingRule).cssRules);
     }
   }
-  if (!darkQueries.size) {
-    for (const sheet of Array.from(document.styleSheets)) collect(sheet.cssRules);
+  for (const sheet of Array.from(document.styleSheets)) {
+    if (scannedSheets.has(sheet)) continue;
+    try {
+      collect(sheet.cssRules);
+      scannedSheets.add(sheet);
+    } catch {
+      /* ignore cross-origin stylesheets */
+    }
   }
   for (const [media, original] of darkQueries) {
     media.mediaText =
       theme === "system"
         ? original
-        : original.replace("(prefers-color-scheme: dark)", theme === "dark" ? "(min-width: 0px)" : "(max-width: 0px)");
+        : original.replace(DARK_QUERY_RE, theme === "dark" ? "(min-width: 0px)" : "(max-width: 0px)");
   }
+  if (!mediaListening && typeof window !== "undefined" && window.matchMedia) {
+    mediaListening = true;
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => {
+      if (currentTheme === "system") syncThemeColor();
+    });
+  }
+  syncThemeColor();
 }

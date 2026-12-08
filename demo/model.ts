@@ -185,7 +185,7 @@ function createModel() {
     password: DEMO_PASSWORD,
     locked: false,
     unlocked: false,
-    theme: "system",
+    theme: "light",
     menubar: true,
     autostart: false,
     pending: null as PaymentRequest | null,

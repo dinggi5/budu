@@ -199,3 +199,63 @@
     padding-top: 18px;
   }
 }
+@media (prefers-color-scheme: dark) {
+  .demo-bar {
+    background: #304b67;
+    color: var(--color-night-ink);
+    border-bottom: 1px solid var(--color-night-600);
+  }
+  .demo-help-btn,
+  .demo-help-close {
+    color: rgba(232, 229, 221, 0.78);
+  }
+  .demo-help-btn:hover,
+  .demo-help-close:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--color-night-ink);
+  }
+  .demo-help-box {
+    background: rgba(20, 19, 15, 0.3);
+    color: var(--color-night-ink);
+  }
+  .demo-pw-badge {
+    border-color: rgba(232, 229, 221, 0.24);
+    background: rgba(20, 19, 15, 0.24);
+    color: var(--color-night-ink);
+  }
+  .demo-pw-badge:hover {
+    background: rgba(20, 19, 15, 0.36);
+  }
+  .demo-pw-badge span {
+    color: rgba(232, 229, 221, 0.8);
+  }
+  .demo-pw-badge code {
+    background: var(--color-night-900);
+    color: var(--color-ok);
+  }
+  .demo-pw-badge em {
+    color: var(--color-night-ink);
+  }
+  .demo-actions button {
+    border-color: rgba(232, 229, 221, 0.26);
+    color: var(--color-night-ink);
+  }
+  .demo-actions button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .demo-actions .demo-primary {
+    background: var(--color-ok);
+    color: var(--color-ok-fg);
+    border-color: var(--color-ok);
+  }
+  .demo-actions .demo-primary:hover:not(:disabled) {
+    background: var(--color-ok-hover);
+    border-color: var(--color-ok-hover);
+  }
+  .demo-actions button:focus-visible {
+    outline-color: var(--color-ok);
+  }
+  .demo-status {
+    color: rgba(232, 229, 221, 0.86);
+  }
+}
