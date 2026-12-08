@@ -22,6 +22,7 @@ on:
       - 'packages/budu-shared/Cargo.toml'
       - 'packages/budu-shared/Cargo.lock'
       - 'src-tauri/tauri*.conf.json'
+      - 'src-tauri/windows/**'
       - 'src-tauri/Cargo.toml'
       - 'src-tauri/Cargo.lock'
       - 'src-tauri/icons/**'
