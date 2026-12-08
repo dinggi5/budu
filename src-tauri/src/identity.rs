@@ -114,9 +114,8 @@ pub(crate) fn get_identity() -> IdentityView {
     }
 }
 
-fn clean_opt(raw: Option<String>, max_chars: usize) -> String {
-    raw.unwrap_or_default()
-        .chars()
+fn clean_str(raw: &str, max_chars: usize) -> String {
+    raw.chars()
         .filter(|c| !c.is_control() && !crate::policy::is_hidden_char(*c))
         .collect::<String>()
         .trim()
@@ -128,6 +127,7 @@ fn clean_opt(raw: Option<String>, max_chars: usize) -> String {
 }
 
 /// 회사 도메인·이름·선택적 사업자/LEI 를 저장한다. 도메인·이름 둘 다 비우면 회사 신원을 끈다.
+/// `biz_reg_no` / `lei` 가 생략(`None`)되면 기존 값을 유지하고, 명시적 빈 문자열(`Some("")`)만 삭제로 처리한다.
 #[tauri::command]
 pub(crate) fn set_identity(
     domain: String,
@@ -137,34 +137,39 @@ pub(crate) fn set_identity(
 ) -> Result<IdentityView, String> {
     let name: String = name.chars().filter(|c| !c.is_control() && !crate::policy::is_hidden_char(*c)).collect();
     let name = name.trim().chars().take(64).collect::<String>();
-    let biz_reg_no = clean_opt(biz_reg_no, 32);
-    let lei = clean_opt(lei, 20).to_ascii_uppercase();
-    if !lei.is_empty() && (lei.len() != 20 || !lei.bytes().all(|b| b.is_ascii_alphanumeric())) {
-        return Err(ts!("LEI 코드는 20자리 영문·숫자여야 합니다", "LEI must be 20 alphanumeric characters").into());
+    let next_biz = biz_reg_no.as_deref().map(|v| clean_str(v, 32));
+    let next_lei = lei.as_deref().map(|v| clean_str(v, 20).to_ascii_uppercase());
+    if let Some(ref l) = next_lei {
+        if !l.is_empty() && (l.len() != 20 || !l.bytes().all(|b| b.is_ascii_alphanumeric())) {
+            return Err(ts!("LEI 코드는 20자리 영문·숫자여야 합니다", "LEI must be 20 alphanumeric characters").into());
+        }
     }
-    let org = if domain.trim().is_empty() && name.is_empty() {
+    let base_org = if domain.trim().is_empty() && name.is_empty() {
         None
     } else {
         let d = normalize_domain(&domain).ok_or_else(|| ts!("도메인 모양이 아닙니다 (예: haeun.co.kr)", "That isn't a domain (e.g. haeun.co.kr)").to_string())?;
         if name.is_empty() {
             return Err(ts!("회사 이름을 적어 주세요", "Enter the company name").into());
         }
-        Some(OrgId { domain: d, name, wallet: String::new(), biz_reg_no, lei })
+        Some((d, name))
     };
     crate::settings::with_settings_lock(|| {
         let mut s = crate::settings::read_settings_for_update()
             .ok_or_else(|| ts!("설정 파일을 읽지 못해서 저장하지 않았습니다", "Couldn't read the settings file, so nothing was saved.").to_string())?;
         // 이미 묶인 지갑은 이름·도메인을 고쳐도 그대로 — 계정을 바꾼 채 저장해 조용히 다시 묶이면 나간 링크가 «검증 실패» 가 된다.
         // 다른 지갑으로 옮기려면 둘 다 비워 끈 뒤 다시 저장한다.
-        let org = match org {
-            Some(mut o) => {
-                o.wallet = match s.org.as_ref().map(|p| p.wallet.clone()).filter(|w| !w.is_empty()) {
+        let org = match base_org {
+            Some((d, name)) => {
+                let prev = s.org.as_ref();
+                let wallet = match prev.map(|p| p.wallet.clone()).filter(|w| !w.is_empty()) {
                     Some(w) => w,
                     None => crate::wallet::active_account()
                         .map(|a| a.address)
                         .map_err(|_| ts!("지갑을 먼저 만들어 주세요", "Create a wallet first").to_string())?,
                 };
-                Some(o)
+                let biz_reg_no = next_biz.clone().unwrap_or_else(|| prev.map(|p| p.biz_reg_no.clone()).unwrap_or_default());
+                let lei = next_lei.clone().unwrap_or_else(|| prev.map(|p| p.lei.clone()).unwrap_or_default());
+                Some(OrgId { domain: d, name, wallet, biz_reg_no, lei })
             }
             None => None,
         };

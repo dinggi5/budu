@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use crate::chain::chain_file;
 use crate::i18n::ts;
 use crate::store::{budu_dir, write_json};
 
@@ -19,7 +18,22 @@ use crate::store::{budu_dir, write_json};
 const NAME_MAX_CHARS: usize = 40;
 
 fn names_path() -> Result<PathBuf, String> {
-    Ok(budu_dir()?.join(chain_file("job_names")))
+    names_path_for(crate::chain::active_chain().chain_id)
+}
+
+fn names_path_for(chain_id: u64) -> Result<PathBuf, String> {
+    Ok(budu_dir()?.join(crate::policy::chain_file_name(chain_id, "job_names")))
+}
+
+/// 지정 체인의 작업 별명 표 — 화면·정산서 표시용이라 못 읽으면 빈 표.
+pub(crate) fn read_names_for(chain_id: u64) -> BTreeMap<String, String> {
+    let Ok(path) = names_path_for(chain_id) else {
+        return BTreeMap::new();
+    };
+    fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 /// 없으면 빈 표, **있는데 못 읽으면 Err** — 고치기 쪽이 깨진 파일을 한 줄짜리 표로 덮어 다른 별명을 지우지 않게(trusted.rs 와 같은 이유).

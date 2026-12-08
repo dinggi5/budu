@@ -46,7 +46,7 @@ export function reloadJobMeta(chainId?: number): void {
   const key = chainId ?? 0;
   const req = (seqByChain.get(key) ?? 0) + 1;
   seqByChain.set(key, req);
-  invoke<MetaMap>("get_job_meta")
+  invoke<MetaMap>("get_job_meta", chainId !== undefined ? { chainId } : {})
     .then((next) => {
       if (seqByChain.get(key) !== req) return;
       setForChain(key, next);
@@ -61,6 +61,7 @@ export async function saveJobMeta(job: string, meta: JobTradeMeta, chainId?: num
     voyage: meta.voyage,
     blNo: meta.bl_no,
     projectCode: meta.project_code,
+    ...(chainId !== undefined ? { chainId } : {}),
   });
   if (chainId !== undefined) setForChain(chainId, next);
   else {

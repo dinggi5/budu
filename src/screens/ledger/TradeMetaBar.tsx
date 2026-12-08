@@ -19,13 +19,18 @@ export function TradeMetaBar({ job, meta }: { job: string; meta: JobTradeMeta })
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
+  function resetDraft() {
     setVessel(meta.vessel);
     setVoyage(meta.voyage);
     setBlNo(meta.bl_no);
     setProjectCode(meta.project_code);
-    setEditing(false);
     setErr(null);
+  }
+
+  useEffect(() => {
+    resetDraft();
+    setEditing(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job, meta.vessel, meta.voyage, meta.bl_no, meta.project_code]);
 
   const hasAny = Boolean(meta.vessel || meta.voyage || meta.bl_no || meta.project_code);
@@ -63,7 +68,10 @@ export function TradeMetaBar({ job, meta }: { job: string; meta: JobTradeMeta })
         {meta.project_code && <Tag tone="idle">{meta.project_code}</Tag>}
         <button
           type="button"
-          onClick={() => setEditing(true)}
+          onClick={() => {
+            resetDraft();
+            setEditing(true);
+          }}
           className={cn("text-sm hover:underline px-1.5 py-0.5 rounded-md", muted)}
         >
           {hasAny ? t("무역 정보 수정", "Edit trade refs") : t("+ 선박·항차·B/L 태그 추가", "+ Add vessel / voyage / B/L tags")}
@@ -123,7 +131,15 @@ export function TradeMetaBar({ job, meta }: { job: string; meta: JobTradeMeta })
       </div>
       {err && <p className="mt-2 text-sm text-[var(--color-danger)]">{err}</p>}
       <div className="mt-3 flex items-center justify-end gap-2">
-        <button type="button" onClick={() => setEditing(false)} disabled={busy} className={cn(secondaryBtn, "h-8 px-3.5 text-sm")}>
+        <button
+          type="button"
+          onClick={() => {
+            resetDraft();
+            setEditing(false);
+          }}
+          disabled={busy}
+          className={cn(secondaryBtn, "h-8 px-3.5 text-sm")}
+        >
           {t("취소", "Cancel")}
         </button>
         <button type="submit" disabled={busy} className={cn(primaryBtn, "w-auto h-8 px-4 text-sm font-semibold")}>

@@ -220,3 +220,56 @@ pub(super) fn write_durable_json(path: &std::path::PathBuf, list: &[HistoryEntry
         crate::store::DurableError::NotWritten(m) | crate::store::DurableError::NotDurable(m) => m,
     })
 }
+
+/// 지정한 `(chain_id, account_index)` 의 본 내역 파일과 보관 파일 전체를 잘림·무시 없이 읽는다(정산서·ERP 내보내기 전용).
+/// 파일·줄 손상이나 읽기 오류가 있으면 합계를 확정할 수 없으므로 `Err` 를 돌려준다.
+pub(crate) fn read_all_sent_history_checked(
+    chain_id: u64,
+    account_index: u32,
+    owner: &str,
+) -> Result<Vec<HistoryEntry>, String> {
+    let _g = history_guard();
+    let hot = history_path_for_chain(chain_id, account_index)?;
+    let mut list: Vec<HistoryEntry> = match fs::read_to_string(&hot) {
+        Ok(s) => serde_json::from_str(&s)
+            .map_err(|e| format!("거래 내역 파일(history)이 손상되어 내보낼 수 없습니다: {e}"))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(format!("거래 내역 파일(history)을 읽지 못했습니다: {e}")),
+    };
+
+    let arch_path = crate::policy::history_archive_path(&hot);
+    let arch_raw = match fs::read(&arch_path) {
+        Ok(raw) => Some(raw),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("거래 보관 파일(archive)을 읽지 못했습니다: {e}")),
+    };
+    if let Some(raw) = arch_raw {
+        let text = std::str::from_utf8(&raw)
+            .map_err(|e| format!("거래 보관 파일(archive) 인코딩이 손상되어 내보낼 수 없습니다: {e}"))?;
+        let mut archived = Vec::new();
+        for (idx, line) in text.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let entry: HistoryEntry = serde_json::from_str(line).map_err(|e| {
+                format!("거래 보관 파일(archive) {}번째 줄이 손상되어 내보낼 수 없습니다: {e}", idx + 1)
+            })?;
+            archived.push(entry);
+        }
+        // 본 파일은 최신순, 보관 파일은 오래된 순 — 뒤집어 최신순으로 이어 붙이되 중복 id 는 제외한다.
+        let mut seen_ids: std::collections::HashSet<String> = list
+            .iter()
+            .filter(|e| !e.id.is_empty())
+            .map(|e| e.id.clone())
+            .collect();
+        for entry in archived.into_iter().rev() {
+            if !entry.id.is_empty() && !seen_ids.insert(entry.id.clone()) {
+                continue;
+            }
+            list.push(entry);
+        }
+    }
+
+    list.retain(|e| crate::policy::history_owned_by(e, owner));
+    Ok(redact_details(list))
+}

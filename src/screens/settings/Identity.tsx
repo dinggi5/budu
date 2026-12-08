@@ -72,8 +72,8 @@ export function IdentitySection({ group }: { group?: string }) {
       const v = await invoke<IdentityView>("set_identity", {
         domain,
         name,
-        bizRegNo: bizRegNo.trim() || null,
-        lei: lei.trim() || null,
+        bizRegNo: bizRegNo.trim(),
+        lei: lei.trim(),
       });
       setView(v);
       setDomain(v.domain);

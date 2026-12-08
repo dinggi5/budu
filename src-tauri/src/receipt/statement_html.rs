@@ -3,13 +3,13 @@
 // 원칙:
 //   - 외부 네트워크 요청·스크립트·CDN 0개 (로컬 파일로 열어 macOS·Windows 브라우저에서 즉시 PDF 저장/인쇄 가능).
 //   - 모든 사용자·AI·판매자 문자열을 `html_escape` 처리해 XSS 를 원천 차단한다.
-//   - 링크(`href`)는 검증된 `https://` URL 만 허용한다.
+//   - 링크(`href`)는 검증된 `https://` URL 만 허용하고, 소계·총계는 거래별 확정 원/센트 정수의 합으로 일치시킨다.
 
 use std::collections::BTreeMap;
 
-use crate::i18n::ts;
+use crate::i18n::{lang, ts, Lang};
 
-use super::csv::{format_fiat_amount, utc_text};
+use super::csv::{convert_to_minor_units, format_minor_units, row_fiat_text, utc_text};
 use super::{ExportContext, ExportRow};
 
 pub(super) fn html_escape(raw: &str) -> String {
@@ -51,28 +51,37 @@ fn group_by_label(group_by: &str) -> &'static str {
 }
 
 pub(super) fn render_statement_html(ctx: &ExportContext, rows: &[ExportRow]) -> String {
-    let mut groups: BTreeMap<String, (usize, u64)> = BTreeMap::new();
+    // (건수, USDC 마이크로단위 합계, 거래별 확정 법정화폐 최소 단위 합계)
+    let mut groups: BTreeMap<String, (usize, u64, u128)> = BTreeMap::new();
     let mut total_units = 0u64;
+    let mut total_minor = 0u128;
     for r in rows {
         total_units = total_units.saturating_add(r.units);
-        let e = groups.entry(r.group_key.clone()).or_insert((0, 0));
+        let row_minor = ctx
+            .fx
+            .as_ref()
+            .map(|f| r.fiat_minor.unwrap_or_else(|| convert_to_minor_units(r.units, f)))
+            .unwrap_or(0);
+        total_minor = total_minor.saturating_add(row_minor);
+        let e = groups.entry(r.group_key.clone()).or_insert((0, 0, 0));
         e.0 += 1;
         e.1 = e.1.saturating_add(r.units);
+        e.2 = e.2.saturating_add(row_minor);
     }
 
     let total_usdc = crate::job::fmt_units(total_units);
     let total_fiat = ctx
         .fx
         .as_ref()
-        .map(|f| format!("{} {}", format_fiat_amount(total_units, f), f.currency))
+        .map(|f| format!("{} {}", format_minor_units(total_minor, &f.currency), f.currency))
         .unwrap_or_default();
 
     let mut group_rows = String::new();
-    for (key, (cnt, units)) in &groups {
+    for (key, (cnt, units, g_minor)) in &groups {
         let fiat_cell = ctx
             .fx
             .as_ref()
-            .map(|f| format!("{} {}", format_fiat_amount(*units, f), html_escape(&f.currency)))
+            .map(|f| format!("{} {}", format_minor_units(*g_minor, &f.currency), html_escape(&f.currency)))
             .unwrap_or_else(|| "-".into());
         group_rows.push_str(&format!(
             "<tr><td>{}</td><td class=\"num\">{}</td><td class=\"num\">{} USDC</td><td class=\"num\">{}</td></tr>\n",
@@ -98,7 +107,7 @@ pub(super) fn render_statement_html(ctx: &ExportContext, rows: &[ExportRow]) -> 
         let fiat_cell = ctx
             .fx
             .as_ref()
-            .map(|f| format!("{} {}", format_fiat_amount(r.units, f), html_escape(&f.currency)))
+            .map(|f| format!("{} {}", row_fiat_text(r, f), html_escape(&f.currency)))
             .unwrap_or_else(|| "-".into());
         let links = [
             safe_https_link(&r.verify_url, ts!("부두 검증", "Budu Verify")),
@@ -123,8 +132,8 @@ pub(super) fn render_statement_html(ctx: &ExportContext, rows: &[ExportRow]) -> 
 
     let fx_line = match &ctx.fx {
         Some(f) => format!(
-            "1 USDC = {:.4} {} ({})",
-            f.rate,
+            "1 USDC = {} {} ({})",
+            html_escape(&f.rate_text),
             html_escape(&f.currency),
             html_escape(if f.source == "coingecko" {
                 ts!("참고 시세 · CoinGecko", "Reference rate · CoinGecko")
@@ -135,6 +144,7 @@ pub(super) fn render_statement_html(ctx: &ExportContext, rows: &[ExportRow]) -> 
         None => ts!("USDC 기준 (환산 없음)", "USDC only (no FX conversion)").into(),
     };
 
+    let html_lang = if lang() == Lang::En { "en" } else { "ko" };
     let title = ts!("무역 경비 정산서 (Budu)", "Trade Expense Statement (Budu)");
     let print_btn = ts!("인쇄 / PDF 저장", "Print / Save as PDF");
     let company_line = if ctx.org_name.is_empty() {
@@ -145,7 +155,7 @@ pub(super) fn render_statement_html(ctx: &ExportContext, rows: &[ExportRow]) -> 
 
     format!(
         r#"<!doctype html>
-<html lang="ko">
+<html lang="{html_lang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -204,6 +214,7 @@ pub(super) fn render_statement_html(ctx: &ExportContext, rows: &[ExportRow]) -> 
 </body>
 </html>
 "#,
+        html_lang = html_lang,
         title = html_escape(title),
         scope_title = html_escape(&ctx.scope_title),
         group_label = html_escape(group_by_label(&ctx.group_by)),
