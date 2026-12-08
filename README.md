@@ -66,7 +66,7 @@
     </tr>
     <tr>
       <td nowrap><a href="https://github.com/dinggi5/budu/wiki"><strong>개발 과정 · 기술 위키</strong></a></td>
-      <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · 공격 테스트 <strong>B01–B19</strong> · 자동 테스트 <strong>562건</strong> (<code>v1.7.1</code>)</td>
+      <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · 공격 테스트 <strong>B01–B19</strong> · 자동 테스트 <strong>562건</strong></td>
     </tr>
   </tbody>
 </table>
@@ -86,7 +86,7 @@
 
 ### 사업 모델과 수익 구조
 
-부두는 개발자용 터미널 도구나 판매자 매출 분석 도구가 아니라, **비개발자 해운·무역 실무자와 재무 담당자가 직접 설치해 쓰는 구매자 통제·정산 앱**(Apple 공증 macOS · Windows)입니다. 공공 원본 데이터 무료 진입로로 도입 장벽을 낮추고, **가공 브리핑 직영 매출 · 민간 API 중개 수수료 · 기업용 B2B 구독**으로 수익을 확장합니다.
+부두는 개발자용 터미널 도구나 판매자 매출 분석 도구가 아니라, **비개발자 해운·무역 실무자와 재무 담당자가 직접 설치해 쓰는 구매자 통제·정산 앱**(Apple 공증 macOS · Windows)입니다. 공공 원본 데이터 무료 진입로로 도입 장벽을 낮추고, **가공 데이터 직영 매출 · 민간 API 중개 수수료 · 기업용 B2B 구독**으로 수익을 확장합니다.
 
 <table>
   <thead>
@@ -106,7 +106,7 @@
     </tr>
     <tr>
       <td nowrap><strong>민간 API 중개 (10%)</strong></td>
-      <td><strong>입점 무료 · 성사 거래 기본 <code>10%</code></strong> (도메인 인증 시 첫 <code>100 USDC</code> · 90일 0%, 구매자 추가 수수료 0원) · 민간 AIS·기상·관세·IoT 공급사 x402 중계 — 수수료 원장 및 공급사 수익 정산 <code>v1.7.1</code> 구현 완료</td>
+      <td><strong>입점 무료 · 성사 거래 기본 <code>10%</code></strong> (도메인 인증 시 첫 <code>100 USDC</code> · 90일 0%, 구매자 추가 수수료 0원) · 민간 AIS·기상·관세·IoT 공급사 x402 중계 — 수수료 원장 및 공급사 수익 정산 구현 완료</td>
     </tr>
     <tr>
       <td nowrap><strong>Team · Enterprise</strong></td>
@@ -171,7 +171,7 @@
 
 <br />
 
-### 주요 기능과 구현 현황 (`v1.7.1`)
+### 주요 기능과 구현 현황
 
 <table>
   <thead>
