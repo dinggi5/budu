@@ -2,7 +2,7 @@
   "name": "budu-port",
   "version": "0.1.0",
   "private": true,
-  "description": "부두 데모 판매자 — 부산항 데이터를 x402(솔라나 데브넷)로 건당 판다",
+  "description": "부두 부산항 데이터 게이트웨이 — 공공 원본 3종 무료 · 가공 입항 브리핑 x402(솔라나 USDC) 건당 판매",
   "type": "module",
   "scripts": {
     "start": "node server.mjs",

@@ -9,7 +9,7 @@ import {
   type DirectoryDomainCheck,
   type DirectoryProvider,
 } from "@/data/directory";
-import { billingLabel, domainCheckMessage, freshLabel } from "@/lib/directory";
+import { billingLabel, domainCheckMessage, freshLabel, isZeroUsdc } from "@/lib/directory";
 import { cn } from "@/lib/cn";
 import { explorerAddrUrl, useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
@@ -359,7 +359,7 @@ export function DirectoryDetail({
                 <span className={cn("font-mono text-sm", muted)}>{ep.path}</span>
               </div>
               <div className={cn("mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm", muted)}>
-                <span>{billingLabel(ep.billing_mode)}</span>
+                <span>{billingLabel(ep.billing_mode, ep.price_usdc)}</span>
                 <span>·</span>
                 <span>{freshLabel(ep.fresh_secs)}</span>
                 {ep.source_label && (
@@ -370,7 +370,9 @@ export function DirectoryDetail({
                 )}
               </div>
             </div>
-            <span className={cn("shrink-0 text-md font-semibold num", ink)}>{ep.price_usdc} USDC</span>
+            <span className={cn("shrink-0 text-md font-semibold num", ink)}>
+              {isZeroUsdc(ep.price_usdc) ? t("무료", "Free") : `${ep.price_usdc} USDC`}
+            </span>
           </li>
         ))}
       </ul>

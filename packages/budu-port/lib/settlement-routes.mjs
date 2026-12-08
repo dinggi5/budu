@@ -20,10 +20,17 @@ export function initGatewayAccounting({ options = {}, env = process.env, net, pa
     suppliers: options.suppliers ?? null,
     suppliersFile: (options.suppliersFile ?? env.SUPPLIERS_FILE ?? "").trim(),
   });
-  if (registry.hasExternalSuppliers() && !ledgerFile && !allowMemoryLedger) {
-    throw new Error(
-      "외부 공급사가 등록된 경우 영속 원장(LEDGER_FILE)이 필수입니다(테스트·데모 메모리 모드는 ALLOW_MEMORY_LEDGER=1 명시).",
-    );
+  if (registry.hasExternalSuppliers() && !ledgerFile) {
+    if (net.key === "mainnet") {
+      throw new Error(
+        "메인넷에 외부 공급사가 등록된 경우 영속 원장(LEDGER_FILE)이 필수이며 ALLOW_MEMORY_LEDGER 는 사용할 수 없습니다.",
+      );
+    }
+    if (!allowMemoryLedger) {
+      throw new Error(
+        "외부 공급사가 등록된 경우 영속 원장(LEDGER_FILE)이 필수입니다(데브넷·테스트 메모리 모드는 ALLOW_MEMORY_LEDGER=1 명시).",
+      );
+    }
   }
   const ledger = createRevenueLedger({
     filePath: ledgerFile,
@@ -91,17 +98,22 @@ export function buildGatewayDirectory({
   kmaKey,
   dataGoKrKey,
   routeDeadlineMs,
+  prices = PRICES,
+  chargePublicRaw = false,
 }) {
   const payToByNet = net.key === "mainnet" ? { mainnet: payTo } : { devnet: payTo };
   const cleanDomain = orgDomain ? normalizeDomain(orgDomain) ?? "" : "";
   const verified = Boolean(cleanDomain && domainVerified === true);
+  const priceUsdc = (p) => String(prices[p] ?? "$0").replace(/^\$/, "").trim() || "0";
+  const isZero = (s) => /^0+(?:\.0+)?$/.test(s);
+  const rawBilling = (p) => (isZero(priceUsdc(p)) ? "public_raw_free" : "public_raw_paid");
   const endpoints = [
     {
       path: "/wave",
       title: "부산 인근 파고·풍속 관측",
       title_en: "Busan wave & wind observations",
-      price_usdc: "0.01",
-      billing_mode: "public_raw_free",
+      price_usdc: priceUsdc("/wave"),
+      billing_mode: rawBilling("/wave"),
       fresh_secs: FRESH_SECS["/wave"],
       source_label: kmaKey ? "기상청 API허브 (실데이터)" : "기상청 해양관측 (샘플)",
     },
@@ -109,8 +121,8 @@ export function buildGatewayDirectory({
       path: "/tide",
       title: "부산항 만조·간조 예보",
       title_en: "Busan Port tide forecast",
-      price_usdc: "0.01",
-      billing_mode: "public_raw_free",
+      price_usdc: priceUsdc("/tide"),
+      billing_mode: rawBilling("/tide"),
       fresh_secs: FRESH_SECS["/tide"],
       source_label: dataGoKrKey ? "국립해양조사원 (실데이터)" : "국립해양조사원 조석예보 (샘플)",
     },
@@ -118,8 +130,8 @@ export function buildGatewayDirectory({
       path: "/congestion",
       title: "부산항 정박지·터미널 혼잡 현황",
       title_en: "Busan Port anchorage & terminal congestion",
-      price_usdc: "0.05",
-      billing_mode: "public_raw_free",
+      price_usdc: priceUsdc("/congestion"),
+      billing_mode: rawBilling("/congestion"),
       fresh_secs: FRESH_SECS["/congestion"],
       source_label: dataGoKrKey ? "해양수산부 Port-MIS (실데이터)" : "해양수산부 선박운항정보 (샘플)",
     },
@@ -127,10 +139,10 @@ export function buildGatewayDirectory({
       path: "/busan-arrival-brief",
       title: "부산항 입항 판단 가공 브리핑",
       title_en: "Busan Port arrival decision briefing",
-      price_usdc: "0.06",
+      price_usdc: priceUsdc("/busan-arrival-brief"),
       billing_mode: "processed_brief",
       fresh_secs: FRESH_SECS["/busan-arrival-brief"],
-      source_label: "부두 가공 브리핑 (파고·조석·혼잡 통합)",
+      source_label: "부두 가공 브리핑 (파고·조석·혼잡·체선 리스크)",
     },
   ];
 
@@ -139,6 +151,7 @@ export function buildGatewayDirectory({
     gateway: "budu-port",
     network: net.id,
     mode: net.key,
+    charge_public_raw: Boolean(chargePublicRaw),
     fee_policy: FEE_POLICY_SUMMARY,
     providers: [
       {
@@ -171,7 +184,7 @@ export function buildGatewayDirectory({
       fee_bps: s.fee_bps,
       routes: [...s.routes],
     })),
-    prices: PRICES,
+    prices,
   };
 }
 
@@ -191,13 +204,17 @@ export function registerSettlementRoutes(
     kmaKey,
     dataGoKrKey,
     routeDeadlineMs,
+    prices = PRICES,
+    chargePublicRaw = false,
     secrets,
   },
 ) {
   app.get("/directory", (_req, res) => {
     res.set("Cache-Control", "no-store");
     res.json(
-      buildGatewayDirectory({ net, payTo, publicUrl, orgDomain, domainVerified, registry, kmaKey, dataGoKrKey, routeDeadlineMs }),
+      buildGatewayDirectory({
+        net, payTo, publicUrl, orgDomain, domainVerified, registry, kmaKey, dataGoKrKey, routeDeadlineMs, prices, chargePublicRaw,
+      }),
     );
   });
 

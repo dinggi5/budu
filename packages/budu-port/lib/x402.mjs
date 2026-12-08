@@ -117,7 +117,16 @@ export function wrapFacilitatorClient(client, net, secrets = [], hooks = {}) {
  * 4) 조건부 요청 헤더(If-None-Match / If-Modified-Since)를 제거해 304 빈 본문 정산 차단
  * 5) 요청별 AbortController·연결 종료 추적 + 통계·실패 응답 no-store 래핑
  */
-export function createPaidGuardMiddleware({ reqStore, sold, net = null, isShuttingDown, onPaidStart, onPaidEnd }) {
+export function createPaidGuardMiddleware({
+  reqStore,
+  sold,
+  net = null,
+  paidPaths = PAID_PATHS,
+  isShuttingDown,
+  onPaidStart,
+  onPaidEnd,
+  nowFn = () => Date.now(),
+}) {
   return (req, res, next) => {
     const rawPathname = String(req.originalUrl ?? req.path).split("?")[0];
     let decodedPathname = rawPathname;
@@ -127,7 +136,7 @@ export function createPaidGuardMiddleware({ reqStore, sold, net = null, isShutti
       /* invalid percent-encoding */
     }
     const collapsedPath = decodedPathname.toLowerCase().replace(/\/+/g, "/").replace(/\/+$/, "");
-    const isPaidCandidate = PAID_PATHS.includes(collapsedPath);
+    const isPaidCandidate = paidPaths.includes(collapsedPath);
 
     if (isPaidCandidate && (/\/\//.test(rawPathname) || /%[0-9a-f]{2}/i.test(rawPathname))) {
       res.set("Cache-Control", "no-store");
@@ -135,7 +144,7 @@ export function createPaidGuardMiddleware({ reqStore, sold, net = null, isShutti
       return;
     }
 
-    const paidPath = canonicalPaidPath(req.path, req.originalUrl);
+    const paidPath = canonicalPaidPath(req.path, req.originalUrl, paidPaths);
     if (!paidPath) {
       next();
       return;
@@ -221,9 +230,14 @@ export function createPaidGuardMiddleware({ reqStore, sold, net = null, isShutti
         if (res.getHeader("payment-response") || res.getHeader("x-payment-response")) {
           res.setHeader(PAY_ON_SUCCESS_HEADER, "settled");
         }
-        if (ctx.relativeDateYmd && ctx.relativeMaxSecs != null) {
-          // 정산이 KST 자정을 넘겨 끝난 경우 어제 날짜 자료가 캐시되지 않게 응답 직전에 TTL 을 다시 계산한다.
-          const rem = Math.min(ctx.relativeMaxSecs, secondsUntilEndOfKstDay(ctx.relativeDateYmd));
+        if (ctx.relativeMaxSecs != null && (ctx.relativeDateYmd || ctx.relativeUntilMs != null)) {
+          // 정산이 KST 자정·업스트림 만료·다음 조석 시각을 넘겨 끝난 경우 직전에 TTL 을 다시 계산한다.
+          const curNow = nowFn();
+          let rem = ctx.relativeMaxSecs;
+          if (ctx.relativeDateYmd) rem = Math.min(rem, secondsUntilEndOfKstDay(ctx.relativeDateYmd, curNow));
+          if (ctx.relativeUntilMs != null) {
+            rem = Math.min(rem, Math.max(0, Math.floor((ctx.relativeUntilMs - curNow) / 1000)));
+          }
           res.setHeader("Cache-Control", rem <= 0 ? "no-store" : `max-age=${rem}, private`);
         }
       }

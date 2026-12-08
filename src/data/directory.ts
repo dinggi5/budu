@@ -2,7 +2,7 @@
 // 기본 내장 공급사는 부산항(KR · KRPUS) 부두 게이트웨이이며,
 // 외부 파트너는 동일한 JSON v1 메타데이터로 국가·항만별 공급사를 추가할 수 있다.
 
-export type BillingMode = "public_raw_free" | "processed_brief" | "partner_api";
+export type BillingMode = "public_raw_free" | "public_raw_paid" | "processed_brief" | "partner_api";
 
 export type DirectoryEndpoint = {
   path: string;
@@ -60,7 +60,7 @@ export const BUILTIN_DIRECTORY_PROVIDERS: DirectoryProvider[] = [
         path: "/wave",
         title: "부산 인근 파고·풍속 관측",
         title_en: "Busan wave & wind observations",
-        price_usdc: "0.01",
+        price_usdc: "0",
         billing_mode: "public_raw_free",
         fresh_secs: 1800,
         source_label: "기상청 API허브 해양관측",
@@ -69,7 +69,7 @@ export const BUILTIN_DIRECTORY_PROVIDERS: DirectoryProvider[] = [
         path: "/tide",
         title: "부산항 만조·간조 예보",
         title_en: "Busan Port tide forecast",
-        price_usdc: "0.01",
+        price_usdc: "0",
         billing_mode: "public_raw_free",
         fresh_secs: 43200,
         source_label: "국립해양조사원 조석예보",
@@ -78,7 +78,7 @@ export const BUILTIN_DIRECTORY_PROVIDERS: DirectoryProvider[] = [
         path: "/congestion",
         title: "부산항 정박지·터미널 혼잡 현황",
         title_en: "Busan Port anchorage & terminal congestion",
-        price_usdc: "0.05",
+        price_usdc: "0",
         billing_mode: "public_raw_free",
         fresh_secs: 900,
         source_label: "해양수산부 Port-MIS",
@@ -90,7 +90,7 @@ export const BUILTIN_DIRECTORY_PROVIDERS: DirectoryProvider[] = [
         price_usdc: "0.06",
         billing_mode: "processed_brief",
         fresh_secs: 900,
-        source_label: "부두 가공 브리핑 (파고·조석·혼잡 통합)",
+        source_label: "부두 가공 브리핑 (파고·조석·혼잡·체선 리스크)",
       },
     ],
   },

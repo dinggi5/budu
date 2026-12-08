@@ -82,6 +82,121 @@ assert.equal(
   }).ok,
   false,
 );
+const sampleValidBrief = {
+  port: "부산항",
+  wave: dataWithErrorWord,
+  tide: { source: "khoa", date: "2026-12-08", events: [{ type: "high", time: "04:00", height_cm: 100 }] },
+  congestion: { source: "sample", terminals: [{ name: "신항" }] },
+  advisory: {
+    has_sample: true,
+    overall_summary: "[시연 샘플 포함] 요약",
+    weather_risk: { level: "low", summary: "기상 양호" },
+    next_tide: { next_event: null, next_high: null, next_low: null, summary: "당일 조석 종료" },
+    congestion_assessment: { level: "low", summary: "시연 샘플" },
+    demurrage_risk: { level: "low", is_sample: true, factors: [], recommendation: "시연 샘플 안내", summary: "시연 샘플 요약" },
+  },
+  attribution: [
+    { id: "kma", agency: "기상청", source_url: "https://apihub.kma.go.kr/", notice: "기상청 출처" },
+    { id: "khoa", agency: "국립해양조사원", source_url: "https://www.data.go.kr/data/15156018/openapi.do", notice: "공공누리 제1유형" },
+    { id: "sample:congestion", agency: "Budu Port (시연 샘플)", notice: "샘플" },
+  ],
+};
+assert.equal(validatePaidResponse("/busan-arrival-brief", 200, "application/json", sampleValidBrief).ok, true);
+assert.equal(
+  validatePaidResponse("/busan-arrival-brief", 200, "application/json", {
+    ...sampleValidBrief,
+    advisory: {
+      ...sampleValidBrief.advisory,
+      next_tide: {
+        next_event: { type: "low", date_kst: "2026-12-08", time_kst: "invalid", minutes_until: 10 },
+        next_high: null,
+        next_low: null,
+        summary: "invalid",
+      },
+    },
+  }).ok,
+  false,
+  "잘못된 time_kst · time_iso 누락 조석 이벤트는 정산 차단돼야 한다",
+);
+assert.equal(
+  validatePaidResponse("/busan-arrival-brief", 200, "application/json", {
+    ...sampleValidBrief,
+    congestion: { source: "mof", summary: { fetched_vessels: 5, anchorage_vessels: 1, in_port_vessels: 4 }, anchorages: [], terminals: [] },
+    attribution: [
+      sampleValidBrief.attribution[0],
+      sampleValidBrief.attribution[1],
+      { id: "mof", agency: "해양수산부", source_url: "https://www.data.go.kr/data/15006353/openapi.do", notice: "MOF" },
+    ],
+  }).ok,
+  false,
+  "3종 모두 실데이터인데 has_sample=true 모순이면 정산 차단돼야 한다",
+);
+assert.equal(
+  validatePaidResponse("/busan-arrival-brief", 200, "application/json", {
+    ...sampleValidBrief,
+    tide: { source: "kma", date: "2026-12-08", events: [{ type: "high", time: "04:00", height_cm: 100 }] },
+    attribution: [
+      sampleValidBrief.attribution[0],
+      sampleValidBrief.attribution[2],
+    ],
+  }).ok,
+  false,
+  "기관 오표기(tide.source=kma)로 단일 attribution ID 를 재사용하면 정산 차단돼야 한다",
+);
+assert.equal(
+  validatePaidResponse("/busan-arrival-brief", 200, "application/json", {
+    port: "부산항",
+    wave: dataWithErrorWord,
+    tide: sampleValidBrief.tide,
+    congestion: sampleValidBrief.congestion,
+  }).ok,
+  false,
+  "advisory·attribution 없는 브리핑 응답은 스키마 거부돼야 한다",
+);
+assert.equal(
+  validatePaidResponse("/busan-arrival-brief", 200, "application/json", {
+    ...sampleValidBrief,
+    advisory: { ...sampleValidBrief.advisory, next_tide: undefined },
+  }).ok,
+  false,
+  "next_tide 누락 브리핑은 정산 차단돼야 한다",
+);
+assert.equal(
+  validatePaidResponse("/busan-arrival-brief", 200, "application/json", {
+    ...sampleValidBrief,
+    advisory: { ...sampleValidBrief.advisory, congestion_assessment: undefined },
+  }).ok,
+  false,
+  "congestion_assessment 누락 브리핑은 정산 차단돼야 한다",
+);
+assert.equal(
+  validatePaidResponse("/busan-arrival-brief", 200, "application/json", {
+    ...sampleValidBrief,
+    advisory: { ...sampleValidBrief.advisory, has_sample: false },
+  }).ok,
+  false,
+  "샘플 원천이 섞였는데 has_sample=false 면 정산 차단돼야 한다",
+);
+assert.equal(
+  validatePaidResponse("/busan-arrival-brief", 200, "application/json", {
+    ...sampleValidBrief,
+    attribution: [sampleValidBrief.attribution[0]],
+  }).ok,
+  false,
+  "3종 원천을 모두 덮지 못하는 부분 attribution 은 정산 차단돼야 한다",
+);
+assert.equal(
+  validatePaidResponse("/busan-arrival-brief", 200, "application/json", {
+    ...sampleValidBrief,
+    attribution: [
+      { id: "kma", agency: "기상청", notice: "source_url 누락" },
+      sampleValidBrief.attribution[1],
+      sampleValidBrief.attribution[2],
+    ],
+  }).ok,
+  false,
+  "공식 기관 출처에 source_url 이 없으면 정산 차단돼야 한다",
+);
 
 // 2. KHOA 최상위 error + 유효 response 동시 포함 시 파서에서 즉시 거부
 assert.throws(
@@ -199,7 +314,7 @@ try {
   assert.equal(cat.pay_on_success.enabled, true);
   assert.equal(cat.pay_on_success.policy, PAY_ON_SUCCESS_POLICY);
 
-  const req402 = await fetch(`${posBase}/wave`);
+  const req402 = await fetch(`${posBase}/busan-arrival-brief`);
   const pr = JSON.parse(Buffer.from(req402.headers.get("payment-required"), "base64").toString("utf8"));
   const sigHdr = Buffer.from(
     JSON.stringify({ x402Version: 2, resource: pr.resource, accepted: pr.accepts[0], payload: { transaction: "AAAA" } }),
@@ -207,7 +322,7 @@ try {
 
   // (a) 업스트림 실패 -> 502 + 0원
   waveMode = "upstream-fail";
-  const failRes = await fetch(`${posBase}/wave`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
+  const failRes = await fetch(`${posBase}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
   assert.equal(failRes.status, 502);
   assert.equal(failRes.headers.get(PAY_ON_SUCCESS_HEADER.toLowerCase()), "not-settled");
   const failJson = await failRes.json();
@@ -219,7 +334,7 @@ try {
 
   // (b) 업스트림 마감 시간 초과 -> 504 + UPSTREAM_TIMEOUT + 0원
   waveMode = "timeout";
-  const toRes = await fetch(`${posBase}/wave`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
+  const toRes = await fetch(`${posBase}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
   assert.equal(toRes.status, 504);
   assert.equal(toRes.headers.get(PAY_ON_SUCCESS_HEADER.toLowerCase()), "not-settled");
   const toJson = await toRes.json();
@@ -231,7 +346,7 @@ try {
 
   // (c) 개별 fetch AbortSignal.timeout -> 504 + UPSTREAM_TIMEOUT + 0원
   waveMode = "fetch-timeout";
-  const ftRes = await fetch(`${posBase}/wave`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
+  const ftRes = await fetch(`${posBase}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
   assert.equal(ftRes.status, 504);
   assert.equal(ftRes.headers.get(PAY_ON_SUCCESS_HEADER.toLowerCase()), "not-settled");
   const ftJson = await ftRes.json();
@@ -240,9 +355,9 @@ try {
   assert.equal(posVerifyCalls, 3);
   assert.equal(posSettleCalls, 0);
 
-  // (d) 관측값 없는 /wave 스키마 위반 -> 502 + UPSTREAM_INVALID_SCHEMA + 0원
+  // (d) 관측값 없는 하위 wave 스키마 위반 -> 502 + UPSTREAM_INVALID_SCHEMA + 0원
   waveMode = "invalid-schema";
-  const badSchemaRes = await fetch(`${posBase}/wave`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
+  const badSchemaRes = await fetch(`${posBase}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
   assert.equal(badSchemaRes.status, 502);
   const badSchemaJson = await badSchemaRes.json();
   assert.equal(badSchemaJson.code, "UPSTREAM_INVALID_SCHEMA");
@@ -252,7 +367,7 @@ try {
 
   // (e) 본문에 "error" 텍스트가 포함된 정상 데이터 -> 무료 우회 차단, settle 1회 정상 정산
   waveMode = "ok-with-error-word";
-  const okRes = await fetch(`${posBase}/wave`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
+  const okRes = await fetch(`${posBase}/busan-arrival-brief`, { headers: { "PAYMENT-SIGNATURE": sigHdr } });
   assert.equal(okRes.status, 200);
   assert.equal(okRes.headers.get(PAY_ON_SUCCESS_HEADER.toLowerCase()), "settled");
   assert.equal(posVerifyCalls, 5);

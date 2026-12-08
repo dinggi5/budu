@@ -23,7 +23,17 @@ export const UPSTREAM_TIMEOUT_MS = 8000;
 export const ROUTE_DEADLINE_MS = 9500;
 export const BRIEF_DEADLINE_MS = 9500;
 export const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024;
-export const SHUTDOWN_GRACE_MS = 15000;
+/** Cloud Run SIGTERM → SIGKILL 10초 유예 안에서 원장 flush 및 종료를 마치기 위해 8.5초 기본값 사용. */
+export const SHUTDOWN_GRACE_MS = 8500;
+
+export function parseShutdownGraceMs(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return SHUTDOWN_GRACE_MS;
+  if (!/^\d+$/.test(s)) throw new Error(`SHUTDOWN_GRACE_MS 값이 올바르지 않습니다: "${s}"`);
+  const n = Number(s);
+  if (n < 1000 || n > 60000) throw new Error(`SHUTDOWN_GRACE_MS 는 1000~60000(ms) 범위여야 합니다: ${n}`);
+  return n;
+}
 
 /** 엔드포인트별 신선도(초) — 원본 데이터의 갱신 주기. 묶음은 가장 짧은 것(혼잡)을 따른다. */
 export const FRESH_SECS = {
@@ -33,15 +43,38 @@ export const FRESH_SECS = {
   "/busan-arrival-brief": 15 * 60,
 };
 
-/** 따로 살 때 값의 합보다 싸게 — 결제 세 번이 한 번이 된다. */
-export const PRICES = {
+export const PUBLIC_RAW_PATHS = Object.freeze(["/wave", "/tide", "/congestion"]);
+export const BRIEF_PATH = "/busan-arrival-brief";
+export const ALL_DATA_PATHS = Object.freeze([...PUBLIC_RAW_PATHS, BRIEF_PATH]);
+
+/** 기본 과금 정책: 공공 원본 3종(`/wave`·`/tide`·`/congestion`) 무료, 가공 통합 브리핑(`/busan-arrival-brief`) 유료. */
+export const PRICES = Object.freeze({
+  "/wave": "$0",
+  "/tide": "$0",
+  "/congestion": "$0",
+  "/busan-arrival-brief": "$0.06",
+});
+
+/** 하위 호환 데브넷·단독 유료 테스트용(`CHARGE_PUBLIC_RAW=1`). */
+export const LEGACY_PAID_PRICES = Object.freeze({
   "/wave": "$0.01",
   "/tide": "$0.01",
   "/congestion": "$0.05",
   "/busan-arrival-brief": "$0.06",
-};
+});
 
-export const PAID_PATHS = Object.keys(PRICES);
+export const PAID_PATHS = Object.freeze([BRIEF_PATH]);
+
+/** 과금 모드(`CHARGE_PUBLIC_RAW`)에 따른 유료·무료 경로와 단가 표를 결정한다. */
+export function resolvePricingPolicy(chargePublicRaw = false) {
+  const paidRaw = Boolean(chargePublicRaw);
+  return Object.freeze({
+    chargePublicRaw: paidRaw,
+    paidPaths: paidRaw ? ALL_DATA_PATHS : PAID_PATHS,
+    freeDataPaths: paidRaw ? Object.freeze([]) : PUBLIC_RAW_PATHS,
+    prices: paidRaw ? LEGACY_PAID_PRICES : PRICES,
+  });
+}
 
 /** 환경변수 `NETWORK` 값을 데브넷/메인넷 설정으로 해석. 오타가 데브넷으로 조용히 떨어지지 않게 알 수 없는 값은 던진다. */
 export function resolveNetwork(raw = "devnet") {
@@ -290,12 +323,12 @@ export function safeErrorDetail(err, secrets = []) {
   return msg.slice(0, 240);
 }
 
-/** 유료 경로를 표준 경로(`/wave` 등)로 정규화. 중복 슬래시·인코딩 변형은 거부(null)해 402→404 불일치를 막는다. */
-export function canonicalPaidPath(rawPath, originalUrl = rawPath) {
+/** 유료 경로를 표준 경로(`/busan-arrival-brief` 등)로 정규화. 중복 슬래시·인코딩 변형은 거부(null)해 402→404 불일치를 막는다. */
+export function canonicalPaidPath(rawPath, originalUrl = rawPath, allowedPaths = PAID_PATHS) {
   const pathname = String(originalUrl ?? rawPath).split("?")[0];
   if (/\/\//.test(pathname) || /%2f/i.test(pathname)) return null;
   const normalized = String(rawPath ?? "").toLowerCase().replace(/\/+$/, "");
-  return PAID_PATHS.includes(normalized) ? normalized : null;
+  return allowedPaths.includes(normalized) ? normalized : null;
 }
 
 /** 네트워크·환경변수·데브넷 판매자 파일에서 수취 솔라나 주소를 결정한다. */

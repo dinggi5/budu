@@ -21,8 +21,21 @@ export function freshLabel(secs: number): string {
   return t(`${m}분 캐시`, `${m}m cache`);
 }
 
-export function billingLabel(mode: BillingMode): string {
-  if (mode === "public_raw_free") return t("공공 원본 · 수수료 0%", "Public raw · 0% fee");
+export function isZeroUsdc(price?: string | null): boolean {
+  const s = String(price ?? "").trim().replace(/^\$/, "").trim();
+  return /^0+(?:\.0+)?$/.test(s);
+}
+
+export function billingLabel(mode: BillingMode, priceUsdc?: string): string {
+  if (mode === "public_raw_paid") {
+    return t("공공 원본 · 유료", "Public raw · Paid");
+  }
+  if (mode === "public_raw_free") {
+    if (priceUsdc !== undefined && !isZeroUsdc(priceUsdc)) {
+      return t("공공 원본 · 유료", "Public raw · Paid");
+    }
+    return t("공공 원본 · 무료", "Public raw · Free");
+  }
   if (mode === "processed_brief") return t("가공 브리핑", "Processed brief");
   return t("민간 파트너 API", "Partner API");
 }

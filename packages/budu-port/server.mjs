@@ -10,8 +10,9 @@
 //
 // 신선도: 응답마다 `Cache-Control: max-age` 를 단다 — 데이터가 바뀌는 주기(파고 30분 · 물때 12시간 · 혼잡 15분).
 //    상대 날짜(오늘 물때·입항 묶음)는 다음 KST 자정까지만 캐시한다.
-// 묶음: /busan-arrival-brief 는 파고·조석·혼잡을 한 번 결제로 판다(따로 사면 세 번 결제).
-// 무료: / (카탈로그) · /stats (엔드포인트별 판매 건수) · /health (생존 확인) · /ready (결제 준비 확인).
+// 과금 분리: 공공 원본 3종(/wave·/tide·/congestion)은 공식 출처 고지와 함께 무료(0 USDC)로 제공하고,
+//    가공 입항 판단 브리핑(/busan-arrival-brief — 체선 리스크 등급·다음 물때·공식 출처 포함)만 x402 건당 결제($0.06)로 판매한다.
+// 무료 메타: / (카탈로그) · /.well-known/budu.json (도메인 인증) · /directory · /stats · /health · /ready.
 //
 // 실행(데브넷): `npm run setup-seller`(한 번) → `KMA_AUTH_KEY=… DATA_GO_KR_KEY=… npm start`
 // 실행(메인넷): `NETWORK=mainnet PAY_TO=<솔라나주소> KMA_AUTH_KEY=… DATA_GO_KR_KEY=… npm start`
@@ -25,11 +26,12 @@ import { HTTPFacilitatorClient } from "@x402/core/server";
 import {
   buildFacilitatorAuthHeaders,
   decodeServiceKey,
-  PAID_PATHS,
+  FRESH_SECS,
   parseListenConfig,
-  PRICES,
+  parseShutdownGraceMs,
   resolveNetwork,
   resolvePayTo,
+  resolvePricingPolicy,
   ROUTE_DEADLINE_MS,
   SHUTDOWN_GRACE_MS,
   validateFacilitatorUrl,
@@ -45,15 +47,19 @@ import { createPaidGuardMiddleware, wrapFacilitatorClient } from "./lib/x402.mjs
 import { registerFreeRoutes, registerPaidRoutes } from "./lib/routes.mjs";
 import { parseUsdcUnits } from "./lib/money.mjs";
 import { initGatewayAccounting, registerSettlementRoutes } from "./lib/settlement-routes.mjs";
+import { createUpstreamCache } from "./lib/upstream-cache.mjs";
 
 export {
-  buildFacilitatorAuthHeaders, canonicalPaidPath, createPayAiJwt, decodeServiceKey, FRESH_SECS, isPayAiHost,
-  isValidSolanaAddress, isValidSolanaSignature, loadPayAiPrivateKey, parseListenConfig, PRICES, readDevnetSellerAddress,
-  resolveNetwork, safeErrorDetail, validateFacilitatorUrl, validatePublicUrl,
+  ALL_DATA_PATHS, BRIEF_PATH, buildFacilitatorAuthHeaders, canonicalPaidPath, createPayAiJwt, decodeServiceKey, FRESH_SECS,
+  isPayAiHost, isValidSolanaAddress, isValidSolanaSignature, LEGACY_PAID_PRICES, loadPayAiPrivateKey, PAID_PATHS,
+  parseListenConfig, parseShutdownGraceMs, PRICES, PUBLIC_RAW_PATHS, readDevnetSellerAddress, resolveNetwork, resolvePricingPolicy,
+  safeErrorDetail, SHUTDOWN_GRACE_MS, validateFacilitatorUrl, validatePublicUrl,
 } from "./lib/config.mjs";
+export { attachAttribution, buildAttributions, computeArrivalAdvisory, OFFICIAL_ATTRIBUTIONS, secondsUntilNextTide } from "./lib/brief.mjs";
 export {
-  extractTideDateQuery, parseKmaTmMs, parseKstMs, parseQueryDate, secondsUntilEndOfKstDay, secondsUntilKstMidnight,
+  extractTideDateQuery, kstNextDate, parseKmaTmMs, parseKstMs, parseQueryDate, secondsUntilEndOfKstDay, secondsUntilKstMidnight,
 } from "./lib/time.mjs";
+export { createUpstreamCache } from "./lib/upstream-cache.mjs";
 export { num, parseSeaObs, selectWaveStationObservation } from "./lib/kma.mjs";
 export { parseTideFcst } from "./lib/khoa.mjs";
 export { arrivalBrief, facilityGroup, parseVsslXml, summarizeCongestion } from "./lib/mof.mjs";
@@ -88,6 +94,10 @@ export function createApp(options = {}) {
   const facApiKey = (options.facilitatorApiKey ?? env.FACILITATOR_API_KEY ?? "").trim();
   const facAuthHeader = (options.facilitatorAuthHeader ?? env.FACILITATOR_AUTH_HEADER ?? "").trim();
   const adminApiToken = (options.adminApiToken ?? env.ADMIN_API_TOKEN ?? "").trim();
+  const orgName = (options.orgName ?? env.ORG_NAME ?? "").trim();
+  const orgBizNo = (options.orgBizNo ?? env.ORG_BIZ_NO ?? "").trim();
+  const orgLei = (options.orgLei ?? env.ORG_LEI ?? "").trim();
+  const pricing = resolvePricingPolicy(options.chargePublicRaw ?? env.CHARGE_PUBLIC_RAW === "1");
   const secrets = [kmaKey, rawDataGoKrKey, dataGoKrKey, payAiKeySecret, facApiKey, facAuthHeader, adminApiToken];
 
   const sellerFile = options.sellerFile ?? new URL("./.seller-devnet.json", import.meta.url);
@@ -105,13 +115,16 @@ export function createApp(options = {}) {
       ...(facilitatorAuth ? { createAuthHeaders: facilitatorAuth } : {}),
     });
 
+  const nowFn = options.nowFn ?? (() => Date.now());
+  const shutdownGraceMs = options.shutdownGraceMs ?? parseShutdownGraceMs(env.SHUTDOWN_GRACE_MS);
   const reqStore = new AsyncLocalStorage();
   let shuttingDown = false;
   let inFlightPaid = 0;
   let inFlightSettles = 0;
+  let inFlightFree = 0;
   let drainResolvers = [];
   const notifyDrained = () => {
-    if (inFlightPaid === 0 && inFlightSettles === 0 && drainResolvers.length > 0) {
+    if (inFlightPaid === 0 && inFlightSettles === 0 && inFlightFree === 0 && drainResolvers.length > 0) {
       const list = drainResolvers;
       drainResolvers = [];
       for (const fn of list) fn();
@@ -126,7 +139,7 @@ export function createApp(options = {}) {
       const ctx = reqStore.getStore();
       if (!ctx) return;
       ctx.settlementTx = res.transaction;
-      const priceStr = PRICES[ctx.paidPath];
+      const priceStr = pricing.prices[ctx.paidPath];
       if (priceStr) {
         try {
           const rec = ledger.recordSale({
@@ -196,7 +209,8 @@ export function createApp(options = {}) {
     mimeType: "application/json",
   });
 
-  const waveData =
+  const routeDeadlineMs = options.routeDeadlineMs ?? ROUTE_DEADLINE_MS;
+  const rawWaveData =
     options.waveData ??
     (async (signal) => {
       if (!kmaKey) return sampleWave("KMA_AUTH_KEY 가 설정되지 않음");
@@ -205,18 +219,35 @@ export function createApp(options = {}) {
       const audit = readSourceAudit(stations);
       return audit ? attachSourceAudit(out, audit) : out;
     });
-  const tideData =
+  const rawTideData =
     options.tideData ??
-    (async (dateYmd = kstDate(), signal = null) => {
+    (async (dateYmd = kstDate(new Date(nowFn())), signal = null) => {
       if (!dataGoKrKey) return sampleTide("DATA_GO_KR_KEY 가 설정되지 않음", dateYmd);
       return fetchLiveTide(dataGoKrKey, dateYmd, signal);
     });
-  const congestionData =
+  const rawCongestionData =
     options.congestionData ??
     (async (signal = null) => {
       if (!dataGoKrKey) return sampleCongestion("DATA_GO_KR_KEY 가 설정되지 않음");
       return fetchLiveCongestion(dataGoKrKey, signal);
     });
+
+  const enableUpstreamCache =
+    options.enableUpstreamCache ?? !(options.waveData || options.tideData || options.congestionData);
+  const upstreamCache = enableUpstreamCache
+    ? createUpstreamCache({ fetchTimeoutMs: routeDeadlineMs, nowFn })
+    : null;
+  const cacheOk = (path) => ({ validate: (v) => validatePaidResponse(path, 200, "application/json", v).ok });
+  const waveData = upstreamCache
+    ? (signal) => upstreamCache.getOrFetch("wave", FRESH_SECS["/wave"], rawWaveData, signal, cacheOk("/wave"))
+    : rawWaveData;
+  const tideData = upstreamCache
+    ? (dateYmd = kstDate(new Date(nowFn())), signal = null) =>
+        upstreamCache.getOrFetch(`tide:${dateYmd}`, FRESH_SECS["/tide"], (s) => rawTideData(dateYmd, s), signal, cacheOk("/tide"))
+    : rawTideData;
+  const congestionData = upstreamCache
+    ? (signal = null) => upstreamCache.getOrFetch("congestion", FRESH_SECS["/congestion"], rawCongestionData, signal, cacheOk("/congestion"))
+    : rawCongestionData;
 
   const app = express();
   app.disable("x-powered-by");
@@ -242,56 +273,43 @@ export function createApp(options = {}) {
     });
   }
 
-  const routeDeadlineMs = options.routeDeadlineMs ?? ROUTE_DEADLINE_MS;
   const started = new Date().toISOString();
-  const sold = Object.fromEntries(PAID_PATHS.map((p) => [p, 0]));
+  const sold = Object.fromEntries(pricing.paidPaths.map((p) => [p, 0]));
+  const freeServed = Object.fromEntries(pricing.freeDataPaths.map((p) => [p, 0]));
   registerFreeRoutes(app, {
-    net, payTo, kmaKey, dataGoKrKey, liveSources, safeClient, sold, started,
-    isShuttingDown: () => shuttingDown, routeDeadlineMs, ledger,
+    net, payTo, kmaKey, dataGoKrKey, liveSources, safeClient, sold, freeServed, pricing,
+    orgName, orgBizNo, orgLei, started, isShuttingDown: () => shuttingDown, routeDeadlineMs, ledger,
   });
   registerSettlementRoutes(app, {
-    net,
-    payTo,
-    publicUrl,
-    orgDomain: (options.orgDomain ?? env.ORG_DOMAIN ?? "").trim(),
-    domainVerified: options.domainVerified === true,
-    registry,
-    ledger,
-    runPayout,
-    adminApiToken,
-    kmaKey,
-    dataGoKrKey,
-    routeDeadlineMs,
-    secrets,
+    net, payTo, publicUrl, orgDomain: (options.orgDomain ?? env.ORG_DOMAIN ?? "").trim(),
+    domainVerified: options.domainVerified === true, registry, ledger, runPayout, adminApiToken,
+    kmaKey, dataGoKrKey, routeDeadlineMs, prices: pricing.prices, chargePublicRaw: pricing.chargePublicRaw, secrets,
   });
 
   app.use(
     createPaidGuardMiddleware({
-      reqStore,
-      sold,
-      net,
-      isShuttingDown: () => shuttingDown,
-      onPaidStart: () => {
-        inFlightPaid += 1;
-      },
-      onPaidEnd: () => {
-        inFlightPaid = Math.max(0, inFlightPaid - 1);
-        notifyDrained();
-      },
+      reqStore, sold, net, paidPaths: pricing.paidPaths, isShuttingDown: () => shuttingDown, nowFn,
+      onPaidStart: () => { inFlightPaid += 1; },
+      onPaidEnd: () => { inFlightPaid = Math.max(0, inFlightPaid - 1); notifyDrained(); },
     }),
   );
 
+  const paidRouteOffers = {
+    "GET /busan-arrival-brief": offer("/busan-arrival-brief", pricing.prices["/busan-arrival-brief"], briefDesc),
+    ...(pricing.chargePublicRaw
+      ? {
+          "GET /wave": offer("/wave", pricing.prices["/wave"], kmaKey ? "부산 인근 파고·풍속 최신 관측 (기상청)" : "부산 인근 파고·풍속 최신 관측 (샘플)"),
+          "GET /tide": offer("/tide", pricing.prices["/tide"], dataGoKrKey ? "부산항 만조·간조 예보 (국립해양조사원)" : "부산항 만조·간조 예보 (샘플)"),
+          "GET /congestion": offer(
+            "/congestion",
+            pricing.prices["/congestion"],
+            dataGoKrKey ? "부산항 정박지·터미널별 재항 선박 현황 (해양수산부)" : "부산항 터미널별 대기 선박·예상 대기 시간 (샘플)",
+          ),
+        }
+      : {}),
+  };
   const x402Middleware = paymentMiddleware(
-    {
-      "GET /wave": offer("/wave", PRICES["/wave"], kmaKey ? "부산 인근 파고·풍속 최신 관측 (기상청)" : "부산 인근 파고·풍속 최신 관측 (샘플)"),
-      "GET /tide": offer("/tide", PRICES["/tide"], dataGoKrKey ? "부산항 만조·간조 예보 (국립해양조사원)" : "부산항 만조·간조 예보 (샘플)"),
-      "GET /congestion": offer(
-        "/congestion",
-        PRICES["/congestion"],
-        dataGoKrKey ? "부산항 정박지·터미널별 재항 선박 현황 (해양수산부)" : "부산항 터미널별 대기 선박·예상 대기 시간 (샘플)",
-      ),
-      "GET /busan-arrival-brief": offer("/busan-arrival-brief", PRICES["/busan-arrival-brief"], briefDesc),
-    },
+    paidRouteOffers,
     resourceServer,
     undefined,
     undefined,
@@ -314,18 +332,15 @@ export function createApp(options = {}) {
   });
 
   registerPaidRoutes(app, {
-    reqStore,
-    waveData,
-    tideData,
-    congestionData,
-    secrets,
-    routeDeadlineMs,
-    attestationHooks: options.attestationHooks ?? [],
+    reqStore, waveData, tideData, congestionData, secrets, routeDeadlineMs, nowFn,
+    attestationHooks: options.attestationHooks ?? [], freeServed, isShuttingDown: () => shuttingDown,
+    onFreeStart: () => { inFlightFree += 1; },
+    onFreeEnd: () => { inFlightFree = Math.max(0, inFlightFree - 1); notifyDrained(); },
   });
 
-  async function beginShutdown(graceMs = SHUTDOWN_GRACE_MS) {
+  async function beginShutdown(graceMs = shutdownGraceMs) {
     shuttingDown = true;
-    if (inFlightPaid !== 0 || inFlightSettles !== 0) {
+    if (inFlightPaid !== 0 || inFlightSettles !== 0 || inFlightFree !== 0) {
       await Promise.race([
         new Promise((resolve) => drainResolvers.push(resolve)),
         new Promise((resolve) => setTimeout(resolve, graceMs)),
@@ -338,7 +353,7 @@ export function createApp(options = {}) {
     }
   }
 
-  return { app, net, payTo, facilitatorUrl, liveSources, sold, registry, ledger, runPayout, beginShutdown };
+  return { app, net, payTo, facilitatorUrl, liveSources, sold, freeServed, registry, ledger, runPayout, beginShutdown, shutdownGraceMs };
 }
 
 const NO_LISTEN = process.env.BUDU_PORT_NO_LISTEN === "1";
@@ -374,9 +389,9 @@ if (!NO_LISTEN) {
   const shutdown = async (signalName) => {
     if (stopping) return;
     stopping = true;
-    console.log(`${signalName} 수신 — 새 유료 요청을 차단하고 진행 중인 정산을 마무리합니다.`);
+    console.log(`${signalName} 수신 — 새 요청을 차단하고 진행 중인 응답·정산을 마무리합니다.`);
     server.close();
-    await instance.beginShutdown(SHUTDOWN_GRACE_MS);
+    await instance.beginShutdown(instance.shutdownGraceMs);
     process.exit(0);
   };
   process.on("SIGTERM", () => void shutdown("SIGTERM"));

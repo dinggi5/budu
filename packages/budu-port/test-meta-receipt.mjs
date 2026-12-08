@@ -7,10 +7,12 @@ import express from "express";
 
 process.env.BUDU_PORT_NO_LISTEN = "1";
 const {
+  ALL_DATA_PATHS,
   arrivalBrief,
   buildSourceAudit,
   buildVerifyUrl,
   createApp,
+  parseKstMs,
   resolveNetwork,
   runAttestationHooks,
   SOURCE_HASH_HEADER,
@@ -115,6 +117,7 @@ assert.equal(buildVerifyUrl(validSig, "devnet"), `https://dinggi5.github.io/budu
       reqStore,
       sold,
       net,
+      paidPaths: ALL_DATA_PATHS,
       isShuttingDown: () => false,
       onPaidStart: () => {},
       onPaidEnd: () => {},
@@ -200,6 +203,7 @@ assert.equal(buildVerifyUrl(validSig, "devnet"), `https://dinggi5.github.io/budu
       settle: async () => ({ success: true, network: net.id, transaction: validSig }),
     },
     syncFacilitatorOnStart: true,
+    nowFn: () => parseKstMs("2026-12-08T10:00:00+09:00"),
     attestationHooks: [
       {
         kind: "zktls",
