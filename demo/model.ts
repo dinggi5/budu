@@ -172,6 +172,7 @@ function createModel() {
     notify_hide_amount: false,
     auto_trusted_only: true,
     auto_learn_trusted: false,
+    business_mode: true,
   };
   return {
     settings,

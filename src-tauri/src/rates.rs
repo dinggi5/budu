@@ -282,15 +282,17 @@ pub(crate) fn set_display_currency(currency: String) -> Result<(), String> {
     let c = Currency::parse(&currency)
         .ok_or_else(|| ts!("알 수 없는 통화입니다", "Unknown currency").to_string())?;
     let _g = CURRENCY_GATE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut s = read_settings_for_update().ok_or_else(|| {
-        ts!(
-            "설정 파일을 읽지 못해서 저장하지 않았습니다",
-            "Couldn't read the settings file, so nothing was saved."
-        )
-        .to_string()
+    crate::settings::with_settings_lock(|| {
+        let mut s = read_settings_for_update().ok_or_else(|| {
+            ts!(
+                "설정 파일을 읽지 못해서 저장하지 않았습니다",
+                "Couldn't read the settings file, so nothing was saved."
+            )
+            .to_string()
+        })?;
+        s.display_currency = Some(c.code().to_string());
+        save_settings(&s)
     })?;
-    s.display_currency = Some(c.code().to_string());
-    save_settings(&s)?;
     if c == Currency::Off {
         OFF_GEN.fetch_add(1, Ordering::Release);
         OFF_NOTIFY.notify_waiters();

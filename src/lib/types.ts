@@ -75,6 +75,8 @@ export type Settings = {
   auto_learn_trusted: boolean;
   /** 우선순위 수수료 단계 — "off"(없음) · "normal"(보통) · "fast"(빠름). 사람이 보내는 송금(SOL·USDC)에만 붙는다. */
   priority_fee?: string;
+  /** 비즈니스 모드 활성화 여부 — ~/.budu/settings.json 에 영구 저장되는 앱 관리 필드. */
+  business_mode?: boolean;
 };
 
 /** 자율 결제 세션 상태 (메모리의 잠금 해제 키). */

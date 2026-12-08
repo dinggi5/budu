@@ -519,3 +519,26 @@ fn broken_settings_preserves_display_currency_off() {
     assert_eq!(settings_for_read(&garbled, true).display_currency.as_deref(), Some("OFF"));
     assert_eq!(settings_for_read(&SettingsFile::Unreadable, true).display_currency.as_deref(), Some("OFF"));
 }
+
+#[test]
+fn business_mode_persists_and_survives_settings_edits() {
+    let _d = crate::store::test_dir::use_temp("settings-business-mode");
+    assert!(!get_settings().business_mode);
+    enable_business_mode().unwrap();
+    assert!(get_settings().business_mode);
+    // 폼 저장(set_settings)은 business_mode=false 로 보내도 앱 관리 필드를 지킨다.
+    let form = Settings { business_mode: false, ..Default::default() };
+    set_settings(form).unwrap();
+    assert!(get_settings().business_mode);
+    // 체인 전환 후에도 유지된다.
+    switch_chain(policy::SOLANA_DEVNET_ID, String::new()).unwrap();
+    assert!(get_settings().business_mode);
+}
+
+#[test]
+fn business_mode_salvages_from_partially_broken_settings() {
+    let broken = SettingsFile::Text(
+        r#"{"chain_id":101,"daily_usdc":123,"business_mode":true}"#.into(),
+    );
+    assert!(settings_for_read(&broken, true).business_mode);
+}

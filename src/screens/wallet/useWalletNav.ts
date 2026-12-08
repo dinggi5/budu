@@ -24,7 +24,7 @@ export function useWalletNav({
   // 설정에서 언어를 바꿔 창을 다시 읽었으면 설정으로 돌아온다(큰 창에서만 — 팝오버엔 설정이 없다).
   const [showSettings, setShowSettings] = useState(() => returnToSettings());
   // 언어를 «앱» 묶음에서 바꿨으면 그 묶음으로 돌아간다.
-  const [settingsGroup, setSettingsGroup] = useState<"app" | "network" | "business" | undefined>(() =>
+  const [settingsGroup, setSettingsGroup] = useState<"app" | "network" | undefined>(() =>
     pendingReturn === "settings:app" ? "app" : undefined,
   );
   useEffect(() => {

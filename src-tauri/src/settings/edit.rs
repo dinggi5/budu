@@ -91,28 +91,30 @@ fn validate_limits(l: &NetLimits, dec: u8) -> Result<(), String> {
 
 /// [되돌리기] — 한도·자율 결제 칸을 서명된 값으로(`seal_store::seal_revert`). 나머지 칸(네트워크·잠금·언어 …)은 그대로다.
 pub(crate) fn restore_sealed(s: &crate::seal::Sealed) -> Result<(), String> {
-    let mut st = read_settings_for_update()
-        .ok_or(ts!("설정 파일을 읽지 못했습니다", "Couldn't read the settings file"))?
-        .normalize();
-    for (id, l) in &s.limits {
-        st.limits.insert(
-            id.clone(),
-            NetLimits {
-                single_usdc: l.single_usdc.clone(),
-                daily_usdc: l.daily_usdc.clone(),
-                auto_approve_usdc: l.auto_approve_usdc.clone(),
-            },
-        );
-    }
-    // 서명에 없는 네트워크(모르는 키 포함)의 자율은 끈다 — 남겨 두면 되돌린 뒤에도 느슨한 채라 팝업이 다시 뜬다.
-    for (id, l) in st.limits.iter_mut() {
-        if !s.limits.contains_key(id) {
-            l.auto_approve_usdc = "0".into();
+    with_settings_lock(|| {
+        let mut st = read_settings_for_update()
+            .ok_or(ts!("설정 파일을 읽지 못했습니다", "Couldn't read the settings file"))?
+            .normalize();
+        for (id, l) in &s.limits {
+            st.limits.insert(
+                id.clone(),
+                NetLimits {
+                    single_usdc: l.single_usdc.clone(),
+                    daily_usdc: l.daily_usdc.clone(),
+                    auto_approve_usdc: l.auto_approve_usdc.clone(),
+                },
+            );
         }
-    }
-    st.auto_trusted_only = s.auto_trusted_only;
-    st.auto_learn_trusted = s.auto_learn_trusted;
-    save_settings(&st.normalize())
+        // 서명에 없는 네트워크(모르는 키 포함)의 자율은 끈다 — 남겨 두면 되돌린 뒤에도 느슨한 채라 팝업이 다시 뜬다.
+        for (id, l) in st.limits.iter_mut() {
+            if !s.limits.contains_key(id) {
+                l.auto_approve_usdc = "0".into();
+            }
+        }
+        st.auto_trusted_only = s.auto_trusted_only;
+        st.auto_learn_trusted = s.auto_learn_trusted;
+        save_settings(&st.normalize())
+    })
 }
 
 /// `save_settings_edit` 의 판단만 (IO 없이 테스트하려고).
@@ -176,4 +178,5 @@ pub(super) fn preserve_managed(settings: &mut Settings, from: &Settings) {
     settings.hide_balances = from.hide_balances;
     settings.display_currency = from.display_currency.clone();
     settings.auto_check_update = from.auto_check_update;
+    settings.business_mode = from.business_mode;
 }

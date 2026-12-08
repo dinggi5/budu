@@ -28,8 +28,48 @@ import {
 } from "@/lib/vault";
 import { VaultCardSkeleton, VaultSummaryCard } from "./vault/VaultCard";
 import { VaultSidePanel } from "./vault/VaultSidePanel";
+import { BusinessIntro } from "./vault/BusinessIntro";
 
 export function VaultPage({
+  businessMode,
+  businessLoading = false,
+  onEnableBusiness,
+  address,
+  sol,
+  usdc,
+  suspended = false,
+  onVaultChanged,
+  onTopupDone,
+}: {
+  businessMode: boolean;
+  businessLoading?: boolean;
+  onEnableBusiness: () => Promise<void>;
+  address: string;
+  sol?: string;
+  usdc?: string;
+  suspended?: boolean;
+  onVaultChanged: () => void;
+  onTopupDone: () => void;
+}) {
+  if (businessLoading) {
+    return <div className="h-screen min-w-0 flex-1 bg-[var(--color-ivory-100)] dark:bg-[var(--color-night-900)]" />;
+  }
+  if (!businessMode) {
+    return <BusinessIntro onEnable={onEnableBusiness} />;
+  }
+  return (
+    <VaultWorkspace
+      address={address}
+      sol={sol}
+      usdc={usdc}
+      suspended={suspended}
+      onVaultChanged={onVaultChanged}
+      onTopupDone={onTopupDone}
+    />
+  );
+}
+
+function VaultWorkspace({
   address,
   sol,
   usdc,

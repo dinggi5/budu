@@ -186,6 +186,9 @@ function dispatch(cmd: string, a: Args): unknown {
     case "set_hide_balances":
       state.settings.hide_balances = Boolean(a.on);
       return;
+    case "enable_business_mode":
+      state.settings.business_mode = true;
+      return;
     case "switch_chain":
       return saveSettings({ ...state.settings, chain_id: Number(a.chainId), rpc_url: str("rpcUrl") });
     case "get_lang":
@@ -278,6 +281,8 @@ function dispatch(cmd: string, a: Args): unknown {
       return net.trusted.includes(str("to"));
     case "get_vault_config":
       return net.vault;
+    case "has_any_vault":
+      return Array.from(state.networks.values()).some((n) => Boolean(n.vault));
     case "get_vault_status":
       return net.vault ? vaultView() : null;
     case "get_vault_topups":

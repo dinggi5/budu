@@ -47,11 +47,11 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
               등록합니다.
             </li>
             <li>
-              부두 «설정 → 비즈니스 모드»를 켠 뒤, <b className={em}>비즈니스</b> 화면에 Squads 설정의{" "}
+              왼쪽 메뉴의 <b className={em}>비즈니스</b> 화면에서 비즈니스 모드로 전환한 뒤, Squads 설정의{" "}
               <b className={em}>멀티시그 주소(Multisig PDA)</b>를 넣고 «한도 찾기» → «금고 연결»을 누릅니다.
             </li>
             <li>
-              연결 후에는 부두 홈·설정에서 한도 내로 바로 USDC를 충전할 수 있고, 큰돈 이동이나 서명자 변경은 Squads에서 다중 승인으로
+              연결 후에는 부두 홈·비즈니스 화면에서 한도 내로 바로 USDC를 충전할 수 있고, 큰돈 이동이나 서명자 변경은 Squads에서 다중 승인으로
               안전하게 관리됩니다. (충전 수수료용 소량 SOL 필요)
             </li>
           </ol>
@@ -111,11 +111,11 @@ export const BUSINESS_HELP_SECTIONS: HelpSection[] = [
             </li>
             <li>In Squads <b className={em}>Spending Limits</b>, add a USDC limit with this Budu wallet address as Member.</li>
             <li>
-              Turn on «Settings → Business mode», paste the Squads <b className={em}>Multisig address (Multisig PDA)</b> on the{" "}
-              <b className={em}>Business</b> screen, then click «Find limits» → «Connect vault».
+              Open the <b className={em}>Business</b> tab in the left rail and switch to Business mode, then paste the Squads{" "}
+              <b className={em}>Multisig address (Multisig PDA)</b> and click «Find limits» → «Connect vault».
             </li>
             <li>
-              Once connected, top up USDC anytime within the limit from Home or Settings, while large moves and signer changes stay
+              Once connected, top up USDC anytime within the limit from Home or Business, while large moves and signer changes stay
               protected by multisig approvals in Squads. (A small amount of SOL is needed for top-up fees.)
             </li>
           </ol>

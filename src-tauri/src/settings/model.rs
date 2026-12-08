@@ -172,6 +172,11 @@ pub(crate) struct Settings {
     /// 앱 관리 필드다(set_auto_check_update 가 즉시 저장 — preserve_managed).
     #[serde(default = "default_true")]
     pub(crate) auto_check_update: bool,
+
+    /// 비즈니스 모드 활성화 여부 — 한 번 켜면 재설치·빌드 전환·체인 전환 뒤에도 유지된다.
+    /// 앱 관리 필드다(enable_business_mode 가 즉시 저장 — preserve_managed).
+    #[serde(default)]
+    pub(crate) business_mode: bool,
 }
 
 fn default_true() -> bool {
@@ -221,6 +226,7 @@ impl Default for Settings {
             hide_balances: false,
             priority_fee: default_priority_fee(),
             auto_check_update: true,
+            business_mode: false,
         }
     }
 }

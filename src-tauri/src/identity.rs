@@ -82,14 +82,16 @@ pub(crate) fn get_identity() -> IdentityView {
     let active = crate::wallet::active_account().map(|a| a.address).unwrap_or_default();
     // 옛 설정(지갑 칸 없음)은 처음 볼 때 지금 계정으로 한 번 고정한다 — 비워 두면 모든 계정 링크에 도메인이 실린다.
     if org.wallet.is_empty() && !org.domain.is_empty() && !active.is_empty() {
-        if let Some(mut s) = crate::settings::read_settings_for_update() {
-            if let Some(o) = s.org.as_mut().filter(|o| o.wallet.is_empty()) {
-                o.wallet = active.clone();
-                if crate::settings::save_settings(&s).is_ok() {
-                    org.wallet = active.clone();
+        crate::settings::with_settings_lock(|| {
+            if let Some(mut s) = crate::settings::read_settings_for_update() {
+                if let Some(o) = s.org.as_mut().filter(|o| o.wallet.is_empty()) {
+                    o.wallet = active.clone();
+                    if crate::settings::save_settings(&s).is_ok() {
+                        org.wallet = active.clone();
+                    }
                 }
             }
-        }
+        });
     }
     let wallet = if org.wallet.is_empty() { active.clone() } else { org.wallet.clone() };
     IdentityView {
@@ -116,24 +118,29 @@ pub(crate) fn set_identity(domain: String, name: String) -> Result<IdentityView,
         }
         Some(OrgId { domain: d, name, wallet: String::new() })
     };
-    let mut s = crate::settings::read_settings_for_update()
-        .ok_or_else(|| ts!("설정 파일을 읽지 못해서 저장하지 않았습니다", "Couldn't read the settings file, so nothing was saved.").to_string())?;
-    // 이미 묶인 지갑은 이름·도메인을 고쳐도 그대로 — 계정을 바꾼 채 저장해 조용히 다시 묶이면 나간 링크가 «검증 실패» 가 된다.
-    // 다른 지갑으로 옮기려면 둘 다 비워 끈 뒤 다시 저장한다.
-    let org = match org {
-        Some(mut o) => {
-            o.wallet = match s.org.as_ref().map(|p| p.wallet.clone()).filter(|w| !w.is_empty()) {
-                Some(w) => w,
-                None => crate::wallet::active_account()
-                    .map(|a| a.address)
-                    .map_err(|_| ts!("지갑을 먼저 만들어 주세요", "Create a wallet first").to_string())?,
-            };
-            Some(o)
+    crate::settings::with_settings_lock(|| {
+        let mut s = crate::settings::read_settings_for_update()
+            .ok_or_else(|| ts!("설정 파일을 읽지 못해서 저장하지 않았습니다", "Couldn't read the settings file, so nothing was saved.").to_string())?;
+        // 이미 묶인 지갑은 이름·도메인을 고쳐도 그대로 — 계정을 바꾼 채 저장해 조용히 다시 묶이면 나간 링크가 «검증 실패» 가 된다.
+        // 다른 지갑으로 옮기려면 둘 다 비워 끈 뒤 다시 저장한다.
+        let org = match org {
+            Some(mut o) => {
+                o.wallet = match s.org.as_ref().map(|p| p.wallet.clone()).filter(|w| !w.is_empty()) {
+                    Some(w) => w,
+                    None => crate::wallet::active_account()
+                        .map(|a| a.address)
+                        .map_err(|_| ts!("지갑을 먼저 만들어 주세요", "Create a wallet first").to_string())?,
+                };
+                Some(o)
+            }
+            None => None,
+        };
+        if org.is_some() {
+            s.business_mode = true;
         }
-        None => None,
-    };
-    s.org = org;
-    crate::settings::save_settings(&s)?;
+        s.org = org;
+        crate::settings::save_settings(&s)
+    })?;
     Ok(get_identity())
 }
 
