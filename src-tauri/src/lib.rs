@@ -46,6 +46,7 @@ mod i18n;
 mod identity;
 mod ipc;
 mod job;
+mod job_meta;
 mod job_names;
 mod keys;
 mod limits;
@@ -301,8 +302,11 @@ pub fn run() {
             job::can_resume_job,
             job_names::get_job_names,
             job_names::rename_job,
+            job_meta::get_job_meta,
+            job_meta::set_job_meta,
             savings::get_savings,
             receipt::export_job_receipt,
+            receipt::export_trade_report,
             trusted::is_trusted_addr,
             contacts::get_contacts,
             contacts::save_contact,

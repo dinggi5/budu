@@ -21,6 +21,7 @@ import {
 } from "./model";
 import { checkSimilarAddress, exportReceipt, saveSettings, send, sendableTokens, sendQuote, sendRules, topup, vaultView, type Args } from "./operations";
 import { dispatchDirectoryCommand } from "./directory";
+import { dispatchTradeCommand } from "./trade";
 import { approve, pendingRequest, reject, room, simulateSend, simulateVaultTopup, simulateX402 } from "./payments";
 
 const walletStatus = () => ({
@@ -52,16 +53,6 @@ function connectStatus() {
     installed_version_mismatch: null,
   };
 }
-function identity() {
-  return {
-    name: state.company,
-    domain: state.domain,
-    wallet: address(),
-    other: false,
-    url: state.domain ? `https://${state.domain}/.well-known/budu.json` : "",
-    json: JSON.stringify({ name: state.company, wallets: [address()] }, null, 2),
-  };
-}
 function changeAgent(id: string, registered: boolean) {
   const agent = wallet().agents.find((row) => row.id === id);
   if (!agent) throw new Error("알 수 없는 AI입니다.");
@@ -76,6 +67,8 @@ export async function invoke<T>(command: string, args: Args = {}): Promise<T> {
 function dispatch(cmd: string, a: Args): unknown {
   const dirRes = dispatchDirectoryCommand(cmd, a);
   if (dirRes.handled) return dirRes.value;
+  const tradeRes = dispatchTradeCommand(cmd, a);
+  if (tradeRes.handled) return tradeRes.value;
   const str = (key: string) => String(a[key] ?? "");
   const w = wallet();
   const net = network();
@@ -151,11 +144,6 @@ function dispatch(cmd: string, a: Args): unknown {
       };
     case "export_job_receipt":
       return exportReceipt(str("job"));
-    case "get_job_names":
-      return Object.fromEntries(net.names);
-    case "rename_job":
-      net.names.set(str("job"), str("name"));
-      return Object.fromEntries(net.names);
     case "job_status":
       return net.job;
     case "end_job":
@@ -272,14 +260,6 @@ function dispatch(cmd: string, a: Args): unknown {
       );
       return;
     }
-    case "get_identity":
-      return identity();
-    case "set_identity":
-      state.company = str("name");
-      state.domain = str("domain");
-      return identity();
-    case "check_identity":
-      return { state: "missing", name: state.company };
     case "get_vault_config":
       return net.vault;
     case "has_any_vault":

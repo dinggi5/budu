@@ -246,6 +246,7 @@ export function WalletScreen({
           onResume={resumeJob}
           onMore={partial ? () => setHistoryPage(historyLimit + HISTORY_PAGE) : undefined}
           partial={partial}
+          suspended={topBlockingModal}
         />,
       ),
     );

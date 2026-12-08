@@ -12,7 +12,16 @@ import { Section } from "./Section";
 
 // ── 회사 신원 — 도메인 증명 ─────────────────────────────────────────────────────────────────
 
-export type IdentityView = { domain: string; name: string; url: string; json: string; wallet: string; other: boolean };
+export type IdentityView = {
+  domain: string;
+  name: string;
+  biz_reg_no?: string;
+  lei?: string;
+  url: string;
+  json: string;
+  wallet: string;
+  other: boolean;
+};
 type IdentityCheck = { state: string; name: string };
 
 /** 회사 도메인·이름을 적으면 그 도메인에 올릴 budu.json 을 보여 주고, 올렸는지 확인한다.
@@ -21,6 +30,8 @@ export function IdentitySection({ group }: { group?: string }) {
   const [view, setView] = useState<IdentityView | null>(null);
   const [domain, setDomain] = useState("");
   const [name, setName] = useState("");
+  const [bizRegNo, setBizRegNo] = useState("");
+  const [lei, setLei] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [check, setCheck] = useState<IdentityCheck | null>(null);
@@ -34,6 +45,8 @@ export function IdentitySection({ group }: { group?: string }) {
         setView(v);
         setDomain(v.domain);
         setName(v.name);
+        setBizRegNo(v.biz_reg_no ?? "");
+        setLei(v.lei ?? "");
         setError("");
       })
       .catch((e) => {
@@ -44,17 +57,29 @@ export function IdentitySection({ group }: { group?: string }) {
     };
   }, []);
 
-  const dirty = !!view && (domain.trim() !== view.domain || name.trim() !== view.name);
+  const dirty =
+    !!view &&
+    (domain.trim() !== view.domain ||
+      name.trim() !== view.name ||
+      bizRegNo.trim() !== (view.biz_reg_no ?? "") ||
+      lei.trim().toUpperCase() !== (view.lei ?? ""));
 
   async function save() {
     setBusy(true);
     setError("");
     setCheck(null);
     try {
-      const v = await invoke<IdentityView>("set_identity", { domain, name });
+      const v = await invoke<IdentityView>("set_identity", {
+        domain,
+        name,
+        bizRegNo: bizRegNo.trim() || null,
+        lei: lei.trim() || null,
+      });
       setView(v);
       setDomain(v.domain);
       setName(v.name);
+      setBizRegNo(v.biz_reg_no ?? "");
+      setLei(v.lei ?? "");
     } catch (e) {
       setError(String(e));
     } finally {
@@ -134,6 +159,26 @@ export function IdentitySection({ group }: { group?: string }) {
           maxLength={64}
           className={cn(inputBase, "h-9 text-sm")}
         />
+        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-2">
+          <input
+            value={bizRegNo}
+            onChange={(e) => setBizRegNo(e.target.value)}
+            placeholder={t("사업자등록번호 (선택 · 정산서 표기)", "Biz Reg No (optional)")}
+            aria-label={t("사업자등록번호", "Business registration number")}
+            maxLength={32}
+            className={cn(inputBase, "h-9 text-sm")}
+          />
+          <input
+            value={lei}
+            onChange={(e) => setLei(e.target.value)}
+            placeholder={t("LEI 20자리 (선택 · 글로벌 전표)", "LEI 20 chars (optional)")}
+            aria-label={t("LEI 코드", "LEI code")}
+            maxLength={20}
+            spellCheck={false}
+            autoCapitalize="characters"
+            className={cn(inputBase, "h-9 text-sm font-mono")}
+          />
+        </div>
       </div>
       {view?.other && (
         <p className="mt-2 text-sm text-[var(--color-ink-500)] break-all">

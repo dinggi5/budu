@@ -1,168 +1,231 @@
-// 작업별 영수증 CSV  — 활성 계정의 내역에서 그 작업의 기록만 뽑아
-// 다운로드 폴더에 쓴다. 회계·정산 담당이 엑셀로 여는 걸 전제로 UTF-8 BOM 을 붙이고, 수식으로 읽힐 칸(=,+,-,@ 로 시작)은
-// 앞에 작은따옴표를 붙인다(CSV 주입 — 결제 대상 URL·작업 이름은 AI·판매자가 정한 문자열이다).
+// 영수증 CSV 및 무역 경비 정산서 · 회계/ERP 전표(더존 · QuickBooks · CargoWise · 인쇄용 HTML) 내보내기.
 
-use crate::i18n::ts;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
+
 use crate::history::HistoryEntry;
+use crate::i18n::ts;
+use crate::job_meta::JobTradeMeta;
 
-/// 유닉스 초 → `YYYY-MM-DD HH:MM:SS` (UTC). 날짜 크레이트 없이 — 1970 이후만.
-fn utc_text(ts: u64) -> String {
-    let (days, secs) = (ts / 86_400, ts % 86_400);
-    let (y, m, d) = civil_from_days(days as i64);
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
+mod csv;
+mod erp;
+mod statement_html;
+
+#[derive(Clone, Debug)]
+pub(super) struct FxConfig {
+    pub(super) currency: String,
+    pub(super) rate: f64,
+    pub(super) source: String,
 }
 
-/// 에포크 일 → (연, 월, 일). Howard Hinnant 의 `civil_from_days`.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    (y, m, d)
+#[derive(Clone, Debug)]
+pub(super) struct ExportContext {
+    pub(super) scope_title: String,
+    pub(super) network: String,
+    pub(super) generated_at: String,
+    pub(super) group_by: String,
+    pub(super) org_name: String,
+    pub(super) org_domain: String,
+    pub(super) biz_reg_no: String,
+    pub(super) lei: String,
+    pub(super) wallet: String,
+    pub(super) fx: Option<FxConfig>,
+    pub(super) debit_account: String,
+    pub(super) credit_account: String,
 }
 
-/// CSV 한 칸 — 따옴표로 감싸고, 수식으로 읽힐 시작 문자는 무력화한다.
-fn cell(s: &str) -> String {
-    let s: String = s.chars().filter(|c| !c.is_control()).collect();
-    let s = if s.starts_with(['=', '+', '-', '@']) {
-        format!("'{s}")
-    } else {
-        s
+#[derive(Clone, Debug)]
+pub(super) struct ExportRow {
+    pub(super) group_key: String,
+    pub(super) ts: u64,
+    pub(super) project_label: String,
+    pub(super) vessel: String,
+    pub(super) voyage: String,
+    pub(super) bl_no: String,
+    pub(super) project_code: String,
+    pub(super) vendor_name: String,
+    pub(super) to: String,
+    pub(super) resource: String,
+    pub(super) amount_usdc: String,
+    pub(super) units: u64,
+    pub(super) settle_tx: String,
+    pub(super) payment_sig: String,
+    pub(super) explorer_url: String,
+    pub(super) verify_url: String,
+    pub(super) source_hash: String,
+    pub(super) agent: String,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct TradeExportRequest {
+    /// 특정 프로젝트 이름표. 비어 있으면 모든 정산 결제 일괄 내보내기.
+    #[serde(default)]
+    pub(crate) job: Option<String>,
+    /// `budu-csv` | `statement-html` | `douzone-csv` | `quickbooks-csv` | `cargowise-csv` | `cargowise-json`
+    pub(crate) format: String,
+    /// `project` | `bl_no` | `vessel` | `voyage` | `project_code`
+    #[serde(default = "default_group_by")]
+    pub(crate) group_by: String,
+    #[serde(default)]
+    pub(crate) fx_currency: Option<String>,
+    #[serde(default)]
+    pub(crate) fx_rate: Option<f64>,
+    #[serde(default)]
+    pub(crate) fx_source: Option<String>,
+    #[serde(default)]
+    pub(crate) debit_account: Option<String>,
+    #[serde(default)]
+    pub(crate) credit_account: Option<String>,
+}
+
+fn default_group_by() -> String {
+    "project".into()
+}
+
+#[derive(Serialize)]
+pub(crate) struct TradeExportResult {
+    pub(crate) path: String,
+    pub(crate) format: String,
+    pub(crate) rows: usize,
+    pub(crate) groups: usize,
+    pub(crate) total_usdc: String,
+    pub(crate) total_fiat: Option<String>,
+    pub(crate) fx_currency: Option<String>,
+}
+
+fn parse_fx(cur: Option<&str>, rate: Option<f64>, src: Option<&str>) -> Result<Option<FxConfig>, String> {
+    let Some(c) = cur.map(str::trim).filter(|s| !s.is_empty() && *s != "OFF" && *s != "USDC") else {
+        return Ok(None);
     };
-    format!("\"{}\"", s.replace('"', "\"\""))
+    let currency = match c.to_ascii_uppercase().as_str() {
+        "KRW" => "KRW".to_string(),
+        "USD" => "USD".to_string(),
+        _ => return Err(ts!("지원하지 않는 환산 통화입니다(KRW · USD).", "Unsupported FX currency (KRW or USD).").into()),
+    };
+    let r = rate.ok_or_else(|| ts!("환율 숫자를 입력해 주세요.", "Enter a valid exchange rate.").to_string())?;
+    if !r.is_finite() || r <= 0.0 || r > 10_000_000.0 {
+        return Err(ts!("환율은 0보다 큰 유효한 숫자여야 합니다.", "Exchange rate must be a positive number.").into());
+    }
+    let source = match src.map(str::trim) {
+        Some("coingecko") => "coingecko".into(),
+        _ => "manual".into(),
+    };
+    Ok(Some(FxConfig { currency, rate: r, source }))
 }
 
-fn status_text(e: &HistoryEntry) -> &'static str {
-    match e.status.as_str() {
-        "settled" if e.checked => ts!("정산됨(체인 확인)", "Settled (verified on-chain)"),
-        "settled" => ts!("정산됨(판매자 보고)", "Settled (per seller)"),
-        "signed" => ts!("정산 대기", "Awaiting settlement"),
-        "settle_failed" => ts!("정산 실패(판매자 보고)", "Settlement failed (per seller)"),
-        "expired" => ts!("만료 · 안 나감", "Expired · not paid"),
-        "reverted" => ts!("체인에서 실패 · 안 나감", "Failed on-chain · not paid"),
-        "blocked" => ts!("차단됨", "Blocked"),
-        _ => ts!("실패", "Failed"),
+fn host_of_url(raw: &str) -> String {
+    reqwest::Url::parse(raw)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn pick_group_key(group_by: &str, project_label: &str, meta: &JobTradeMeta) -> String {
+    let unassigned = ts!("미지정", "Unassigned");
+    match group_by {
+        "bl_no" => if meta.bl_no.is_empty() { unassigned.into() } else { meta.bl_no.clone() },
+        "vessel" => if meta.vessel.is_empty() { unassigned.into() } else { meta.vessel.clone() },
+        "voyage" => match (meta.vessel.is_empty(), meta.voyage.is_empty()) {
+            (_, true) => unassigned.into(),
+            (false, false) => format!("{} / {}", meta.vessel, meta.voyage),
+            (true, false) => meta.voyage.clone(),
+        },
+        "project_code" => if meta.project_code.is_empty() { unassigned.into() } else { meta.project_code.clone() },
+        _ => if project_label.is_empty() { ts!("미분류", "Uncategorized").into() } else { project_label.to_string() },
     }
 }
 
-/// 영수증 CSV 본문 (순수 — 테스트용). `entries` 는 최신순, 파일은 **오래된 순**으로 쓴다(장부처럼).
-fn receipt_csv(job: &str, entries: &[HistoryEntry], network: &str, explorer_suffix: &str) -> String {
-    let mut out = String::from("\u{FEFF}");
-    let head = [
-        ts!("시각(UTC)", "Time (UTC)"),
-        ts!("프로젝트", "Project"),
-        ts!("상태", "Status"),
-        ts!("금액", "Amount"),
-        ts!("토큰", "Token"),
-        ts!("판매자", "Seller"),
-        ts!("결제 대상", "Resource"),
-        ts!("정산 tx", "Settlement tx"),
-        ts!("탐색기", "Explorer"),
-        ts!("지갑 서명", "Wallet signature"),
-        ts!("네트워크", "Network"),
-        ts!("비고", "Note"),
-        ts!("AI", "AI"),
-        ts!("AI 예산", "Mandate"),
-        ts!("응답 해시(SHA-256)", "Response hash (SHA-256)"),
-        ts!("원천 API 출처", "Source API"),
-        ts!("원천 API 해시(SHA-256)", "Source hash (SHA-256)"),
-        ts!("검증 링크", "Verify URL"),
-        ts!("조달 영수증(서명)", "Procurement receipt (signed)"),
-    ];
-    out.push_str(&head.iter().map(|h| cell(h)).collect::<Vec<_>>().join(","));
-    out.push_str("\r\n");
-    let is_en = crate::i18n::lang() == crate::i18n::Lang::En;
-    let mut settled: u64 = 0;
-    for e in entries.iter().rev().filter(|e| e.job == job) {
-        let link = if e.settle_tx.is_empty() || !matches!(e.status.as_str(), "settled" | "reverted") {
+#[allow(clippy::too_many_arguments)]
+fn collect_export_rows(
+    entries: &[HistoryEntry],
+    job_filter: Option<&str>,
+    group_by: &str,
+    chain_id: u64,
+    explorer_suffix: &str,
+    org_domain: &str,
+    job_names: &BTreeMap<String, String>,
+    job_meta: &BTreeMap<String, JobTradeMeta>,
+    vendors: &BTreeMap<String, String>,
+) -> Vec<ExportRow> {
+    let mut rows = Vec::new();
+    for e in entries.iter().rev() {
+        if e.status != "settled" {
+            continue;
+        }
+        if let Some(jf) = job_filter {
+            if e.job != jf {
+                continue;
+            }
+        }
+        let units = crate::job::usdc_units(&e.amount).unwrap_or(0);
+        if units == 0 {
+            continue;
+        }
+        let meta = job_meta.get(&e.job).cloned().unwrap_or_default();
+        let project_label = job_names.get(&e.job).cloned().unwrap_or_else(|| e.job.clone());
+        let group_key = pick_group_key(group_by, &project_label, &meta);
+        let vendor_name = vendors
+            .get(e.to.trim())
+            .cloned()
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                let h = host_of_url(&e.resource);
+                (!h.is_empty()).then_some(h)
+            })
+            .unwrap_or_else(|| e.to.clone());
+        let explorer_url = if e.settle_tx.is_empty() {
             String::new()
         } else {
             format!("https://explorer.solana.com/tx/{}{explorer_suffix}", e.settle_tx)
         };
-        let sig = if crate::history::is_signature_row(&e.status) { e.detail.as_str() } else { "" };
-        let mut note = if crate::history::is_signature_row(&e.status) {
-            String::new()
-        } else {
-            crate::policy::format_reason_code(&e.detail, is_en).unwrap_or_else(|| e.detail.clone())
-        };
-        if e.undelivered && matches!(e.status.as_str(), "settled" | "signed" | "settle_failed") {
-            note = ts!("내용 못 받음 — 판매자에게 정산 tx 로 문의", "Content not received — contact the seller with the settlement tx").into();
-        }
-        if e.status == "settled" {
-            settled = settled.saturating_add(crate::job::usdc_units(&e.amount).unwrap_or(0));
-        }
-        // 조달 영수증 — 에이전트 키가 서명한 원문 그대로(검증자가 서명을 다시 확인할 수 있게).
-        let (hash, src_provider, src_hash, src_verify_url, receipt) = match &e.receipt {
-            Some(n) => {
-                let parsed = crate::agent_shared::parse_receipt(n);
-                let hash = parsed.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
-                let (sp, sh, sv) = parsed
-                    .and_then(|r| r.source_evidence)
-                    .map(|se| (format!("{} ({})", se.provider, se.source), se.source_hash, se.verify_url))
-                    .unwrap_or_default();
-                (hash, sp, sh, sv, serde_json::to_string(n).unwrap_or_default())
-            }
-            None => (String::new(), String::new(), String::new(), String::new(), String::new()),
-        };
-        let row = [
-            utc_text(e.ts),
-            e.job.clone(),
-            status_text(e).into(),
-            e.amount.clone(),
-            e.token.clone(),
-            e.to.clone(),
-            e.resource.clone(),
-            e.settle_tx.clone(),
-            link,
-            sig.into(),
-            network.into(),
-            note,
-            e.agent.clone(),
-            e.mandate.clone(),
-            hash,
-            src_provider,
-            src_hash,
-            src_verify_url,
-            receipt,
-        ];
-        out.push_str(&row.iter().map(|c| cell(c)).collect::<Vec<_>>().join(","));
-        out.push_str("\r\n");
+        let verify_url = crate::identity::verify_link_for_entry(e, chain_id, org_domain);
+        let source_hash = e
+            .receipt
+            .as_ref()
+            .and_then(crate::agent_shared::parse_receipt)
+            .and_then(|r| r.source_evidence)
+            .map(|se| se.source_hash)
+            .unwrap_or_default();
+        rows.push(ExportRow {
+            group_key,
+            ts: e.ts,
+            project_label,
+            vessel: meta.vessel,
+            voyage: meta.voyage,
+            bl_no: meta.bl_no,
+            project_code: meta.project_code,
+            vendor_name,
+            to: e.to.clone(),
+            resource: e.resource.clone(),
+            amount_usdc: crate::job::fmt_units(units),
+            units,
+            settle_tx: e.settle_tx.clone(),
+            payment_sig: e.detail.clone(),
+            explorer_url,
+            verify_url,
+            source_hash,
+            agent: e.agent.clone(),
+        });
     }
-    let total = [
-        String::new(),
-        job.into(),
-        ts!("합계(정산됨)", "Total (settled)").into(),
-        crate::job::fmt_units(settled),
-        "USDC".into(),
-    ];
-    out.push_str(&total.iter().map(|c| cell(c)).collect::<Vec<_>>().join(","));
-    out.push_str("\r\n");
-    out
+    rows.sort_by(|a, b| a.group_key.cmp(&b.group_key).then(a.ts.cmp(&b.ts)));
+    rows
 }
 
-/// 파일 이름에 쓸 작업 이름 — 글자·숫자만 두고 나머지는 `-`, 40자까지.
-fn slug(job: &str) -> String {
-    let s: String = job
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '-' })
-        .collect();
-    let s = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
-    let s: String = s.chars().take(40).collect();
-    if s.is_empty() {
-        "job".into()
-    } else {
-        s
+fn render_format(format: &str, ctx: &ExportContext, rows: &[ExportRow]) -> Result<(String, &'static str, &'static str), String> {
+    match format {
+        "budu-csv" => Ok((csv::trade_standard_csv(ctx, rows), "trade", "csv")),
+        "statement-html" => Ok((statement_html::render_statement_html(ctx, rows), "statement", "html")),
+        "douzone-csv" => Ok((erp::douzone_csv(ctx, rows), "douzone", "csv")),
+        "quickbooks-csv" => Ok((erp::quickbooks_csv(ctx, rows), "quickbooks", "csv")),
+        "cargowise-csv" => Ok((erp::cargowise_csv(ctx, rows), "cargowise", "csv")),
+        "cargowise-json" => Ok((erp::cargowise_json(ctx, rows), "cargowise", "json")),
+        _ => Err(ts!("지원하지 않는 내보내기 형식입니다.", "Unsupported export format.").into()),
     }
 }
 
-/// 그 작업의 영수증 CSV 를 다운로드 폴더에 쓰고 경로를 돌려준다.
+/// 기존 작업별 영수증 CSV 를 다운로드 폴더에 쓰고 경로를 돌려준다(하위 호환).
 #[tauri::command]
 pub(crate) fn export_job_receipt(job: String) -> Result<String, String> {
     let job = crate::policy::clip_job(&job);
@@ -179,73 +242,108 @@ pub(crate) fn export_job_receipt(job: String) -> Result<String, String> {
     } else {
         ("solana-devnet", "?cluster=devnet")
     };
-    let body = receipt_csv(&job, &entries, network, suffix);
+    let body = csv::legacy_receipt_csv(&job, &entries, network, suffix);
     let dir: PathBuf = dirs::download_dir()
         .or_else(dirs::home_dir)
         .ok_or_else(|| ts!("저장할 폴더를 찾지 못했습니다.", "Couldn't find a folder to save to.").to_string())?;
-    let now = crate::store::now_secs();
-    let stamp = utc_text(now).replace([' ', ':'], "").replace('-', "");
-    let path = dir.join(format!("budu-receipt-{}-{stamp}.csv", slug(&job)));
+    let stamp = csv::utc_text(crate::store::now_secs()).replace([' ', ':'], "").replace('-', "");
+    let path = dir.join(format!("budu-receipt-{}-{stamp}.csv", csv::slug(&job)));
     std::fs::write(&path, body.as_bytes()).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// 무역 경비 정산서 및 회계·ERP(더존·QuickBooks·CargoWise) 전표를 생성해 다운로드 폴더에 저장한다.
+#[tauri::command]
+pub(crate) fn export_trade_report(req: TradeExportRequest) -> Result<TradeExportResult, String> {
+    let group_by = match req.group_by.trim() {
+        "bl_no" | "vessel" | "voyage" | "project_code" | "project" => req.group_by.trim().to_string(),
+        _ => "project".into(),
+    };
+    let fx = parse_fx(req.fx_currency.as_deref(), req.fx_rate, req.fx_source.as_deref())?;
+    let job_filter = req
+        .job
+        .as_deref()
+        .map(crate::policy::clip_job)
+        .filter(|s| !s.is_empty());
 
-    #[test]
-    fn utc_text_is_right() {
-        assert_eq!(utc_text(0), "1970-01-01 00:00:00");
-        assert_eq!(utc_text(951_782_400), "2000-02-29 00:00:00");
-        assert_eq!(utc_text(1_795_219_199), "2026-11-20 23:59:59");
+    let chain = crate::chain::active_chain();
+    let (network, suffix) = if chain.chain_id == crate::policy::SOLANA_MAINNET_ID {
+        ("solana-mainnet", "")
+    } else {
+        ("solana-devnet", "?cluster=devnet")
+    };
+
+    let wallet = crate::wallet::active_account().map(|a| a.address).unwrap_or_default();
+    let org = crate::settings::read_settings().org.unwrap_or_default();
+    let org_domain_for_link = if !org.wallet.is_empty() && org.wallet == wallet {
+        org.domain.clone()
+    } else {
+        String::new()
+    };
+
+    let entries = crate::history::get_history(Some(100_000));
+    let job_names = crate::job_names::get_job_names();
+    let job_meta = crate::job_meta::read_all_meta();
+    let vendors = crate::contacts::vendor_names_for(chain.chain_id);
+
+    let rows = collect_export_rows(
+        &entries,
+        job_filter.as_deref(),
+        &group_by,
+        chain.chain_id,
+        suffix,
+        &org_domain_for_link,
+        &job_names,
+        &job_meta,
+        &vendors,
+    );
+    if rows.is_empty() {
+        return Err(ts!("내보낼 정산 완료 결제 내역이 없습니다.", "There are no settled payments to export.").into());
     }
 
-    #[test]
-    fn cells_are_quoted_and_formulas_defused() {
-        assert_eq!(cell("a\"b"), "\"a\"\"b\"");
-        assert_eq!(cell("=HYPERLINK(\"x\")"), "\"'=HYPERLINK(\"\"x\"\")\"");
-        assert_eq!(cell("-1"), "\"'-1\"");
-        assert_eq!(cell("줄\n바꿈"), "\"줄바꿈\"");
-    }
+    let scope_title = match &job_filter {
+        Some(j) => job_names.get(j).cloned().unwrap_or_else(|| j.clone()),
+        None => ts!("전체 프로젝트 일괄 정산", "All projects batch export").into(),
+    };
+    let now = crate::store::now_secs();
+    let ctx = ExportContext {
+        scope_title: scope_title.clone(),
+        network: network.into(),
+        generated_at: csv::utc_text(now),
+        group_by,
+        org_name: org.name,
+        org_domain: org.domain,
+        biz_reg_no: org.biz_reg_no,
+        lei: org.lei,
+        wallet,
+        fx,
+        debit_account: req.debit_account.unwrap_or_default(),
+        credit_account: req.credit_account.unwrap_or_default(),
+    };
 
-    fn e(ts: u64, job: &str, status: &str, amount: &str) -> HistoryEntry {
-        HistoryEntry {
-            ts,
-            token: "USDC".into(),
-            to: "SELLER".into(),
-            amount: amount.into(),
-            status: status.into(),
-            detail: "SIG".into(),
-            job: job.into(),
-            settle_tx: if status == "settled" { "TX".into() } else { String::new() },
-            ..Default::default()
-        }
-    }
+    let (body, prefix, ext) = render_format(req.format.trim(), &ctx, &rows)?;
+    let dir: PathBuf = dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .ok_or_else(|| ts!("저장할 폴더를 찾지 못했습니다.", "Couldn't find a folder to save to.").to_string())?;
+    let stamp = csv::utc_text(now).replace([' ', ':'], "").replace('-', "");
+    let label_slug = job_filter.as_deref().map(csv::slug).unwrap_or_else(|| "all".into());
+    let path = dir.join(format!("budu-{prefix}-{label_slug}-{stamp}.{ext}"));
+    std::fs::write(&path, body.as_bytes()).map_err(|e| e.to_string())?;
 
-    /// 그 작업의 기록만, 오래된 순으로, 합계는 정산된 것만. 다른 작업·만료는 합계에 안 든다.
-    #[test]
-    fn receipt_has_only_that_job_oldest_first_with_settled_total() {
-        let list = vec![
-            e(300, "오슬로호", "settled", "0.05"),
-            e(250, "다른 작업", "settled", "9"),
-            e(200, "오슬로호", "expired", "0.01"),
-            e(100, "오슬로호", "settled", "0.01"),
-        ];
-        let csv = receipt_csv("오슬로호", &list, "solana-devnet", "?cluster=devnet");
-        assert!(csv.starts_with('\u{FEFF}'));
-        let lines: Vec<&str> = csv.trim_end().split("\r\n").collect();
-        assert_eq!(lines.len(), 1 + 3 + 1, "{csv}");
-        assert!(lines[1].starts_with("\"1970-01-01 00:01:40\""));
-        assert!(lines[3].contains("https://explorer.solana.com/tx/TX?cluster=devnet"));
-        assert!(!lines[2].contains("explorer"), "만료는 링크 없음");
-        assert!(lines[4].contains("\"0.06\""), "{}", lines[4]);
-        assert!(!csv.contains("\"9\""));
-    }
+    let total_units: u64 = rows.iter().fold(0u64, |acc, r| acc.saturating_add(r.units));
+    let groups: BTreeSet<&str> = rows.iter().map(|r| r.group_key.as_str()).collect();
+    let total_fiat = ctx.fx.as_ref().map(|f| csv::format_fiat_amount(total_units, f));
 
-    #[test]
-    fn slug_keeps_letters() {
-        assert_eq!(slug("HMM 오슬로호 12/18 부산 입항"), "HMM-오슬로호-12-18-부산-입항");
-        assert_eq!(slug("///"), "job");
-    }
+    Ok(TradeExportResult {
+        path: path.to_string_lossy().into_owned(),
+        format: req.format,
+        rows: rows.len(),
+        groups: groups.len(),
+        total_usdc: crate::job::fmt_units(total_units),
+        total_fiat,
+        fx_currency: ctx.fx.map(|f| f.currency),
+    })
 }
+
+#[cfg(test)]
+mod tests;
