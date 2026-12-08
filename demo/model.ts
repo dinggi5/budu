@@ -13,11 +13,19 @@ import type { VaultConfig, VaultTopupRecord } from "@/lib/vault";
 import type { Send } from "@/components/send/sendParts";
 import { decimalToUnits, unitsToDecimal } from "@/lib/vault";
 
-// Public references from docs/DEVNET-PROOF.md. Opening the verifier replays
-// the published devnet example. No request here creates a chain transaction.
+// PROOF_TX and SELLER are public devnet references from docs/DEVNET-PROOF.md
+// so opening the verifier replays the published devnet example.
+// OWNER and UNVERIFIED_SELLER are Ed25519 off-curve demo-only addresses.
+// No request here creates a chain transaction.
 export const PROOF_TX = "7sBRWTYekFK9H3gLKpbZvnE4DMko3nSwuyJs2SQXigSo6fFUwGCxjZvXcDx8o4xKiibn7NVSYnxXFbntYSpgffs";
-export const OWNER = "7cPEkoicB4Ads1PqZzJ9xUWnJZczUPC6JqNrsNcECoP1";
+export const OWNER = "BuduDemoWa11et11111111111111111111111111111";
 export const SELLER = "Fu3EW25qJEQPpmCt97UqjBuEYdkkkfmxqVN8RXJxq6ei";
+export const UNVERIFIED_SELLER = "Unver1f1edA1SSe11erDemo11111111111111111129";
+export const AGENT_KEY_TAILS: Record<AgentId, string> = {
+  antigravity: "x7G2",
+  "claude-code": "fM8r",
+  codex: "c9Kp",
+};
 export const PROJECT = "부산항 입항 브리핑";
 export const PORT = "https://busan-port.example";
 export const DEMO_PASSWORD: string = import.meta.env.BUDU_DEMO_APPROVAL_INPUT;
@@ -44,7 +52,7 @@ export const vaultConfig: VaultConfig = {
   vault_index: 0,
 };
 
-export function mandate(budget: string, daily: string, sellers: string[], days: number): MandateView {
+export function mandate(budget: string, daily: string, sellers: string[], days: number, signer = OWNER): MandateView {
   return {
     id: crypto.randomUUID(),
     budget,
@@ -57,29 +65,38 @@ export function mandate(budget: string, daily: string, sellers: string[], days: 
     expired: false,
     stale: false,
     usage_ok: true,
-    note: { signer: OWNER, message: "브라우저 체험용 위임장", sig: "" },
+    note: { signer, message: "브라우저 체험용 위임장", sig: "" },
   };
 }
+
+export type AgentReg = {
+  id: AgentId;
+  registered: boolean;
+  pubkey: string;
+  key_tail: string;
+  revoked: boolean;
+  alive: boolean;
+  alive_keyed: boolean;
+  mcp_registered: boolean;
+  mcp_keyed: boolean;
+};
 
 function accountData(seeded: boolean) {
   const antigravity = mandate("5", "2", [SELLER], 30);
   const claude = mandate("3", "1", [SELLER], 14);
-  const agents: AgentView[] = (["antigravity", "claude-code", "codex"] as AgentId[]).map((id) => ({
-    id,
-    registered: id !== "codex",
-    alive: id !== "codex",
-    alive_keyed: id !== "codex",
-    key_tail: id === "antigravity" ? "x7G2" : id === "claude-code" ? "fM8r" : "",
-    mandate_error: "",
-    recent: [],
-    mandate: seeded ? (id === "antigravity" ? antigravity : id === "claude-code" ? claude : null) : null,
-  }));
+  const mandates: Record<AgentId, MandateView | null> = seeded
+    ? { antigravity, "claude-code": claude, codex: null }
+    : { antigravity: null, "claude-code": null, codex: null };
+  const mandateIds: Record<AgentId, string[]> = seeded
+    ? { antigravity: [antigravity.id], "claude-code": [claude.id], codex: [] }
+    : { antigravity: [], "claude-code": [], codex: [] };
   const history: HistoryEntry[] = [];
   if (seeded) {
     for (const [i, path] of ["wave", "tide", "congestion", "carbon"].entries()) {
-      const agent = agents[i === 3 ? 1 : 0];
+      const agentId: AgentId = i === 3 ? "claude-code" : "antigravity";
+      const m = mandates[agentId];
       const ts = Math.max(today(), now() - (i + 1) * 180);
-      if (agent.mandate) agent.mandate.issued_at = Math.min(agent.mandate.issued_at, ts);
+      if (m) m.issued_at = Math.min(m.issued_at, ts);
       history.push({
         id: `seed-${i}`,
         ts,
@@ -88,15 +105,32 @@ function accountData(seeded: boolean) {
         amount: ["0.01", "0.05", "0.04", "0.02"][i],
         job: i === 3 ? "부산항 탄소 배출 보고서" : PROJECT,
         resource: PORT + "/" + path,
-        agent: agent.id,
-        mandate: agent.mandate?.id,
+        agent: agentId,
+        mandate: m?.id,
         status: "settled",
         detail: `demo-seed-${i}`,
         delivered: true,
       });
     }
+    const blockedTs = Math.max(today(), now() - 270);
+    antigravity.issued_at = Math.min(antigravity.issued_at, blockedTs);
+    history.splice(1, 0, {
+      id: "seed-blocked",
+      ts: blockedTs,
+      to: UNVERIFIED_SELLER,
+      token: "USDC",
+      amount: "1.50",
+      job: PROJECT,
+      resource: "https://unverified-ais.example/vessel-live",
+      agent: "antigravity",
+      mandate: antigravity.id,
+      status: "blocked",
+      detail: "reason:mandate.seller",
+      delivered: false,
+    });
   }
   const savings = history
+    .filter((row) => row.status === "settled")
     .slice(0, 3)
     .map((row) => ({ ts: row.ts, url: row.resource, amount: row.amount, job: row.job, agent: row.agent }));
   const topups: VaultTopupRecord[] = seeded
@@ -119,7 +153,8 @@ function accountData(seeded: boolean) {
   return {
     history,
     savings,
-    agents,
+    mandates,
+    mandateIds,
     usdc: seeded ? 24880000n : 0n,
     sol: seeded ? 850000000n : 0n,
     sends: [] as Send[],
@@ -203,6 +238,41 @@ function createModel() {
     settings,
     active: 0,
     accounts: [{ index: 0, label: "항만 운영", address: OWNER }] as Account[],
+    agents: [
+      {
+        id: "antigravity",
+        registered: true,
+        pubkey: "6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD",
+        key_tail: AGENT_KEY_TAILS.antigravity,
+        revoked: false,
+        alive: true,
+        alive_keyed: true,
+        mcp_registered: true,
+        mcp_keyed: true,
+      },
+      {
+        id: "claude-code",
+        registered: true,
+        pubkey: "claude-code-demo",
+        key_tail: AGENT_KEY_TAILS["claude-code"],
+        revoked: false,
+        alive: true,
+        alive_keyed: false,
+        mcp_registered: true,
+        mcp_keyed: false,
+      },
+      {
+        id: "codex",
+        registered: false,
+        pubkey: "",
+        key_tail: "",
+        revoked: false,
+        alive: false,
+        alive_keyed: false,
+        mcp_registered: false,
+        mcp_keyed: false,
+      },
+    ] as AgentReg[],
     networks: new Map([
       [103, createNetwork(true)],
       [101, createNetwork(false)],
@@ -231,18 +301,64 @@ export function addAccount() {
 }
 export const spent = (rows = wallet().history, since = today()) =>
   rows.reduce((sum, row) => (row.status === "settled" && row.ts >= since ? sum + amount(row.amount) : sum), 0n);
-export function agentView(id: string) {
-  const agent = wallet().agents.find((a) => a.id === id);
-  if (!agent) throw new Error("등록된 AI를 확인해 주세요.");
-  const recent = wallet().history.filter((row) => row.agent === id);
-  const m = agent.mandate;
+export function agentReg(id: string): AgentReg {
+  const reg = state.agents.find((a) => a.id === id);
+  if (!reg) throw new Error("알 수 없는 AI입니다.");
+  return reg;
+}
+function ensureAgentIdentity(reg: AgentReg) {
+  if (!reg.registered) {
+    reg.registered = true;
+    reg.pubkey = randomAddr();
+    reg.key_tail = reg.revoked ? reg.pubkey.slice(-4) : AGENT_KEY_TAILS[reg.id];
+  }
+}
+export function connectAgent(id: AgentId) {
+  const reg = agentReg(id);
+  ensureAgentIdentity(reg);
+  Object.assign(reg, { alive: true, alive_keyed: true, mcp_registered: true, mcp_keyed: true });
+}
+export function prepareAgentKey(id: string) {
+  const reg = agentReg(id);
+  ensureAgentIdentity(reg);
+  return reg.key_tail;
+}
+export function revokeAgentKey(id: string) {
+  const reg = agentReg(id);
+  reg.registered = false;
+  reg.pubkey = "";
+  reg.key_tail = "";
+  reg.revoked = true;
+  reg.alive_keyed = false;
+  for (const net of state.networks.values()) {
+    for (const acc of net.wallets) {
+      const m = acc.mandates[reg.id];
+      if (m) m.stale = true;
+    }
+  }
+}
+export function agentView(id: string): AgentView {
+  const reg = state.agents.find((a) => a.id === id);
+  if (!reg) throw new Error("등록된 AI를 확인해 주세요.");
+  const all = wallet().history.filter((row) => row.agent === id);
+  const m = wallet().mandates[reg.id];
   if (m) {
-    const covered = recent.filter((row) => row.mandate === m.id);
+    const ids = new Set(wallet().mandateIds[reg.id]);
+    const covered = all.filter((row) => row.mandate != null && ids.has(row.mandate));
     m.used = decimal(spent(covered, 0));
     m.used_today = decimal(spent(covered));
     m.expired = m.expires_at > 0 && m.expires_at <= now();
   }
-  return { ...agent, recent };
+  return {
+    id: reg.id,
+    registered: reg.registered,
+    key_tail: reg.key_tail,
+    alive: reg.alive,
+    alive_keyed: reg.alive_keyed,
+    mandate: m,
+    mandate_error: "",
+    recent: all.slice(0, 5),
+  };
 }
 export function requirePassword(value: unknown) {
   if (value !== state.password) throw new Error("체험용 암호를 확인해 주세요.");

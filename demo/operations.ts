@@ -1,5 +1,6 @@
 import type { Settings } from "@/lib/types";
 import type { VaultStatusView } from "@/lib/vault";
+import { formatReason } from "@/lib/ledgerReasons";
 import { SOL_ADDR_RE } from "@/lib/vault";
 import { csvCell } from "./tradeFormats";
 import {
@@ -268,7 +269,7 @@ export function checkSimilarAddress(raw: unknown) {
   const pool = [
     ...state.accounts.map((acc) => ({ address: acc.address, source: "account" as const, label: acc.label || `계정 ${acc.index + 1}` })),
     ...net.trusted.map((addr) => ({ address: addr, source: "whitelist" as const, label: "" })),
-    ...wallet().history.map((h) => ({ address: h.to, source: "payment" as const, label: "" })),
+    ...wallet().history.filter((h) => h.status === "settled").map((h) => ({ address: h.to, source: "payment" as const, label: "" })),
     ...wallet().sends.map((s) => ({ address: s.to, source: "send" as const, label: "" })),
   ];
   const seen = new Set<string>();
@@ -287,8 +288,16 @@ export function checkSimilarAddress(raw: unknown) {
 export function exportReceipt(job: string) {
   const rows = wallet().history.filter((r) => r.job === job);
   const csv = [
-    ["시각", "프로젝트", "AI", "구매 대상", "USDC", "상태"],
-    ...rows.map((r) => [new Date(r.ts * 1000).toISOString(), r.job, r.agent, r.resource, r.amount, r.status]),
+    ["시각", "프로젝트", "AI", "구매 대상", "USDC", "상태", "비고"],
+    ...rows.map((r) => [
+      new Date(r.ts * 1000).toISOString(),
+      r.job,
+      r.agent,
+      r.resource,
+      r.amount,
+      r.status,
+      r.status === "blocked" || r.status === "failed" ? formatReason(r.detail) : "",
+    ]),
   ];
   const content = csv.map((row) => row.map((cell) => csvCell(String(cell ?? ""))).join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob(["\uFEFF", content], { type: "text/csv;charset=utf-8" }));
