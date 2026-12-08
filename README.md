@@ -25,11 +25,11 @@
 
 | 항목 | 바로 확인 |
 | :--- | :--- |
-| **설치 없이 결제 검증** | [**부두 웹 검증기 (7항목 devnet 실결제 예시)**](https://dinggi5.github.io/budu/) — 별도 서버 없이 브라우저가 솔라나 RPC·회사 도메인을 직접 조회합니다 |
+| **설치 없이 결제 검증** | [**부두 웹 검증기 (8항목 · 원천 API 증빙 포함)**](https://dinggi5.github.io/budu/) — 별도 서버 없이 브라우저가 솔라나 RPC·회사 도메인을 직접 조회합니다 |
 | **devnet x402 실결제** | [`5uBETEMX…GdPW`](https://explorer.solana.com/tx/5uBETEMXneBiEx5Qj29Cg8zoR7cMpVg7WAK3Lag3aApygmCrsV7dGmMWWnwxZirp6jVUKcikt21j3Z2qTSNKGdPW?cluster=devnet) (0.06 USDC · 위임장 메모 포함) · [실행 기록과 `curl` 확인](docs/DEVNET-PROOF.md) |
 | **devnet Squads v4 금고** | [`2AeZpThy…PRop`](https://explorer.solana.com/tx/2AeZpThyMu74ryLdB8c2ydEkbHyUvDSnKm1BSEw7gsw7FjqyVqN69CZa13a8SXg9uhta7xWC8nsbfcz3p57PRop?cluster=devnet) (금고 생성 · 한도 등록) · [PDA·로그 보기](docs/DEVNET-PROOF.md#2-squads-v4-비즈니스-금고--온체인-spendinglimit-등록) |
-| **보안 모델과 공격 테스트** | [**공격 시나리오 B01–B18 차단 기록**](docs/SECURITY.md) — 위협 모델과 남아 있는 한계를 함께 정리했습니다 |
-| **자동 검사** | 자동 테스트 **515건 통과**(CI · macOS/Windows) · Apple 공증 macOS 앱 · Windows 설치본(`v1.5.0`) · 기상청·부산항 실데이터 연동 |
+| **보안 모델과 공격 테스트** | [**공격 시나리오 B01–B18 차단 기록**](docs/SECURITY.md) — 서명 전 시뮬레이션·성공 후 정산·위협 모델과 남아 있는 한계를 정리했습니다 |
+| **자동 검사** | 자동 테스트 **532건 통과**(CI · macOS/Windows) · Apple 공증 macOS 앱 · Windows 설치본(`v1.5.2`) · 기상청·부산항 실데이터 연동 |
 
 <br />
 
@@ -57,17 +57,17 @@
 
 ### 부두가 하는 일
 
-**1. AI가 스스로 구매 · 중복 지출 자동 절약**<br />
-파고·조석·터미널 혼잡 같은 부산항 실데이터를 AI가 필요에 따라 건당 결제하고, 판매자가 설정한 신선도(`Cache-Control`) 안의 재호출은 0원으로 응답 캐시해 중복 결제를 막습니다.<br />
-`x402 V2` `MCP` `응답 캐시` `절약 집계`
+**1. AI가 스스로 구매 · 성공 후 정산 · 중복 지출 자동 절약**<br />
+파고·조석·터미널 혼잡 같은 부산항 실데이터를 AI가 필요에 따라 건당 결제합니다. 부두 게이트웨이(`budu-port`)는 원천 API 응답을 검증한 뒤에만 정산해 장애 시 0원을 보장하며, 판매자 신선도(`Cache-Control`) 안의 재호출은 0원으로 응답 캐시합니다.<br />
+`x402 V2` `MCP` `성공 후 정산(Pay-on-Success)` `응답 캐시`
 
-**2. 로컬 다층 통제 + 온체인 Squads v4 비즈니스 금고**<br />
-결제당·일일 한도, AI별 서명 위임장(예산·기간·허용 판매자), 앱 외부 설정 변조 탐지(`seal.rs`), 비밀번호 승인 창으로 지출을 통제합니다. 회사 본체 자금은 **Squads v4 온체인 금고**에 두고 정해진 `SpendingLimit` 주기·상한 안에서만 운영 지갑으로 충전합니다.<br />
-`AI 예산(위임장)` `설정 보호(seal.rs)` `Squads v4 SpendingLimit` `긴급 잠금`
+**2. 서명 전 시뮬레이션 · 로컬 다층 통제 · 온체인 Squads v4 금고**<br />
+서명 직전에 솔라나 노드 시뮬레이션(`simulateTransaction`)으로 전후 잔액 변화를 검증·미리보기하고, 결제당·일일 한도, AI별 서명 위임장, 설정 변조 탐지(`seal.rs`), 비밀번호 승인으로 지출을 통제합니다. 회사 본체 자금은 **Squads v4 온체인 금고**의 `SpendingLimit` 안에서만 충전합니다.<br />
+`서명 전 시뮬레이션` `AI 예산(위임장)` `설정 보호(seal.rs)` `Squads v4 SpendingLimit`
 
-**3. 누구나 검증하는 온체인 기록**<br />
-모든 결제가 솔라나 온체인에 투명하게 기록됩니다. 결제 메모를 통해 위임장 해시·조달 영수증·회사 도메인을 [웹 검증 페이지](https://dinggi5.github.io/budu)에서 누구나 검증하여 결제 신뢰성을 확보할 수 있도록 하였습니다.<br />
-`메모 해시` `조달 영수증` `회사 도메인 증명` `프로젝트별 CSV`
+**3. 누구나 검증하는 온체인 기록 · 원천 API 메타 영수증**<br />
+정산 완료 응답에 1클릭 검증 링크(`verify_url`)와 원천 API 수신 바이트 SHA-256(`source_hash`)을 담은 메타 영수증을 실어 에이전트 서명 영수증·CSV·[웹 검증 페이지](https://dinggi5.github.io/budu) 8항목으로 이어 줍니다.<br />
+`메모 해시` `조달 영수증` `메타 영수증(source_hash)` `회사 도메인 증명` `프로젝트별 CSV`
 
 <br />
 
@@ -87,6 +87,9 @@
 | 금액을 조금씩 바꿔 연달아 결제하거나 침해된 판매자 도메인이 받는 주소를 바꿔치기 | 10분 내 금액 변경 반복·4회 초과 연속 결제·판매자 주소 변경을 감지하면 자율 결제를 멈추고 승인 창에 경고합니다 | [B15 · B16](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
 | 앞뒤 글자만 같은 가짜 주소(주소 오염)로 송금·주소록 등록·결제 승인 유도 | 로컬 주소 코퍼스(계정·서명 화이트리스트·결제/송금 내역)와 대조해 다른 글자를 빨간색으로 강조하고 확인 체크 전 승인을 막습니다 | [B17 · `similar.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
 | 외부 응답·웹 본문의 간접 프롬프트 인젝션으로 다른 사이트·주소 연쇄 결제 유도 | `budu-mcp`가 응답·리다이렉트의 다른 출처 URL·주소를 15분간 추적해 서명에 싣고, 자율·예산·자동 학습을 막은 뒤 승인 창에 경고합니다 | [B18 · `taint.rs`](docs/SECURITY.md#3-공격-시나리오별-차단-테스트-결과표-b01b18) |
+| 예상과 다른 잔액 유출·실패 거래·변조된 토큰 계좌에 서명되는 위험 | x402 결제·금고 충전·직접 송금 모두 서명 직전 `simulateTransaction`으로 같은 슬롯의 전후 잔액 변화를 대조하고, 어긋나거나 실패하면 서명을 차단(fail-closed)하며 승인 화면에 미리보기를 표시합니다 | [PR #97](https://github.com/dinggi5/budu/pull/97) · `simulate.rs` |
+| 업스트림 공공 API 장애·지연 시 빈 응답에 과금되거나 `"error"` 문구로 무료 우회 | 부두 게이트웨이가 9.5초 마감 안에 원천 응답과 필수 스키마를 검증한 뒤에만 정산하고, 실패·시간 초과 시 0 USDC 미정산(504/502)을 반환합니다 | [PR #98](https://github.com/dinggi5/budu/pull/98) · `pay-on-success.mjs` |
+| 데이터 출처·원문 위변조 및 검증 링크에 다른 네트워크·파라미터 주입 | 정산 완료 응답에 수신 원문 바이트 SHA-256(`source_hash`)과 공식 `verify_url`을 싣고, MCP가 정산 tx·체인과 정확히 일치할 때만 서명 영수증에 고정하며 웹 검증기에서 게이트웨이 보고와 원천 기관 검증을 구분합니다 | [PR #99](https://github.com/dinggi5/budu/pull/99) · `source.rs` |
 
 세부 사항 및 한계는 [docs/SECURITY.md](docs/SECURITY.md)에 정리해 두었습니다.
 
@@ -97,7 +100,7 @@
 0. 이용자가 부두 앱의 «AI 연결»에서 Claude Code, Codex, Antigravity 등을 연결하고 AI 예산(위임장)을 서명합니다.
 1. AI가 판매 서버에 데이터를 요청하면, 판매 서버가 `402 Payment Required`로 결제를 요구합니다.
 2. `budu-mcp`가 결제 조건을 지갑에 넘기고, `Budu.app`이 한도·위임장·설정을 재대조한 뒤 승인 창을 띄웁니다.
-3. 이용자가 승인하면 지갑이 트랜잭션을 조립·검증·서명해 결제하고 데이터를 받습니다.
+3. 이용자가 승인하면 지갑이 트랜잭션을 조립·자체 검증·시뮬레이션·서명해 결제하고 데이터를 받습니다.
 
 이때 트랜잭션 서명은 사용자 기기 안 `Budu.app`에서만 일어나며, AI 에이전트와 `budu-mcp`는 개인키·비밀번호를 보지 못합니다.
 
@@ -110,9 +113,9 @@
 | **비수탁 로컬 지갑** | BIP-39 → SLIP-0010 Ed25519 · Argon2id + AES-256-GCM 암호화 (`wallet.enc` v4) |
 | **x402 V2 결제 코어** | 솔라나 v0 메시지 손 직렬화 — 공식 `@x402/svm` 골든 벡터와 1바이트 단위 일치, devnet 실정산 완료 |
 | **Squads v4 비즈니스 금고** | `SQDS4ep…pCf` PDA·Borsh 손 직렬화 + 역파서 검증, devnet 금고·`SpendingLimit` 실생성 완료 |
-| **부산항 실데이터 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 응답 캐시(`Cache-Control`) · 묶음 `/busan-arrival-brief` |
-| **무서버 웹 검증기** | 정적 페이지(`docs/`), Rust 정답 벡터와 JS 검증기 21건 교차 테스트 통과 |
-| **배포 앱** | Apple Developer ID 서명 · 공증 완료 macOS DMG · Windows NSIS 설치본 (`v1.5.0`) |
+| **부산항 실데이터 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 성공 후 정산(Pay-on-Success) · 응답 메타 영수증(`verify_url`·`source_hash`) · 응답 캐시 · 묶음 `/busan-arrival-brief` |
+| **무서버 웹 검증기** | 정적 페이지(`docs/`), 8항목(원천 API 증빙 포함) · Rust 정답 벡터와 JS 검증기 22건 교차 테스트 통과 |
+| **배포 앱** | Apple Developer ID 서명 · 공증 완료 macOS DMG · 앱 내 자동 업데이트 · Windows NSIS 설치본 (`v1.5.2`) |
 
 **현재 범위의 한계**
 - 결제는 **x402 V2 · Solana · USDC `exact`** 단일 규격을 지원하며, macOS(Apple Silicon)와 Windows(x64 · 현재 미서명, 코드 서명 승인 대기 중)를 지원합니다.
