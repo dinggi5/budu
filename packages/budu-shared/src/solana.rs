@@ -28,10 +28,12 @@ const COMMITMENT: &str = "confirmed";
 mod address;
 mod owned;
 mod rpc;
+mod simulate;
 mod tokens;
 pub use address::*;
 pub use owned::*;
 pub use rpc::*;
+pub use simulate::*;
 pub use tokens::*;
 
 /// 64바이트 ed25519 서명의 base58 꼴인가 — 판매자가 준 정산 tx id 를 탐색기 링크로 만들어도 되는지.

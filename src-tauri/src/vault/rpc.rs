@@ -11,7 +11,7 @@ use crate::solana::{self, encode_pubkey, parse_pubkey, rpc_call};
 /// 솔라나 SysvarClock 계정 — 온체인 `Clock::get()?.unix_timestamp` 와 같은 시각을 읽는다.
 const SYSVAR_CLOCK: &str = "SysvarC1ock11111111111111111111111111111111";
 
-pub(super) fn client() -> Result<reqwest::Client, String> {
+pub(crate) fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
@@ -19,7 +19,7 @@ pub(super) fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-pub(super) async fn assert_cluster(
+pub(crate) async fn assert_cluster(
     c: &reqwest::Client,
     rpc: &str,
     expected_genesis: &str,
@@ -59,7 +59,7 @@ pub(super) async fn fetch_cluster_unix_time(c: &reqwest::Client, rpc: &str) -> O
 }
 
 /// `token_account_exists` 래퍼 — RPC 오류 문자열에서 개인 RPC URL/키를 마스킹한다.
-pub(super) async fn token_account_exists_safe(
+pub(crate) async fn token_account_exists_safe(
     c: &reqwest::Client,
     rpc: &str,
     genesis_hash: &str,
@@ -138,7 +138,7 @@ pub(super) async fn fetch_multisig(
     Ok(ms)
 }
 
-pub(super) async fn fetch_spending_limit(
+pub(crate) async fn fetch_spending_limit(
     c: &reqwest::Client,
     rpc: &str,
     multisig: &[u8; 32],
@@ -225,7 +225,7 @@ pub(super) async fn discover_spending_limits(
     Ok(out)
 }
 
-pub(super) async fn fetch_rent_for(c: &reqwest::Client, rpc: &str, bytes: u64) -> Result<u64, String> {
+pub(crate) async fn fetch_rent_for(c: &reqwest::Client, rpc: &str, bytes: u64) -> Result<u64, String> {
     rpc_call(
         c,
         rpc,

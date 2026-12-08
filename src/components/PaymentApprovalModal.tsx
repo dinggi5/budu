@@ -12,6 +12,7 @@ import type { BalanceScope } from "@/lib/useBalances";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { modalCard, modalOverlay, primaryBtn, secondaryBtn, PwInput } from "@/components/ui";
 import { SimilarAddressAlert } from "@/components/SimilarAddressAlert";
+import { SimulationPreview } from "@/components/SimulationPreview";
 import { holdLangReload, t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
 import { agentName, toBaseUnits, useApprovalData } from "./approval/useApprovalData";
@@ -69,6 +70,7 @@ export function PaymentApprovalModal({
   const {
     remaining, trusted, sealHeld, sealChecked, sealFailed, room, roomError,
     who, whoLoaded, whoFailed, repeatSecs, repeatLoaded, repeatFailed, openJob, risks, risksFailed, similar,
+    sim, simLoading, retrySim,
   } = useApprovalData(request, busyRef);
   const [similarConfirmed, setSimilarConfirmed] = useState(false);
   useEffect(() => {
@@ -133,18 +135,10 @@ export function PaymentApprovalModal({
   const budgetBad = allowJobBudget && rawBudgetBad;
   const similarPending = similar === null;
   const similarUnconfirmed = (similar?.matches.length ?? 0) > 0 && !similarConfirmed;
+  const simBlocked = (isX402Sign && tokenOk && simLoading) || sim?.status === "failed" || sim?.status === "mismatch";
   const blocked =
-    !tokenOk ||
-    locked ||
-    chainLoading ||
-    chainMismatch ||
-    chainUnknown ||
-    insufficient ||
-    roomError != null ||
-    memoHidden ||
-    budgetBad ||
-    similarPending ||
-    similarUnconfirmed;
+    !tokenOk || locked || chainLoading || chainMismatch || chainUnknown ||
+    insufficient || roomError != null || memoHidden || budgetBad || similarPending || similarUnconfirmed || simBlocked;
 
   async function approve() {
     if (!pw || busyRef.current || blocked) return;
@@ -295,6 +289,9 @@ export function PaymentApprovalModal({
         />
 
         <PaymentStepper steps={stepper.steps} note={stepper.note} noteTone={stepper.noteTone} className="mt-3" />
+        {isX402Sign && tokenOk && !chainMismatch && !chainUnknown && (
+          <SimulationPreview sim={sim} loading={simLoading} onRetry={retrySim} className="mt-2.5" />
+        )}
 
         <ApprovalFacts
           request={request}

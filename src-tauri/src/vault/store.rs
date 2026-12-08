@@ -68,7 +68,7 @@ pub(super) fn config_path() -> Result<PathBuf, String> {
     Ok(budu_dir()?.join(chain_file("vault")))
 }
 
-pub(super) fn read_config() -> Option<VaultConfig> {
+pub(crate) fn read_config() -> Option<VaultConfig> {
     let p = config_path().ok()?;
     let s = read_to_string_limited(&p, MAX_VAULT_FILE_BYTES).ok()?;
     let cfg: VaultConfig = serde_json::from_str(&s).ok()?;

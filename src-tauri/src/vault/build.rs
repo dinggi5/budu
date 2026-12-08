@@ -151,6 +151,7 @@ pub(crate) fn verify_spending_limit_use_message(m: &[u8], p: &TopupTxParams) -> 
 }
 
 /// 조립 → 자체 검증 → 서명 → (트랜잭션 바이트, 서명).
+#[cfg(test)]
 pub(crate) fn sign_spending_limit_use(
     kp: &SolKeypair,
     p: &TopupTxParams,

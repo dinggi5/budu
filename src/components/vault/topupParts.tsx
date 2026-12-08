@@ -1,13 +1,17 @@
 // 금고 충전 시트 하위 구성 — 요약·바로가기(Summary) · 확인(Confirm) · 완료 영수증(Done).
 
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AlertTriangle, Check, Clock, Copy, ExternalLink, Landmark, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { chainFromId, explorerAddrUrl, explorerTxUrl, type ChainConfig } from "@/lib/chain";
 import { fmtExact, shortenAddress } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import type { SimPreview } from "@/lib/types";
 import { useCopy } from "@/lib/useCopy";
 import { primaryBtn, PwInput, secondaryBtn } from "@/components/ui";
+import { SimulationPreview } from "@/components/SimulationPreview";
 import { periodLabel, unitsToDecimal, type VaultStatusView } from "@/lib/vault";
 
 export interface DoneReceipt {
@@ -156,10 +160,19 @@ export function VaultTopupDone({ receipt, onClose }: { receipt: DoneReceipt; onC
   );
 }
 
+export interface VaultTopupSeen {
+  chainId: number;
+  to: string;
+  vault: string;
+  multisig: string;
+  spendingLimit: string;
+  allowCreateAta: boolean;
+  maxSolNeed: number;
+}
+
 export function VaultTopupConfirm({
-  view,
+  seen,
   amount,
-  solNeed,
   pw,
   setPw,
   busy,
@@ -167,9 +180,8 @@ export function VaultTopupConfirm({
   onBack,
   onSubmit,
 }: {
-  view: VaultStatusView;
+  seen: VaultTopupSeen;
   amount: string;
-  solNeed: bigint;
   pw: string;
   setPw: (v: string) => void;
   busy: boolean;
@@ -177,16 +189,46 @@ export function VaultTopupConfirm({
   onBack: () => void;
   onSubmit: () => void;
 }) {
+  const [sim, setSim] = useState<SimPreview | null>(null);
+  const [simLoading, setSimLoading] = useState(true);
+  const [simNonce, setSimNonce] = useState(0);
+
+  useEffect(() => {
+    setSim(null);
+  }, [amount, seen.chainId, seen.to, seen.multisig, seen.spendingLimit, seen.allowCreateAta, seen.maxSolNeed]);
+
+  useEffect(() => {
+    let live = true;
+    setSimLoading(true);
+    invoke<SimPreview>("simulate_vault_topup", {
+      amount: amount.trim(),
+      expectedChainId: seen.chainId,
+      expectedTo: seen.to,
+      expectedMultisig: seen.multisig,
+      expectedSpendingLimit: seen.spendingLimit,
+      allowCreateAta: seen.allowCreateAta,
+      maxSolNeed: seen.maxSolNeed,
+    })
+      .then((res) => live && setSim(res))
+      .catch((e) => live && setSim({ status: "unavailable", changes: [], error: String(e) }))
+      .finally(() => live && setSimLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [amount, seen.chainId, seen.to, seen.multisig, seen.spendingLimit, seen.allowCreateAta, seen.maxSolNeed, simNonce]);
+
+  const simBlocked = simLoading || sim?.status === "failed" || sim?.status === "mismatch";
+
   return (
     <div className="mt-4 space-y-4">
       <div className="rounded-xl bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-900)] px-4 py-3.5 space-y-2 text-sm">
         <div className="flex justify-between gap-2">
           <span className="text-[var(--color-ink-500)]">{t("출금 금고", "From vault")}</span>
-          <span className="font-mono">{shortenAddress(view.config.vault)}</span>
+          <span className="font-mono">{shortenAddress(seen.vault)}</span>
         </div>
         <div className="flex justify-between gap-2">
           <span className="text-[var(--color-ink-500)]">{t("받는 부두 지갑", "To Budu wallet")}</span>
-          <span className="font-mono">{shortenAddress(view.active_wallet)}</span>
+          <span className="font-mono">{shortenAddress(seen.to)}</span>
         </div>
         <div className="flex justify-between gap-2">
           <span className="text-[var(--color-ink-500)]">{t("충전 금액", "Amount")}</span>
@@ -195,25 +237,26 @@ export function VaultTopupConfirm({
         <div className="flex justify-between gap-2">
           <span className="text-[var(--color-ink-500)]">{t("예상 수수료", "Est. fee")}</span>
           <span className="num">
-            {unitsToDecimal(solNeed, 9)} SOL
-            {!view.budu_ata_exists ? t(" (USDC 계좌 생성 포함)", " (incl. USDC account)") : ""}
+            {unitsToDecimal(BigInt(seen.maxSolNeed), 9)} SOL
+            {seen.allowCreateAta ? t(" (USDC 계좌 생성 포함)", " (incl. USDC account)") : ""}
           </span>
         </div>
       </div>
+      <SimulationPreview sim={sim} loading={simLoading} onRetry={() => setSimNonce((n) => n + 1)} />
       <PwInput
         value={pw}
         onChange={setPw}
         placeholder={t("지갑 비밀번호", "Wallet password")}
         autoFocus
         disabled={busy}
-        onEnter={onSubmit}
+        onEnter={() => !simBlocked && onSubmit()}
       />
       {error && <p className="text-sm text-[var(--color-danger)] break-words">{error}</p>}
       <div className="grid grid-cols-2 gap-2">
         <button type="button" disabled={busy} onClick={onBack} className={secondaryBtn}>
           {t("뒤로", "Back")}
         </button>
-        <button type="button" disabled={busy || !pw} onClick={onSubmit} className={primaryBtn}>
+        <button type="button" disabled={busy || !pw || simBlocked} onClick={onSubmit} className={primaryBtn}>
           {busy && <Loader2 size={15} className="animate-spin" />}
           {t("충전 실행", "Top up")}
         </button>

@@ -45,8 +45,9 @@ pub(crate) mod spl;
 pub(crate) use amount::*;
 pub(crate) use build::*;
 use chain::*;
-pub(crate) use chain::{client, fetch_rent_strict, signature_status, surely_rejected, SigStatus};
+pub(crate) use chain::{client, fetch_rent_strict, signature_status, surely_rejected, wallet_account_exists, SigStatus};
 use execute::*;
+pub(crate) use execute::not_wallet_msg;
 pub(crate) use priority::*;
 use record::*;
 pub(crate) use record::sent_addresses_for;
@@ -90,7 +91,7 @@ pub(crate) enum Token {
 }
 
 impl Token {
-    fn parse(s: &str, mint: Option<&str>, chain_usdc_mint: &str) -> Result<Token, String> {
+    pub(crate) fn parse(s: &str, mint: Option<&str>, chain_usdc_mint: &str) -> Result<Token, String> {
         let mint_trim = mint.map(str::trim).unwrap_or("");
         if !mint_trim.is_empty() {
             if mint_trim == chain_usdc_mint {

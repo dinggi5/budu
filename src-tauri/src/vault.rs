@@ -14,14 +14,14 @@ use crate::settings::effective_rpc;
 use crate::solana::{self, encode_pubkey, parse_pubkey};
 use crate::wallet::{active_account, active_account_index, with_pinned_account};
 
-mod build;
+pub(crate) mod build;
 mod create;
 mod exec;
 mod msg;
-mod protocol;
-mod rpc;
+pub(crate) mod protocol;
+pub(crate) mod rpc;
 mod settle;
-mod store;
+pub(crate) mod store;
 
 pub(crate) use create::VaultCreateResult;
 pub(crate) use exec::VaultTopupResult;

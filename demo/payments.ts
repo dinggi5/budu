@@ -173,3 +173,48 @@ export function reject(id: string, reason: string) {
   record(pending(id), "blocked", reason);
   announce(reason);
 }
+
+export function simulateX402() {
+  const amt = pendingRequest()?.amount ?? "0.01";
+  return {
+    status: "ok",
+    units_consumed: 15240,
+    changes: [
+      { role: "self", symbol: "USDC", delta: `-${amt}`, raw_delta: `-${amount(amt)}`, decimals: 6 },
+      { role: "seller", symbol: "USDC", delta: `+${amt}`, raw_delta: `${amount(amt)}`, decimals: 6 },
+    ],
+  };
+}
+
+export function simulateVaultTopup(rawAmount: string) {
+  const amt = rawAmount || "1";
+  return {
+    status: "ok",
+    units_consumed: 41800,
+    changes: [
+      { role: "vault", symbol: "USDC", delta: `-${amt}`, raw_delta: `-${amount(amt)}`, decimals: 6 },
+      { role: "self", symbol: "USDC", delta: `+${amt}`, raw_delta: `${amount(amt)}`, decimals: 6 },
+      { role: "self", symbol: "SOL", delta: "-0.000005", raw_delta: "-5000", decimals: 9 },
+    ],
+  };
+}
+
+export function simulateSend(token: string, rawAmount: string) {
+  const sym = token || "USDC";
+  const amt = rawAmount || "1";
+  const isSol = sym === "SOL";
+  return {
+    status: "ok",
+    units_consumed: isSol ? 450 : 12400,
+    changes: isSol
+      ? [
+          { role: "self", symbol: "SOL", delta: `-${amt}`, raw_delta: "-1005000", decimals: 9 },
+          { role: "recipient", symbol: "SOL", delta: `+${amt}`, raw_delta: "1000000", decimals: 9 },
+        ]
+      : [
+          { role: "self", symbol: sym, delta: `-${amt}`, raw_delta: `-${amount(amt)}`, decimals: 6 },
+          { role: "recipient", symbol: sym, delta: `+${amt}`, raw_delta: `${amount(amt)}`, decimals: 6 },
+          { role: "self", symbol: "SOL", delta: "-0.000005", raw_delta: "-5000", decimals: 9 },
+        ],
+  };
+}

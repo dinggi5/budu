@@ -30,8 +30,8 @@ use crate::wallet::{active_account_index, unlock_signer_keep, with_pinned_accoun
 mod terms;
 #[cfg(test)]
 pub(crate) use terms::caip2_of;
-pub(crate) use terms::resolve_terms;
-use terms::{commit_mandate, revalidate_mandate_before_sign};
+pub(crate) use terms::{commit_mandate, resolve_terms};
+use terms::revalidate_mandate_before_sign;
 
 /// x402 결제를 서명한다 — 비번 승인 경로. 서명 성공 + 자동 학습 켬 = 신뢰 주소 학습.
 /// **`#[tauri::command]` 가 아니다** — 시작점은 승인(`approve_payment`) 하나뿐이다.
@@ -177,14 +177,27 @@ async fn do_sign_x402_inner(
 
     // 블록해시 — 승인 **뒤**. 판매자 힌트(`extra.recentBlockhash`)는 쓰지 않고 우리가 직접 받는다:
     // 승인 대기가 힌트의 수명을 넘기기 쉽고, 정산 확정에 쓸 lastValidBlockHeight 를 우리 손으로 가져야 한다.
-    let latest = async {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(15))
-            .build()
-            .map_err(|e| e.to_string())?;
-        solana::fetch_latest_blockhash(&client, &effective_rpc(), chain.genesis_hash).await
-    }
-    .await;
+    let rpc = effective_rpc();
+    let http = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            release_reservation(reserved_day, &res_id).await;
+            let msg = format!(
+                "{} ({})",
+                ts!(
+                    "블록해시를 받지 못해 서명하지 않았습니다. 아무것도 결제하지 않았습니다 — 네트워크를 확인하고 다시 시도하십시오",
+                    "Couldn't get a recent blockhash, so nothing was signed or paid — check the network and try again"
+                ),
+                redact_urls(&e.to_string())
+            );
+            log_attempt("USDC", to, amt, "failed", &msg);
+            return Err(msg);
+        }
+    };
+    let latest = solana::fetch_latest_blockhash(&http, &rpc, chain.genesis_hash).await;
     let latest = match latest {
         Ok(l) if l.slot > 0 && l.last_valid_block_height > 0 => l,
         Ok(_) => {
@@ -218,12 +231,57 @@ async fn do_sign_x402_inner(
         return Err(lock_blocked(to, amt));
     }
 
+    // 조립 → 자체 검증 → RPC 시뮬레이션 검증 → (잠금·위임장 최종 재확인) → 서명.
+    if signer.public_key() != pay.owner {
+        release_reservation(reserved_day, &res_id).await;
+        let msg = "서명 키가 결제 계정과 다름".to_string();
+        log_attempt("USDC", to, amt, "failed", &msg);
+        return Err(msg);
+    }
+    let msg_bytes = match svm_x402::build_message(&pay)
+        .and_then(|m| svm_x402::verify_message(&m, &pay).map(|()| m))
+    {
+        Ok(m) => m,
+        Err(e) => {
+            release_reservation(reserved_day, &res_id).await;
+            let msg = format!(
+                "{} ({e})",
+                ts!(
+                    "결제 트랜잭션 자체 검증에 실패해 서명하지 않았습니다. 아무것도 결제하지 않았습니다",
+                    "The payment transaction failed its self-check, so nothing was signed or paid"
+                )
+            );
+            log_attempt("USDC", to, amt, "failed", &msg);
+            return Err(msg);
+        }
+    };
+    if let Err(e) = crate::simulate::verify_x402_before_sign(&http, &rpc, chain, &msg_bytes, &pay).await {
+        release_reservation(reserved_day, &res_id).await;
+        log_attempt("USDC", to, amt, "failed", &e);
+        return Err(e);
+    }
+    if read_lock() || crate::lock::lock_generation() != lock_gen {
+        release_reservation(reserved_day, &res_id).await;
+        return Err(lock_blocked(to, amt));
+    }
+
     let signer_addr = encode_pubkey(&signer.public_key());
-    // 블록해시를 기다리는 사이 위임장이 만료·축소·회수·신규 발급됐을 수 있다 — 서명 직전에 다시 확인하고
+    // 블록해시·시뮬레이션 대기 중 위임장이 만료·축소·회수·신규 발급됐을 수 있다 — 서명 직전에 다시 확인하고
     // 최신 위임장 id 를 그대로 내역에 기록한다(승인 시점과 커밋 시점의 위임장·키 불일치 차단).
     let verified_mandate_id =
         match revalidate_mandate_before_sign(who, chain.chain_id, &signer_addr, to, pay.amount) {
-            Ok(m_id) => m_id,
+            Ok(m_id) if m_id == who.mandate_id() => m_id,
+            Ok(_) => {
+                // 블록해시·시뮬레이션 대기 중 위임장 판이 바뀌면 옛 메모 해시로 서명하지 않고 중단한다.
+                release_reservation(reserved_day, &res_id).await;
+                let msg = ts!(
+                    "결제 처리 중 AI 예산(위임장)이 변경되어 서명하지 않았습니다. 아무것도 결제하지 않았습니다 — 다시 시도하십시오.",
+                    "The AI budget (mandate) changed while preparing the payment, so nothing was signed — please try again."
+                )
+                .to_string();
+                log_attempt("USDC", to, amt, "failed", &msg);
+                return Err(msg);
+            }
             Err((code, why)) => {
                 release_reservation(reserved_day, &res_id).await;
                 crate::history::log_attempt_for_agent(
@@ -242,8 +300,7 @@ async fn do_sign_x402_inner(
             }
         };
 
-    // 조립 → 자체 검증 → 서명. 하나라도 어긋나면 서명하지 않는다.
-    let (tx, sig) = match svm_x402::sign_payment(signer, &pay) {
+    let (tx, sig) = match svm_x402::finish_signed_tx(signer, &msg_bytes) {
         Ok(v) => v,
         Err(e) => {
             release_reservation(reserved_day, &res_id).await;

@@ -86,6 +86,23 @@ export type SessionStatus = {
 
 export type SpendView = { usdc: string };
 
+/** 서명 전 시뮬레이션의 계정별 예상 잔액 변화 1줄. */
+export type SimBalanceChange = {
+  role: "self" | "vault" | "recipient" | "seller" | string;
+  symbol: string;
+  delta: string;
+  raw_delta: string;
+  decimals: number;
+};
+
+/** 서명 전 트랜잭션 시뮬레이션(simulateTransaction) 미리보기 결과. */
+export type SimPreview = {
+  status: "ok" | "failed" | "mismatch" | "unavailable";
+  changes: SimBalanceChange[];
+  units_consumed?: number | null;
+  error?: string | null;
+};
+
 export type HistoryEntry = {
   ts: number;
   token: string;
