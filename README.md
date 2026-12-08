@@ -59,19 +59,6 @@
 
 <br />
 
-### 주요 기능과 구현 현황 (`v1.7.1`)
-
-| 영역 | 구현 및 검증 범위 |
-| :--- | :--- |
-| **지갑&nbsp;·&nbsp;온체인&nbsp;금고** | 비수탁 솔라나 지갑(`Budu.app` · `budu-mcp` 분리) · 메인넷/데브넷 구분 UI · AI별 서명 위임장과 한도 · **Squads v4 온체인 `SpendingLimit` 금고** 실충전 완료 |
-| **부산항&nbsp;게이트웨이** | `budu-port` Cloud Run 상시 HTTPS 운영 · 공공 원본 3종 무료 분리 및 가공 입항·체선 브리핑 · **성공 후 정산(`Pay-on-Success`)** · `Cache-Control` 응답 캐시 · 수수료(10%) 원장 및 공급사 정산 |
-| **디렉터리&nbsp;·&nbsp;무역&nbsp;ERP** | 항만·공급사 원클릭 화이트리스트 · 외부 파트너 JSON(v1) 및 도메인 확인 · 선박/항차/B/L 태그 · **더존 · QuickBooks · CargoWise 전표** 및 인쇄용 HTML 정산서 |
-| **감사&nbsp;검증&nbsp;·&nbsp;배포&nbsp;앱** | 원천 메타 영수증(`source_hash` · `verify_url`) · 솔트 SHA-256 / **X25519 기밀 첨부** · 무서버 웹 검증기(9항목 · 로컬 복호화) · **Apple 공증 macOS DMG** · 자동 업데이트 · Windows NSIS 설치본 |
-
-> 지원 범위·제약과 온체인 실행 증명: [**지원 범위 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture#6-현재-지원-범위-및-구조적-제약) · [**남아 있는 한계 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model#4-남아-있는-한계) · [**Mainnet · Devnet 기록 (Wiki)**](https://github.com/dinggi5/budu/wiki/Onchain-Proofs)
-
-<br />
-
 ### 작동 방식
 
 1. 부두 앱 «AI 연결»에서 Antigravity, Claude Code, Codex 등을 연결하고 AI 예산(위임장)을 서명합니다.
@@ -86,6 +73,19 @@
 </p>
 
 > 프로세스 분리·결제 시퀀스·금고 설계: [**아키텍처 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture) · [**x402 결제 · 정산 (Wiki)**](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement) · [**Squads v4 금고 (Wiki)**](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault)
+
+<br />
+
+### 주요 기능과 구현 현황 (`v1.7.1`)
+
+| 영역 | 구현 및 검증 범위 |
+| :--- | :--- |
+| **지갑&nbsp;·&nbsp;온체인&nbsp;금고** | 비수탁 솔라나 지갑(`Budu.app` · `budu-mcp` 분리) · 메인넷/데브넷 구분 UI · AI별 서명 위임장과 한도 · **Squads v4 온체인 `SpendingLimit` 금고** 실충전 완료 |
+| **부산항&nbsp;게이트웨이** | `budu-port` Cloud Run 상시 HTTPS 운영 · 공공 원본 3종 무료 분리 및 가공 입항·체선 브리핑 · **성공 후 정산(`Pay-on-Success`)** · `Cache-Control` 응답 캐시 · 수수료(10%) 원장 및 공급사 정산 |
+| **디렉터리&nbsp;·&nbsp;무역&nbsp;ERP** | 항만·공급사 원클릭 화이트리스트 · 외부 파트너 JSON(v1) 및 도메인 확인 · 선박/항차/B/L 태그 · **더존 · QuickBooks · CargoWise 전표** 및 인쇄용 HTML 정산서 |
+| **감사&nbsp;검증&nbsp;·&nbsp;배포&nbsp;앱** | 원천 메타 영수증(`source_hash` · `verify_url`) · 솔트 SHA-256 / **X25519 기밀 첨부** · 무서버 웹 검증기(9항목 · 로컬 복호화) · **Apple 공증 macOS DMG** · 자동 업데이트 · Windows NSIS 설치본 |
+
+> 지원 범위·제약과 온체인 실행 증명: [**지원 범위 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture#6-현재-지원-범위-및-구조적-제약) · [**남아 있는 한계 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model#4-남아-있는-한계) · [**Mainnet · Devnet 기록 (Wiki)**](https://github.com/dinggi5/budu/wiki/Onchain-Proofs)
 
 <br />
 
