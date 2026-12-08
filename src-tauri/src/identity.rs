@@ -22,6 +22,12 @@ pub(crate) struct OrgId {
     /// (그 계정이 파일에 없으면 정상 결제가 «검증 실패» 로 보인다). 빈 값 = 옛 설정(지금 계정으로 본다).
     #[serde(default)]
     pub(crate) wallet: String,
+    /// 선택 입력: 사업자등록번호/법인등록번호 (정산서·ERP 전표 표기용, budu.json v1 검증과는 무관).
+    #[serde(default)]
+    pub(crate) biz_reg_no: String,
+    /// 선택 입력: 글로벌 법인식별기호 LEI (20자 영숫자, 정산서·ERP 전표 표기용).
+    #[serde(default)]
+    pub(crate) lei: String,
 }
 
 /// `haeun.co.kr` · `dinggi5.github.io/budu` 같은 «호스트[/경로]» 로 맞춘다 — `docs/verify.js normalizeOrg` 와 같은 규칙.
@@ -67,6 +73,8 @@ fn budu_json(name: &str, wallet: &str) -> String {
 pub(crate) struct IdentityView {
     domain: String,
     name: String,
+    biz_reg_no: String,
+    lei: String,
     /// 올릴 자리(`https://…/.well-known/budu.json`). 도메인이 없으면 빈 값.
     url: String,
     /// 올릴 내용. 이름이 없으면 빈 값.
@@ -100,15 +108,40 @@ pub(crate) fn get_identity() -> IdentityView {
         json: if org.name.is_empty() || wallet.is_empty() { String::new() } else { budu_json(&org.name, &wallet) },
         domain: org.domain,
         name: org.name,
+        biz_reg_no: org.biz_reg_no,
+        lei: org.lei,
         wallet,
     }
 }
 
-/// 회사 도메인·이름을 저장한다. 둘 다 비우면 회사 신원을 끈다.
+fn clean_opt(raw: Option<String>, max_chars: usize) -> String {
+    raw.unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control() && !crate::policy::is_hidden_char(*c))
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(max_chars)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+/// 회사 도메인·이름·선택적 사업자/LEI 를 저장한다. 도메인·이름 둘 다 비우면 회사 신원을 끈다.
 #[tauri::command]
-pub(crate) fn set_identity(domain: String, name: String) -> Result<IdentityView, String> {
+pub(crate) fn set_identity(
+    domain: String,
+    name: String,
+    biz_reg_no: Option<String>,
+    lei: Option<String>,
+) -> Result<IdentityView, String> {
     let name: String = name.chars().filter(|c| !c.is_control() && !crate::policy::is_hidden_char(*c)).collect();
     let name = name.trim().chars().take(64).collect::<String>();
+    let biz_reg_no = clean_opt(biz_reg_no, 32);
+    let lei = clean_opt(lei, 20).to_ascii_uppercase();
+    if !lei.is_empty() && (lei.len() != 20 || !lei.bytes().all(|b| b.is_ascii_alphanumeric())) {
+        return Err(ts!("LEI 코드는 20자리 영문·숫자여야 합니다", "LEI must be 20 alphanumeric characters").into());
+    }
     let org = if domain.trim().is_empty() && name.is_empty() {
         None
     } else {
@@ -116,7 +149,7 @@ pub(crate) fn set_identity(domain: String, name: String) -> Result<IdentityView,
         if name.is_empty() {
             return Err(ts!("회사 이름을 적어 주세요", "Enter the company name").into());
         }
-        Some(OrgId { domain: d, name, wallet: String::new() })
+        Some(OrgId { domain: d, name, wallet: String::new(), biz_reg_no, lei })
     };
     crate::settings::with_settings_lock(|| {
         let mut s = crate::settings::read_settings_for_update()
@@ -235,6 +268,23 @@ fn link_for(
     url.push_str("&p=");
     url.push_str(&B64.encode(bundle.to_string()));
     url
+}
+
+/// 정산된 결제 한 줄의 Budu Verify 링크를 만든다(정산서·ERP 증빙 링크용, 실패 시 빈 문자열).
+pub(crate) fn verify_link_for_entry(
+    e: &crate::history::HistoryEntry,
+    chain_id: u64,
+    org_domain: &str,
+) -> String {
+    if e.status != "settled" || e.settle_tx.is_empty() || !crate::history::is_signature_row(&e.status) {
+        return String::new();
+    }
+    let mandate = if e.mandate.is_empty() {
+        None
+    } else {
+        crate::agents::mandate_note(chain_id, &e.mandate)
+    };
+    link_for(&e.settle_tx, &e.detail, chain_id, mandate.as_ref(), e.receipt.as_ref(), org_domain, &e.biz_cipher)
 }
 
 /// 결제 내역의 한 줄(지갑 서명 = `detail`) → 웹 검증 링크. 체인에서 정산된 결제만.

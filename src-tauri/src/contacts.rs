@@ -298,5 +298,29 @@ pub(crate) fn rename_contact_company(from: String, to: String, chain_id: Option<
     Ok(())
 }
 
+/// 체인별 거래처 주소 → 표시 이름(`회사 · 별칭` 또는 `별칭`/`회사`) 맵. 정산서·ERP 전표 거래처 표기용.
+pub(crate) fn vendor_names_for(chain_id: u64) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
+    let Ok(book) = read_book_for(chain_id) else {
+        return map;
+    };
+    for e in book {
+        let addr = normalize_addr(&e.addr);
+        if addr.is_empty() {
+            continue;
+        }
+        let name = clean(&e.name);
+        let company = clean(&e.company);
+        let label = match (company.is_empty(), name.is_empty()) {
+            (false, false) => format!("{company} ({name})"),
+            (false, true) => company,
+            (true, false) => name,
+            (true, true) => continue,
+        };
+        map.entry(addr).or_insert(label);
+    }
+    map
+}
+
 #[cfg(test)]
 mod tests;

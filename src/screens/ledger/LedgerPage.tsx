@@ -2,17 +2,20 @@
 // 오른쪽 = 고른 범위의 결제. 결제를 누르면 그 줄 아래로 세부가 펼쳐진다(옆에 셋째 단을 만들지 않는다).
 // 고른 항목은 회색 둥근 면, 목록 사이 선은 아주 옅게, 묶음 머리엔 선이 없다.
 
-import { useEffect, useMemo } from "react";
-import { Download, PanelLeft } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Download, FileSpreadsheet, PanelLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
+import { useJobMeta } from "@/lib/jobMeta";
 import { renameJob, useJobNames } from "@/lib/jobNames";
 import { fromUnits, groupEntries, money, ratio, type Group } from "@/lib/ledger";
 import { MASK, usePrivacy } from "@/lib/privacy";
 import { paidToday, todayStart, useSavingsToday } from "@/lib/savings";
 import type { HistoryEntry, JobView } from "@/lib/types";
 import { Eyebrow, Gauge, GhostButton, IconButton, PageTitle, RenameField, ink, muted, usePref, useWidth } from "@/components/win";
+import { ExportReportSheet } from "./ExportReportSheet";
+import { TradeMetaBar } from "./TradeMetaBar";
 import { Fact, Library, LibraryItem, PartialNote, PaymentList, groupMeta, useReceipt, type Scope } from "./parts";
 
 // ── 왼쪽 단 ───────────────────────────────────────────────────────────────────────────
@@ -33,6 +36,7 @@ export function LedgerPage({
   onResume,
   onMore,
   partial,
+  suspended,
 }: {
   entries: HistoryEntry[] | null;
   historyChainId?: number;
@@ -46,13 +50,16 @@ export function LedgerPage({
   onResume: () => void;
   onMore?: () => void;
   partial?: number;
+  suspended?: boolean;
 }) {
   const chain = useChain();
   const { hideBalances } = usePrivacy();
   const amt = (v: string) => (hideBalances ? MASK : v);
   const names = useJobNames();
+  const tradeMeta = useJobMeta();
   const receipt = useReceipt();
   const savings = useSavingsToday();
+  const [exportTarget, setExportTarget] = useState<{ job: string | null; title?: string } | null>(null);
   const [page, pageW] = useWidth<HTMLDivElement>();
   const wide = pageW >= 690;
   const [lib, setLib] = usePref<"open" | "closed">("ledger.lib", "open");
@@ -170,6 +177,12 @@ export function LedgerPage({
               : t(`오늘 결제 ${paidLabel}건`, `Today: ${paidLabel} paid`)}
           </span>
         }
+        aside={
+          <GhostButton onClick={() => setExportTarget({ job: null })}>
+            <FileSpreadsheet size={13} />
+            {t("정산서·ERP", "Export ERP")}
+          </GhostButton>
+        }
       />
     );
   } else if (scope === "nojob") {
@@ -196,6 +209,10 @@ export function LedgerPage({
                 .join("  ·  ")}
           </p>
           <div className="shrink-0 flex items-center gap-2">
+            <GhostButton onClick={() => setExportTarget({ job: label, title: names.label(label) })}>
+              <FileSpreadsheet size={13} />
+              {t("정산서·ERP", "Export ERP")}
+            </GhostButton>
             <GhostButton onClick={() => void receipt.save(label)}>
               <Download size={13} />
               CSV
@@ -204,6 +221,7 @@ export function LedgerPage({
             {!isOpen && !locked && ended?.job === label && <GhostButton onClick={onResume}>{t("다시 열기", "Reopen")}</GhostButton>}
           </div>
         </div>
+        <TradeMetaBar job={label} meta={tradeMeta.get(label)} />
         {isOpen && (
           <>
             <div className="mt-8 grid grid-cols-1 min-[560px]:grid-cols-2 gap-8">
@@ -238,6 +256,13 @@ export function LedgerPage({
         groupDays
         showJob={scope === "all"}
         footer={<PartialNote n={partial} onMore={onMore} />}
+      />
+      <ExportReportSheet
+        open={exportTarget !== null}
+        suspended={suspended}
+        job={exportTarget?.job ?? null}
+        jobTitle={exportTarget?.title}
+        onClose={() => setExportTarget(null)}
       />
     </div>
   );
