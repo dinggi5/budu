@@ -16,7 +16,9 @@ import { holdLangReload, t } from "@/lib/i18n";
 import { useJobNames } from "@/lib/jobNames";
 import { agentName, toBaseUnits, useApprovalData } from "./approval/useApprovalData";
 import { ApprovalFacts, ApprovalWarnings } from "./approval/ApprovalFacts";
+import { ApprovalSummary } from "./approval/ApprovalSummary";
 import { JobBudgetPicker, useJobBudget } from "./approval/JobBudgetPicker";
+import { buildApprovalStepper, PaymentStepper } from "./approval/PaymentStepper";
 import { RiskWarnings } from "./approval/RiskWarnings";
 
 export function PaymentApprovalModal({
@@ -64,7 +66,10 @@ export function PaymentApprovalModal({
   // 승인 처리 중엔 다시 읽지 않는다 — 방금 예약한 금액이 장부에 들어가 한 번 더 더해져 «한도 초과» 가 잠깐 뜬다.
   const busyRef = useRef(false);
 
-  const { remaining, trusted, sealHeld, room, roomError, who, repeatSecs, openJob, risks, similar } = useApprovalData(request, busyRef);
+  const {
+    remaining, trusted, sealHeld, sealChecked, sealFailed, room, roomError,
+    who, whoLoaded, whoFailed, repeatSecs, repeatLoaded, repeatFailed, openJob, risks, risksFailed, similar,
+  } = useApprovalData(request, busyRef);
   const [similarConfirmed, setSimilarConfirmed] = useState(false);
   useEffect(() => {
     setSimilarConfirmed(false);
@@ -81,13 +86,17 @@ export function PaymentApprovalModal({
   // 사전 잔액 검사 — 잔액이 최신이고 이 요청의 체인·계정과 일치할 때만 사전 차단한다.
   // 오래된 0 잔액이나 다른 체인·계정의 잔액으로 정상 결제를 막지 않는다(백엔드가 최종 방어).
   const targetChainId = displayChain?.id ?? null;
+  const expectedFromAddr = request.from
+    ? request.from.trim()
+    : accounts.find((a) => a.index === 0)?.address.trim() ?? null;
   const balanceFreshForRequest =
     balances != null &&
     balanceScope != null &&
     !balanceScope.stale &&
     targetChainId !== null &&
     balanceScope.chainId === targetChainId &&
-    (!request.from || balanceScope.address === request.from.trim());
+    expectedFromAddr !== null &&
+    balanceScope.address === expectedFromAddr;
   const haveStr = balanceFreshForRequest ? balances?.usdc : undefined;
   const decimals = 6; // 솔라나 USDC 민트는 데브넷·메인넷 모두 6
   const needUnits = toBaseUnits(request.amount, decimals);
@@ -103,7 +112,7 @@ export function PaymentApprovalModal({
   const taintedRaw = request.tainted_from ?? "";
   const taintedFrom = taintedRaw.replace(/[\p{C}]/gu, "").trim();
   const isTainted = taintedRaw.length > 0;
-  const sigUnverified = !request.agent || who?.state === "keyless" || who?.state === "unregistered" || who?.state === "bad";
+  const sigUnverified = !request.agent || whoFailed || who?.state === "keyless" || who?.state === "unregistered" || who?.state === "bad";
   const taintUnverified = !isTainted && (!request.taint_checked || sigUnverified);
   // AI가 적은 사유 — 화면 표시용(트랜잭션엔 안 들어간다). 방향·서식 문자로 금액·받는 곳을 꾸며 보이지 않게 빼고 그린다.
   const reason = (request.memo ?? "").replace(/[\p{C}]/gu, "").trim();
@@ -199,6 +208,11 @@ export function PaymentApprovalModal({
     sellerHost = "";
   }
   const amountText = fmtExact(request.amount);
+  const stepper = buildApprovalStepper({
+    blocked, locked, tokenOk, chainMismatch, chainUnknown, memoHidden, budgetBad,
+    room, roomError, insufficient, sealHeld, sealChecked, sealFailed, isTainted, taintUnverified,
+    risks, risksFailed, repeatSecs, repeatLoaded, repeatFailed, similar, similarConfirmed, who, whoLoaded, whoFailed,
+  });
 
   return (
     <motion.div
@@ -267,6 +281,21 @@ export function PaymentApprovalModal({
           )}
         </p>
 
+        <ApprovalSummary
+          amountText={amountText}
+          token={request.token}
+          needUnits={needUnits}
+          haveUnits={haveUnits}
+          decimals={decimals}
+          insufficient={insufficient}
+          balanceUnavailable={!balanceFreshForRequest && balanceScope != null}
+          isX402Sign={isX402Sign}
+          room={room}
+          roomError={roomError}
+        />
+
+        <PaymentStepper steps={stepper.steps} note={stepper.note} noteTone={stepper.noteTone} className="mt-3" />
+
         <ApprovalFacts
           request={request}
           who={who}
@@ -287,7 +316,7 @@ export function PaymentApprovalModal({
         />
 
         {/* 안전장치 경고 — «상세 보기» 안이 아니라 늘 보이는 자리에. */}
-        <RiskWarnings risks={risks} />
+        <RiskWarnings risks={risks ?? []} />
 
         {/* 유사 주소 경고 — 접히는 상세 밖에 고정 배치, 확인 체크 전까지 승인 버튼 비활성화. */}
         {similar && (

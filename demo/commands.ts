@@ -106,6 +106,8 @@ function dispatch(cmd: string, a: Args): unknown {
       };
     case "limit_room":
       return room(str("amount"));
+    case "payment_risks":
+      return [];
     case "recent_same_payment_secs": {
       const last = w.history.find(
         (r) => r.status === "settled" && r.to === a.to && r.amount === a.amount && now() - r.ts < 600,

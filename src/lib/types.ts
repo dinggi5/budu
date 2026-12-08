@@ -102,6 +102,8 @@ export type HistoryEntry = {
   job?: string;
   /** 체인에서 우리 서명을 확인했다 — settled 면 «체인 확인», expired·reverted 면 확정. */
   checked?: boolean;
+  /** 블록해시 마지막 유효 높이(0 또는 생략이면 자동 온체인 확인 대상이 아닌 구버전 기록). */
+  valid_until?: number;
   /** 돈은 나갔거나 나갔을 수 있는데 응답 내용을 못 받았다. */
   undelivered?: boolean;
   /** MCP 가 정산된 응답의 내용을 끝까지 받았다고 알렸다(긍정 신호). 없으면 «모름». */
