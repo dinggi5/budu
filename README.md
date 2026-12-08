@@ -81,7 +81,7 @@
 | 영역 | 구현 및 검증 범위 |
 | :--- | :--- |
 | **지갑&nbsp;·&nbsp;온체인&nbsp;금고** | 비수탁 솔라나 지갑(`Budu.app` · `budu-mcp` 분리) · 메인넷/데브넷 구분 UI · AI별 서명 위임장과 한도 · **Squads v4 온체인 `SpendingLimit` 금고** 실충전 완료 |
-| **부산항&nbsp;게이트웨이** | `budu-port` Cloud Run 상시 HTTPS 운영 · 공공 원본 3종 무료 분리 및 가공 입항·체선 브리핑 · **성공 후 정산(`Pay-on-Success`)** · `Cache-Control` 응답 캐시 · 수수료(10%) 원장 및 공급사 정산 |
+| **부산항&nbsp;게이트웨이** | `budu-port` Cloud Run 상시 HTTPS 운영 · 공공 원본 3종 무료 분리 · **파고·조석·선박운항 융합 입항·체선 리스크 가공 브리핑(`0.06 USDC`)** · 공식 출처 고지 · **성공 후 정산(`Pay-on-Success`)** · 응답 캐시 · 수수료(10%) 원장 |
 | **디렉터리&nbsp;·&nbsp;무역&nbsp;ERP** | 항만·공급사 원클릭 화이트리스트 · 외부 파트너 JSON(v1) 및 도메인 확인 · 선박/항차/B/L 태그 · **더존 · QuickBooks · CargoWise 전표** 및 인쇄용 HTML 정산서 |
 | **감사&nbsp;검증&nbsp;·&nbsp;배포&nbsp;앱** | 원천 메타 영수증(`source_hash` · `verify_url`) · 솔트 SHA-256 / **X25519 기밀 첨부** · 무서버 웹 검증기(9항목 · 로컬 복호화) · **Apple 공증 macOS DMG** · 자동 업데이트 · Windows NSIS 설치본 |
 
@@ -110,7 +110,7 @@
 
 | 확장&nbsp;축 | 핵심 계획 |
 | :--- | :--- |
-| **데이터&nbsp;마켓&nbsp;·&nbsp;공급사** | 무코드 OpenAPI → x402 입점 래퍼(10% 수수료 · 도메인 인증 프로모션) · KYB/LEI 공급자 신원 미들웨어 · 민간 AIS 종량제 x402 중계 |
+| **데이터&nbsp;마켓&nbsp;·&nbsp;공급사** | **입항 의사결정 브리핑 v2**(도선·크레인·해무 경보 · 대형선 조석 창 · 선종별 체류·일정 변경률 분석) · 무코드 OpenAPI → x402 래퍼(10% 수수료) · KYB/LEI 신원 미들웨어 · 민간 AIS 종량제 x402 중계 |
 | **복합물류&nbsp;·&nbsp;관세&nbsp;확장** | 해외 주요 항만(`SGSIN`·`NLRTM`) 및 인천공항(`KRICN`) 항공화물 확장 · 관세청 UNI-PASS(BYOK) · 수출입 사전신고 검증 · IoT 스마트 컨테이너 |
 | **Team&nbsp;·&nbsp;Enterprise** | Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) · 전 직원 통합 감사·ERP 연동 |
 | **결제&nbsp;·&nbsp;온체인&nbsp;금융** | MCP 네이티브 x402 호환 · Token-2022 규제형·원화 스테이블코인 · 법인 온램프 · 크로스체인 무역 에스크로 · 유휴 금고 국채 RWA · Windows 코드 서명 연동(SignPath 승인 후) |
