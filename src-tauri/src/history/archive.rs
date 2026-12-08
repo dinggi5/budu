@@ -256,14 +256,26 @@ pub(crate) fn read_all_sent_history_checked(
             })?;
             archived.push(entry);
         }
-        // 본 파일은 최신순, 보관 파일은 오래된 순 — 뒤집어 최신순으로 이어 붙이되 중복 id 는 제외한다.
+        // 본 파일은 최신순, 보관 파일은 오래된 순 — 뒤집어 최신순으로 이어 붙이되 중복 id 및 구형(id 없는) 서명·행 중복을 제외한다.
         let mut seen_ids: std::collections::HashSet<String> = list
             .iter()
             .filter(|e| !e.id.is_empty())
             .map(|e| e.id.clone())
             .collect();
+        let legacy_sig = |e: &HistoryEntry| -> (String, u64, String, String, String, String) {
+            (e.detail.clone(), e.ts, e.to.clone(), e.amount.clone(), e.status.clone(), e.settle_tx.clone())
+        };
+        let mut seen_legacy: std::collections::HashSet<(String, u64, String, String, String, String)> = list
+            .iter()
+            .filter(|e| e.id.is_empty())
+            .map(legacy_sig)
+            .collect();
         for entry in archived.into_iter().rev() {
-            if !entry.id.is_empty() && !seen_ids.insert(entry.id.clone()) {
+            if !entry.id.is_empty() {
+                if !seen_ids.insert(entry.id.clone()) {
+                    continue;
+                }
+            } else if !seen_legacy.insert(legacy_sig(&entry)) {
                 continue;
             }
             list.push(entry);

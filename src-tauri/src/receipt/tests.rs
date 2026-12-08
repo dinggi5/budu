@@ -86,9 +86,13 @@ fn rounding_totals_match_sum_of_posted_lines_and_preserve_exact_rate() {
         e(1_796_700_100, "job-a", "settled", "0.01"),
     ];
     let fx = fx_krw("1450");
-    let rows = collect_export_rows(&list, None, "project", 101, "", "", &BTreeMap::new(), &BTreeMap::new(), &BTreeMap::new(), Some(&fx));
+    let rows = collect_export_rows(&list, None, "project", 101, "", "", &BTreeMap::new(), &BTreeMap::new(), &BTreeMap::new(), Some(&fx)).unwrap();
     assert_eq!(rows[0].fiat_minor, Some(15));
     assert_eq!(rows[1].fiat_minor, Some(15));
+
+    // 금액 파싱이 불가능한 정산 건은 조용히 버리지 않고 내보내기 오류를 반환한다.
+    let bad_amt = vec![e(1_796_700_300, "job-a", "settled", "invalid"), e(1_796_700_100, "job-a", "settled", "0.01")];
+    assert!(collect_export_rows(&bad_amt, None, "project", 101, "", "", &BTreeMap::new(), &BTreeMap::new(), &BTreeMap::new(), None).is_err());
 
     let ctx = sample_ctx("project", "1450");
     let trade_csv = csv::trade_standard_csv(&ctx, &rows);
@@ -104,7 +108,7 @@ fn rounding_totals_match_sum_of_posted_lines_and_preserve_exact_rate() {
 
     // 5자리 소수 환율(1450.12345)은 반올림·잘림 없이 그대로 직렬화된다.
     let ctx_exact = sample_ctx("project", "1450.12345");
-    let rows_exact = collect_export_rows(&list, None, "project", 101, "", "", &BTreeMap::new(), &BTreeMap::new(), &BTreeMap::new(), ctx_exact.fx.as_ref());
+    let rows_exact = collect_export_rows(&list, None, "project", 101, "", "", &BTreeMap::new(), &BTreeMap::new(), &BTreeMap::new(), ctx_exact.fx.as_ref()).unwrap();
     let csv_exact = csv::trade_standard_csv(&ctx_exact, &rows_exact);
     assert!(csv_exact.contains("\"1450.12345\""));
     let cw_exact: serde_json::Value = serde_json::from_str(&erp::cargowise_json(&ctx_exact, &rows_exact)).unwrap();
@@ -135,7 +139,7 @@ fn quickbooks_splits_journal_no_by_date_and_cargowise_csv_matches_json_project()
     names.insert("job-a".into(), "부산 신항 입항".into());
 
     let ctx = sample_ctx("bl_no", "1400");
-    let rows = collect_export_rows(&list, None, "bl_no", 101, "", "busan-shipping.co.kr", &names, &meta, &BTreeMap::new(), ctx.fx.as_ref());
+    let rows = collect_export_rows(&list, None, "bl_no", 101, "", "busan-shipping.co.kr", &names, &meta, &BTreeMap::new(), ctx.fx.as_ref()).unwrap();
 
     let qb = erp::quickbooks_csv(&ctx, &rows);
     let qb_lines: Vec<&str> = qb.trim_end().split("\r\n").collect();
@@ -181,7 +185,8 @@ fn history_checked_reads_archive_and_fails_on_corrupt_archive_line() {
     let arch = crate::policy::history_archive_path(&hot);
     let hot_row = e(200, "new-job", "settled", "0.02");
     let arch_row = e(100, "old-job", "settled", "0.01");
-    std::fs::write(&hot, serde_json::to_string(&vec![hot_row]).unwrap()).unwrap();
+    // id 가 없는 구형 기록이 hot 과 archive 양쪽에 겹쳐 있어도 이중 집계하지 않는다.
+    std::fs::write(&hot, serde_json::to_string(&vec![hot_row.clone(), arch_row.clone()]).unwrap()).unwrap();
     std::fs::write(&arch, format!("{}\n", serde_json::to_string(&arch_row).unwrap())).unwrap();
 
     let all = crate::history::archive::read_all_sent_history_checked(cid, 0, "").unwrap();

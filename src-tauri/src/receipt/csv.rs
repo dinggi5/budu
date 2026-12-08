@@ -53,7 +53,7 @@ pub(super) fn parse_decimal_rate(raw: &str) -> Result<(u128, String), String> {
     Ok((scaled, canonical))
 }
 
-pub(super) fn parse_fx(cur: Option<&str>, rate: Option<&serde_json::Value>, src: Option<&str>) -> Result<Option<FxConfig>, String> {
+pub(super) fn parse_fx(cur: Option<&str>, rate: Option<&str>, src: Option<&str>) -> Result<Option<FxConfig>, String> {
     let Some(c) = cur.map(str::trim).filter(|s| !s.is_empty() && *s != "OFF" && *s != "USDC") else {
         return Ok(None);
     };
@@ -62,12 +62,8 @@ pub(super) fn parse_fx(cur: Option<&str>, rate: Option<&serde_json::Value>, src:
         "USD" => "USD".to_string(),
         _ => return Err(ts!("지원하지 않는 환산 통화입니다(KRW · USD).", "Unsupported FX currency (KRW or USD).").into()),
     };
-    let rate_str = match rate {
-        Some(serde_json::Value::String(s)) => s.clone(),
-        Some(serde_json::Value::Number(n)) => n.to_string(),
-        _ => return Err(ts!("환율 숫자를 입력해 주세요.", "Enter a valid exchange rate.").into()),
-    };
-    let (rate_scaled, rate_text) = parse_decimal_rate(&rate_str)?;
+    let rate_str = rate.ok_or_else(|| ts!("환율 숫자를 입력해 주세요.", "Enter a valid exchange rate.").to_string())?;
+    let (rate_scaled, rate_text) = parse_decimal_rate(rate_str)?;
     let source = match src.map(str::trim) {
         Some("coingecko") => "coingecko".into(),
         _ => "manual".into(),
