@@ -6,6 +6,8 @@
 // 서명 형식·메모 규칙은 Rust `packages/budu-shared/src/agent_shared.rs` 가 정본이다. 두 구현이 같은 결론을 내는지는
 // `docs/test/vector.json`(Rust 가 뜬 정답)을 양쪽 테스트가 같이 읽어 고정한다.
 
+import { judgeSourceRow, sourceEvidenceShaped } from "./source.js";
+
 export const CHAINS = {
   mainnet: {
     id: 101,
@@ -163,7 +165,7 @@ const MANDATE_SPEC = {
 const RECEIPT_SPEC = {
   v: isU64, kind: isStr, chain_id: isU64, payment_sig: isStr, settle_tx: isStr, pay_to: isStr, amount: isDec,
   method: isStr, url: isStr, received_at: isU64, sha256: isStr, bytes: isU64, content_type: isStr,
-  job: isStr, mandate: isStr, agent: isStr,
+  job: isStr, mandate: isStr, agent: isStr, source_evidence: sourceEvidenceShaped,
 };
 
 /// 서명과 별개로 칸 모양만 — 테스트가 직접 부른다.
@@ -402,6 +404,10 @@ export async function judge({ tx, chain, finalized, bundle, org }) {
     orgName = org.name;
     rows.push(row("org", "ok", { org: o, name: org.name }));
   }
+
+  // 8 원천 API 감사 증빙 — 판매자 응답의 source_hash · 출처 · 수집 시각 · verify_url 대조
+  const receiptRow = rows.find((x) => x.key === "receipt");
+  rows.push(judgeSourceRow({ receipt: r, receiptRowState: receiptRow?.state ?? "skip", tx, chain }));
 
   const state = rows.some((x) => x.state === "fail") ? "fail" : rows.some((x) => x.state === "warn") ? "warn" : "ok";
   const headline = state === "fail" ? { state } : { state, signer: orgName ? { name: orgName, org: o } : { wallet: tx.payer } };

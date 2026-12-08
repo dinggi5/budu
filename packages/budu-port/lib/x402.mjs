@@ -1,6 +1,12 @@
 // x402 페이실리테이터 보안 래퍼 및 유료 경로 사전 가드 미들웨어.
 
 import { canonicalPaidPath, isValidSolanaSignature, PAID_PATHS, safeErrorDetail } from "./config.mjs";
+import {
+  buildMetaReceipt,
+  injectMetaReceiptIntoJson,
+  SOURCE_HASH_HEADER,
+  VERIFY_URL_HEADER,
+} from "./meta-receipt.mjs";
 import { PAY_ON_SUCCESS_HEADER } from "./pay-on-success.mjs";
 import { secondsUntilEndOfKstDay } from "./time.mjs";
 
@@ -84,6 +90,7 @@ export function wrapFacilitatorClient(client, net, secrets = [], hooks = {}) {
             network: net.id,
           };
         }
+        hooks.onSettleSuccess?.(res);
         return res;
       }
       // 실패 응답(HTTP 200 success:false)에서도 내부 진단 문구를 구매자에게 그대로 노출하지 않는다.
@@ -106,7 +113,7 @@ export function wrapFacilitatorClient(client, net, secrets = [], hooks = {}) {
  * 4) 조건부 요청 헤더(If-None-Match / If-Modified-Since)를 제거해 304 빈 본문 정산 차단
  * 5) 요청별 AbortController·연결 종료 추적 + 통계·실패 응답 no-store 래핑
  */
-export function createPaidGuardMiddleware({ reqStore, sold, isShuttingDown, onPaidStart, onPaidEnd }) {
+export function createPaidGuardMiddleware({ reqStore, sold, net = null, isShuttingDown, onPaidStart, onPaidEnd }) {
   return (req, res, next) => {
     const rawPathname = String(req.originalUrl ?? req.path).split("?")[0];
     let decodedPathname = rawPathname;
@@ -163,6 +170,9 @@ export function createPaidGuardMiddleware({ reqStore, sold, isShuttingDown, onPa
       signal: ac.signal,
       relativeDateYmd: null,
       relativeMaxSecs: null,
+      sourceAudit: null,
+      attestations: [],
+      settlementTx: "",
     };
     onPaidStart();
     let released = false;
@@ -188,9 +198,16 @@ export function createPaidGuardMiddleware({ reqStore, sold, isShuttingDown, onPa
       release();
     });
 
-    const writeHead = res.writeHead;
-    res.writeHead = function (code, ...rest) {
-      const status = typeof code === "number" ? code : res.statusCode;
+    const rawWriteHead = res.writeHead.bind(res);
+    const rawWrite = res.write.bind(res);
+    const rawEnd = res.end.bind(res);
+    let pendingHead = null;
+    const settledChunks = [];
+
+    const shouldInjectMeta = (status) =>
+      status === 200 && Boolean(ctx.settlementTx) && Boolean(ctx.sourceAudit);
+
+    const applyStatusHeaders = (status) => {
       if (status !== 200) {
         res.setHeader("Cache-Control", "no-store");
         if (status >= 400 && status !== 402 && !res.getHeader(PAY_ON_SUCCESS_HEADER)) {
@@ -206,7 +223,95 @@ export function createPaidGuardMiddleware({ reqStore, sold, isShuttingDown, onPa
           res.setHeader("Cache-Control", rem <= 0 ? "no-store" : `max-age=${rem}, private`);
         }
       }
-      return writeHead.call(this, code, ...rest);
+    };
+
+    const updateHeadContentLength = (rest, byteLength) => {
+      const last = rest.at(-1);
+      if (Array.isArray(last)) {
+        const nextArr = [];
+        for (let i = 0; i < last.length; i += 2) {
+          const lk = String(last[i]).toLowerCase();
+          if (lk === "content-length" || lk === "transfer-encoding") continue;
+          nextArr.push(last[i], last[i + 1]);
+        }
+        nextArr.push("Content-Length", String(byteLength));
+        rest[rest.length - 1] = nextArr;
+      } else if (last && typeof last === "object") {
+        const nextObj = { ...last };
+        for (const k of Object.keys(nextObj)) {
+          const lk = k.toLowerCase();
+          if (lk === "content-length" || lk === "transfer-encoding") delete nextObj[k];
+        }
+        nextObj["Content-Length"] = String(byteLength);
+        rest[rest.length - 1] = nextObj;
+      }
+    };
+
+    res.writeHead = function (code, ...rest) {
+      const status = typeof code === "number" ? code : res.statusCode;
+      if (!res.headersSent) applyStatusHeaders(status);
+      if (shouldInjectMeta(status)) {
+        pendingHead = [code, ...rest];
+        return res;
+      }
+      return rawWriteHead(code, ...rest);
+    };
+
+    res.write = function (chunk, encoding, cb) {
+      if (shouldInjectMeta(res.statusCode)) {
+        if (chunk != null) {
+          settledChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, typeof encoding === "string" ? encoding : "utf8"));
+        }
+        if (typeof encoding === "function") encoding();
+        else if (typeof cb === "function") cb();
+        return true;
+      }
+      return rawWrite(chunk, encoding, cb);
+    };
+
+    res.end = function (chunk, encoding, cb) {
+      const doneCb = typeof chunk === "function" ? chunk : typeof encoding === "function" ? encoding : cb;
+      res.writeHead = rawWriteHead;
+      res.write = rawWrite;
+      res.end = rawEnd;
+      if (shouldInjectMeta(res.statusCode)) {
+        if (chunk != null && typeof chunk !== "function") {
+          settledChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, typeof encoding === "string" ? encoding : "utf8"));
+        }
+        const origBuf = Buffer.concat(settledChunks);
+        const metaReceipt = buildMetaReceipt({
+          settleTx: ctx.settlementTx,
+          net,
+          sourceAudit: ctx.sourceAudit,
+          attestations: ctx.attestations,
+        });
+        const injected = injectMetaReceiptIntoJson(origBuf, metaReceipt);
+        const outBuf = injected.buffer;
+        if (!res.headersSent) {
+          if (injected.ok) {
+            res.removeHeader("Transfer-Encoding");
+            res.setHeader(SOURCE_HASH_HEADER, metaReceipt.source_hash);
+            if (metaReceipt.verify_url) res.setHeader(VERIFY_URL_HEADER, metaReceipt.verify_url);
+            res.setHeader("Content-Length", String(outBuf.byteLength));
+          }
+          applyStatusHeaders(res.statusCode);
+        }
+        if (pendingHead) {
+          const [code, ...rest] = pendingHead;
+          pendingHead = null;
+          if (injected.ok) updateHeadContentLength(rest, outBuf.byteLength);
+          rawWriteHead(code, ...rest);
+        }
+        return rawEnd(outBuf, doneCb);
+      }
+      if (pendingHead) {
+        const [code, ...rest] = pendingHead;
+        pendingHead = null;
+        rawWriteHead(code, ...rest);
+      } else if (!res.headersSent) {
+        applyStatusHeaders(res.statusCode);
+      }
+      return rawEnd(chunk, encoding, cb);
     };
 
     reqStore.run(ctx, next);

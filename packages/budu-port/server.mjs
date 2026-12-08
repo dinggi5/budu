@@ -36,6 +36,7 @@ import {
   validatePublicUrl,
 } from "./lib/config.mjs";
 import { validatePaidResponse } from "./lib/pay-on-success.mjs";
+import { attachSourceAudit, readSourceAudit } from "./lib/meta-receipt.mjs";
 import { kstDate, now } from "./lib/time.mjs";
 import { fetchLiveWave, sampleWave } from "./lib/kma.mjs";
 import { fetchLiveTide, sampleTide } from "./lib/khoa.mjs";
@@ -82,6 +83,17 @@ export {
   validatePaidResponse,
   withUpstreamDeadline,
 } from "./lib/pay-on-success.mjs";
+export {
+  buildMetaReceipt,
+  buildSourceAudit,
+  buildVerifyUrl,
+  combineSourceAudits,
+  runAttestationHooks,
+  sha256Hex,
+  SOURCE_HASH_HEADER,
+  SUPPORTED_PROOF_HOOKS,
+  VERIFY_URL_HEADER,
+} from "./lib/meta-receipt.mjs";
 
 /** Express 앱과 제어 핸들을 생성한다. import 시 네트워크 호출을 하지 않도록 분리했다. */
 export function createApp(options = {}) {
@@ -128,6 +140,10 @@ export function createApp(options = {}) {
   const safeClient = wrapFacilitatorClient(baseClient, net, secrets, {
     onSettleStart: () => {
       inFlightSettles += 1;
+    },
+    onSettleSuccess: (res) => {
+      const ctx = reqStore.getStore();
+      if (ctx) ctx.settlementTx = res.transaction;
     },
     onSettleEnd: () => {
       inFlightSettles = Math.max(0, inFlightSettles - 1);
@@ -177,7 +193,10 @@ export function createApp(options = {}) {
     options.waveData ??
     (async (signal) => {
       if (!kmaKey) return sampleWave("KMA_AUTH_KEY 가 설정되지 않음");
-      return { source: "kma", provider: "기상청 API허브 해양관측(sea_obs)", fetched_at: now(), stations: await fetchLiveWave(kmaKey, signal) };
+      const stations = await fetchLiveWave(kmaKey, signal);
+      const out = { source: "kma", provider: "기상청 API허브 해양관측(sea_obs)", fetched_at: now(), stations };
+      const audit = readSourceAudit(stations);
+      return audit ? attachSourceAudit(out, audit) : out;
     });
   const tideData =
     options.tideData ??
@@ -236,6 +255,7 @@ export function createApp(options = {}) {
     createPaidGuardMiddleware({
       reqStore,
       sold,
+      net,
       isShuttingDown: () => shuttingDown,
       onPaidStart: () => {
         inFlightPaid += 1;
@@ -279,7 +299,15 @@ export function createApp(options = {}) {
     });
   });
 
-  registerPaidRoutes(app, { reqStore, waveData, tideData, congestionData, secrets, routeDeadlineMs });
+  registerPaidRoutes(app, {
+    reqStore,
+    waveData,
+    tideData,
+    congestionData,
+    secrets,
+    routeDeadlineMs,
+    attestationHooks: options.attestationHooks ?? [],
+  });
 
   async function beginShutdown(graceMs = SHUTDOWN_GRACE_MS) {
     shuttingDown = true;
