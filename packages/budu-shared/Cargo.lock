@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "budu-shared"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "bs58",
  "curve25519-dalek",
