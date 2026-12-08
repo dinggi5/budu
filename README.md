@@ -34,14 +34,14 @@
 
 ### 한눈에 보기
 
-'부두'는 부산항 업무를 하는 AI 에이전트 전용 솔라나 블록체인 지갑입니다. AI 에이전트가 '부두'의 `x402` 결제 기능을 통해 USDC 등 스테이블 코인을 지불하여 부산항 무역에 필요한 데이터를 호출할 수 있습니다. 이때 AI에게 지갑을 통째로 맡기면 사고가 나기 쉬워, AI(`budu-mcp`)나 설정 파일이 외부에서 조작되더라도 **지갑(`Budu.app`) 서명 없이는 개인키가 새지 않도록 하고, 한도 설정 기능을 넣어 한도 상한을 넘는 결제는 거부**하도록 만들었습니다.
+부두는 부산항 업무를 하는 AI 에이전트 전용 솔라나 블록체인 지갑입니다. AI 에이전트가 부두의 `x402` 결제 기능을 통해 솔라나 USDC를 지불하여 부산항 무역에 필요한 데이터를 호출할 수 있습니다. 이때 AI에게 지갑을 통째로 맡기면 사고가 나기 쉬워, AI(`budu-mcp`)나 설정 파일이 외부에서 조작되더라도 **부두 앱 서명 없이는 개인키가 새지 않도록 하고, 한도 설정 기능을 넣어 한도 상한을 넘는 결제는 거부**하도록 만들었습니다.
 
 앱을 설치하지 않아도 아래 링크에서 실제 화면 체험, 결제 검증, 온체인 실행 기록을 바로 미리 볼 수 있습니다.
 
 | 미리보기 · 실물 확인 | 설명 |
 | :--- | :--- |
 | [**웹에서 앱 체험하기**](https://dinggi5.github.io/budu/demo/) | 설치 없이 브라우저에서 부두 지갑 화면과 AI 결제 승인 흐름을 직접 눌러 볼 수 있는 인터랙티브 데모 |
-| [**웹에서 결제 검증하기**](https://dinggi5.github.io/budu/) | 실제 메인넷 결제 예시 1클릭 검증(최대 9항목) — 브라우저가 솔라나 RPC·회사 도메인을 직접 조회하고 기밀 첨부를 로컬 복호화 |
+| [**웹에서 결제 검증하기**](https://dinggi5.github.io/budu/) | 실제 메인넷 결제 예시 1클릭 확인 · 최대 9항목(원천 API 증빙·X25519 기밀 로컬 복호화 포함)을 브라우저가 솔라나 RPC·회사 도메인에서 직접 검증 |
 | [**메인넷 x402 실결제 기록**](https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu) | AI 에이전트가 솔라나 메인넷에서 부산항 데이터를 `0.06 USDC`로 실제 결제한 온체인 기록 · [`curl` 확인 (Wiki)](https://github.com/dinggi5/budu/wiki/Onchain-Proofs) |
 | [**메인넷 Squads v4 금고 실충전**](https://explorer.solana.com/tx/4gpUn2avAM2npiy4rNQRumuj45dnsY9DUdQjsTWdPjjEbMtcLHg7NU3XgaAie4SiqdffPE6xnH9XQAf2sh4ZdDbf) | 외부 관리자 멀티시그 금고에서 온체인 `SpendingLimit`으로 부두 지갑에 `0.1 USDC` 실제 충전한 메인넷 기록 · [금고 구조 · PDA (Wiki)](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
 | [**기술 · 보안 위키 전체 보기**](https://github.com/dinggi5/budu/wiki) | 아키텍처 · 위협 모델 · 공격 차단 테스트 **B01–B19** · 자동 테스트 **562건** · macOS 공증 / Windows 배포(`v1.6.0`) |
@@ -52,8 +52,8 @@
 
 한국 수출입 물량의 **99.7%가 해운**을 통해 오가고, 선박 체선(Demurrage)이 하루만 발생해도 수천만 원에서 억 단위의 손실이 생깁니다. 그런데 정작 중소 해운·물류사가 입항 판단 보고서 하나를 만들려면 기상청·국립해양조사원·항만 사이트를 사람이 일일이 확인하거나 기관마다 API 키를 발급받아야 합니다.
 
-- **왜 `x402` 소액결제인가**: 건당 <strong>0.06 USDC(약 80원)</strong> 수준의 데이터 구매는 신용카드·해외 PG 수수료가 결제액보다 커서 애초에 성립하지 않습니다. `x402`는 회원가입·월구독 없이 호출한 만큼만 즉시 정산하며, 체선·지연을 하루만 막아도 데이터 비용 대비 ROI가 수만 배에 달합니다.
-- **왜 솔라나인가**: 솔라나는 초고속 확정과 사실상 0원에 가까운 수수료(구매자 **0 SOL**, 페이실리테이터 대납) 덕분에 전 세계 `x402` 거래의 **70% 이상**이 몰리는 사실상의 표준 결제망입니다. 여기에 **Squads v4 온체인 금고**로 AI 지출 상한을 잠그고, 정산 기록과 원천 응답 해시(`source_hash`)를 제3자가 서버 없이 검증할 수 있는 위변조 불가 증빙으로 남깁니다.
+- **왜 `x402` 소액결제인가**: 건당 <strong>0.06 USDC(약 85원)</strong> 수준의 데이터 구매는 신용카드·해외 PG 수수료가 결제액보다 커서 애초에 성립하지 않습니다. `x402`는 회원가입·월구독 없이 호출한 만큼만 즉시 정산하며, 체선·지연을 하루만 막아도 데이터 비용 대비 ROI가 수만 배에 달합니다.
+- **왜 솔라나인가**: 솔라나는 초고속 확정과 사실상 0원에 가까운 수수료(구매자 **0 SOL**, 페이실리테이터 대납) 덕분에 전 세계 `x402` 거래의 **약 70%**가 몰리는 사실상의 표준 결제망입니다. 여기에 **Squads v4 온체인 금고**로 AI 지출 상한을 잠그고, 정산 기록과 원천 응답 해시(`source_hash`)를 제3자가 서버 없이 검증할 수 있는 위변조 불가 증빙으로 남깁니다.
 
 부두는 해운·물류 AI가 국경·통화·API 키 장벽 없이 데이터를 조달하고 감사·분쟁 증빙까지 연결하는 <strong>Soft Infrastructure(금융·증빙 레이어)</strong>입니다. 개방형 `x402` 표준을 따르는 비폐쇄형 지갑이므로, 앞으로 국내외 해운·물류·공공 데이터 제공자가 x402 판매 서버를 열수록 별도 연동 없이 부두 지갑 하나로 바로 결제할 수 있습니다.
 
@@ -77,12 +77,12 @@
 
 ### 작동 방식
 
-0. 이용자가 부두 앱의 «AI 연결»에서 Claude Code, Codex, Antigravity 등을 연결하고 AI 예산(위임장)을 서명합니다.
+0. 이용자가 부두 앱의 «AI 연결»에서 Antigravity, Claude Code, Codex 등을 연결하고 AI 예산(위임장)을 서명합니다.
 1. AI가 판매 서버에 데이터를 요청하면, 판매 서버가 `402 Payment Required`로 결제를 요구합니다.
-2. `budu-mcp`가 결제 조건을 지갑에 넘기고, `Budu.app`이 한도·위임장·설정 무결성을 재대조한 뒤 승인 창을 띄웁니다.
+2. `budu-mcp`가 결제 조건을 지갑에 넘기고, 부두 앱이 한도·위임장·설정 무결성을 재대조한 뒤 승인 창을 띄웁니다.
 3. 이용자가 승인하면 지갑이 v0 트랜잭션을 직접 조립·역파서 검증·시뮬레이션·서명해 결제하고 데이터를 받습니다.
 
-이때 트랜잭션 서명은 사용자 기기 안 `Budu.app`에서만 일어나며, AI 에이전트와 `budu-mcp`는 개인키·비밀번호를 보지 못합니다.
+이때 트랜잭션 서명은 사용자 기기 안 부두 앱에서만 일어나며, AI 에이전트와 `budu-mcp`는 개인키·비밀번호를 보지 못합니다.
 
 <p align="center">
   <img src=".github/readme/architecture.svg" width="100%" alt="부두 아키텍처" />
@@ -94,11 +94,11 @@
 
 ### 핵심 보안 요약
 
-핵심 방어 구조만 미리보기로 정리했습니다. 판매자 통신(`budu-mcp`)과 키 보관(`Budu.app`)을 분리하고, **공격 시나리오 B01–B19**와 전체 자동 테스트 **562건**을 CI(macOS · Windows)에서 매 커밋 검증합니다.
+핵심 방어 구조만 미리보기로 정리했습니다. 판매자 통신(`budu-mcp`)과 키 보관(부두 앱)을 분리하고, **공격 시나리오 B01–B19**와 전체 자동 테스트 **562건**을 CI(macOS · Windows)에서 매 커밋 검증합니다.
 
 | 방어 계층 | 핵심 장치 |
 | :--- | :--- |
-| **프로세스 · 자금 격리** | `budu-mcp`(키 없음) ↔ `Budu.app`(Argon2id + AES-256-GCM) 분리 · 회사 본체 자금은 Squads v4 온체인 `SpendingLimit` 금고에 격리 |
+| **프로세스 · 자금 격리** | `budu-mcp`(키 없음) ↔ 부두 앱(Argon2id + AES-256-GCM) 분리 · 회사 본체 자금은 Squads v4 온체인 `SpendingLimit` 금고에 격리 |
 | **서명 전 검증 · 시뮬레이션** | 닫힌 4명령 v0 직접 조립(공식 `@x402/svm` 바이트 100% 일치) · 독립 역파서 검증 · `simulateTransaction` 전후 잔액 변화 대조(fail-closed) |
 | **변조 · 공격 상시 탐지** | 계정 0 서명 설정 보호(`seal.json` + `wallet.enc` v4 AAD) · 연타/금액 변조 차단 · 판매자 주소 고정 · 유사 주소 경고(`similar.rs`) · 외부 응답 출처 추적(`taint.rs`) |
 | **감사 · 기밀 프라이버시** | 원천 API 메타 영수증(`source_hash` · `verify_url`) · 기밀 메타데이터 솔트 SHA-256 / X25519 암호화 첨부 · 무서버 웹 검증기 9항목 · `did:web` 도메인 증명 |
@@ -131,7 +131,7 @@
 | **데이터&nbsp;마켓&nbsp;·&nbsp;공급사** | 무코드 OpenAPI → x402 입점 래퍼(10% 수수료 · 도메인 인증 프로모션) · KYB/LEI 공급자 신원 미들웨어 · 민간 AIS 종량제 x402 중계 |
 | **복합물류&nbsp;·&nbsp;관세&nbsp;확장** | 해외 주요 항만(`SGSIN`·`NLRTM`) 및 인천공항(`KRICN`) 항공화물 확장 · 관세청 UNI-PASS(BYOK) · 수출입 사전신고 검증 · IoT 스마트 컨테이너 |
 | **Team&nbsp;·&nbsp;Enterprise** | Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) · 전 직원 통합 감사·ERP 연동 |
-| **결제&nbsp;·&nbsp;온체인&nbsp;금융** | MCP 네이티브 x402 호환 · Token-2022 규제형·원화 스테이블코인 · 법인 온램프 · 크로스체인 무역 에스크로 · 유휴 금고 국채 RWA · Windows 공식 코드 서명 |
+| **결제&nbsp;·&nbsp;온체인&nbsp;금융** | MCP 네이티브 x402 호환 · Token-2022 규제형·원화 스테이블코인 · 법인 온램프 · 크로스체인 무역 에스크로 · 유휴 금고 국채 RWA · Windows 공식 코드 서명 연동(SignPath 승인 후) |
 
 > 해운→항공 확장 근거·수익 구조·단계별 상세 계획: [**로드맵 및 확장 전략 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap)
 
@@ -157,7 +157,7 @@ npm run check
 
 [MIT](LICENSE) · [서비스 약관](TERMS.md) · [개인정보 처리방침](PRIVACY.md) · [코드 서명 정책](docs/CODE-SIGNING-POLICY.md)
 
-Windows release builds use free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+Windows release builds use free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(application pending approval)*.
 
 <br />
 

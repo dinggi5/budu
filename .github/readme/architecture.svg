@@ -24,7 +24,7 @@
   <!-- Node 1: AI Agent -->
   <rect x="20" y="28" width="132" height="68" rx="12" fill="#FFFFFF" stroke="#D8E2EE" stroke-width="1.4"/>
   <text x="86" y="57" text-anchor="middle" class="font title">AI 에이전트</text>
-  <text x="86" y="77" text-anchor="middle" class="font sub">Claude · Codex 등</text>
+  <text x="86" y="77" text-anchor="middle" class="font sub">Antigravity · Claude 등</text>
 
   <!-- Arrow 1 -> 2 -->
   <line x1="152" y1="62" x2="210" y2="62" stroke="#8FA1B5" stroke-width="1.5" marker-end="url(#arrow-muted)"/>
@@ -41,7 +41,7 @@
 
   <!-- Node 3: Budu.app (Primary Brand Blue) -->
   <rect x="448" y="24" width="186" height="76" rx="14" fill="#004B95"/>
-  <text x="541" y="55" text-anchor="middle" class="font title-white">Budu.app</text>
+  <text x="541" y="55" text-anchor="middle" class="font title-white">Budu 앱</text>
   <text x="541" y="76" text-anchor="middle" class="font sub-white">키 보관 · 한도 · 승인 · 서명</text>
 
   <!-- Arrow 4 -> 3 -->
