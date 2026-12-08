@@ -104,28 +104,32 @@ fn taskbar_is_light() -> bool {
     false
 }
 
-/// OS 에 맞는 트레이 아이콘 이미지를 만든다.
+/// OS 에 맞는 트레이 아이콘 이미지와 적용한 작업표시줄 밝기(Windows 전용)를 만든다.
 /// macOS 는 시스템 템플릿 렌더링에 맡기고, Windows 는 작업표시줄 테마에 맞춰 밝은/어두운 실루엣으로 틴트한다.
-fn tray_icon_image(bytes: &[u8]) -> tauri::Result<Image<'static>> {
+fn tray_icon_image(bytes: &[u8]) -> tauri::Result<(Image<'static>, bool)> {
     #[cfg(target_os = "macos")]
     {
-        Image::from_bytes(bytes).map(Image::to_owned)
+        Image::from_bytes(bytes).map(|img| (img.to_owned(), false))
     }
     #[cfg(not(target_os = "macos"))]
     {
         let img = Image::from_bytes(bytes)?;
         let light = taskbar_is_light();
-        #[cfg(target_os = "windows")]
-        LAST_TASKBAR_LIGHT.store(u8::from(light), std::sync::atomic::Ordering::Relaxed);
         let tinted = tint_tray_rgba(img.rgba(), light);
-        Ok(Image::new_owned(tinted, img.width(), img.height()))
+        Ok((Image::new_owned(tinted, img.width(), img.height()), light))
     }
 }
 
 /// Windows 사용자 지정 색 설정에서 "Windows 모드"만 바꿀 때는 창 `ThemeChanged` 가 오지 않는다.
 /// 감시 스레드가 주기적으로 `SystemUsesLightTheme` 변화를 감지해 트레이 아이콘 색을 즉시 갱신한다.
+/// 마지막 적용값은 `set_icon` 이 성공했을 때만 기록해 일시적 실패 시 다음 틱에서 재시도한다.
 #[cfg(target_os = "windows")]
 static LAST_TASKBAR_LIGHT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+
+#[cfg(target_os = "windows")]
+fn record_taskbar_light(light: bool) {
+    LAST_TASKBAR_LIGHT.store(u8::from(light), std::sync::atomic::Ordering::Relaxed);
+}
 
 #[cfg(target_os = "windows")]
 pub(crate) fn sync_theme_icon<R: Runtime>(app: &AppHandle<R>) {
@@ -224,15 +228,22 @@ pub(crate) fn on_blur<R: Runtime>(win: &Window<R>) {
 pub(crate) fn refresh_icon<R: Runtime>(app: &AppHandle<R>) {
     let locked = crate::lock::read_lock();
     let bytes = if locked { ICON_LOCKED } else { ICON_NORMAL };
-    let Ok(icon) = tray_icon_image(bytes) else {
+    let Ok((icon, light)) = tray_icon_image(bytes) else {
         return;
     };
+    #[cfg(not(target_os = "windows"))]
+    let _ = light;
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         // macOS 는 아이콘과 템플릿 지정을 한 번에(따로 하면 한 프레임 깜빡임), Windows 는 틴트된 아이콘 적용.
         #[cfg(target_os = "macos")]
         let _ = tray.set_icon_templated(Some(icon));
         #[cfg(not(target_os = "macos"))]
-        let _ = tray.set_icon(Some(icon));
+        {
+            if tray.set_icon(Some(icon)).is_ok() {
+                #[cfg(target_os = "windows")]
+                record_taskbar_light(light);
+            }
+        }
         let _ = tray.set_tooltip(Some(if locked {
             ts!("Budu — 긴급 잠금", "Budu — emergency lock")
         } else {
@@ -270,7 +281,9 @@ pub(crate) fn retitle<R: Runtime>(app: &AppHandle<R>) {
 /// 트레이 아이콘을 만든다. 좌클릭 = 팝오버 토글, 우클릭 = 메뉴.
 pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let menu = menu(app)?;
-    let icon = tray_icon_image(ICON_NORMAL)?;
+    let (icon, light) = tray_icon_image(ICON_NORMAL)?;
+    #[cfg(not(target_os = "windows"))]
+    let _ = light;
     let builder = TrayIconBuilder::with_id(TRAY_ID);
     #[cfg(target_os = "macos")]
     let builder = builder.icon_templated(icon);
@@ -308,6 +321,8 @@ pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         })
         .build(app)?;
 
+    #[cfg(target_os = "windows")]
+    record_taskbar_light(light);
     // 앱을 껐다 켜도 잠금 상태가 아이콘에 남아 있어야 한다.
     refresh_icon(app);
     Ok(())

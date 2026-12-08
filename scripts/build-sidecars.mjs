@@ -148,12 +148,7 @@ const installedTargets =
         .filter(Boolean)
     : [];
 
-for (const t of targets) {
-  if (installedTargets.length > 0 && !installedTargets.includes(t)) {
-    die(`타깃 ${t} 가 설치돼 있지 않다:  rustup target add ${t}`);
-  }
-  info(`빌드 ${t}`);
-  const ext = exeExt(t);
+function runCargoBuild(t, explicitTarget) {
   const args = [
     "build",
     "--release",
@@ -163,7 +158,7 @@ for (const t of targets) {
     path.join("packages", "budu-mcp", "Cargo.toml"),
   ];
   let relDir = path.join("packages", "budu-mcp", "target", "release");
-  if (t !== hostTriple) {
+  if (explicitTarget) {
     args.push("--target", t);
     relDir = path.join("packages", "budu-mcp", "target", t, "release");
   }
@@ -195,6 +190,31 @@ for (const t of targets) {
       }
     } catch {
       // 비-JSON 줄은 무시한다.
+    }
+  }
+  return { builtExes, relDir };
+}
+
+for (const t of targets) {
+  if (installedTargets.length > 0 && !installedTargets.includes(t)) {
+    die(`타깃 ${t} 가 설치돼 있지 않다:  rustup target add ${t}`);
+  }
+  info(`빌드 ${t}`);
+  const ext = exeExt(t);
+  const envTarget = (process.env.CARGO_BUILD_TARGET || "").trim();
+  const explicit = t !== hostTriple || (envTarget !== "" && envTarget !== t);
+  let { builtExes, relDir } = runCargoBuild(t, explicit);
+
+  // `.cargo/config.toml` 의 `build.target` 이 호스트와 다른 타깃을 가리켜 산출물이 딴 아키텍처로
+  // 나갔다면(target/<다른트리플>/release), 요청 타깃을 명시해 다시 빌드한다.
+  if (!explicit) {
+    const sample = builtExes.get(BINS[0].cargo);
+    if (sample) {
+      const parentOfRelease = path.basename(path.dirname(path.dirname(sample)));
+      if (parentOfRelease !== "target" && parentOfRelease !== t && parentOfRelease.includes("-")) {
+        info(`build.target 재정의 감지(${parentOfRelease}) → --target ${t} 명시`);
+        ({ builtExes, relDir } = runCargoBuild(t, true));
+      }
     }
   }
 

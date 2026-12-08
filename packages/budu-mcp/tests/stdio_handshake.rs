@@ -4,6 +4,9 @@
 // 대조군으로 Claude Code·Codex 순서(`initialize` 가 첫 줄)도 그대로 되는지 본다.
 //
 // HOME 을 빈 임시 폴더로 바꿔 돌린다 — 하트비트·생존 파일이 사용자의 ~/.budu 에 쓰이지 않게.
+// Windows 릴리스 프로필에서는 보안상 HOME 환경변수 우회를 비활성화하므로, 실제 사용자 폴더를
+// 건드리지 않도록 Windows 비디버그 프로필에서는 이 통합 테스트를 컴파일하지 않는다.
+#![cfg(not(all(windows, not(debug_assertions))))]
 
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
