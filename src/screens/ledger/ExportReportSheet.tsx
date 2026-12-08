@@ -7,6 +7,7 @@ import { Check, Download } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useChain } from "@/lib/chain";
 import { t } from "@/lib/i18n";
+import { MASK, usePrivacy } from "@/lib/privacy";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import { CloseButton, inputBase, modalCard, modalOverlay, primaryBtn, secondaryBtn } from "@/components/ui";
 import { ink, muted, sunken } from "@/components/win";
@@ -19,7 +20,9 @@ type ExportFormat =
   | "cargowise-csv"
   | "cargowise-json";
 type GroupBy = "project" | "bl_no" | "vessel" | "voyage" | "project_code";
-type FxMode = "none" | "KRW" | "USD";
+type FxCurrency = "KRW" | "USD";
+type FxMode = "none" | FxCurrency;
+type FxSource = "coingecko" | "manual";
 
 type FiatView = {
   currency: "OFF" | "KRW" | "USD";
@@ -36,6 +39,14 @@ type TradeExportResult = {
   total_fiat: string | null;
   fx_currency: string | null;
 };
+
+const RATE_DECIMAL_RE = /^\d+(?:\.\d{1,6})?$/;
+
+function isValidRateText(raw: string): boolean {
+  const s = raw.trim();
+  if (!RATE_DECIMAL_RE.test(s)) return false;
+  return Number(s) > 0 && Number(s) <= 10_000_000;
+}
 
 const FORMAT_OPTIONS: { id: ExportFormat; ko: string; en: string; descKo: string; descEn: string }[] = [
   {
@@ -70,8 +81,8 @@ const FORMAT_OPTIONS: { id: ExportFormat; ko: string; en: string; descKo: string
     id: "cargowise-csv",
     ko: "CargoWise AP Charge 전표 (CSV)",
     en: "CargoWise AP Charge Export (CSV)",
-    descKo: "JobNumber · Vessel · Voyage · BillOfLading · ChargeCode 규격",
-    descEn: "Maritime job costing CSV with Vessel, Voyage & B/L columns",
+    descKo: "JobNumber · Project · Vessel · Voyage · BillOfLading 규격",
+    descEn: "Maritime job costing CSV with Project, Vessel, Voyage & B/L columns",
   },
   {
     id: "cargowise-json",
@@ -97,38 +108,46 @@ export function ExportReportSheet({
   onClose: () => void;
 }) {
   const chain = useChain();
+  const { hideBalances } = usePrivacy();
   const [format, setFormat] = useState<ExportFormat>("statement-html");
   const [groupBy, setGroupBy] = useState<GroupBy>("bl_no");
   const [fxMode, setFxMode] = useState<FxMode>("none");
-  const [fxRate, setFxRate] = useState("");
-  const [fxSource, setFxSource] = useState<"coingecko" | "manual">("manual");
+  const [fxRates, setFxRates] = useState<Record<FxCurrency, string>>({ KRW: "", USD: "" });
+  const [fxSources, setFxSources] = useState<Record<FxCurrency, FxSource>>({ KRW: "manual", USD: "manual" });
   const [debitAccount, setDebitAccount] = useState("");
   const [creditAccount, setCreditAccount] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<TradeExportResult | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const userTouchedFx = useRef(false);
 
   useFocusTrap(dialogRef, open && !suspended);
 
   useEffect(() => {
     if (!open) return;
+    userTouchedFx.current = false;
     setErr(null);
     setDone(null);
     setGroupBy(job ? "project" : "bl_no");
-    // 표시 통화가 켜져 있는 메인넷이면 캐시된 참고 시세를 자동 제안한다(끄기·데브넷 시 외부 요청 없음).
+    setFxMode("none");
+    setFxRates({ KRW: "", USD: "" });
+    setFxSources({ KRW: "manual", USD: "manual" });
+
+    // 표시 통화가 켜져 있는 메인넷이면 캐시된 참고 시세를 자동 제안한다(사용자가 먼저 손댄 경우 덮어쓰지 않음).
     let alive = true;
     invoke<FiatView>("get_fiat")
       .then((f) => {
-        if (!alive) return;
+        if (!alive || userTouchedFx.current) return;
         if (f.status === "ok" && f.usdc != null && (f.currency === "KRW" || f.currency === "USD")) {
-          setFxMode(f.currency);
-          setFxRate(f.currency === "KRW" ? String(Math.round(f.usdc * 100) / 100) : String(f.usdc));
-          setFxSource("coingecko");
-        } else {
-          setFxMode("none");
-          setFxRate("");
-          setFxSource("manual");
+          const cur: FxCurrency = f.currency;
+          const formatted =
+            cur === "KRW"
+              ? String(Math.round(f.usdc * 100) / 100)
+              : String(Math.round(f.usdc * 10000) / 10000);
+          setFxMode(cur);
+          setFxRates((prev) => ({ ...prev, [cur]: formatted }));
+          setFxSources((prev) => ({ ...prev, [cur]: "coingecko" }));
         }
       })
       .catch(() => {});
@@ -152,27 +171,28 @@ export function ExportReportSheet({
   if (!open) return null;
 
   const showAccounts = format === "douzone-csv" || format === "quickbooks-csv";
+  const activeRate = fxMode === "none" ? "" : fxRates[fxMode];
+  const activeSource: FxSource = fxMode === "none" ? "manual" : fxSources[fxMode];
+  const fxReady = fxMode === "none" || isValidRateText(activeRate);
 
   async function runExport() {
     if (busy) return;
+    if (!fxReady) {
+      setErr(t("선택한 통화의 유효한 환율(소수 6자리 이하 양수)을 입력해 주세요.", "Enter a valid positive exchange rate (up to 6 decimals) for the selected currency."));
+      return;
+    }
     setBusy(true);
     setErr(null);
     setDone(null);
     try {
-      const parsedRate = fxMode === "none" ? null : Number(fxRate.trim());
-      if (fxMode !== "none" && (!Number.isFinite(parsedRate) || (parsedRate ?? 0) <= 0)) {
-        setErr(t("적용할 환율 숫자를 입력해 주세요.", "Enter a valid positive exchange rate."));
-        setBusy(false);
-        return;
-      }
       const res = await invoke<TradeExportResult>("export_trade_report", {
         req: {
           job: job ?? null,
           format,
           group_by: groupBy,
           fx_currency: fxMode === "none" ? null : fxMode,
-          fx_rate: parsedRate,
-          fx_source: fxMode === "none" ? null : fxSource,
+          fx_rate: fxMode === "none" ? null : activeRate.trim(),
+          fx_source: fxMode === "none" ? null : activeSource,
           debit_account: debitAccount.trim() || null,
           credit_account: creditAccount.trim() || null,
         },
@@ -214,6 +234,7 @@ export function ExportReportSheet({
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={format === opt.id}
                   onClick={() => setFormat(opt.id)}
                   className={cn(
                     "w-full text-left rounded-[10px] px-3 py-2 transition-colors",
@@ -229,7 +250,7 @@ export function ExportReportSheet({
             </div>
           </div>
 
-          {/* 묶기 기준 + 환율 환산 */}
+          {/* 묶기 기준 + 환율 환산 (통화별 환율 독립 보관) */}
           <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
             <label className="block">
               <span className={cn("block text-sm font-semibold mb-1", ink)}>{t("묶기 기준", "Group by")}</span>
@@ -250,11 +271,9 @@ export function ExportReportSheet({
               <select
                 value={fxMode}
                 onChange={(e) => {
-                  const next = e.target.value as FxMode;
-                  setFxMode(next);
-                  setFxSource("manual");
-                  if (next === "USD" && !fxRate) setFxRate("1.00");
-                  if (next === "none") setFxRate("");
+                  userTouchedFx.current = true;
+                  setErr(null);
+                  setFxMode(e.target.value as FxMode);
                 }}
                 className={cn(inputBase, "h-9 text-sm")}
               >
@@ -269,13 +288,15 @@ export function ExportReportSheet({
             <label className="block">
               <span className={cn("block text-sm mb-1", muted)}>
                 {t(`1 USDC 당 적용 환율 (${fxMode})`, `Rate per 1 USDC (${fxMode})`)}
-                {fxSource === "coingecko" ? t(" · 표시 통화 참고 시세 자동 반영", " · prefilled from Display Currency") : ""}
+                {activeSource === "coingecko" ? t(" · 표시 통화 참고 시세 자동 반영", " · prefilled from Display Currency") : ""}
               </span>
               <input
-                value={fxRate}
+                value={activeRate}
                 onChange={(e) => {
-                  setFxRate(e.target.value);
-                  setFxSource("manual");
+                  userTouchedFx.current = true;
+                  const val = e.target.value;
+                  setFxRates((prev) => ({ ...prev, [fxMode]: val }));
+                  setFxSources((prev) => ({ ...prev, [fxMode]: "manual" }));
                 }}
                 placeholder={fxMode === "KRW" ? "1420" : "1.00"}
                 inputMode="decimal"
@@ -312,8 +333,8 @@ export function ExportReportSheet({
               <div className="flex items-center gap-1.5 font-semibold text-[var(--color-ok)]">
                 <Check size={14} />
                 {t(
-                  `다운로드 폴더에 저장했습니다 (${done.rows}건 · ${done.groups}개 묶음 · ${done.total_usdc} USDC)`,
-                  `Saved to Downloads (${done.rows} rows · ${done.groups} groups · ${done.total_usdc} USDC)`,
+                  `다운로드 폴더에 저장했습니다 (${done.rows}건 · ${done.groups}개 묶음 · ${hideBalances ? MASK : `${done.total_usdc} USDC`})`,
+                  `Saved to Downloads (${done.rows} rows · ${done.groups} groups · ${hideBalances ? MASK : `${done.total_usdc} USDC`})`,
                 )}
               </div>
               {format === "statement-html" && (
@@ -331,7 +352,12 @@ export function ExportReportSheet({
           <button type="button" onClick={onClose} disabled={busy} className={cn(secondaryBtn, "px-4")}>
             {t("닫기", "Close")}
           </button>
-          <button type="button" onClick={() => void runExport()} disabled={busy} className={cn(primaryBtn, "w-auto px-5")}>
+          <button
+            type="button"
+            onClick={() => void runExport()}
+            disabled={busy || !fxReady}
+            className={cn(primaryBtn, "w-auto px-5")}
+          >
             <Download size={14} />
             {busy ? t("생성 중…", "Exporting…") : t("내보내기", "Export")}
           </button>

@@ -2,14 +2,14 @@
 //
 // 원칙:
 //   - 정산 완료(`settled`) 거래만 회계 전표에 반영한다.
-//   - 복식부기 포맷(더존 · QuickBooks)은 전표 그룹별 차변 합계와 대변 합계가 정확히 일치하도록 행을 쌍으로 출력한다.
-//   - 모든 CSV 칸은 `csv::cell` 로 수식 주입을 무력화한다.
+//   - 복식부기 포맷(더존 · QuickBooks)은 `(group_key, 전표일자)` 단위로 전표번호를 발급하고 차변·대변 합계를 일치시킨다.
+//   - 모든 환산 금액은 거래별 정수 최소 단위(`fiat_minor`)를 재사용하며, 총계도 그 정수를 합산한다.
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use super::csv::{csv_line, format_fiat_amount, utc_date, utc_ymd_compact};
+use super::csv::{convert_to_minor_units, csv_line, format_minor_units, row_fiat_text, utc_date, utc_ymd_compact};
 use super::{ExportContext, ExportRow};
 
 fn build_memo(r: &ExportRow) -> String {
@@ -44,12 +44,13 @@ fn split_account(spec: &str, default_code: &str, default_name: &str) -> (String,
     (default_code.into(), s.to_string())
 }
 
-/// 그룹 키별 순번 부여(전표번호 묶기).
-fn group_numbers(rows: &[ExportRow]) -> BTreeMap<String, usize> {
+/// `(group_key, 전표일자)` 단위로 고유 전표번호를 발급한다 — 한 전표번호에 여러 날짜가 섞이지 않게.
+fn group_date_numbers(rows: &[ExportRow], date_fn: fn(u64) -> String) -> BTreeMap<(String, String), usize> {
     let mut map = BTreeMap::new();
     let mut seq = 0usize;
     for r in rows {
-        map.entry(r.group_key.clone()).or_insert_with(|| {
+        let key = (r.group_key.clone(), date_fn(r.ts));
+        map.entry(key).or_insert_with(|| {
             seq += 1;
             seq
         });
@@ -73,13 +74,13 @@ pub(super) fn douzone_csv(ctx: &ExportContext, rows: &[ExportRow]) -> String {
 
     let (dr_code, dr_name) = split_account(&ctx.debit_account, "83100", "지급수수료");
     let (cr_code, cr_name) = split_account(&ctx.credit_account, "10300", "보통예금(USDC)");
-    let gnums = group_numbers(rows);
+    let gnums = group_date_numbers(rows, utc_ymd_compact);
 
     for r in rows {
-        let slip_no = format!("{:04}", gnums.get(&r.group_key).copied().unwrap_or(1));
         let ymd = utc_ymd_compact(r.ts);
+        let slip_no = format!("{:04}", gnums.get(&(r.group_key.clone(), ymd.clone())).copied().unwrap_or(1));
         let (amt, cur) = match &ctx.fx {
-            Some(fx) => (format_fiat_amount(r.units, fx), fx.currency.clone()),
+            Some(fx) => (row_fiat_text(r, fx), fx.currency.clone()),
             None => (r.amount_usdc.clone(), "USDC".into()),
         };
         let memo = build_memo(r);
@@ -98,7 +99,7 @@ pub(super) fn douzone_csv(ctx: &ExportContext, rows: &[ExportRow]) -> String {
     out
 }
 
-/// QuickBooks Online Journal Entry 호환 CSV (복식부기 Debits / Credits).
+/// QuickBooks Online Journal Entry 호환 CSV (복식부기 Debits / Credits · `(group_key, JournalDate)` 별 JournalNo).
 pub(super) fn quickbooks_csv(ctx: &ExportContext, rows: &[ExportRow]) -> String {
     let mut out = String::from("\u{FEFF}");
     let head: Vec<String> = [
@@ -121,13 +122,13 @@ pub(super) fn quickbooks_csv(ctx: &ExportContext, rows: &[ExportRow]) -> String 
     } else {
         ctx.credit_account.trim().to_string()
     };
-    let gnums = group_numbers(rows);
+    let gnums = group_date_numbers(rows, utc_date);
 
     for r in rows {
-        let jno = format!("BUDU-{:04}", gnums.get(&r.group_key).copied().unwrap_or(1));
         let jdate = utc_date(r.ts);
+        let jno = format!("BUDU-{:04}", gnums.get(&(r.group_key.clone(), jdate.clone())).copied().unwrap_or(1));
         let (amt, cur) = match &ctx.fx {
-            Some(fx) => (format_fiat_amount(r.units, fx), fx.currency.clone()),
+            Some(fx) => (row_fiat_text(r, fx), fx.currency.clone()),
             None => (r.amount_usdc.clone(), "USDC".into()),
         };
         let class_val = match (r.vessel.is_empty(), r.voyage.is_empty()) {
@@ -192,8 +193,8 @@ fn build_cargowise_charges(ctx: &ExportContext, rows: &[ExportRow]) -> Vec<Cargo
     rows.iter()
         .map(|r| {
             let (local_cur, local_amt, fx_rate) = match &ctx.fx {
-                Some(fx) => (fx.currency.clone(), format_fiat_amount(r.units, fx), format!("{:.4}", fx.rate)),
-                None => ("USDC".into(), r.amount_usdc.clone(), "1.0000".into()),
+                Some(fx) => (fx.currency.clone(), row_fiat_text(r, fx), fx.rate_text.clone()),
+                None => ("USDC".into(), r.amount_usdc.clone(), "1".into()),
             };
             CargoWiseCharge {
                 group_key: r.group_key.clone(),
@@ -221,11 +222,11 @@ fn build_cargowise_charges(ctx: &ExportContext, rows: &[ExportRow]) -> Vec<Cargo
         .collect()
 }
 
-/// CargoWise One AP Charge / Job Costing 호환 CSV.
+/// CargoWise One AP Charge / Job Costing 호환 CSV (`Project` 열 포함, JSON 필드와 1:1 대응).
 pub(super) fn cargowise_csv(ctx: &ExportContext, rows: &[ExportRow]) -> String {
     let mut out = String::from("\u{FEFF}");
     let head: Vec<String> = [
-        "GroupKey", "JobNumber", "VesselName", "VoyageNumber", "BillOfLading",
+        "GroupKey", "JobNumber", "Project", "VesselName", "VoyageNumber", "BillOfLading",
         "CreditorName", "CreditorAddress", "ChargeCode", "InvoiceDate",
         "Currency", "OSAmount", "LocalCurrency", "LocalAmount", "ExchangeRate",
         "InvoiceReference", "Resource", "VerifyUrl", "ExplorerUrl", "SourceHash",
@@ -238,7 +239,7 @@ pub(super) fn cargowise_csv(ctx: &ExportContext, rows: &[ExportRow]) -> String {
 
     for c in build_cargowise_charges(ctx, rows) {
         let line = vec![
-            c.group_key, c.job_number, c.vessel_name, c.voyage_number, c.bill_of_lading,
+            c.group_key, c.job_number, c.project, c.vessel_name, c.voyage_number, c.bill_of_lading,
             c.creditor_name, c.creditor_address, c.charge_code, c.invoice_date,
             c.currency, c.os_amount, c.local_currency, c.local_amount, c.exchange_rate,
             c.invoice_reference, c.resource, c.verify_url, c.explorer_url, c.source_hash,
@@ -253,6 +254,13 @@ pub(super) fn cargowise_csv(ctx: &ExportContext, rows: &[ExportRow]) -> String {
 pub(super) fn cargowise_json(ctx: &ExportContext, rows: &[ExportRow]) -> String {
     let charges = build_cargowise_charges(ctx, rows);
     let total_units: u64 = rows.iter().fold(0u64, |acc, r| acc.saturating_add(r.units));
+    let total_local = ctx.fx.as_ref().map(|f| {
+        let sum_minor: u128 = rows
+            .iter()
+            .map(|r| r.fiat_minor.unwrap_or_else(|| convert_to_minor_units(r.units, f)))
+            .sum();
+        format_minor_units(sum_minor, &f.currency)
+    });
     let doc = serde_json::json!({
         "schema": "budu.cargowise.ap-charges.v1",
         "generated_at_utc": ctx.generated_at,
@@ -267,13 +275,13 @@ pub(super) fn cargowise_json(ctx: &ExportContext, rows: &[ExportRow]) -> String 
         },
         "fx": ctx.fx.as_ref().map(|f| serde_json::json!({
             "currency": f.currency,
-            "rate": f.rate,
+            "rate": f.rate_text,
             "source": f.source,
         })),
         "totals": {
             "count": charges.len(),
             "usdc": crate::job::fmt_units(total_units),
-            "local_amount": ctx.fx.as_ref().map(|f| format_fiat_amount(total_units, f)),
+            "local_amount": total_local,
         },
         "charges": charges,
     });

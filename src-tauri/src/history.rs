@@ -13,7 +13,7 @@ use crate::settings::redact_urls;
 use crate::store::{budu_dir, now_secs, write_json};
 use crate::wallet::{account_file, account_file_name};
 
-mod archive;
+pub(crate) mod archive;
 mod confirm;
 mod guard;
 mod mandate;

@@ -1,8 +1,10 @@
 // 웹 체험하기(demo)용 프로젝트 무역 참조 정보 및 정산서·ERP 전표 내보내기 핸들러.
 
 import type { JobTradeMeta } from "@/lib/jobMeta";
+import { decimalToUnits, unitsToDecimal } from "@/lib/vault";
 import { address, network, PROJECT, state, wallet } from "./model";
 import type { Args } from "./operations";
+import { fmtMinor, parseDemoFx, pickGroupKey, renderDemoReport, toMinorUnits, type DemoRow } from "./tradeFormats";
 
 const metaByChain = new Map<number, Map<string, JobTradeMeta>>();
 let demoBizRegNo = "601-81-12345";
@@ -29,7 +31,7 @@ function demoIdentity() {
     wallet: address(),
     other: false,
     url: state.domain ? `https://${state.domain}/.well-known/budu.json` : "",
-    json: JSON.stringify({ name: state.company, wallets: [address()] }, null, 2),
+    json: JSON.stringify({ v: 1, name: state.company, wallets: [address()] }, null, 2),
   };
 }
 
@@ -44,15 +46,15 @@ function triggerDownload(filename: string, content: string, mime: string) {
 
 export function dispatchTradeCommand(cmd: string, a: Args): { handled: true; value: unknown } | { handled: false } {
   const str = (k: string) => String(a[k] ?? "");
-  const chainId = state.settings.chain_id;
+  const activeChainId = state.settings.chain_id;
   switch (cmd) {
     case "get_identity":
       return { handled: true, value: demoIdentity() };
     case "set_identity":
       state.company = str("name");
       state.domain = str("domain");
-      if (a.bizRegNo !== undefined) demoBizRegNo = String(a.bizRegNo ?? "").trim();
-      if (a.lei !== undefined) demoLei = String(a.lei ?? "").trim().toUpperCase();
+      if (typeof a.bizRegNo === "string") demoBizRegNo = a.bizRegNo.trim();
+      if (typeof a.lei === "string") demoLei = a.lei.trim().toUpperCase();
       return { handled: true, value: demoIdentity() };
     case "check_identity":
       return { handled: true, value: { state: "missing", name: state.company } };
@@ -61,9 +63,12 @@ export function dispatchTradeCommand(cmd: string, a: Args): { handled: true; val
     case "rename_job":
       network().names.set(str("job"), str("name"));
       return { handled: true, value: Object.fromEntries(network().names) };
-    case "get_job_meta":
-      return { handled: true, value: Object.fromEntries(metaMap(chainId)) };
+    case "get_job_meta": {
+      const cid = a.chainId !== undefined && a.chainId !== null ? Number(a.chainId) : activeChainId;
+      return { handled: true, value: Object.fromEntries(metaMap(cid)) };
+    }
     case "set_job_meta": {
+      const cid = a.chainId !== undefined && a.chainId !== null ? Number(a.chainId) : activeChainId;
       const key = str("job").trim();
       const next: JobTradeMeta = {
         vessel: str("vessel").trim(),
@@ -71,7 +76,7 @@ export function dispatchTradeCommand(cmd: string, a: Args): { handled: true; val
         bl_no: str("blNo").trim(),
         project_code: str("projectCode").trim(),
       };
-      const m = metaMap(chainId);
+      const m = metaMap(cid);
       if (!next.vessel && !next.voyage && !next.bl_no && !next.project_code) m.delete(key);
       else m.set(key, next);
       return { handled: true, value: Object.fromEntries(m) };
@@ -79,30 +84,68 @@ export function dispatchTradeCommand(cmd: string, a: Args): { handled: true; val
     case "export_trade_report": {
       const req = (a.req ?? {}) as Record<string, unknown>;
       const job = req.job ? String(req.job) : null;
-      const format = String(req.format ?? "budu-csv");
-      const rows = wallet().history.filter((r) => r.status === "settled" && (!job || r.job === job));
+      const format = String(req.format ?? "budu-csv").trim();
+      const groupBy = String(req.group_by ?? "project").trim();
+      const fx = parseDemoFx(req.fx_currency, req.fx_rate, req.fx_source);
+      const metas = metaMap(activeChainId);
+      const names = network().names;
+      const raw = wallet().history.filter((r) => r.status === "settled" && (!job || r.job === job));
+      const rows: DemoRow[] = [];
+      for (const r of [...raw].reverse()) {
+        const units = decimalToUnits(r.amount, 6) ?? 0n;
+        if (units <= 0n) continue;
+        const meta = metas.get(r.job ?? "") ?? { vessel: "", voyage: "", bl_no: "", project_code: "" };
+        const projectLabel = names.get(r.job ?? "") ?? (r.job ?? "");
+        let host = "";
+        try {
+          host = r.resource ? new URL(r.resource).host : "";
+        } catch {
+          host = "";
+        }
+        rows.push({
+          groupKey: pickGroupKey(groupBy, projectLabel, meta),
+          ts: r.ts,
+          projectLabel,
+          vessel: meta.vessel,
+          voyage: meta.voyage,
+          blNo: meta.bl_no,
+          projectCode: meta.project_code,
+          vendorName: host || r.to,
+          to: r.to,
+          resource: r.resource ?? "",
+          amountUsdc: unitsToDecimal(units, 6),
+          units,
+          fiatMinor: fx ? toMinorUnits(units, fx) : null,
+          settleTx: r.detail ?? "",
+          agent: r.agent ?? "",
+        });
+      }
       if (rows.length === 0) throw new Error("내보낼 정산 완료 결제 내역이 없습니다.");
-      const total = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
-      const totalUsdc = total.toFixed(2);
-      const ext = format.endsWith("json") ? "json" : format.endsWith("html") ? "html" : "csv";
-      const filename = `budu-${format}-${job || "all"}.${ext}`;
-      const body =
-        ext === "json"
-          ? JSON.stringify({ schema: "budu.cargowise.ap-charges.v1", count: rows.length, total_usdc: totalUsdc, rows }, null, 2)
-          : ext === "html"
-            ? `<!doctype html><meta charset="utf-8"><title>Budu Statement</title><h1>Budu Trade Expense Statement</h1><p>Rows: ${rows.length} · Total: ${totalUsdc} USDC</p>`
-            : `\uFEFF"Project","Resource","USDC"\r\n${rows.map((r) => `"${r.job ?? ""}","${r.resource ?? ""}","${r.amount}"`).join("\r\n")}\r\n`;
-      triggerDownload(filename, body, ext === "json" ? "application/json" : ext === "html" ? "text/html;charset=utf-8" : "text/csv;charset=utf-8");
+      rows.sort((x, y) => x.groupKey.localeCompare(y.groupKey) || x.ts - y.ts);
+      const rendered = renderDemoReport({
+        format,
+        rows,
+        fx,
+        groupBy,
+        debitAcc: String(req.debit_account ?? ""),
+        creditAcc: String(req.credit_account ?? ""),
+        networkLabel: activeChainId === 101 ? "solana-mainnet" : "solana-devnet",
+        company: { name: state.company, domain: state.domain, bizRegNo: demoBizRegNo, lei: demoLei, wallet: address() },
+      });
+      const filename = `budu-${format}-${job || "all"}.${rendered.ext}`;
+      triggerDownload(filename, rendered.body, rendered.mime);
+      const totalUnits = rows.reduce((s, r) => s + r.units, 0n);
+      const totalMinor = fx ? rows.reduce((s, r) => s + (r.fiatMinor ?? 0n), 0n) : null;
       return {
         handled: true,
         value: {
           path: filename,
           format,
           rows: rows.length,
-          groups: 1,
-          total_usdc: totalUsdc,
-          total_fiat: null,
-          fx_currency: null,
+          groups: new Set(rows.map((r) => r.groupKey)).size,
+          total_usdc: unitsToDecimal(totalUnits, 6),
+          total_fiat: fx && totalMinor !== null ? fmtMinor(totalMinor, fx.currency) : null,
+          fx_currency: fx ? fx.currency : null,
         },
       };
     }

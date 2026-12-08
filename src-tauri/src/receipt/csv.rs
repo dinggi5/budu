@@ -1,9 +1,79 @@
-// CSV 공용 직렬화(UTF-8 BOM · 수식 주입 무력화) · 단일 작업 영수증 CSV · 표준 무역 경비 정산서 CSV.
+// CSV 공용 직렬화(UTF-8 BOM · 수식 주입 무력화) · 정수 십진 환산 · 단일 작업 영수증 CSV · 표준 무역 경비 정산서 CSV.
 
 use crate::history::HistoryEntry;
 use crate::i18n::ts;
 
 use super::{ExportContext, ExportRow, FxConfig};
+
+const RATE_SCALE: u128 = 1_000_000;
+const MAX_RATE_WHOLE: u128 = 10_000_000;
+
+/// 십진 환율 문자열을 소수 6자리 스케일 정수와 정규화 문자열로 정확히 파싱한다(부동소수점 미사용).
+pub(super) fn parse_decimal_rate(raw: &str) -> Result<(u128, String), String> {
+    let s = raw.trim();
+    if s.is_empty() || s.starts_with('-') || s.starts_with('+') {
+        return Err(ts!("환율은 0보다 큰 유효한 십진수여야 합니다.", "Exchange rate must be a positive decimal.").into());
+    }
+    let mut parts = s.split('.');
+    let whole_raw = parts.next().unwrap_or("");
+    let frac_raw = parts.next();
+    if parts.next().is_some() || whole_raw.is_empty() || !whole_raw.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ts!("환율 숫자 형식이 올바르지 않습니다(예: 1450 또는 1450.25).", "Invalid exchange rate format.").into());
+    }
+    let frac = match frac_raw {
+        Some(f) => {
+            if f.is_empty() || f.len() > 6 || !f.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(ts!("환율은 소수점 아래 최대 6자리까지만 입력할 수 있습니다.", "Exchange rate supports up to 6 decimal places.").into());
+            }
+            f
+        }
+        None => "",
+    };
+    let whole: u128 = whole_raw
+        .parse()
+        .map_err(|_| ts!("환율 숫자가 허용 범위를 벗어났습니다.", "Exchange rate is out of range.").to_string())?;
+    if whole > MAX_RATE_WHOLE {
+        return Err(ts!("환율 숫자가 허용 범위를 벗어났습니다.", "Exchange rate is out of range.").into());
+    }
+    let mut frac_padded = String::from(frac);
+    while frac_padded.len() < 6 {
+        frac_padded.push('0');
+    }
+    let frac_num: u128 = frac_padded.parse().unwrap_or(0);
+    let scaled = whole * RATE_SCALE + frac_num;
+    if scaled == 0 || scaled > MAX_RATE_WHOLE * RATE_SCALE {
+        return Err(ts!("환율은 0보다 큰 유효한 숫자여야 합니다.", "Exchange rate must be a positive number.").into());
+    }
+    let trimmed_frac = frac.trim_end_matches('0');
+    let canonical = if trimmed_frac.is_empty() {
+        whole.to_string()
+    } else {
+        format!("{whole}.{trimmed_frac}")
+    };
+    Ok((scaled, canonical))
+}
+
+pub(super) fn parse_fx(cur: Option<&str>, rate: Option<&serde_json::Value>, src: Option<&str>) -> Result<Option<FxConfig>, String> {
+    let Some(c) = cur.map(str::trim).filter(|s| !s.is_empty() && *s != "OFF" && *s != "USDC") else {
+        return Ok(None);
+    };
+    let currency = match c.to_ascii_uppercase().as_str() {
+        "KRW" => "KRW".to_string(),
+        "USD" => "USD".to_string(),
+        _ => return Err(ts!("지원하지 않는 환산 통화입니다(KRW · USD).", "Unsupported FX currency (KRW or USD).").into()),
+    };
+    let rate_str = match rate {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => return Err(ts!("환율 숫자를 입력해 주세요.", "Enter a valid exchange rate.").into()),
+    };
+    let (rate_scaled, rate_text) = parse_decimal_rate(&rate_str)?;
+    let source = match src.map(str::trim) {
+        Some("coingecko") => "coingecko".into(),
+        _ => "manual".into(),
+    };
+    Ok(Some(FxConfig { currency, rate_scaled, rate_text, source }))
+}
 
 /// 유닉스 초 → `YYYY-MM-DD HH:MM:SS` (UTC).
 pub(super) fn utc_text(ts: u64) -> String {
@@ -38,10 +108,10 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (y, m, d)
 }
 
-/// CSV 한 칸 — 따옴표로 감싸고 수식 주입 시작 문자(`=,+,-,@`)를 무력화한다.
+/// CSV 한 칸 — 제어 문자 제거 후 선행 공백을 제외한 첫 문자가 수식(`=,+,-,@`)이면 무력화하고 내부 따옴표를 이중화한다.
 pub(super) fn cell(s: &str) -> String {
     let s: String = s.chars().filter(|c| !c.is_control()).collect();
-    let s = if s.starts_with(['=', '+', '-', '@']) {
+    let s = if s.trim_start().starts_with(['=', '+', '-', '@']) {
         format!("'{s}")
     } else {
         s
@@ -78,14 +148,29 @@ pub(super) fn slug(name: &str) -> String {
     }
 }
 
-/// USDC 마이크로단위(`u64`, 6자리)와 환율로 법정화폐 표시 문자열을 계산한다(KRW 정수 반올림, USD 소수 2자리).
-pub(super) fn format_fiat_amount(usdc_units: u64, fx: &FxConfig) -> String {
-    let val = (usdc_units as f64 / 1_000_000.0) * fx.rate;
+/// USDC 마이크로단위(`10^-6`) × 스케일 환율(`10^-6`) → 법정화폐 최소 단위 정수(KRW=원, USD=센트, 반올림, 부동소수점 미사용).
+pub(super) fn convert_to_minor_units(usdc_units: u64, fx: &FxConfig) -> u128 {
+    let prod = (usdc_units as u128).saturating_mul(fx.rate_scaled);
     if fx.currency == "KRW" {
-        format!("{}", val.round() as i64)
+        prod.saturating_add(500_000_000_000) / 1_000_000_000_000
     } else {
-        format!("{val:.2}")
+        prod.saturating_add(5_000_000_000) / 10_000_000_000
     }
+}
+
+/// 최소 단위 정수를 통화 문자열로 직렬화한다(KRW=정수 원, USD=소수 2자리).
+pub(super) fn format_minor_units(minor: u128, currency: &str) -> String {
+    if currency == "KRW" {
+        minor.to_string()
+    } else {
+        format!("{}.{:02}", minor / 100, minor % 100)
+    }
+}
+
+/// 행에 미리 확정된 법정화폐 금액 문자열을 반환한다.
+pub(super) fn row_fiat_text(r: &ExportRow, fx: &FxConfig) -> String {
+    let minor = r.fiat_minor.unwrap_or_else(|| convert_to_minor_units(r.units, fx));
+    format_minor_units(minor, &fx.currency)
 }
 
 /// 기존 작업별 영수증 CSV (하위 호환 유지).
@@ -199,44 +284,30 @@ pub(super) fn trade_standard_csv(ctx: &ExportContext, rows: &[ExportRow]) -> Str
     out.push_str("\r\n");
 
     let mut total_units: u64 = 0;
+    let mut total_minor: u128 = 0;
     for r in rows {
         total_units = total_units.saturating_add(r.units);
         let (fx_cur, fx_amt, fx_rate) = match &ctx.fx {
-            Some(fx) => (fx.currency.clone(), format_fiat_amount(r.units, fx), format!("{:.4}", fx.rate)),
+            Some(fx) => {
+                let minor = r.fiat_minor.unwrap_or_else(|| convert_to_minor_units(r.units, fx));
+                total_minor = total_minor.saturating_add(minor);
+                (fx.currency.clone(), format_minor_units(minor, &fx.currency), fx.rate_text.clone())
+            }
             None => (String::new(), String::new(), String::new()),
         };
         let line = vec![
-            r.group_key.clone(),
-            utc_text(r.ts),
-            ctx.org_name.clone(),
-            ctx.org_domain.clone(),
-            ctx.biz_reg_no.clone(),
-            ctx.lei.clone(),
-            r.project_label.clone(),
-            r.project_code.clone(),
-            r.vessel.clone(),
-            r.voyage.clone(),
-            r.bl_no.clone(),
-            r.vendor_name.clone(),
-            r.to.clone(),
-            r.resource.clone(),
-            r.amount_usdc.clone(),
-            fx_cur,
-            fx_amt,
-            fx_rate,
-            r.settle_tx.clone(),
-            r.explorer_url.clone(),
-            r.verify_url.clone(),
-            r.source_hash.clone(),
-            r.agent.clone(),
-            ctx.network.clone(),
+            r.group_key.clone(), utc_text(r.ts), ctx.org_name.clone(), ctx.org_domain.clone(),
+            ctx.biz_reg_no.clone(), ctx.lei.clone(), r.project_label.clone(), r.project_code.clone(),
+            r.vessel.clone(), r.voyage.clone(), r.bl_no.clone(), r.vendor_name.clone(), r.to.clone(),
+            r.resource.clone(), r.amount_usdc.clone(), fx_cur, fx_amt, fx_rate, r.settle_tx.clone(),
+            r.explorer_url.clone(), r.verify_url.clone(), r.source_hash.clone(), r.agent.clone(), ctx.network.clone(),
         ];
         out.push_str(&csv_line(&line));
         out.push_str("\r\n");
     }
 
     let (tot_cur, tot_fiat) = match &ctx.fx {
-        Some(fx) => (fx.currency.clone(), format_fiat_amount(total_units, fx)),
+        Some(fx) => (fx.currency.clone(), format_minor_units(total_minor, &fx.currency)),
         None => (String::new(), String::new()),
     };
     let summary = vec![
