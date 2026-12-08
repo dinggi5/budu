@@ -116,6 +116,23 @@ https://github.com/user-attachments/assets/f94cbead-5e7f-4822-8220-b85ecb057fbe
 
 <br />
 
+### 작동 방식
+
+1. 부두 앱 «AI 연결»에서 Antigravity, Claude Code, Codex 등을 연결하고 AI별 예산(위임장)을 서명합니다.
+2. AI가 판매 서버에 데이터를 요청하면 서버가 `402 Payment Required`로 결제를 요구합니다.
+3. 중계 프로세스(`budu-mcp`)가 결제 조건을 넘기면 지갑(`Budu.app`)이 한도·위임장·설정 변조 여부를 확인한 뒤 승인 창을 띄웁니다.
+4. 승인 시 지갑이 결제에 필요한 최소 명령만 직접 조립·재검증하고, 서명 전 잔액 변화를 미리 확인(시뮬레이션)한 뒤 결제합니다.
+
+서명은 사용자 기기 안 `Budu.app`에서만 일어나며, AI 에이전트와 `budu-mcp`는 개인키와 비밀번호를 보지 못합니다.
+
+<p align="center">
+  <img src=".github/readme/architecture.svg" width="100%" alt="부두 아키텍처" />
+</p>
+
+> 구조·결제 흐름·금고 설계: [**아키텍처 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture) · [**x402 결제 · 정산 (Wiki)**](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement) · [**Squads v4 금고 (Wiki)**](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault)
+
+<br />
+
 ### 왜 필요한가 · 시장 기회
 
 한국 수출입 물량의 <strong>99.7%</strong>가 해상운송에 의존하고([해양수산부](https://www.mof.go.kr/doc/ko/selectDoc.do?docSeq=59118&menuSeq=971&bbsSeq=10)), 부산항만 연간 <strong>2,488만 TEU</strong>의 컨테이너를 처리하지만([해양수산부 · 2025](https://www.mof.go.kr/doc/ko/selectDoc.do?docSeq=64735&menuSeq=971&bbsSeq=10)), 중소 해운사·선박대리점·포워더 실무자는 여전히 Port-MIS·터미널 선석표·선사·해양기상 사이트를 수작업으로 확인합니다. 이를 AI 에이전트로 자동화하려 해도 기관별 연동 공수와 민간 AIS·기상 API의 고가 월구독이 장벽이며, 지갑을 그대로 맡기기에는 지출 통제와 회계 증빙이 비어 있습니다.
@@ -164,7 +181,7 @@ https://github.com/user-attachments/assets/f94cbead-5e7f-4822-8220-b85ecb057fbe
 
 ### 앞으로의 확장 (`Phase 2`)
 
-부산항(`KRPUS`)에서 검증한 공통 인프라를 국제 항만·공항 코드(`UN/LOCODE`)와 글로벌 ERP 표준에 맞춰 **해외 주요 항만 · 인천공항(`KRICN`) 항공화물 · 관세·IoT 민간 데이터 생태계**로 코어 변경 없이 확장합니다.
+부산항(`KRPUS`)에서 검증한 공통 인프라를 국제 항만 코드(`UN/LOCODE`)와 글로벌 해운 ERP 표준에 맞춰 **국내외 주요 항만 · 관세·IoT 민간 해운 데이터 생태계**로 코어 변경 없이 확장합니다.
 
 <table>
   <thead>
@@ -179,8 +196,8 @@ https://github.com/user-attachments/assets/f94cbead-5e7f-4822-8220-b85ecb057fbe
       <td><strong>입항 의사결정 브리핑 v2</strong>(도선·크레인·해무 경보 · 대형선 조석 창 · 선종별 체류·일정 변경률 분석) · 무코드 OpenAPI → x402 래퍼(10% 수수료) · 공급사 신원 인증(KYB/LEI) · 민간 AIS 종량제 x402 중계</td>
     </tr>
     <tr>
-      <td nowrap><strong>복합물류 · 관세 확장</strong></td>
-      <td>해외 주요 항만(<code>SGSIN</code>·<code>NLRTM</code>) 및 인천공항(<code>KRICN</code>) 항공화물 확장 · 관세청 UNI-PASS 연동 · 수출입 사전신고 검증 · IoT 스마트 컨테이너</td>
+      <td nowrap><strong>글로벌 항만 · 관세 확장</strong></td>
+      <td>국내 주요 항만(광양·인천항) 및 해외 주요 항만(<code>SGSIN</code>·<code>NLRTM</code>) 확장 · 관세청 UNI-PASS 연동 · 수출입 사전신고 검증 · IoT 스마트 컨테이너</td>
     </tr>
     <tr>
       <td nowrap><strong>Team · Enterprise</strong></td>
@@ -199,7 +216,7 @@ https://github.com/user-attachments/assets/f94cbead-5e7f-4822-8220-b85ecb057fbe
 
 ### 규제 대응 · 단계별 상용화
 
-부두는 운영사가 개인키나 고객 자금을 보관·중개하지 않는 **비수탁 로컬 소프트웨어 지갑**입니다. 현행법 범위에서 바로 쓸 수 있는 **소액 데이터 API 구매와 회계 증빙**으로 시작해, 국내 외환·스테이블코인 법제화에 맞춰 결제 자산과 정산 범위를 단계적으로 넓힙니다.
+부두는 운영사가 개인키나 고객 자금을 보관·중개하지 않는 **비수탁 로컬 소프트웨어 지갑**입니다. 현행법 범위에서 바로 쓸 수 있는 **부산항 소액 데이터 API 조달과 회계 증빙**으로 시작해, 국내 외환·스테이블코인 법제화에 맞춰 결제 자산과 항만·정산 범위를 단계적으로 넓힙니다.
 
 <table>
   <thead>
@@ -211,15 +228,15 @@ https://github.com/user-attachments/assets/f94cbead-5e7f-4822-8220-b85ecb057fbe
   <tbody>
     <tr>
       <td nowrap><strong>0단계 · 지금 (현행법)</strong></td>
-      <td>거액 무역대금 송금·원화 환전 없이 비수탁 로컬 지갑으로 <strong>개방형 <code>x402</code> 소액 데이터 구매 · 내부 지출 통제 · ERP 전표 증빙</strong>부터 즉시 상용화</td>
+      <td>거액 무역대금 송금·원화 환전 없이 비수탁 로컬 지갑으로 <strong>무료 공공 데이터 · 개방형 <code>x402</code> 소액 데이터 구매 · 내부 지출 통제 · ERP 전표 증빙</strong> 구현 완료</td>
     </tr>
     <tr>
-      <td nowrap><strong>1단계 · 글로벌 확장</strong></td>
-      <td>싱가포르·로테르담 등 해외 항만과 민간 AIS·탄소 API 대상 <code>x402</code> USDC 결제 및 <code>did:web</code>·KYB/LEI 기업 신원 증빙 확장</td>
+      <td nowrap><strong>1단계 · 부산항 집중 (실증)</strong></td>
+      <td><strong>부산항(<code>KRPUS</code>) 해운·포워더 실무자 파일럿</strong>과 민간 AIS·해양기상 파트너 입점(<code>did:web</code> 도메인 검증 · 10% 중계)으로 현장 검증(현행법 내 소액 API·통제 중심, 해외 지사·글로벌 선사는 USDC 즉시 활용)</td>
     </tr>
     <tr>
-      <td nowrap><strong>2단계 · 외환 제도 연계</strong></td>
-      <td>외국환거래법 하위 법령·가상자산이전업 체계 정비에 맞춰 부두가 직접 수탁·환전하지 않고 <strong>인가 금융기관·라이선스 온/오프램프 파트너</strong>와 법인 금고 충전·정산 연동</td>
+      <td nowrap><strong>2단계 · 외환 연계 · 항만 확장</strong></td>
+      <td>외국환거래법 하위 법령·가상자산이전업 체계 정비에 맞춰 부두가 직접 수탁·환전하지 않고 <strong>인가 금융기관·라이선스 온/오프램프 파트너</strong>와 국내 법인 금고 충전·정산 연동 및 국내외 주요 항만(<code>SGSIN</code>·<code>NLRTM</code> 등) 확장</td>
     </tr>
     <tr>
       <td nowrap><strong>3단계 · 원화 스테이블코인</strong></td>
@@ -229,23 +246,6 @@ https://github.com/user-attachments/assets/f94cbead-5e7f-4822-8220-b85ecb057fbe
 </table>
 
 > 법령 근거·현재 경계 상세: [**규제 대응 및 단계별 상용화 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap#5-규제-대응-및-단계별-상용화)
-
-<br />
-
-### 작동 방식
-
-1. 부두 앱 «AI 연결»에서 Antigravity, Claude Code, Codex 등을 연결하고 AI별 예산(위임장)을 서명합니다.
-2. AI가 판매 서버에 데이터를 요청하면 서버가 `402 Payment Required`로 결제를 요구합니다.
-3. 중계 프로세스(`budu-mcp`)가 결제 조건을 넘기면 지갑(`Budu.app`)이 한도·위임장·설정 변조 여부를 확인한 뒤 승인 창을 띄웁니다.
-4. 승인 시 지갑이 결제에 필요한 최소 명령만 직접 조립·재검증하고, 서명 전 잔액 변화를 미리 확인(시뮬레이션)한 뒤 결제합니다.
-
-서명은 사용자 기기 안 `Budu.app`에서만 일어나며, AI 에이전트와 `budu-mcp`는 개인키와 비밀번호를 보지 못합니다.
-
-<p align="center">
-  <img src=".github/readme/architecture.svg" width="100%" alt="부두 아키텍처" />
-</p>
-
-> 구조·결제 흐름·금고 설계: [**아키텍처 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture) · [**x402 결제 · 정산 (Wiki)**](https://github.com/dinggi5/budu/wiki/x402-Payment-and-Settlement) · [**Squads v4 금고 (Wiki)**](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault)
 
 <br />
 
