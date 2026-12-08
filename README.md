@@ -185,6 +185,8 @@ npm run check
 
 이름과 로고는 라이선스에 포함되지 않으며, 허락 없이 쓸 수 없습니다.
 
+Windows release builds use free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
 <br />
 
 <p align="center">
