@@ -29,4 +29,11 @@
 
 ---
 
+## Trademark & License Notice (English)
+
+- The Budu source code is licensed under the [MIT License](LICENSE) and provided "as is", without warranty of any kind.
+- The **Budu** name (부두 / Budu) and logo are **not** included in the MIT License and may not be used without prior written permission from the copyright holder.
+
+---
+
 *최종 수정: 2026-12-08*
