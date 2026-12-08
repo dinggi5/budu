@@ -6,8 +6,8 @@
 
 | 버전 | 보안 업데이트 지원 |
 | :--- | :---: |
-| `1.5.x` | 지원 |
-| `< 1.5.0` | 미지원 (최신 버전 업그레이드 권장) |
+| `1.6.x` | 지원 |
+| `< 1.6.0` | 미지원 (최신 버전 업그레이드 권장) |
 
 ## 보안 취약점 제보
 
@@ -21,7 +21,7 @@
 위협 모델, 다층 방어 설계, 공격 시나리오별 자동 차단 테스트 기록과 현재 남아 있는 한계는 **GitHub Wiki**에 상세히 정리해 두었습니다.
 
 - [**보안 모델 · 다층 방어 · 남아 있는 한계 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model)
-- [**공격 시나리오 차단 테스트 B01–B19 · CI 551건 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix)
+- [**공격 시나리오 차단 테스트 B01–B19 · CI 562건 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix)
 - [**위임장 · 원천 증빙 · X25519 기밀 첨부 · 웹 검증기 (Wiki)**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy)
 - [**릴리스 서명 및 코드 서명 정책 (`docs/CODE-SIGNING-POLICY.md`)**](CODE-SIGNING-POLICY.md)
 
@@ -29,7 +29,7 @@
 
 ## Security Policy (English Summary)
 
-- **Supported Versions:** Only the latest `1.5.x` release line receives security fixes.
+- **Supported Versions:** Only the latest `1.6.x` release line receives security fixes.
 - **Private Reporting:** Please report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/dinggi5/budu/security/advisories/new) rather than opening a public issue.
-- **Threat Model & Test Matrix:** Full trust boundaries, defense layers, attack test results (B01–B19, 551 automated CI tests), and known limitations are documented in the [Budu GitHub Wiki](https://github.com/dinggi5/budu/wiki/Security-Model).
+- **Threat Model & Test Matrix:** Full trust boundaries, defense layers, attack test results (B01–B19, 562 automated CI tests), and known limitations are documented in the [Budu GitHub Wiki](https://github.com/dinggi5/budu/wiki/Security-Model).
 - **Binary Verification:** See [Code Signing Policy](CODE-SIGNING-POLICY.md) for macOS notarization and Windows release verification details.
