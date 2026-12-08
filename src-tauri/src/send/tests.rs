@@ -124,6 +124,8 @@ fn records_round_trip_and_refuse_broken_file() {
         from: String::new(),
         chain_id: 0,
         units_str: String::new(),
+        mint: String::new(),
+        decimals: 0,
     };
     prepend(row.clone()).unwrap();
     assert!(update("s", "confirmed", "", false).unwrap());
@@ -333,4 +335,61 @@ async fn live_sol_send_devnet_simulation() {
     let text = format!("{v2:?}");
     assert!(v2.is_ok(), "{text}");
     assert!(!text.contains("SignatureFailure") && !text.to_lowercase().contains("signature verification"), "서명 검사에서 걸림: {text}");
+}
+
+#[test]
+fn token_2022_and_aux_source_message_verify() {
+    let k = kp();
+    let from = k.public_key();
+    let to = parse_pubkey("2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4").unwrap();
+    let mint = parse_pubkey("2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo").unwrap();
+    let aux_src = parse_pubkey("CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5").unwrap();
+    let bh = [7u8; 32];
+    let tx = TokenTransfer {
+        from: &from,
+        from_account: &aux_src,
+        to: &to,
+        mint: &mint,
+        token_program: solana::TOKEN_2022_PROGRAM_ID,
+        decimals: 6,
+        units: 500_000,
+        blockhash: &bh,
+    };
+    let m1 = build_token_message(&tx).unwrap();
+    assert_eq!(m1.len(), USDC_MSG_LEN);
+    verify_token_message(&m1, &tx).unwrap();
+    // 프로그램이 Classic SPL 이면 검증 실패.
+    let wrong_prog = TokenTransfer { token_program: solana::TOKEN_PROGRAM_ID, ..tx };
+    assert!(verify_token_message(&m1, &wrong_prog).is_err());
+
+    let m2 = build_token_transfer_only_message(&tx).unwrap();
+    assert_eq!(m2.len(), USDC_TRANSFER_ONLY_MSG_LEN);
+    verify_token_transfer_only_message(&m2, &tx).unwrap();
+    assert!(sign_token_transfer(&k, &tx, true, Priority::Normal).is_ok());
+    assert!(sign_token_transfer(&k, &tx, false, Priority::Fast).is_ok());
+}
+
+#[test]
+fn token_parse_and_source_account_selection() {
+    let usdc = solana::USDC_MINT_MAINNET;
+    let usdt = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+    assert_eq!(Token::parse("SOL", None, usdc).unwrap(), Token::Sol);
+    assert_eq!(Token::parse("USDC", None, usdc).unwrap(), Token::Usdc);
+    assert_eq!(Token::parse("USDC", Some(usdc), usdc).unwrap(), Token::Usdc);
+    assert_eq!(
+        Token::parse("USDT", Some(usdt), usdc).unwrap(),
+        Token::Spl { mint: usdt.into(), symbol: "USDT".into() }
+    );
+    assert!(Token::parse("SPL", Some("bad-mint"), usdc).is_err());
+
+    let ata = solana::OwnedTokenAccount {
+        account: "ata".into(), mint: usdt.into(), program: solana::TOKEN_PROGRAM_ID.into(),
+        decimals: 6, raw: 100, display: "0.0001".into(), is_ata: true,
+    };
+    let aux = solana::OwnedTokenAccount {
+        account: "aux".into(), mint: usdt.into(), program: solana::TOKEN_PROGRAM_ID.into(),
+        decimals: 6, raw: 500, display: "0.0005".into(), is_ata: false,
+    };
+    assert_eq!(spl::pick_source_for_amount(&[ata.clone(), aux.clone()], 50).unwrap().account, "ata");
+    assert_eq!(spl::pick_source_for_amount(&[ata, aux], 250).unwrap().account, "aux");
 }

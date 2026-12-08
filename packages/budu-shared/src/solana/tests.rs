@@ -36,17 +36,18 @@ fn mint_info_parsing() {
     });
     assert_eq!(
         parse_mint_info(&spl).unwrap(),
-        MintInfo { decimals: 6, program: TOKEN_PROGRAM_ID.into() }
+        MintInfo { decimals: 6, program: TOKEN_PROGRAM_ID.into(), ata_space: 165, unsupported_send_reason: None }
     );
     let t22 = json!({
         "value": {
             "owner": TOKEN_2022_PROGRAM_ID,
+            "space": 82,
             "data": {"parsed": {"type": "mint", "info": {"decimals": 6}}}
         }
     });
     assert_eq!(
         parse_mint_info(&t22).unwrap(),
-        MintInfo { decimals: 6, program: TOKEN_2022_PROGRAM_ID.into() }
+        MintInfo { decimals: 6, program: TOKEN_2022_PROGRAM_ID.into(), ata_space: 170, unsupported_send_reason: None }
     );
     // 존재하지 않는 계정 · 민트가 아닌 계정 · 다른 프로그램 거부
     assert!(parse_mint_info(&json!({"value": null})).is_err());
@@ -194,4 +195,198 @@ fn cluster_names() {
     // CAIP-2 값 = genesis 앞 32자
     assert_eq!(&GENESIS_DEVNET[..32], "EtWTRABZaYq6iMfeYKouRu166VU2xqa1");
     assert_eq!(&GENESIS_MAINNET[..32], "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
+}
+
+#[test]
+fn parse_owned_token_accounts_filters_zero_frozen_and_detects_ata() {
+    let owner = "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5";
+    let usdt = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+    let pyusd = "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo";
+    let usdt_ata = associated_token_address_for_program(owner, usdt, TOKEN_PROGRAM_ID).unwrap();
+    let pyusd_ata = associated_token_address_for_program(owner, pyusd, TOKEN_2022_PROGRAM_ID).unwrap();
+
+    let spl_resp = json!({
+        "value": [
+            {
+                "pubkey": usdt_ata,
+                "account": {
+                    "owner": TOKEN_PROGRAM_ID,
+                    "space": 165,
+                    "data": {"parsed": {"info": {
+                        "owner": owner, "mint": usdt, "state": "initialized",
+                        "tokenAmount": {"amount": "2500000", "decimals": 6, "uiAmountString": "2.5"}
+                    }}}
+                }
+            },
+            {
+                "pubkey": "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4",
+                "account": {
+                    "owner": TOKEN_PROGRAM_ID,
+                    "space": 165,
+                    "data": {"parsed": {"info": {
+                        "owner": owner, "mint": usdt, "state": "initialized",
+                        "tokenAmount": {"amount": "0", "decimals": 6, "uiAmountString": "0"}
+                    }}}
+                }
+            },
+            {
+                "pubkey": "3wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4",
+                "account": {
+                    "owner": TOKEN_PROGRAM_ID,
+                    "space": 165,
+                    "data": {"parsed": {"info": {
+                        "owner": owner, "mint": usdt, "state": "frozen",
+                        "tokenAmount": {"amount": "999", "decimals": 6, "uiAmountString": "0.000999"}
+                    }}}
+                }
+            }
+        ]
+    });
+    let spl = parse_owned_token_accounts(&spl_resp, owner, TOKEN_PROGRAM_ID).unwrap();
+    assert_eq!(spl.len(), 1);
+    assert_eq!(spl[0].mint, usdt);
+    assert_eq!(spl[0].raw, 2_500_000);
+    assert_eq!(spl[0].display, "2.500000");
+    assert!(spl[0].is_ata);
+
+    let t22_resp = json!({
+        "value": [{
+            "pubkey": pyusd_ata,
+            "account": {
+                "owner": TOKEN_2022_PROGRAM_ID,
+                "space": 170,
+                "data": {"parsed": {"info": {
+                    "owner": owner, "mint": pyusd, "state": "initialized",
+                    // ScaledUiAmount 처럼 uiAmountString 이 raw 와 달라도 format_units(raw, decimals) 를 사용한다.
+                    "tokenAmount": {"amount": "1000000", "decimals": 6, "uiAmountString": "2"}
+                }}}
+            }
+        }]
+    });
+    let t22 = parse_owned_token_accounts(&t22_resp, owner, TOKEN_2022_PROGRAM_ID).unwrap();
+    assert_eq!(t22.len(), 1);
+    assert_eq!(t22[0].program, TOKEN_2022_PROGRAM_ID);
+    assert_eq!(t22[0].display, "1.000000");
+    assert!(t22[0].is_ata);
+}
+
+#[test]
+fn token2022_mint_extensions_compute_exact_ata_space_and_reject_unsafe() {
+    let make_mint = |exts: serde_json::Value| {
+        json!({
+            "value": {
+                "owner": TOKEN_2022_PROGRAM_ID,
+                "data": {"parsed": {"type": "mint", "info": {
+                    "decimals": 6,
+                    "extensions": exts
+                }}}
+            }
+        })
+    };
+
+    // PYUSD 스타일: 0 bps transferFeeConfig + null transferHook + metadataPointer + permanentDelegate
+    let pyusd = parse_mint_info(&make_mint(json!([
+        {"extension": "permanentDelegate", "state": {"delegate": "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5"}},
+        {"extension": "metadataPointer", "state": {}},
+        {"extension": "transferFeeConfig", "state": {
+            "olderTransferFee": {"transferFeeBasisPoints": 0, "maximumFee": 0},
+            "newerTransferFee": {"transferFeeBasisPoints": 0, "maximumFee": 0}
+        }},
+        {"extension": "transferHook", "state": {"programId": null}}
+    ])))
+    .unwrap();
+    assert_eq!(pyusd.ata_space, 187); // 165 + 1 + 4(ImmutableOwner) + 12(TransferFeeAmount) + 5(TransferHookAccount)
+    assert_eq!(pyusd.unsupported_send_reason, None);
+
+    // 확장 없는 기본 Token-2022 민트(space == 82): 165 + 1 + 4 = 170
+    let plain_t22 = parse_mint_info(&json!({
+        "value": {
+            "owner": TOKEN_2022_PROGRAM_ID,
+            "space": 82,
+            "data": {"parsed": {"type": "mint", "info": {"decimals": 6, "extensions": []}}}
+        }
+    })).unwrap();
+    assert_eq!(plain_t22.ata_space, 170);
+    assert_eq!(plain_t22.unsupported_send_reason, None);
+
+    // Agave 가 TLV 해석 실패로 extensions 를 생략한 확장 민트(space > 82): fail-closed 차단
+    let unparsed_t22 = parse_mint_info(&json!({
+        "value": {
+            "owner": TOKEN_2022_PROGRAM_ID,
+            "space": 250,
+            "data": {"parsed": {"type": "mint", "info": {"decimals": 6}}}
+        }
+    })).unwrap();
+    assert!(unparsed_t22.unsupported_send_reason.as_deref().unwrap_or("").contains("unparsed"));
+
+    // Pausable(paused=false) + defaultAccountState(initialized): PausableAccount TLV(4바이트) 포함 174바이트
+    let pausable_ok = parse_mint_info(&make_mint(json!([
+        {"extension": "pausable", "state": {"paused": false}},
+        {"extension": "defaultAccountState", "state": {"accountState": "initialized"}}
+    ]))).unwrap();
+    assert_eq!(pausable_ok.ata_space, 174);
+    assert_eq!(pausable_ok.unsupported_send_reason, None);
+
+    // 송금 불가 확장들: 활성 수수료 · 활성/손상 훅 · 배율 · 이자 · 비전송 · 동결 · 일시정지 · 알 수 없는 확장
+    for (exts, expected_substr) in [
+        (json!([{"extension": "scaledUiAmount", "state": {"multiplier": "2"}}]), "scaledUiAmount"),
+        (json!([{"extension": "interestBearingConfig", "state": {"currentRate": 500}}]), "interestBearingConfig"),
+        (json!([{"extension": "nonTransferable", "state": {}}]), "nonTransferable"),
+        (json!([{"extension": "transferFeeConfig", "state": {
+            "olderTransferFee": {"transferFeeBasisPoints": 0, "maximumFee": 0},
+            "newerTransferFee": {"transferFeeBasisPoints": 50, "maximumFee": 5000}
+        }}]), "transferFeeConfig"),
+        (json!([{"extension": "transferHook", "state": {"programId": "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5"}}]), "transferHook"),
+        (json!([{"extension": "transferHook", "state": {"programId": ""}}]), "transferHook"),
+        (json!([{"extension": "transferHook"}]), "transferHook"),
+        (json!([{"extension": "defaultAccountState", "state": {"accountState": "frozen"}}]), "defaultAccountState"),
+        (json!([{"extension": "pausable", "state": {"paused": true}}]), "pausable"),
+        (json!([{"extension": "brandNewFutureExt", "state": {}}]), "brandNewFutureExt"),
+    ] {
+        let info = parse_mint_info(&make_mint(exts)).unwrap();
+        let reason = info.unsupported_send_reason.expect("should reject unsafe extension");
+        assert!(reason.contains(expected_substr), "expected {expected_substr} in {reason}");
+    }
+}
+
+#[test]
+fn token2022_destination_memo_transfer_is_rejected() {
+    let owner = "CKPKJWNdJEqa81x7CkZ14BVPiY6y16Sxs7owznqtWYp5";
+    let mint = "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo";
+    let acct = |exts: serde_json::Value| {
+        json!({
+            "owner": TOKEN_2022_PROGRAM_ID,
+            "space": 175,
+            "data": {"parsed": {"info": {
+                "owner": owner, "mint": mint, "state": "initialized",
+                "tokenAmount": {"amount": "0", "decimals": 6},
+                "extensions": exts
+            }}}
+        })
+    };
+    assert!(parse_token_account_exists(
+        &acct(json!([{"extension": "immutableOwner"}, {"extension": "memoTransfer", "state": {"requireIncomingTransferMemos": false}}])),
+        owner, mint, 6, TOKEN_2022_PROGRAM_ID
+    ).unwrap());
+    let err = parse_token_account_exists(
+        &acct(json!([{"extension": "memoTransfer", "state": {"requireIncomingTransferMemos": true}}])),
+        owner, mint, 6, TOKEN_2022_PROGRAM_ID
+    ).unwrap_err();
+    assert!(err.contains("memo"));
+    // 해석 실패·미지원 수신자 확장 및 space > 165 확장 생략 계정은 fail-closed 거부
+    assert!(parse_token_account_exists(
+        &acct(json!([{"extension": "unparseableExtension"}])),
+        owner, mint, 6, TOKEN_2022_PROGRAM_ID
+    ).is_err());
+    assert!(parse_token_account_exists(
+        &json!({
+            "owner": TOKEN_2022_PROGRAM_ID,
+            "space": 180,
+            "data": {"parsed": {"info": {
+                "owner": owner, "mint": mint, "state": "initialized",
+                "tokenAmount": {"amount": "0", "decimals": 6}
+            }}}
+        }),
+        owner, mint, 6, TOKEN_2022_PROGRAM_ID
+    ).is_err());
 }

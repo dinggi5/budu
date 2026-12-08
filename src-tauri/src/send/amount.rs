@@ -14,6 +14,14 @@ pub(crate) fn parse_usdc(s: &str, decimals: u8) -> Result<u64, String> {
     parse_amount(s, decimals as u32, "USDC")
 }
 
+/// 임의 SPL / Token-2022 토큰 금액 문자열 → 최소 단위.
+pub(crate) fn parse_token_amount(s: &str, decimals: u8, symbol: &str) -> Result<u64, String> {
+    if decimals > 18 {
+        return Err(ts!("지원하지 않는 토큰 소수 자릿수입니다", "Unsupported token decimals").into());
+    }
+    parse_amount(s, decimals as u32, symbol)
+}
+
 fn parse_amount(s: &str, decimals: u32, unit: &str) -> Result<u64, String> {
     let bad = || -> String {
         tf!(
@@ -96,7 +104,7 @@ pub(crate) fn check_quoted(actual: u64, quoted: Option<u64>) -> Result<(), Strin
 }
 
 /// USDC 송금이 체인에서 받아들여질지 미리 본다 (순수 — 테스트용).
-/// USDC 는 내 USDC 잔액 안에서, SOL 은 수수료(+새 계좌 렌트)만큼 있어야 하고, 내고 남는 SOL 은 0 이거나 rent 면제 최소 이상.
+#[cfg(test)]
 pub(crate) fn check_usdc_amounts(
     sol: u64,
     usdc: u64,
@@ -106,12 +114,27 @@ pub(crate) fn check_usdc_amounts(
     rent: &Rent,
     fee: u64,
 ) -> Result<(), String> {
-    if units > usdc {
+    check_token_amounts(sol, usdc, units, to_ata_exists, decimals, "USDC", rent, fee)
+}
+
+/// 임의 SPL / Token-2022 토큰 송금이 체인에서 받아들여질지 미리 본다 (순수 — 테스트용).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn check_token_amounts(
+    sol: u64,
+    token_balance: u64,
+    units: u64,
+    to_ata_exists: bool,
+    decimals: u8,
+    symbol: &str,
+    rent: &Rent,
+    fee: u64,
+) -> Result<(), String> {
+    if units > token_balance {
         let need = solana::format_units(units, decimals);
-        let have = solana::format_units(usdc, decimals);
+        let have = solana::format_units(token_balance, decimals);
         return Err(tf!(
-            "USDC 가 모자랍니다 — {need} USDC 를 보내려는데 {have} USDC 가 있습니다",
-            "Not enough USDC — you're sending {need} USDC and have {have} USDC"
+            "{symbol} 이(가) 모자랍니다 — {need} {symbol} 을(를) 보내려는데 {have} {symbol} 이(가) 있습니다",
+            "Not enough {symbol} — you're sending {need} {symbol} and have {have} {symbol}"
         ));
     }
     let need = usdc_sol_need(fee, to_ata_exists, rent);
@@ -119,13 +142,13 @@ pub(crate) fn check_usdc_amounts(
         let need_s = solana::format_units(need, 9);
         return Err(if to_ata_exists {
             tf!(
-                "USDC 를 보내려면 수수료로 SOL 이 {need_s} 필요합니다 — 받기로 SOL 을 채우십시오",
-                "Sending USDC needs {need_s} SOL for the fee — top up SOL with Receive"
+                "{symbol} 송금 수수료로 SOL 이 {need_s} 필요합니다 — 받기로 SOL 을 채우십시오",
+                "Sending {symbol} needs {need_s} SOL for the fee — top up SOL with Receive"
             )
         } else {
             tf!(
-                "USDC 를 보내려면 SOL 이 {need_s} 필요합니다 — 받는 쪽에 USDC 계좌가 없어 만들어 주는 값이 들어요. 받기로 SOL 을 채우십시오",
-                "Sending USDC needs {need_s} SOL — the recipient has no USDC account yet, so this pays to open one. Top up SOL with Receive"
+                "{symbol} 송금에 SOL 이 {need_s} 필요합니다 — 받는 쪽에 {symbol} 계좌가 없어 만들어 주는 값이 들어요. 받기로 SOL 을 채우십시오",
+                "Sending {symbol} needs {need_s} SOL — the recipient has no {symbol} account yet, so this pays to open one. Top up SOL with Receive"
             )
         });
     }

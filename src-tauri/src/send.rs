@@ -41,6 +41,7 @@ mod chain;
 mod execute;
 mod priority;
 pub(crate) mod record;
+pub(crate) mod spl;
 pub(crate) use amount::*;
 pub(crate) use build::*;
 use chain::*;
@@ -81,28 +82,57 @@ const IX_ATA_CREATE_IDEMPOTENT: u8 = 1;
 const IX_TRANSFER_CHECKED: u8 = 12;
 
 /// 보낼 토큰.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Token {
     Sol,
     Usdc,
+    Spl { mint: String, symbol: String },
 }
 
 impl Token {
-    fn parse(s: &str) -> Result<Token, String> {
+    fn parse(s: &str, mint: Option<&str>, chain_usdc_mint: &str) -> Result<Token, String> {
+        let mint_trim = mint.map(str::trim).unwrap_or("");
+        if !mint_trim.is_empty() {
+            if mint_trim == chain_usdc_mint {
+                return Ok(Token::Usdc);
+            }
+            if parse_pubkey(mint_trim).is_none() {
+                return Err(ts!("올바른 토큰 민트 주소가 아닙니다", "Invalid token mint address").into());
+            }
+            let sym = s.trim();
+            let symbol = if sym.is_empty() || sym == "SPL" {
+                let chars: Vec<char> = mint_trim.chars().collect();
+                if chars.len() > 10 {
+                    format!("{}…{}", chars[..4].iter().collect::<String>(), chars[chars.len() - 4..].iter().collect::<String>())
+                } else {
+                    mint_trim.to_string()
+                }
+            } else {
+                sym.chars().take(16).collect()
+            };
+            return Ok(Token::Spl { mint: mint_trim.to_string(), symbol });
+        }
         match s {
             "SOL" => Ok(Token::Sol),
             "USDC" => Ok(Token::Usdc),
             _ => Err(ts!(
-                "보낼 토큰을 골라 주십시오 (SOL 또는 USDC)",
-                "Pick a token to send (SOL or USDC)"
+                "보낼 토큰을 골라 주십시오",
+                "Pick a token to send"
             )
             .into()),
         }
     }
-    fn name(self) -> &'static str {
+    fn name(&self) -> &str {
         match self {
             Token::Sol => "SOL",
             Token::Usdc => "USDC",
+            Token::Spl { symbol, .. } => symbol.as_str(),
+        }
+    }
+    fn mint_str(&self) -> &str {
+        match self {
+            Token::Spl { mint, .. } => mint.as_str(),
+            _ => "",
         }
     }
 }
@@ -152,9 +182,19 @@ pub(crate) struct SolSend {
     /// JS 정밀도(2^53) 손실 방지용 십진 문자열 base unit (`get_sends` 에서 채운다).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) units_str: String,
+    /// 임의 SPL / Token-2022 송금일 때의 민트 주소(SOL·USDC 는 빈 값).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) mint: String,
+    /// 임의 SPL / Token-2022 송금일 때의 소수 자릿수(SOL·USDC 는 0 생략).
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub(crate) decimals: u8,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
+fn is_zero_u8(v: &u8) -> bool {
     *v == 0
 }
 
@@ -165,7 +205,7 @@ pub(crate) struct SolSendResult {
     status: String,
 }
 
-/// SOL 또는 USDC 를 보낸다 — 비밀번호 승인. AI 쪽(MCP)에는 이 명령이 없다.
+/// SOL · USDC 또는 임의 SPL / Token-2022 토큰을 보낸다 — 비밀번호 승인. AI 쪽(MCP)에는 이 명령이 없다.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn send_funds(
@@ -178,9 +218,9 @@ pub(crate) async fn send_funds(
     intent_id: Option<String>,
     allow_create_ata: Option<bool>,
     max_sol_need: Option<u64>,
+    mint: Option<String>,
 ) -> Result<SolSendResult, String> {
     let password = Zeroizing::new(password);
-    let token = Token::parse(&token)?;
     // 잠금 대기 전(명령 시작 시점)의 긴급 잠금 세대를 붙잡아 대기 중 잠금→해제가 끼어도 전송하지 않게 한다.
     let lock_gen = crate::lock::lock_generation();
     if read_lock() {
@@ -189,13 +229,15 @@ pub(crate) async fn send_funds(
     // 한 번에 한 건 — 이중 송금 가드(has_pending)와 기록(prepend) 사이를 동시 호출이 지나가지 못하게.
     // 잠금을 잡은 **뒤** 활성 체인을 대조해 대기 중 네트워크 전환을 차단한다.
     let _one = SEND_LOCK.lock().await;
-    if active_chain().chain_id != expected_chain_id {
+    let chain = active_chain();
+    if chain.chain_id != expected_chain_id {
         return Err(ts!(
             "확인 화면을 연 뒤 네트워크 설정이 바뀌었습니다. 보내지 않았습니다 — 시트를 다시 여십시오.",
             "The network setting changed after you opened this sheet. Nothing was sent — reopen it."
         )
         .into());
     }
+    let token = Token::parse(&token, mint.as_deref(), chain.usdc_mint)?;
     // 대조한 그 체인으로 고정한다(설정을 다시 읽지 않는다).
     with_pinned_chain(
         expected_chain_id,

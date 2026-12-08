@@ -16,8 +16,29 @@ import {
 
 export type Args = Record<string, unknown>;
 const fee = 5000n;
-export const sendRules = { fee_lamports: Number(fee), rent_exempt_min: 890880, ata_rent: 2039280 };
-export const sendQuote = { ata_exists: true, sol_need: Number(fee), rent_exempt_min: sendRules.rent_exempt_min };
+export const sendRules = { fee_lamports: Number(fee), usdc_fee_lamports: Number(fee), priority: "off", rent_exempt_min: 890880, ata_rent: 2039280 };
+export const sendQuote = { ata_exists: true, sol_need: Number(fee), fee_lamports: Number(fee), rent_exempt_min: sendRules.rent_exempt_min };
+const DEMO_USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+const demoUsdtBalances = new Map<string, bigint>();
+const demoUsdtKey = () => `${state.settings.chain_id}:${address()}`;
+const demoUsdtGet = () => demoUsdtBalances.get(demoUsdtKey()) ?? 25_000_000n;
+
+export function sendableTokens() {
+  const raw = demoUsdtGet();
+  if (raw <= 0n) return [];
+  return [
+    {
+      mint: DEMO_USDT_MINT,
+      symbol: "USDT",
+      name: "Tether USD",
+      decimals: 6,
+      program: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      balance: decimal(raw),
+      raw: String(raw),
+      official: true,
+    },
+  ];
+}
 
 export function saveSettings(form: Settings) {
   if (form.chain_id !== state.settings.chain_id) requireIdleWallet();
@@ -101,7 +122,11 @@ export function topup(a: Args) {
 
 export function send(a: Args) {
   requirePassword(a.password);
-  const token = a.token === "SOL" ? "SOL" : "USDC";
+  const mint = typeof a.mint === "string" ? a.mint.trim() : "";
+  const isSpl = mint.length > 0;
+  if (isSpl && mint !== DEMO_USDT_MINT) throw new Error("데모에서 지원하지 않는 토큰 민트입니다.");
+  const token = isSpl ? "USDT" : a.token === "SOL" ? "SOL" : a.token === "USDC" ? "USDC" : "";
+  if (!token) throw new Error("보낼 토큰을 골라 주십시오.");
   const value = amount(String(a.amount), token === "SOL" ? 9 : 6);
   const to = String(a.to);
   const w = wallet();
@@ -109,6 +134,7 @@ export function send(a: Args) {
   const previous = w.sends.find((row) => row.signature === signature);
   if (previous) return previous;
   const solCost = fee + (token === "SOL" ? value : 0n);
+  const usdtHave = isSpl ? demoUsdtGet() : 0n;
   if (
     a.expectedChainId !== state.settings.chain_id ||
     !value ||
@@ -116,7 +142,8 @@ export function send(a: Args) {
     to === address() ||
     a.expectedFrom !== address() ||
     w.sol < solCost ||
-    (token === "USDC" && w.usdc < value)
+    (token === "USDC" && w.usdc < value) ||
+    (isSpl && usdtHave < value)
   )
     throw new Error("받는 주소와 잔액을 확인해 주세요.");
   const record = {
@@ -131,6 +158,7 @@ export function send(a: Args) {
   } as const;
   w.sol -= solCost;
   if (token === "USDC") w.usdc -= value;
+  if (isSpl) demoUsdtBalances.set(demoUsdtKey(), usdtHave - value);
   w.sends.unshift(record);
   return record;
 }

@@ -39,6 +39,16 @@ pub(super) fn not_wallet_msg() -> String {
     .into()
 }
 
+/// 송금 기록과 요청 토큰이 같은 자산인지 비교한다.
+/// 임의 SPL 토큰은 심볼(표시명)이 바뀌어도 중복·멱등 가드가 뚫리지 않도록 민트 주소로 식별한다.
+fn same_asset(rec: &SolSend, token: &Token) -> bool {
+    if token.mint_str().is_empty() {
+        rec.mint.is_empty() && rec.token == token.name()
+    } else {
+        rec.mint == token.mint_str()
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn send_inner(
     password: &str,
@@ -60,25 +70,27 @@ pub(super) async fn send_inner(
         .into());
     }
     let chain = active_chain();
-    let units = match token {
-        Token::Sol => parse_sol(amount)?,
-        Token::Usdc => parse_usdc(amount, chain.usdc_decimals)?,
-    };
+    let rpc = effective_rpc();
+    let c = client()?;
     let to = parse_to_addr(to)?;
     let to_key = parse_pubkey(&to).ok_or("bad address")?;
-    // SOL·USDC 모두 일반 지갑(곡선 위 키)으로만 보낸다 — 이미 자금이 있는 PDA 로 보낸 SOL 도 꺼낼 수 없다.
     if !solana::is_on_curve(&to_key) {
         return Err(not_wallet_msg());
     }
     if read_lock() || crate::lock::lock_generation() != lock_gen {
         return Err(lock_msg());
     }
-    // 멱등 송금 식별자 확인: 같은 시트 재시도면 조건(토큰·받는 주소·금액·보내는 계정)을 대조한 뒤 기존 결과를 돌려준다.
+    // 멱등 송금 식별자 확인을 민트 재조회보다 먼저 수행해, 첫 송금 뒤 민트가 일시정지되거나 RPC 가 흔들려도 기존 결과를 돌려준다.
     if !intent_id.is_empty() {
         if let Some(prev) = get_sends().into_iter().find(|r| r.intent_id == intent_id) {
-            let same_tuple = prev.token == token.name()
+            let expected_units = match &token {
+                Token::Sol => parse_sol(amount)?,
+                Token::Usdc => parse_usdc(amount, chain.usdc_decimals)?,
+                Token::Spl { symbol, .. } => parse_token_amount(amount, prev.decimals, symbol)?,
+            };
+            let same_tuple = same_asset(&prev, &token)
                 && prev.to == to
-                && prev.units == units
+                && prev.units == expected_units
                 && (prev.from.is_empty() || prev.from == expected_from.trim());
             if !same_tuple {
                 return Err(ts!(
@@ -100,6 +112,17 @@ pub(super) async fn send_inner(
             }
         }
     }
+    let (units, spl_mint_info) = match &token {
+        Token::Sol => (parse_sol(amount)?, None),
+        Token::Usdc => (parse_usdc(amount, chain.usdc_decimals)?, None),
+        Token::Spl { mint, symbol } => {
+            let info = solana::fetch_mint_info(&c, &rpc, chain.genesis_hash, mint)
+                .await
+                .map_err(|e| crate::balance::describe(e, chain.genesis_hash))?;
+            spl::ensure_mint_sendable(&info)?;
+            (parse_token_amount(amount, info.decimals, symbol)?, Some(info))
+        }
+    };
     // 🔴 결말을 모르는 앞 송금이 있으면 새로 보내지 않는다 — 사람이 «안 갔나?» 하고 같은 걸 다시 보내면 이중 송금이다.
     //    먼저 체인에 물어 끝낼 수 있는 건 끝낸다. 그 사이 앞 송금이 방금 확정(confirmed)됐거나 결말 모름(unknown)으로
     //    바뀌었으면 같은 호출에서 바로 두 번째 송금을 내지 않고 멈춘다.
@@ -142,7 +165,7 @@ pub(super) async fn send_inner(
     // 같은 조건(토큰·받는 주소·금액·계정)의 최근 미해결 `unknown` 송금이 남아 있으면 시트를 다시 열어도 중복 송금하지 않는다.
     if let Some(unk) = get_sends().into_iter().find(|r| {
         r.status == "unknown"
-            && r.token == token.name()
+            && same_asset(r, &token)
             && r.to == to
             && r.units == units
             && (r.from.is_empty() || r.from == expected_from.trim())
@@ -174,25 +197,17 @@ pub(super) async fn send_inner(
         )
         .into());
     }
-    let rpc = effective_rpc();
-    let c = client()?;
     let owner = signer.address();
     let (info, rent) = tokio::join!(
-        rpc_call(
-            &c,
-            &rpc,
-            "getAccountInfo",
-            json!([to, {"commitment": "confirmed", "encoding": "base64"}]),
-        ),
+        rpc_call(&c, &rpc, "getAccountInfo", json!([to, {"commitment": "confirmed", "encoding": "base64"}])),
         fetch_rent_strict(&c, &rpc),
     );
     let to_exists = wallet_account_exists(&info.map_err(|e| not_sent(e.to_string()))?)?;
     let rent = rent.map_err(not_sent)?;
-    // 우선순위 수수료 단계는 여기서 한 번만 읽는다 — 아래 비용 확인과 서명이 같은 값을 쓴다.
     let prio = Priority::current();
 
-    // 잔액·받는 계좌 확인을 블록해시 조회보다 먼저 끝내 서명 직전 블록해시의 신선도를 최대한 높인다.
-    match token {
+    let mut spl_plan: Option<spl::SplSendPlan> = None;
+    match &token {
         Token::Sol => {
             let balance = rpc_call(&c, &rpc, "getBalance", json!([owner, {"commitment": "confirmed"}]))
                 .await
@@ -204,98 +219,53 @@ pub(super) async fn send_inner(
             check_amounts(balance, units, to_exists, &rent, sol_fee(prio))?;
         }
         Token::Usdc => {
-            let q = solana::BalanceQuery {
-                rpc_url: &rpc,
-                owner: &owner,
-                usdc_mint: chain.usdc_mint,
-                usdc_decimals: chain.usdc_decimals,
-                genesis_hash: chain.genesis_hash,
+            let usdc_info = solana::MintInfo {
+                decimals: chain.usdc_decimals,
+                program: solana::TOKEN_PROGRAM_ID.to_string(),
+                ata_space: 165,
+                unsupported_send_reason: None,
             };
-            let (mine, ata) = tokio::join!(
-                solana::fetch_balances(&c, &q),
-                solana::token_account_exists(
-                    &c,
-                    &rpc,
-                    chain.genesis_hash,
-                    &to,
-                    chain.usdc_mint,
-                    chain.usdc_decimals,
-                ),
+            spl_plan = Some(
+                spl::verify_spl_send(
+                    &c, &rpc, chain.genesis_hash, &owner, &to, chain.usdc_mint, "USDC",
+                    &usdc_info, units, allow_create_ata, max_sol_need, prio, rent,
+                )
+                .await?,
             );
-            let mine = mine.map_err(|e| crate::balance::describe(e, chain.genesis_hash))?;
-            let ata_exists = ata.map_err(|e| {
-                let e = redact_urls(&e);
-                tf!(
-                    "받는 쪽 USDC 계좌를 확인하지 못해 보내지 않았습니다 ({e})",
-                    "Couldn't check the recipient's USDC account, so nothing was sent ({e})"
-                )
-            })?;
-            if !ata_exists && !allow_create_ata {
-                return Err(ts!(
-                    "받는 쪽 USDC 계좌가 없어 계좌 생성 비용(SOL)이 추가로 필요합니다. 보내지 않았습니다 — 시트를 다시 열어 수수료를 확인하십시오.",
-                    "The recipient no longer has a USDC account, so opening one requires extra SOL rent. Nothing was sent — reopen the sheet to review the fee."
-                )
-                .into());
-            }
-            // 수수료는 서명할 메시지 종류(계좌 만들기 명령을 싣는가)로 정해진다 — 아래 서명 갈래와 같은 기준.
-            let fee = usdc_fee(prio, allow_create_ata);
-            check_quoted(usdc_sol_need(fee, ata_exists, &rent), max_sol_need)?;
-            check_usdc_amounts(
-                mine.lamports,
-                mine.usdc_units,
-                units,
-                ata_exists,
-                chain.usdc_decimals,
-                &rent,
-                fee,
-            )?;
+        }
+        Token::Spl { mint, symbol } => {
+            let info = spl_mint_info.as_ref().ok_or("mint info missing")?;
+            spl_plan = Some(
+                spl::verify_spl_send(&c, &rpc, chain.genesis_hash, &owner, &to, mint, symbol, info, units, allow_create_ata, max_sol_need, prio, rent).await?,
+            );
         }
     }
 
-    // 블록해시는 클러스터 확인(genesis)과 같이 서명 직전에 받는다.
-    let latest = solana::fetch_latest_blockhash(&c, &rpc, chain.genesis_hash)
-        .await
-        .map_err(not_sent)?;
+    let latest = solana::fetch_latest_blockhash(&c, &rpc, chain.genesis_hash).await.map_err(not_sent)?;
     if latest.slot == 0 || latest.last_valid_block_height == 0 {
-        return Err(not_sent(
-            ts!("블록해시 슬롯·만료 높이 누락", "missing blockhash slot or expiry height").into(),
-        ));
+        return Err(not_sent(ts!("블록해시 슬롯·만료 높이 누락", "missing blockhash slot or expiry height").into()));
     }
     if read_lock() || crate::lock::lock_generation() != lock_gen {
         return Err(lock_msg());
     }
-    let (tx, sig) = match token {
-        Token::Sol => {
-            sign_transfer(&signer, &to_key, units, &latest.blockhash, prio).map_err(self_check_failed)?
-        }
-        Token::Usdc => {
-            let mint = parse_pubkey(chain.usdc_mint).expect("상수");
-            if allow_create_ata {
-                sign_usdc_transfer(
-                    &signer,
-                    &to_key,
-                    &mint,
-                    chain.usdc_decimals,
-                    units,
-                    &latest.blockhash,
-                    prio,
-                )
-            } else {
-                // 수수료만 승인한 경우 CreateIdempotent 를 빼고 TransferChecked 만 서명한다.
-                sign_usdc_transfer_only(
-                    &signer,
-                    &to_key,
-                    &mint,
-                    chain.usdc_decimals,
-                    units,
-                    &latest.blockhash,
-                    prio,
-                )
-            }
-            .map_err(self_check_failed)?
+    let (tx, sig) = match &token {
+        Token::Sol => sign_transfer(&signer, &to_key, units, &latest.blockhash, prio).map_err(self_check_failed)?,
+        Token::Usdc | Token::Spl { .. } => {
+            let plan = spl_plan.as_ref().ok_or("spl plan missing")?;
+            let from_key = signer.public_key();
+            let tt = TokenTransfer {
+                from: &from_key, from_account: &plan.source_key, to: &to_key,
+                mint: &plan.mint_key, token_program: &plan.program,
+                decimals: plan.decimals, units, blockhash: &latest.blockhash,
+            };
+            sign_token_transfer(&signer, &tt, allow_create_ata, prio).map_err(self_check_failed)?
         }
     };
     let signature = bs58::encode(sig).into_string();
+    let rec_decimals = match &token {
+        Token::Spl { .. } => spl_plan.as_ref().map(|p| p.decimals).unwrap_or(0),
+        _ => 0,
+    };
 
     // 🔴 긴급 잠금 활성화와 선기록을 한 줄로 세운다 — 못 적거나 잠겼으면 보내지 않는다.
     let pre_err: Option<String> = {
@@ -318,6 +288,8 @@ pub(super) async fn send_inner(
                 from: owner.clone(),
                 chain_id: chain.chain_id,
                 units_str: units.to_string(),
+                mint: token.mint_str().into(),
+                decimals: rec_decimals,
             }) {
                 Ok(()) => None,
                 Err(in_place) => {

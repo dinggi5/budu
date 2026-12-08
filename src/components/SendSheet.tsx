@@ -1,9 +1,7 @@
-// 보내기 시트 — USDC 또는 SOL.
+// 보내기 시트 — USDC · SOL 및 지갑이 보유한 모든 SPL / Token-2022 토큰.
 //
 // x402 결제와 다른 길이다 — AI는 여기 닿지 못하고, 언제나 사람이 비밀번호로 보낸다(백엔드 `send.rs`).
-// 순서: 토큰 · 받는 주소 · 금액 → 확인(수수료까지 다시 보여 줌) + 비밀번호 → 결과.
-// 결제 한도는 «AI가 쓰는 돈» 의 장치라 사람 송금엔 걸리지 않는다 — 시트가 그 사실을 말한다.
-// USDC 도 수수료(와 받는 쪽 USDC 계좌가 없으면 그 계좌 렌트)는 SOL 로 낸다 — 모자라면 «다음» 전에 막는다.
+// 순서: 토큰 선택 → 받는 주소 · 금액 → 확인(민트·수수료·계좌 생성 비용 재확인) + 비밀번호 → 결과.
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -17,20 +15,19 @@ import { SimilarAddressAlert, useSimilarAddress } from "@/components/SimilarAddr
 import { cardBase, CloseButton, inputBase, modalOverlay, primaryBtn } from "@/components/ui";
 import {
   ADDR,
-  DEC,
   fromUnits,
   makeSendIntentId,
   RecentSendsList,
   SendConfirmStep,
   SendDoneStep,
   SendFeeNote,
-  toUnits,
   type Quote,
   type QuoteState,
   type Rules,
   type Send,
-  type Token,
+  type SendableToken,
 } from "./send/sendParts";
+import { evaluateSendForm, resolveSelectedToken, tokenKeyOf, TokenPicker } from "./send/TokenPicker";
 
 export function SendSheet({
   from,
@@ -54,30 +51,30 @@ export function SendSheet({
   const chain = useChain();
   const dialogRef = useRef<HTMLElement>(null);
   const busyRef = useRef(false);
-  const [token, setToken] = useState<Token>("USDC");
+  const [selectedKey, setSelectedKey] = useState<string>("USDC");
+  const [splTokens, setSplTokens] = useState<SendableToken[]>([]);
+  const [splLoading, setSplLoading] = useState(true);
+  const [splError, setSplError] = useState<string | null>(null);
   const [step, setStep] = useState<"form" | "confirm" | "done">("form");
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ signature: string; status: string; chainId: number } | null>(null);
+  const [result, setResult] = useState<{ signature: string; status: string; chainId: number; symbol: string } | null>(null);
   const [rules, setRules] = useState<Rules>({ fee_lamports: 5000, usdc_fee_lamports: 5000, priority: "off", rent_exempt_min: 890880, ata_rent: 2039280 });
-  // 수수료 규칙을 받기 전엔 «다음»·«전체» 를 막는다 — 위 기본값엔 우선순위 수수료가 없어 실제보다 적게 보일 수 있다.
   const [rulesReady, setRulesReady] = useState(false);
   const [recent, setRecent] = useState<{ chainId: number; items: Send[] }>({ chainId: chain.id, items: [] });
-  // USDC: 받는 주소를 적으면 그쪽 USDC 계좌가 있는지 묻는다(없으면 렌트가 든다).
   const [quote, setQuote] = useState<QuoteState>(null);
-  // 확인 단계에 들어갈 때 본 네트워크·계정·송금 의도·계좌 생성 동의·견적 수수료 상한 — 보낼 때 이 값을 넘겨 백엔드가 대조한다.
   const [seen, setSeen] = useState<{
-    chain: number;
-    from: string;
-    intentId: string;
-    allowCreateAta: boolean;
-    maxSolNeed?: number;
+    chain: number; from: string; intentId: string; allowCreateAta: boolean;
+    maxSolNeed?: number; isSol: boolean; symbol: string; mint?: string; decimals: number;
   } | null>(null);
   const [resetNote, setResetNote] = useState<string | null>(null);
   const recentSeq = useRef(0);
+  const splSeq = useRef(0);
+  const selectedKeyRef = useRef(selectedKey);
+  selectedKeyRef.current = selectedKey;
   const activeScopeRef = useRef({ chainId: chain.id, from });
   activeScopeRef.current = { chainId: chain.id, from };
 
@@ -96,18 +93,47 @@ export function SendSheet({
       })
       .catch(() => {});
   };
+
+  const loadSplTokens = (targetChainId: number, owner: string) => {
+    const seq = ++splSeq.current;
+    setSplLoading(true);
+    setSplError(null);
+    return invoke<SendableToken[]>("get_sendable_tokens", { owner })
+      .then((list) => {
+        if (splSeq.current === seq && activeScopeRef.current.chainId === targetChainId && activeScopeRef.current.from === owner) {
+          setSplTokens(list);
+          setSplError(null);
+        }
+      })
+      .catch((e) => {
+        if (splSeq.current === seq) {
+          setSplTokens([]);
+          setSplError(String(e));
+        }
+      })
+      .finally(() => {
+        if (splSeq.current === seq) setSplLoading(false);
+      });
+  };
+
   useEffect(() => {
     let live = true;
     const cid = chain.id;
     recentSeq.current += 1;
     setRecent({ chainId: cid, items: [] });
+    setSplTokens([]);
+    setQuote(null);
+    if (selectedKeyRef.current !== "SOL" && selectedKeyRef.current !== "USDC") {
+      setSelectedKey("USDC");
+      setAmount("");
+    }
     setRulesReady(false);
     invoke<Rules>("send_rules")
       .then((r) => live && setRules(r))
       .catch(() => {})
       .finally(() => live && setRulesReady(true));
     void loadRecent(cid);
-    // «확인 중» 으로 남은 것의 결말을 체인에 묻는다.
+    void loadSplTokens(cid, from);
     invoke<boolean>("check_sends")
       .then((changed) => {
         if (live && changed) void loadRecent(cid);
@@ -118,7 +144,6 @@ export function SendSheet({
     };
   }, [chain.id, from]);
 
-  // Esc = 닫기(보내는 중이거나 더 높은 모달이 떠 있을 땐 닫지 않는다).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (suspended || e.key !== "Escape" || busyRef.current) return;
@@ -128,25 +153,29 @@ export function SendSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [suspended, onClose]);
 
+  const selected = resolveSelectedToken(selectedKey, sol, usdc, splTokens);
+  const tokenKey = tokenKeyOf(selected);
+  const selectedMint = selected.kind === "SPL" ? selected.mint : undefined;
+
   const addr = to.trim();
   const addrOk = ADDR.test(addr);
   const similar = useSimilarAddress(addr, chain.id);
   useEffect(() => {
-    if (token !== "USDC" || !addrOk) return;
+    if (selected.kind === "SOL" || !addrOk) return;
     let live = true;
     const c = chain.id;
+    const tk = tokenKey;
     const id = setTimeout(() => {
-      invoke<Quote>("usdc_send_quote", { to: addr })
-        .then((q) => live && setQuote({ to: addr, chain: c, q }))
-        .catch((e) => live && setQuote({ to: addr, chain: c, err: String(e) }));
+      invoke<Quote>("token_send_quote", { to: addr, mint: selectedMint ?? null, from })
+        .then((q) => live && setQuote({ to: addr, chain: c, tokenKey: tk, q }))
+        .catch((e) => live && setQuote({ to: addr, chain: c, tokenKey: tk, err: String(e) }));
     }, 300);
     return () => {
       live = false;
       clearTimeout(id);
     };
-  }, [token, addr, addrOk, chain.id]);
-  // 확인 화면을 띄운 채 네트워크나 계정이 바뀌면 처음 단계로 — 확인한 화면과 다른 곳에서 돈이 나가지 않게.
-  // 보내는 중(busy)엔 건드리지 않는다: 백엔드가 대조해 거절하고, 그 결과를 이 화면에서 보여 준다.
+  }, [selected.kind, addr, addrOk, chain.id, tokenKey, selectedMint, from]);
+
   useEffect(() => {
     if (step !== "confirm" || busy || !seen) return;
     if (seen.chain !== chain.id || seen.from !== from) {
@@ -158,43 +187,16 @@ export function SendSheet({
     }
   }, [step, busy, seen, chain.id, from]);
 
-  const dec = DEC[token];
-  const solHave = sol != null ? toUnits(sol, 9) : null;
-  const usdcHave = usdc != null ? toUnits(usdc, 6) : null;
-  const units = toUnits(amount, dec);
-  const q = quote && quote.to === addr && quote.chain === chain.id ? quote : null;
-  // 수수료(기본 + 우선순위) — USDC 는 받는 쪽 계좌를 만드는지에 따라 달라 견적 값을 쓴다(견적 전엔 계좌가 있는 경우의 값).
-  const fee = BigInt(token === "SOL" ? rules.fee_lamports : q && "q" in q ? q.q.fee_lamports : rules.usdc_fee_lamports);
-
-  // 금액·SOL 판정(사람 눈에 먼저 — 최종 판정은 백엔드가 다시 한다).
-  let amountErr: string | null = null;
-  let solErr: string | null = null;
-  let max: bigint | null = null;
-  if (token === "SOL") {
-    max = rulesReady && solHave != null && solHave > fee ? solHave - fee : null;
-    if (amount.trim() !== "") {
-      if (units == null || units === 0n) amountErr = t("금액을 숫자로 적어 주십시오", "Enter an amount");
-      else if (solHave != null && units + fee > solHave) amountErr = t("수수료까지 SOL 이 모자랍니다", "Not enough SOL including the fee");
-    }
-  } else {
-    max = usdcHave != null && usdcHave > 0n ? usdcHave : null;
-    if (amount.trim() !== "") {
-      if (units == null || units === 0n) amountErr = t("금액을 숫자로 적어 주십시오", "Enter an amount");
-      else if (usdcHave != null && units > usdcHave) amountErr = t("USDC 가 모자랍니다", "Not enough USDC");
-    }
-    if (q && "q" in q && solHave != null) {
-      const need = BigInt(q.q.sol_need);
-      const rest = solHave - need;
-      if (rest < 0n || (rest > 0n && rest < BigInt(q.q.rent_exempt_min))) {
-        const min = rest < 0n ? need : need + BigInt(q.q.rent_exempt_min);
-        solErr = t(
-          `USDC 를 보내려면 SOL 이 ${fromUnits(min, 9)} 필요합니다 — 받기로 SOL 을 채우십시오`,
-          `Sending USDC needs ${fromUnits(min, 9)} SOL — top up SOL with Receive`,
-        );
-      }
-    }
-  }
-  const quoteErr = token === "USDC" && q && "err" in q ? q.err : null;
+  const q = quote && quote.to === addr && quote.chain === chain.id && quote.tokenKey === tokenKey ? quote : null;
+  const { isSol, dec, units, fee, amountErr, solErr, quoteErr, max } = evaluateSendForm({
+    selected,
+    sol,
+    usdc,
+    amount,
+    rules,
+    rulesReady,
+    q,
+  });
   const ready =
     rulesReady &&
     addrOk &&
@@ -203,12 +205,14 @@ export function SendSheet({
     units != null &&
     units > 0n &&
     !amountErr &&
-    (token === "SOL" || (q != null && "q" in q && !solErr));
+    (isSol || (q != null && "q" in q && !solErr));
 
   async function send() {
     if (!pw || busyRef.current) return;
     const pass = pw;
     const targetChainId = seen?.chain ?? chain.id;
+    const sym = seen?.symbol ?? selected.symbol;
+    const mint = seen?.mint ?? selectedMint;
     busyRef.current = true;
     setBusy(true);
     setError(null);
@@ -216,7 +220,7 @@ export function SendSheet({
     try {
       const r = await invoke<{ signature: string; status: string }>("send_funds", {
         password: pass,
-        token,
+        token: sym,
         to: addr,
         amount: amount.trim(),
         expectedChainId: targetChainId,
@@ -224,13 +228,15 @@ export function SendSheet({
         intentId: seen?.intentId,
         allowCreateAta: seen?.allowCreateAta ?? false,
         maxSolNeed: seen?.maxSolNeed,
+        mint: mint ?? null,
       });
-      setResult({ ...r, chainId: targetChainId });
+      setResult({ ...r, chainId: targetChainId, symbol: sym });
       setStep("done");
       setSeen(null);
       onSent();
       if (activeScopeRef.current.chainId === targetChainId && activeScopeRef.current.from === (seen?.from ?? from)) {
         void loadRecent(targetChainId);
+        void loadSplTokens(targetChainId, activeScopeRef.current.from);
       }
     } catch (e) {
       setError(String(e));
@@ -241,7 +247,6 @@ export function SendSheet({
   }
 
   const label = "text-sm text-[var(--color-ink-500)]";
-  const have = token === "SOL" ? sol : usdc;
 
   return (
     <motion.div
@@ -267,33 +272,26 @@ export function SendSheet({
         {!busy && <CloseButton onClose={onClose} />}
         <h2 className="text-lg font-semibold">{t("보내기", "Send")}</h2>
         <p className={cn("mt-1 num", label)}>
-          {t("보유", "Balance")} {have != null ? fmtExact(have) : "—"} {token} · {chain.name}
+          {t("보유", "Balance")} {selected.balance != null ? fmtExact(selected.balance) : "—"} {selected.symbol} · {chain.name}
         </p>
 
         {step === "form" && (
-          <div className="mt-6 flex flex-col gap-4">
-            <div role="radiogroup" aria-label={t("토큰", "Token")} className="grid grid-cols-2 gap-1 rounded-full p-1 bg-[var(--color-ivory-200)] dark:bg-[var(--color-night-700)]">
-              {(["USDC", "SOL"] as Token[]).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="radio"
-                  aria-checked={token === k}
-                  onClick={() => {
-                    setToken(k);
-                    setAmount("");
-                  }}
-                  className={cn(
-                    "h-8 rounded-full text-md transition-colors",
-                    token === k
-                      ? "bg-white font-semibold text-[var(--color-ink-900)] shadow-[var(--shadow-soft)] dark:bg-[var(--color-night-600)] dark:text-white"
-                      : "text-[var(--color-ink-500)]",
-                  )}
-                >
-                  {k}
-                </button>
-              ))}
-            </div>
+          <div className="mt-5 flex flex-col gap-4">
+            <TokenPicker
+              selected={selected}
+              sol={sol}
+              usdc={usdc}
+              splTokens={splTokens}
+              loading={splLoading}
+              loadError={splError}
+              onSelect={(next) => {
+                const nextKey = tokenKeyOf(next);
+                if (nextKey === selectedKey) return;
+                setSelectedKey(nextKey);
+                setAmount("");
+                setQuote(null);
+              }}
+            />
             <label className="flex flex-col gap-1.5">
               <span className={label}>{t("받는 주소", "Recipient")}</span>
               <input
@@ -307,7 +305,7 @@ export function SendSheet({
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="flex justify-between">
-                <span className={label}>{t(`금액 (${token})`, `Amount (${token})`)}</span>
+                <span className={label}>{t(`금액 (${selected.symbol})`, `Amount (${selected.symbol})`)}</span>
                 {max != null && (
                   <button type="button" onClick={() => setAmount(fromUnits(max, dec))} className="text-sm text-[var(--color-ok)]">
                     {t("전체", "Max")}
@@ -322,13 +320,12 @@ export function SendSheet({
                 className={cn(inputBase, "num text-md")}
               />
             </label>
-            <SendFeeNote token={token} fee={fee} q={q} rulesReady={rulesReady} />
+            <SendFeeNote token={selected.symbol} isSol={isSol} fee={fee} q={q} rulesReady={rulesReady} />
             {addr !== "" && !addrOk && <p className="text-sm text-[var(--color-danger)]">{t("솔라나 주소 모양이 아닙니다", "That doesn't look like a Solana address")}</p>}
             {(similar.matches.length > 0 || similar.unreadable) && (
               <SimilarAddressAlert input={addr} matches={similar.matches} unreadable={similar.unreadable} showUnreadable inputLabel={t("받는 주소", "Recipient")} confirmed={similar.confirmed} onConfirmedChange={similar.setConfirmed} />
             )}
-            {/* 받는 주소가 처음인지는 보내 봐야 안다(백엔드가 최종 판정) — 그 한도 밑으로 적었을 때만 미리 경고. */}
-            {token === "SOL" && units != null && units > 0n && units < BigInt(rules.rent_exempt_min) && (
+            {isSol && units != null && units > 0n && units < BigInt(rules.rent_exempt_min) && (
               <p className="text-sm text-[var(--color-danger)]">
                 {t(
                   `처음 보내는 주소엔 ${fromUnits(BigInt(rules.rent_exempt_min), 9)} SOL 이상 보내야 합니다.`,
@@ -345,10 +342,12 @@ export function SendSheet({
               disabled={!ready}
               onClick={() => {
                 const intentId = makeSendIntentId();
-                const allowCreateAta = token === "USDC" && q != null && "q" in q && !q.q.ata_exists;
-                // 시트에 보인 SOL 비용의 상한 — 백엔드가 서명 전에 실제 비용(우선순위 수수료 포함)과 대조한다.
-                const maxSolNeed = token === "SOL" ? rules.fee_lamports : q != null && "q" in q ? q.q.sol_need : undefined;
-                setSeen({ chain: chain.id, from, intentId, allowCreateAta, maxSolNeed });
+                const allowCreateAta = !isSol && q != null && "q" in q && !q.q.ata_exists;
+                const maxSolNeed = isSol ? rules.fee_lamports : q != null && "q" in q ? q.q.sol_need : undefined;
+                setSeen({
+                  chain: chain.id, from, intentId, allowCreateAta, maxSolNeed,
+                  isSol, symbol: selected.symbol, mint: selectedMint, decimals: dec,
+                });
                 setResetNote(null);
                 setStep("confirm");
               }}
@@ -362,8 +361,10 @@ export function SendSheet({
         {step === "confirm" && units != null && (
           <SendConfirmStep
             units={units}
-            dec={dec}
-            token={token}
+            dec={seen?.decimals ?? dec}
+            token={seen?.symbol ?? selected.symbol}
+            isSol={seen?.isSol ?? isSol}
+            mint={seen?.mint}
             fromAccount={seen?.from ?? from}
             addr={addr}
             similarMatches={similar.matches}
@@ -385,7 +386,7 @@ export function SendSheet({
           />
         )}
 
-        {step === "done" && result && <SendDoneStep result={result} token={token} />}
+        {step === "done" && result && <SendDoneStep result={result} token={result.symbol} />}
 
         {recent.items.length > 0 && step !== "confirm" && <RecentSendsList recent={recent} labelClass={label} />}
       </motion.section>
