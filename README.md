@@ -38,13 +38,36 @@
 
 앱을 설치하지 않아도 아래에서 화면 체험, 결제 검증, 온체인 실행 기록을 바로 확인할 수 있습니다.
 
-| 미리보기&nbsp;·&nbsp;실물&nbsp;확인 | 설명 |
-| :--- | :--- |
-| [**웹에서&nbsp;앱&nbsp;체험하기**](https://dinggi5.github.io/budu/demo/) | 설치 없이 브라우저에서 지갑 화면과 AI 결제 승인 흐름을 직접 눌러 보는 데모 |
-| [**웹에서&nbsp;결제&nbsp;검증하기**](https://dinggi5.github.io/budu/) | 메인넷 결제 예시 1클릭 검증 — 브라우저가 솔라나 RPC·회사 도메인을 직접 조회(최대 9항목 · 로컬 복호화) |
-| [**메인넷&nbsp;x402&nbsp;실결제**](https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu) | AI 에이전트가 메인넷에서 부산항 브리핑을 `0.06 USDC`로 결제한 온체인 기록 · [`curl` 확인 (Wiki)](https://github.com/dinggi5/budu/wiki/Onchain-Proofs) |
-| [**메인넷&nbsp;Squads&nbsp;v4&nbsp;금고**](https://explorer.solana.com/tx/4gpUn2avAM2npiy4rNQRumuj45dnsY9DUdQjsTWdPjjEbMtcLHg7NU3XgaAie4SiqdffPE6xnH9XQAf2sh4ZdDbf) | 외부 관리자 멀티시그 금고에서 온체인 `SpendingLimit`으로 `0.1 USDC` 실충전한 기록 · [금고 구조 (Wiki)](https://github.com/dinggi5/budu/wiki/Squads-v4-Vault) |
-| [**개발&nbsp;과정&nbsp;·&nbsp;기술&nbsp;위키**](https://github.com/dinggi5/budu/wiki) | [개발 과정 (`Kura` → `Budu`)](https://github.com/dinggi5/budu/wiki/Development-Journey) · 아키텍처 · 공격 테스트 **B01–B19** · 자동 테스트 **562건** (`v1.7.1`) |
+<table>
+  <thead>
+    <tr>
+      <th align="left" width="205" nowrap>미리보기 · 실물 확인</th>
+      <th align="left">설명</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td nowrap><a href="https://dinggi5.github.io/budu/demo/"><strong>웹에서 앱 체험하기</strong></a></td>
+      <td>설치 없이 브라우저에서 지갑 화면과 AI 결제 승인 흐름을 직접 눌러 보는 데모</td>
+    </tr>
+    <tr>
+      <td nowrap><a href="https://dinggi5.github.io/budu/"><strong>웹에서 결제 검증하기</strong></a></td>
+      <td>메인넷 결제 예시 1클릭 검증 — 브라우저가 솔라나 RPC·회사 도메인을 직접 조회(최대 9항목 · 로컬 복호화)</td>
+    </tr>
+    <tr>
+      <td nowrap><a href="https://explorer.solana.com/tx/3ehsuMkZ8j31HbCqQGsonXpbNhXUbfXVDnggf7Z6qwMTwzKZ4Bm3AiiH4YvyTcK74SkKV4TN3qFSbJ6Y3dPwBZHu"><strong>메인넷 x402 실결제</strong></a></td>
+      <td>AI 에이전트가 메인넷에서 부산항 브리핑을 <code>0.06 USDC</code>로 결제한 온체인 기록 · <a href="https://github.com/dinggi5/budu/wiki/Onchain-Proofs"><code>curl</code> 확인 (Wiki)</a></td>
+    </tr>
+    <tr>
+      <td nowrap><a href="https://explorer.solana.com/tx/4gpUn2avAM2npiy4rNQRumuj45dnsY9DUdQjsTWdPjjEbMtcLHg7NU3XgaAie4SiqdffPE6xnH9XQAf2sh4ZdDbf"><strong>메인넷 Squads v4 금고</strong></a></td>
+      <td>외부 관리자 멀티시그 금고에서 온체인 <code>SpendingLimit</code>으로 <code>0.1 USDC</code> 실충전한 기록 · <a href="https://github.com/dinggi5/budu/wiki/Squads-v4-Vault">금고 구조 (Wiki)</a></td>
+    </tr>
+    <tr>
+      <td nowrap><a href="https://github.com/dinggi5/budu/wiki"><strong>개발 과정 · 기술 위키</strong></a></td>
+      <td><a href="https://github.com/dinggi5/budu/wiki/Development-Journey">개발 과정 (<code>Kura</code> → <code>Budu</code>)</a> · 아키텍처 · 공격 테스트 <strong>B01–B19</strong> · 자동 테스트 <strong>562건</strong> (<code>v1.7.1</code>)</td>
+    </tr>
+  </tbody>
+</table>
 
 <br />
 
@@ -78,12 +101,32 @@
 
 ### 주요 기능과 구현 현황 (`v1.7.1`)
 
-| 영역 | 구현 및 검증 범위 |
-| :--- | :--- |
-| **지갑&nbsp;·&nbsp;온체인&nbsp;금고** | 비수탁 솔라나 지갑(`Budu.app` · `budu-mcp` 분리) · 메인넷/데브넷 구분 UI · AI별 서명 위임장과 한도 · **Squads v4 온체인 `SpendingLimit` 금고** 실충전 완료 |
-| **부산항&nbsp;게이트웨이** | `budu-port` Cloud Run 상시 HTTPS 운영 · 공공 원본 3종 무료 분리 · **파고·조석·선박운항 융합 입항·체선 리스크 가공 브리핑(`0.06 USDC`)** · 공식 출처 고지 · **성공 후 정산(`Pay-on-Success`)** · 응답 캐시 · 수수료(10%) 원장 |
-| **디렉터리&nbsp;·&nbsp;무역&nbsp;ERP** | 항만·공급사 원클릭 화이트리스트 · 외부 파트너 JSON(v1) 및 도메인 확인 · 선박/항차/B/L 태그 · **더존 · QuickBooks · CargoWise 전표** 및 인쇄용 HTML 정산서 |
-| **감사&nbsp;검증&nbsp;·&nbsp;배포&nbsp;앱** | 원천 메타 영수증(`source_hash` · `verify_url`) · 솔트 SHA-256 / **X25519 기밀 첨부** · 무서버 웹 검증기(9항목 · 로컬 복호화) · **Apple 공증 macOS DMG** · 자동 업데이트 · Windows NSIS 설치본 |
+<table>
+  <thead>
+    <tr>
+      <th align="left" width="205" nowrap>영역</th>
+      <th align="left">구현 및 검증 범위</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td nowrap><strong>지갑 · 온체인 금고</strong></td>
+      <td>비수탁 솔라나 지갑(<code>Budu.app</code> · <code>budu-mcp</code> 분리) · 메인넷/데브넷 구분 UI · AI별 서명 위임장과 한도 · <strong>Squads v4 온체인 <code>SpendingLimit</code> 금고</strong> 실충전 완료</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>부산항 게이트웨이</strong></td>
+      <td><code>budu-port</code> Cloud Run 상시 HTTPS 운영 · 공공 원본 3종 무료 분리 · <strong>파고·조석·선박운항 융합 입항·체선 리스크 가공 브리핑(<code>0.06 USDC</code>)</strong> · 공식 출처 고지 · <strong>성공 후 정산(<code>Pay-on-Success</code>)</strong> · 응답 캐시 · 수수료(10%) 원장</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>디렉터리 · 무역 ERP</strong></td>
+      <td>항만·공급사 원클릭 화이트리스트 · 외부 파트너 JSON(v1) 및 도메인 확인 · 선박/항차/B/L 태그 · <strong>더존 · QuickBooks · CargoWise 전표</strong> 및 인쇄용 HTML 정산서</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>감사 검증 · 배포 앱</strong></td>
+      <td>원천 메타 영수증(<code>source_hash</code> · <code>verify_url</code>) · 솔트 SHA-256 / <strong>X25519 기밀 첨부</strong> · 무서버 웹 검증기(9항목 · 로컬 복호화) · <strong>Apple 공증 macOS DMG</strong> · 자동 업데이트 · Windows NSIS 설치본</td>
+    </tr>
+  </tbody>
+</table>
 
 > 지원 범위·제약과 온체인 실행 증명: [**지원 범위 (Wiki)**](https://github.com/dinggi5/budu/wiki/Architecture#6-현재-지원-범위-및-구조적-제약) · [**남아 있는 한계 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model#4-남아-있는-한계) · [**Mainnet · Devnet 기록 (Wiki)**](https://github.com/dinggi5/budu/wiki/Onchain-Proofs)
 
@@ -93,12 +136,32 @@
 
 판매자 통신(`budu-mcp`)과 키 보관(`Budu.app`)을 프로세스 단위로 분리하고, **공격 시나리오 B01–B19**와 자동 테스트 **562건**을 macOS · Windows CI에서 매 커밋 검증합니다.
 
-| 방어&nbsp;계층 | 핵심 장치 |
-| :--- | :--- |
-| **프로세스&nbsp;·&nbsp;자금&nbsp;격리** | `budu-mcp`(키 없음) ↔ `Budu.app`(Argon2id + AES-256-GCM) 분리 · 회사 본체 자금은 Squads v4 온체인 `SpendingLimit` 금고에 격리 |
-| **서명&nbsp;전&nbsp;검증** | 닫힌 4명령 v0 직접 조립(`@x402/svm` 바이트 100% 일치) · 독립 역파서 검증 · 동일 슬롯 `simulateTransaction` 잔액 변화 대조 |
-| **변조&nbsp;·&nbsp;공격&nbsp;탐지** | 계정 0 서명 설정 보호(`seal.json` · `wallet.enc` v4 AAD) · 연타 차단 · 판매자 주소 고정 · 유사 주소 경고 · 외부 응답 출처 추적 |
-| **감사&nbsp;·&nbsp;기밀&nbsp;보호** | 원천 메타 영수증(`source_hash` · `verify_url`) · 기밀 메타데이터 솔트 SHA-256 / X25519 첨부 · 무서버 웹 검증기(9항목) · `did:web` 도메인 증명 |
+<table>
+  <thead>
+    <tr>
+      <th align="left" width="205" nowrap>방어 계층</th>
+      <th align="left">핵심 장치</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td nowrap><strong>프로세스 · 자금 격리</strong></td>
+      <td><code>budu-mcp</code>(키 없음) ↔ <code>Budu.app</code>(Argon2id + AES-256-GCM) 분리 · 회사 본체 자금은 Squads v4 온체인 <code>SpendingLimit</code> 금고에 격리</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>서명 전 검증</strong></td>
+      <td>닫힌 4명령 v0 직접 조립(<code>@x402/svm</code> 바이트 100% 일치) · 독립 역파서 검증 · 동일 슬롯 <code>simulateTransaction</code> 잔액 변화 대조</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>변조 · 공격 탐지</strong></td>
+      <td>계정 0 서명 설정 보호(<code>seal.json</code> · <code>wallet.enc</code> v4 AAD) · 연타 차단 · 판매자 주소 고정 · 유사 주소 경고 · 외부 응답 출처 추적</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>감사 · 기밀 보호</strong></td>
+      <td>원천 메타 영수증(<code>source_hash</code> · <code>verify_url</code>) · 기밀 메타데이터 솔트 SHA-256 / X25519 첨부 · 무서버 웹 검증기(9항목) · <code>did:web</code> 도메인 증명</td>
+    </tr>
+  </tbody>
+</table>
 
 > 위협 모델·공격 차단 상세·한계: [**보안 모델 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Model) · [**공격 시나리오 B01–B19 (Wiki)**](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix) · [**위임장 · X25519 · 웹 검증기 (Wiki)**](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy)
 
@@ -108,12 +171,32 @@
 
 부산항(`KRPUS`)에서 검증한 공통 인프라를 `UN/LOCODE` 디렉터리와 글로벌 ERP 표준에 맞춰 **해외 주요 항만 · 인천공항(`KRICN`) 항공화물 · 관세·IoT 민간 데이터 생태계**로 코어 변경 없이 확장합니다.
 
-| 확장&nbsp;축 | 핵심 계획 |
-| :--- | :--- |
-| **데이터&nbsp;마켓&nbsp;·&nbsp;공급사** | **입항 의사결정 브리핑 v2**(도선·크레인·해무 경보 · 대형선 조석 창 · 선종별 체류·일정 변경률 분석) · 무코드 OpenAPI → x402 래퍼(10% 수수료) · KYB/LEI 신원 미들웨어 · 민간 AIS 종량제 x402 중계 |
-| **복합물류&nbsp;·&nbsp;관세&nbsp;확장** | 해외 주요 항만(`SGSIN`·`NLRTM`) 및 인천공항(`KRICN`) 항공화물 확장 · 관세청 UNI-PASS(BYOK) · 수출입 사전신고 검증 · IoT 스마트 컨테이너 |
-| **Team&nbsp;·&nbsp;Enterprise** | Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) · 전 직원 통합 감사·ERP 연동 |
-| **결제&nbsp;·&nbsp;온체인&nbsp;금융** | MCP 네이티브 x402 호환 · Token-2022 규제형·원화 스테이블코인 · 법인 온램프 · 크로스체인 무역 에스크로 · 유휴 금고 국채 RWA · Windows 코드 서명 연동(SignPath 승인 후) |
+<table>
+  <thead>
+    <tr>
+      <th align="left" width="205" nowrap>확장 축</th>
+      <th align="left">핵심 계획</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td nowrap><strong>데이터 마켓 · 공급사</strong></td>
+      <td><strong>입항 의사결정 브리핑 v2</strong>(도선·크레인·해무 경보 · 대형선 조석 창 · 선종별 체류·일정 변경률 분석) · 무코드 OpenAPI → x402 래퍼(10% 수수료) · KYB/LEI 신원 미들웨어 · 민간 AIS 종량제 x402 중계</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>복합물류 · 관세 확장</strong></td>
+      <td>해외 주요 항만(<code>SGSIN</code>·<code>NLRTM</code>) 및 인천공항(<code>KRICN</code>) 항공화물 확장 · 관세청 UNI-PASS(BYOK) · 수출입 사전신고 검증 · IoT 스마트 컨테이너</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>Team · Enterprise</strong></td>
+      <td>Open-Core 팀 워크스페이스 · 중앙 정책 및 2인 결재 서버 · 부서별 Squads v4 금고 배분 · 조직 권한(RBAC) · 전 직원 통합 감사·ERP 연동</td>
+    </tr>
+    <tr>
+      <td nowrap><strong>결제 · 온체인 금융</strong></td>
+      <td>MCP 네이티브 x402 호환 · Token-2022 규제형·원화 스테이블코인 · 법인 온램프 · 크로스체인 무역 에스크로 · 유휴 금고 국채 RWA · Windows 코드 서명 연동(SignPath 승인 후)</td>
+    </tr>
+  </tbody>
+</table>
 
 > 해운→항공 확장 근거·수익 구조·단계별 계획: [**로드맵 및 확장 전략 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap)
 
