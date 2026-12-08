@@ -98,7 +98,18 @@
 | **변조 · 공격 상시 탐지** | 계정 0 서명 설정 보호(`seal.json` + `wallet.enc` v4 AAD) · 연타/금액 변조 차단 · 판매자 주소 고정 · 유사 주소 경고(`similar.rs`) · 외부 응답 출처 추적(`taint.rs`) | [공격 테스트 B01–B19](https://github.com/dinggi5/budu/wiki/Security-Test-Matrix) |
 | **감사 · 기밀 프라이버시** | 원천 API 메타 영수증(`source_hash` · `verify_url`) · 기밀 메타데이터 솔트 SHA-256 / X25519 암호화 첨부 · 무서버 웹 검증기 9항목 · `did:web` 도메인 증명 | [위임장 · X25519 · 웹 검증기](https://github.com/dinggi5/budu/wiki/Identity-Verification-and-Privacy) |
 
-> 현재 범위(x402 V2 Solana USDC `exact`, macOS/Windows)와 **남아 있는 8가지 보안 한계**도 [보안 모델 (Wiki)](https://github.com/dinggi5/budu/wiki/Security-Model#4-남아-있는-한계)에 투명하게 공개해 두었습니다.
+<br />
+
+### 구현 현황
+
+| 영역 | 실제 구현 및 검증 (`v1.5.3`) |
+| :--- | :--- |
+| **비수탁 지갑 · x402 코어** | BIP-39/SLIP-0010 · Argon2id/AES-256-GCM(`wallet.enc` v4) · v0 메시지 손 직렬화(`@x402/svm` 바이트 100% 일치) · mainnet·devnet 실정산 완료 |
+| **Squads v4 비즈니스 금고** | `SQDS4ep…pCf` PDA·Borsh 손 직렬화 + 역파서 검증 · devnet 금고 및 온체인 `SpendingLimit` 실생성 완료 |
+| **부산항 실데이터 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 성공 후 정산(Pay-on-Success) · 메타 영수증(`source_hash` · `verify_url`) · 응답 캐시 · `/busan-arrival-brief` |
+| **무서버 웹 검증기 · 배포 앱** | 정적 페이지 9항목 검증(X25519 로컬 복호화 · Rust 교차 테스트 23건) · Apple 공증 macOS DMG · 자동 업데이트 · Windows NSIS 설치본 |
+
+> 지원 범위(`x402` V2 Solana USDC `exact`, macOS · Windows)와 세부 사항·남아 있는 한계는 [아키텍처 및 지원 범위 (Wiki)](https://github.com/dinggi5/budu/wiki/Architecture#6-현재-지원-범위-및-구조적-제약)와 [보안 모델 · 한계 (Wiki)](https://github.com/dinggi5/budu/wiki/Security-Model#4-남아-있는-한계)에서 확인할 수 있습니다.
 
 <br />
 
