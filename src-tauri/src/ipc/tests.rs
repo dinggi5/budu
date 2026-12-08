@@ -135,6 +135,7 @@ fn remind_keeps_pin_and_wake_backoff() {
 fn heartbeat_advertises_every_kind_we_handle() {
     let kinds = supported_kinds();
     assert!(kinds.contains(&crate::policy::KIND_X402.to_string()), "x402-svm 이 하트비트에 없다");
+    assert!(kinds.contains(&crate::policy::CAP_TAINT_V1.to_string()), "taint-v1 이 하트비트에 없다");
     // 하트비트 JSON 에 실제로 실리는지(직렬화 누락 방지).
     let json = serde_json::to_string(&Heartbeat {
         ts: 1,

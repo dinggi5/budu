@@ -67,36 +67,23 @@ pub fn origin_of_url(u: &Url) -> Option<String> {
 
 impl TaintTracker {
     fn prune(&mut self, now: u64) {
-        self.entries.retain(|e| {
-            e.at_secs <= now.saturating_add(60) && now.saturating_sub(e.at_secs) <= TAINT_TTL_SECS
-        });
-        while self.entries.len() > MAX_ENTRIES {
-            self.entries.pop_front();
-        }
+        let mut list: Vec<ResponseTaint> = self.entries.drain(..).collect();
+        store::compact_entries(&mut list, now);
+        self.entries = list.into();
     }
 
     fn push(&mut self, entry: ResponseTaint, now: u64) {
-        self.prune(now);
-        if self.entries.len() >= MAX_ENTRIES {
-            self.entries.pop_front();
-        }
         self.entries.push_back(entry);
+        self.prune(now);
     }
 
     fn merge_persisted(&mut self, disk: Vec<ResponseTaint>, now: u64) {
-        self.prune(now);
         for item in disk {
             if !self.entries.iter().any(|e| e == &item) {
                 self.entries.push_back(item);
             }
         }
-        let mut sorted: Vec<ResponseTaint> = self.entries.drain(..).collect();
-        sorted.sort_by_key(|e| e.at_secs);
-        if sorted.len() > MAX_ENTRIES {
-            let drop = sorted.len() - MAX_ENTRIES;
-            sorted.drain(..drop);
-        }
-        self.entries = sorted.into();
+        self.prune(now);
     }
 
     fn snapshot(&self) -> Vec<ResponseTaint> {
@@ -206,10 +193,16 @@ impl TaintTracker {
             }
         }
 
-        // 3) 스캔 상한·항목 상한·저장 지연 등으로 일부만 검사한 다른 출처 응답이 최근에 있었으면 닫힌 쪽.
-        if let Some(fo) = &final_origin {
-            for entry in self.entries.iter().rev() {
-                if entry.partial && entry.source_origin != *fo {
+        // 3) 스캔 상한·항목 상한·저장 지연·저장소 오류 등으로 일부만 검사한 기록이 최근에 있었으면 닫힌 쪽.
+        for entry in self.entries.iter().rev() {
+            if !entry.partial {
+                continue;
+            }
+            if entry.source_origin == store::STORE_DEGRADED_ORIGIN {
+                return Some(format!("partial:{}", store::STORE_DEGRADED_ORIGIN));
+            }
+            if let Some(fo) = &final_origin {
+                if entry.source_origin != *fo {
                     return Some(format!("partial:{}", entry.source_origin));
                 }
             }
@@ -218,32 +211,16 @@ impl TaintTracker {
     }
 }
 
-fn push_and_persist(entries_to_add: Vec<ResponseTaint>, now: u64) {
-    if entries_to_add.is_empty() {
-        return;
-    }
+fn push_and_persist(entries_to_add: Vec<ResponseTaint>) -> bool {
     let path = store::store_path();
-    let disk = path
-        .as_deref()
-        .map(|p| store::load_in(p, now))
-        .unwrap_or_default();
-    let snapshot = {
-        let mut g = TRACKER.lock().unwrap_or_else(|e| e.into_inner());
-        g.merge_persisted(disk, now);
-        for e in entries_to_add {
-            g.push(e, now);
-        }
-        g.snapshot()
-    };
-    if let Some(p) = path {
-        store::save_in(&p, &snapshot);
-    }
+    store::push_and_persist_in(&TRACKER, path.as_deref(), entries_to_add, crate::payment::now_secs)
 }
 
 /// 외부 응답 본문(파일 저장 텍스트·저장 지연 포함)을 **잠금 밖에서** 파싱해 기록한다.
-pub fn record_response(source_url: &Url, body: &FetchedBody) {
+/// 반환: 출처 기록(또는 공유 장애 표식)을 디스크에 남기는 데 성공했는가.
+pub fn record_response(source_url: &Url, body: &FetchedBody) -> bool {
     let Some(source_origin) = origin_of_url(source_url) else {
-        return;
+        return true;
     };
     let mut combined = body.text.clone();
     let mut extra_partial = body.save_pending;
@@ -278,53 +255,47 @@ pub fn record_response(source_url: &Url, body: &FetchedBody) {
     let refs = extract_references(&combined, &source_origin);
     let partial = refs.partial || extra_partial;
     if refs.cross_origins.is_empty() && refs.addresses.is_empty() && !partial {
-        return;
+        return true;
     }
     let now = crate::payment::now_secs();
-    push_and_persist(
-        vec![ResponseTaint {
-            source_origin,
-            at_secs: now,
-            cross_origins: refs.cross_origins,
-            addresses: refs.addresses,
-            from_redirect: false,
-            partial,
-        }],
-        now,
-    );
+    push_and_persist(vec![ResponseTaint {
+        source_origin,
+        at_secs: now,
+        cross_origins: refs.cross_origins,
+        addresses: refs.addresses,
+        from_redirect: false,
+        partial,
+    }])
 }
 
 /// 차단된 3xx 리다이렉트가 다른 출처를 가리킨 경우 출처를 기록해 후속 연쇄 결제를 잡는다.
-pub fn record_redirect(source_url: &Url, location: &str) {
+pub fn record_redirect(source_url: &Url, location: &str) -> bool {
     let Some(source_origin) = origin_of_url(source_url) else {
-        return;
+        return true;
     };
     let Ok(target) = source_url.join(location) else {
-        return;
+        return true;
     };
     let Some(target_origin) = origin_of_url(&target) else {
-        return;
+        return true;
     };
     if source_origin == target_origin {
-        return;
+        return true;
     }
     let now = crate::payment::now_secs();
-    push_and_persist(
-        vec![ResponseTaint {
-            source_origin,
-            at_secs: now,
-            cross_origins: vec![target_origin],
-            addresses: Vec::new(),
-            from_redirect: true,
-            partial: false,
-        }],
-        now,
-    );
+    push_and_persist(vec![ResponseTaint {
+        source_origin,
+        at_secs: now,
+        cross_origins: vec![target_origin],
+        addresses: Vec::new(),
+        from_redirect: true,
+        partial: false,
+    }])
 }
 
 /// 일반 GET 이 따라간 리다이렉트 홉 목록(`requested_url` → 중간 홉 → `final_url`)에서
 /// 모든 교차 출처 이동을 기록한다(예: A → B 무료 응답 뒤 B 결제 시 A 출처 경고).
-pub fn record_redirect_chain(chain: &[Url]) {
+pub fn record_redirect_chain(chain: &[Url]) -> bool {
     let now = crate::payment::now_secs();
     let mut out = Vec::new();
     for pair in chain.windows(2) {
@@ -341,7 +312,7 @@ pub fn record_redirect_chain(chain: &[Url]) {
             }
         }
     }
-    push_and_persist(out, now);
+    push_and_persist(out)
 }
 
 /// 결제 요청 직전 호출 — 교차 출처 연쇄 결제이면 원인 출처를 정리해 돌려준다.
@@ -351,16 +322,16 @@ pub fn check_payment(
     hops: &[Url],
     pay_to: &str,
 ) -> Option<String> {
-    let now = crate::payment::now_secs();
-    let disk = store::store_path()
-        .as_deref()
-        .map(|p| store::load_in(p, now))
-        .unwrap_or_default();
-    let mut g = TRACKER.lock().unwrap_or_else(|e| e.into_inner());
-    g.merge_persisted(disk, now);
-    g.check(requested_url, final_url, hops, pay_to, now)
-        .map(|s| crate::policy::clip_tainted_from(&s))
-        .filter(|s| !s.is_empty())
+    let path = store::store_path();
+    store::check_payment_in(
+        &TRACKER,
+        path.as_deref(),
+        requested_url,
+        final_url,
+        hops,
+        pay_to,
+        crate::payment::now_secs,
+    )
 }
 
 #[cfg(test)]

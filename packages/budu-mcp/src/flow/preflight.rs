@@ -36,17 +36,49 @@ fn app_unavailable() -> String {
     }
 }
 
+pub(super) fn taint_record_err() -> String {
+    ts!(
+        "출처 추적 기록을 저장하지 못해 외부 응답을 전달하지 않았어요. 잠시 뒤 다시 시도하세요. 아무것도 결제하지 않았습니다.",
+        "Couldn't persist the response origin record, so the external response wasn't delivered. Try again shortly. Nothing was paid."
+    )
+    .into()
+}
+
+pub(super) fn taint_or_err(ok: bool) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(taint_record_err()) }
+}
+
+/// 켜져 있는 지갑 앱이 x402 결제 방식과 출처 검증 서명(`taint-v1`)을 모두 지원하는지 확인한다.
+pub(super) fn ensure_app_capabilities() -> Result<(), String> {
+    if !payment::app_supports(crate::policy::KIND_X402) {
+        return Err(ts!(
+            "켜져 있는 지갑 앱이 이 결제 방식을 몰라요. 앱을 다시 빌드·실행한 뒤 시도하세요. 아무것도 결제하지 않았습니다.",
+            "The running wallet app doesn't support this payment method. Rebuild and reopen the app, then try. Nothing was paid."
+        )
+        .into());
+    }
+    if !payment::app_supports(crate::policy::CAP_TAINT_V1) {
+        return Err(ts!(
+            "켜져 있는 지갑 앱이 구버전이라 출처 검증 결제를 처리할 수 없어요. 지갑 앱을 최신 버전으로 다시 실행한 뒤 시도하세요. 아무것도 결제하지 않았습니다.",
+            "The running wallet app is an older version that doesn't support origin-verified payments. Reopen the latest wallet app, then try again. Nothing was paid."
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// 승인 창을 띄우기 전의 사전 점검 — 앱 생존 · single-flight · 판매자 빈도 한도 · 판매자 USDC ATA 존재 여부.
 pub(super) async fn preflight_before_approval(
     picked: &crate::chain::ChainConfig,
     pay_to: &str,
 ) -> Result<(), String> {
-    // 3) 승인할 앱이 켜져 있는지 + single-flight. **조회보다 먼저** 본다 — 어차피 못 띄울
+    // 3) 승인할 앱이 켜져 있는지 + 능력 확인 + single-flight. **조회보다 먼저** 본다 — 어차피 못 띄울
     // 요청이면 레지스트리를 4번 읽어 봐야 결과를 버릴 뿐이고, 느린 RPC 만큼 즉시 줘야 할
     // 안내가 늦어진다. 꺼져 있으면 먼저 깨운다.
     if !payment::ensure_app_alive().await {
         return Err(app_unavailable());
     }
+    ensure_app_capabilities()?;
     if payment::has_pending() {
         return Err(ts!(
             "이미 승인 대기 중인 결제가 있어요. 먼저 처리한 뒤 다시 요청하세요.",

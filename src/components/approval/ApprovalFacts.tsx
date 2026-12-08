@@ -220,6 +220,15 @@ function describeTaint(raw: string): { title: string; body: string } {
           ),
     };
   }
+  if (raw === "partial:store") {
+    return {
+      title: t("출처 기록을 읽거나 저장하지 못했습니다", "Couldn't read or save the origin log"),
+      body: t(
+        "최근 외부 응답 기록 파일에 문제가 있어 연쇄 결제 여부를 확정할 수 없습니다. 직접 의도한 결제가 맞는지 확인하십시오.",
+        "The recent external response log couldn't be read or saved, so cross-origin chaining couldn't be ruled out. Confirm that you intended this payment.",
+      ),
+    };
+  }
   if (raw.startsWith("partial:")) {
     const origin = raw.slice("partial:".length).trim();
     return {

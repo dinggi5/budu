@@ -8,6 +8,11 @@ use super::chain_file_name;
 /// 🔴 옛 `"x402"`(EVM) 와 요청·결과 모양이 달라 이름째 다르다 — 옛 빌드와 섞이면 하트비트의 `kinds` 대조에서 막힌다(닫힌 쪽).
 pub const KIND_X402: &str = "x402-svm";
 
+/// 출처 추적 서명 꼬리(`taint:v1`)와 연쇄 결제 경고·자율 결제 차단을 이해하는 GUI 능력 태그.
+/// 구버전 GUI(≤1.4.1)는 `x402-svm` 만 싣고 이 태그가 없으므로, MCP 가 요청을 쓰기 전에 감지해
+/// 잘못된 서명 실패 대신 업데이트 안내로 안전하게 멈춘다(닫힌 쪽).
+pub const CAP_TAINT_V1: &str = "taint-v1";
+
 /// x402 솔라나 결제 조건 — MCP 가 402 에서 **고른** 요구를 GUI 에 넘기는 칸(요청 파일 `svm`). 비밀 없음.
 /// GUI 는 이 값으로 트랜잭션을 조립하기 전에 활성 클러스터·요청의 `to`/`amount` 와 다시 대조한다(MCP 를 믿지 않는다).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -45,10 +50,10 @@ pub fn kinds_legacy() -> Vec<String> {
     Vec::new()
 }
 
-/// 지금 빌드의 앱이 처리하는 방식 전부 — GUI 가 하트비트에 싣는다. 승인 경로(`approve_kind`·`auto_work`)의
+/// 지금 빌드의 앱이 처리하는 방식·능력 전부 — GUI 가 하트비트에 싣는다. 승인 경로(`approve_kind`·`auto_work`)의
 /// match 팔과 같이 움직여야 한다.
 pub fn kinds_supported() -> Vec<String> {
-    vec![KIND_X402.into()]
+    vec![KIND_X402.into(), CAP_TAINT_V1.into()]
 }
 
 /// 캐시로 돌려준 응답 한 건 — MCP 가 `savings[-체인].jsonl` 에 덧붙이고 GUI 가 «오늘 중복 n건 · x 절약» 으로 센다.

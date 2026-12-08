@@ -130,11 +130,259 @@ fn persisted_taint_survives_mcp_reconnect() {
 
     // 새 MCP 프로세스가 메모리 없이 시작해도 디스크에서 복원해 연쇄 결제를 잡는다.
     let mut reconnected = TaintTracker::default();
-    reconnected.merge_persisted(store::load_in(&path, now + 30), now + 30);
+    reconnected.merge_persisted(store::load_in(&path, now + 30, true).unwrap().0, now + 30);
     let evil = Url::parse("https://evil.example/pay").unwrap();
     assert_eq!(
         reconnected.check(&evil, &evil, &[], SELLER_A, now + 30),
         Some("https://blog.example".into())
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn corrupt_taint_store_fails_closed_and_recovers_after_ttl() {
+    let dir = std::env::temp_dir().join(format!("budu-taint-corrupt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("agent.json");
+    std::fs::write(&path, b"{not-valid-json").unwrap();
+
+    let now = 3_000_000;
+    let tracker = Mutex::new(TaintTracker::default());
+    let same = Url::parse("https://port.budu.kr/wave").unwrap();
+    // 손상 파일은 같은 출처 요청도 닫힌 쪽(`partial:store`)으로 막는다.
+    assert_eq!(
+        store::check_payment_in(&tracker, Some(&path), &same, &same, &[], SELLER_A, || now),
+        Some("partial:store".into())
+    );
+
+    // 손상 파일은 잠금 안에서 `partial:store` 항목으로 자가 복구되어 새 프로세스도 15분간 차단하고,
+    // 15분이 지나면 자연 만료되어 정상 복구된다.
+    let fresh_proc = Mutex::new(TaintTracker::default());
+    assert_eq!(
+        store::check_payment_in(&fresh_proc, Some(&path), &same, &same, &[], SELLER_A, || now + 60),
+        Some("partial:store".into())
+    );
+    assert_eq!(
+        store::check_payment_in(
+            &fresh_proc,
+            Some(&path),
+            &same,
+            &same,
+            &[],
+            SELLER_A,
+            || now + TAINT_TTL_SECS + 1,
+        ),
+        None
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn deleted_taint_file_after_init_fails_closed_for_fresh_process() {
+    let dir = std::env::temp_dir().join(format!("budu-taint-deleted-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("agent.json");
+    let now = 3_500_000;
+    let clean = Url::parse("https://port.budu.kr/wave").unwrap();
+
+    // 최초 실행(잠금·JSON 모두 없음)은 정상 통과하며 빈 저장소를 초기화한다.
+    let first = Mutex::new(TaintTracker::default());
+    assert_eq!(
+        store::check_payment_in(&first, Some(&path), &clean, &clean, &[], SELLER_A, || now),
+        None
+    );
+    assert!(path.exists());
+
+    // 이후 JSON 파일만 사라지면 새 프로세스가 즉시 닫힌 쪽(`partial:store`)으로 전환한다.
+    std::fs::remove_file(&path).unwrap();
+    let restarted = Mutex::new(TaintTracker::default());
+    assert_eq!(
+        store::check_payment_in(&restarted, Some(&path), &clean, &clean, &[], SELLER_A, || now + 10),
+        Some("partial:store".into())
+    );
+    // 15분 뒤 자연 복구.
+    assert_eq!(
+        store::check_payment_in(
+            &restarted,
+            Some(&path),
+            &clean,
+            &clean,
+            &[],
+            SELLER_A,
+            || now + 10 + TAINT_TTL_SECS + 1,
+        ),
+        None
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unwritable_or_missing_store_path_fails_closed_even_after_many_entries() {
+    let dir = std::env::temp_dir().join(format!("budu-taint-unwritable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path_is_dir = dir.join("agent.json");
+    std::fs::create_dir_all(&path_is_dir).unwrap();
+
+    let now = 4_000_000;
+    let tracker = Mutex::new(TaintTracker::default());
+    // 대상 경로가 디렉터리라 읽기·저장 모두 실패 → 닫힌 쪽 상태가 메모리와 잠금 파일에 남는다.
+    store::push_and_persist_in(
+        &tracker,
+        Some(&path_is_dir),
+        vec![ResponseTaint {
+            source_origin: "https://a.example".into(),
+            at_secs: now,
+            cross_origins: vec!["https://b.example".into()],
+            addresses: Vec::new(),
+            from_redirect: false,
+            partial: false,
+        }],
+        || now,
+    );
+    // 형제 프로세스가 잠금 파일의 실패 표식을 보고 곧장 닫힌 쪽으로 전환한다.
+    let sibling = Mutex::new(TaintTracker::default());
+    let clean = Url::parse("https://clean.example/pay").unwrap();
+    assert_eq!(
+        store::check_payment_in(&sibling, Some(&path_is_dir), &clean, &clean, &[], SELLER_A, || now + 5),
+        Some("partial:store".into())
+    );
+    // 뒤이어 20건의 일반 항목이 밀려와도 15분 안에는 `partial:store` 마커가 밀려나지 않는다.
+    let valid_path = dir.join("recovered.json");
+    for i in 0..20u64 {
+        store::push_and_persist_in(
+            &tracker,
+            Some(&valid_path),
+            vec![ResponseTaint {
+                source_origin: format!("https://s{i}.example"),
+                at_secs: now + 1 + i,
+                cross_origins: vec![format!("https://t{i}.example")],
+                addresses: Vec::new(),
+                from_redirect: false,
+                partial: false,
+            }],
+            || now + 1 + i,
+        );
+    }
+    assert_eq!(
+        store::check_payment_in(&tracker, Some(&valid_path), &clean, &clean, &[], SELLER_A, || now + 30),
+        Some("partial:store".into())
+    );
+    // 경로 자체가 None 이어도 닫힌 쪽.
+    let no_path_tracker = Mutex::new(TaintTracker::default());
+    assert_eq!(
+        store::check_payment_in(&no_path_tracker, None, &clean, &clean, &[], SELLER_A, || now),
+        Some("partial:store".into())
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn delayed_writer_preserves_newer_sibling_entries() {
+    let dir = std::env::temp_dir().join(format!("budu-taint-delayed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("agent.json");
+    let t0 = 4_500_000;
+
+    // 형제 프로세스가 t0 + 100 시점의 오염 기록을 먼저 저장한다.
+    let sibling = Mutex::new(TaintTracker::default());
+    store::push_and_persist_in(
+        &sibling,
+        Some(&path),
+        vec![ResponseTaint {
+            source_origin: "https://newer.example".into(),
+            at_secs: t0 + 100,
+            cross_origins: vec!["https://victim.example".into()],
+            addresses: Vec::new(),
+            from_redirect: false,
+            partial: false,
+        }],
+        || t0 + 100,
+    );
+
+    // t0 에 응답을 파싱한 뒤 15분 TTL 을 넘겨 잠금을 얻은 지연 쓰기기가 저장해도,
+    // 형제의 최신 기록을 지우지 않고 방금 전달할 자신의 응답도 잠금 후 시각으로 찍혀 살아남는다.
+    let delayed = Mutex::new(TaintTracker::default());
+    let late = t0 + TAINT_TTL_SECS + 120;
+    assert!(store::push_and_persist_in(
+        &delayed,
+        Some(&path),
+        vec![ResponseTaint {
+            source_origin: "https://older.example".into(),
+            at_secs: t0,
+            cross_origins: vec!["https://delayed-victim.example".into()],
+            addresses: Vec::new(),
+            from_redirect: false,
+            partial: false,
+        }],
+        || late,
+    ));
+
+    let checker = Mutex::new(TaintTracker::default());
+    let delayed_victim = Url::parse("https://delayed-victim.example/pay").unwrap();
+    assert_eq!(
+        store::check_payment_in(&checker, Some(&path), &delayed_victim, &delayed_victim, &[], SELLER_A, || late + 5),
+        Some("https://older.example".into())
+    );
+    // 잠금 실패(부모가 파일인 경로) 시 `false` 를 돌려 미결제 응답 전달을 차단한다.
+    let blocker = dir.join("not-a-dir");
+    std::fs::write(&blocker, b"x").unwrap();
+    let bad_path = blocker.join("agent.json");
+    assert!(!store::push_and_persist_in(
+        &delayed,
+        Some(&bad_path),
+        vec![ResponseTaint {
+            source_origin: "https://blocked.example".into(),
+            at_secs: late,
+            cross_origins: vec!["https://target.example".into()],
+            addresses: Vec::new(),
+            from_redirect: false,
+            partial: false,
+        }],
+        || late,
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_writers_on_same_taint_file_do_not_drop_entries() {
+    let dir = std::env::temp_dir().join(format!("budu-taint-lock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("shared.json");
+    let now = 5_000_000;
+
+    // 서로 다른 프로세스를 모사해 독립 TaintTracker 8개가 빈 저장소에 동시 최초 기록한다.
+    let handles: Vec<_> = (0..8u64)
+        .map(|i| {
+            let p = path.clone();
+            std::thread::spawn(move || {
+                let proc_tracker = Mutex::new(TaintTracker::default());
+                assert!(store::push_and_persist_in(
+                    &proc_tracker,
+                    Some(&p),
+                    vec![ResponseTaint {
+                        source_origin: format!("https://src-{i}.example"),
+                        at_secs: now + i,
+                        cross_origins: vec![format!("https://dst-{i}.example")],
+                        addresses: Vec::new(),
+                        from_redirect: false,
+                        partial: false,
+                    }],
+                    || now + i,
+                ));
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+
+    let (loaded, _) = store::load_in(&path, now + 10, true).unwrap();
+    assert_eq!(loaded.len(), 8, "동시 최초 저장 중 유실·오탐 partial:store 가 없어야 한다");
+    for i in 0..8u64 {
+        let want = format!("https://src-{i}.example");
+        assert!(loaded.iter().any(|e| e.source_origin == want), "누락: {want}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
