@@ -113,9 +113,8 @@
 
 | 영역 | 실제 구현 및 검증 (`v1.6.0`) |
 | :--- | :--- |
-| **비수탁 지갑 · x402 코어** | BIP-39/SLIP-0010 · Argon2id/AES-256-GCM(`wallet.enc` v4) · v0 메시지 손 직렬화(`@x402/svm` 바이트 100% 일치) · mainnet·devnet 실정산 완료 |
-| **Squads v4 비즈니스 금고** | `SQDS4ep…pCf` PDA·Borsh 손 직렬화 + 역파서 검증 · mainnet·devnet 금고·온체인 `SpendingLimit` 등록 및 실충전 완료 |
-| **부산항 실데이터 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 성공 후 정산(Pay-on-Success) · 메타 영수증(`source_hash` · `verify_url`) · 응답 캐시 · x402 수수료(10%) 원장 및 공급사 수익 정산 |
+| **지갑 · Squads v4 금고** | BIP-39/SLIP-0010 · Argon2id/AES-256-GCM(`wallet.enc` v4) · v0 손 직렬화(`@x402/svm` 바이트 100% 일치) · mainnet·devnet x402 실정산 및 Squads v4 온체인 `SpendingLimit` 실충전 완료 |
+| **부산항 게이트웨이 (`budu-port`)** | 기상청·공공 API 실관측 연동 · 성공 후 정산(Pay-on-Success) · 메타 영수증(`source_hash` · `verify_url`) · 응답 캐시 · x402 수수료(10%) 원장 및 공급사 수익 정산 |
 | **데이터 디렉터리 · 무역 경비 ERP** | 항만·공급사 원클릭 화이트리스트 · 외부 파트너 JSON(v1) 및 수동 도메인 확인 · 선박/항차/B/L 태그 · 더존/QuickBooks/CargoWise 전표 · 인쇄용 HTML 정산서 |
 | **무서버 웹 검증기 · 배포 앱** | 정적 페이지 9항목 검증(X25519 로컬 복호화 · Rust 교차 테스트 23건) · 4개 카테고리 아코디언 도움말 · Apple 공증 macOS DMG · 자동 업데이트 · Windows NSIS 설치본 |
 
