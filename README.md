@@ -209,7 +209,7 @@ https://github.com/user-attachments/assets/c9420ec6-5b73-4dc8-95d5-f0f7c642a27a
     </tr>
     <tr>
       <td nowrap><strong>결제 · 온체인 금융</strong></td>
-      <td>MCP 네이티브 x402 호환 · 규제형·원화 스테이블코인 · 법인 온램프 · 크로스체인 무역 에스크로 · 유휴 금고 국채 RWA · Windows 공식 코드 서명 연동</td>
+      <td>MCP 네이티브 x402 호환 · Squads v4 위 전용 Anchor 정책 가드(에이전트·판매자별 온체인 한도) · 규제형·원화 스테이블코인 · 법인 온램프 · 무역 조건부 에스크로 · 유휴 금고 국채 RWA · Windows 공식 코드 서명 연동</td>
     </tr>
   </tbody>
 </table>
@@ -300,7 +300,7 @@ AI와 통신하는 프로그램과 개인키를 지키는 지갑을 아예 분�
   <tbody>
     <tr>
       <td nowrap><strong>역할 · 자금 분리</strong></td>
-      <td>외부 통신(<code>budu-mcp</code>, 키 없음)과 지갑(<code>Budu.app</code>)을 아예 분리 · 회사 본체 자금은 <strong>Squads v4 온체인 금고</strong>에 두고 정한 한도 안에서만 충전</td>
+      <td>외부 통신(<code>budu-mcp</code>, 키 없음)과 지갑(<code>Budu.app</code>)을 아예 분리 · 미감사 자작 금고 대신 메인넷 다중 감사 표준 <strong>Squads v4 온체인 금고</strong>를 채택(PDA·Borsh·역파서 Rust 직접 구현)하고 정한 한도 안에서만 충전</td>
     </tr>
     <tr>
       <td nowrap><strong>결제 전 이중 확인</strong></td>
