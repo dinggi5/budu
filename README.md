@@ -64,13 +64,13 @@ https://github.com/user-attachments/assets/c9420ec6-5b73-4dc8-95d5-f0f7c642a27a
   <thead>
     <tr>
       <th width="50%" align="center">AI 에이전트 연결</th>
-      <th width="50%" align="center">결제 내역</th>
+      <th width="50%" align="center">정산서 · ERP 내보내기</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td width="50%" align="center"><img src="docs/screenshots/05-ai-budget.png" alt="AI 에이전트 연결" width="100%" /></td>
-      <td width="50%" align="center"><img src="docs/screenshots/06-history-savings.png" alt="결제 내역" width="100%" /></td>
+      <td width="50%" align="center"><img src="docs/screenshots/06-history-savings.png" alt="정산서 · 회계 전표 내보내기" width="100%" /></td>
     </tr>
   </tbody>
 </table>
