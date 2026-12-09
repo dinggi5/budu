@@ -249,6 +249,10 @@ https://github.com/user-attachments/assets/c9420ec6-5b73-4dc8-95d5-f0f7c642a27a
   </tbody>
 </table>
 
+<p align="center">
+  <img src=".github/readme/regulatory-roadmap.svg" width="100%" alt="부두 규제 대응 및 단계별 상용화" />
+</p>
+
 > 법령 근거·현재 경계 상세: [**규제 대응 및 단계별 상용화 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap#5-규제-대응-및-단계별-상용화)
 
 <br />
