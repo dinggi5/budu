@@ -175,6 +175,10 @@ https://github.com/user-attachments/assets/c9420ec6-5b73-4dc8-95d5-f0f7c642a27a
   </tbody>
 </table>
 
+<p align="center">
+  <img src=".github/readme/revenue-model.svg" width="100%" alt="부두 수익 구조" />
+</p>
+
 > 시장 근거·수익 구조 상세: [**수익 모델 (Wiki)**](https://github.com/dinggi5/budu/wiki/Roadmap#4-수익-모델-게이트웨이-원장-기준)
 
 <br />

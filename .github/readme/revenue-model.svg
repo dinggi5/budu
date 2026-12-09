@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 388" width="860" height="388" role="img" aria-label="부두 수익 구조">
+  <title>부두 수익 구조</title>
+  <defs>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#004B95" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#8FA1B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Segoe UI", sans-serif; }
+      .title { font-size: 14px; font-weight: 700; fill: #0F172A; }
+      .title-white { font-size: 14.5px; font-weight: 700; fill: #FFFFFF; }
+      .sub { font-size: 11.5px; font-weight: 400; fill: #64748B; }
+      .sub-white { font-size: 11.5px; font-weight: 400; fill: #D6E6F7; }
+      .label { font-size: 11px; font-weight: 500; fill: #64748B; }
+      .label-blue { font-size: 11px; font-weight: 600; fill: #004B95; }
+    </style>
+  </defs>
+
+  <!-- Clean white canvas so it stays crisp on both GitHub light & dark modes -->
+  <rect x="0" y="0" width="860" height="388" rx="14" fill="#FFFFFF"/>
+
+  <!-- Left Node: Enterprise Buyer (vertically centered with Row 2 & Row 3: center y=151) -->
+  <rect x="20" y="114" width="154" height="74" rx="12" fill="#FFFFFF" stroke="#D8E2EE" stroke-width="1.4"/>
+  <text x="97" y="146" text-anchor="middle" class="font title">해운·물류 기업</text>
+  <text x="97" y="166" text-anchor="middle" class="font sub">Budu.app · 무료 지갑</text>
+
+  <!-- Top Exit from Buyer: 0 USDC -> Public Raw Data -->
+  <path d="M 97 114 L 97 55 Q 97 47 105 47 L 264 47" fill="none" stroke="#8FA1B5" stroke-width="1.5" marker-end="url(#arrow-muted)"/>
+  <text x="182" y="38" text-anchor="middle" class="font label">0 USDC</text>
+
+  <!-- Right Exit from Buyer: Single x402 Trunk -> Symmetrical Split to Row 2 & Row 3 -->
+  <line x1="174" y1="151" x2="224" y2="151" stroke="#004B95" stroke-width="1.6"/>
+  <text x="199" y="142" text-anchor="middle" class="font label-blue">x402</text>
+  <path d="M 224 151 L 224 125 Q 224 117 232 117 L 264 117" fill="none" stroke="#004B95" stroke-width="1.6" marker-end="url(#arrow-blue)"/>
+  <path d="M 224 151 L 224 177 Q 224 185 232 185 L 264 185" fill="none" stroke="#004B95" stroke-width="1.6" marker-end="url(#arrow-blue)"/>
+
+  <!-- Middle Node 1: Public Raw Data -->
+  <rect x="268" y="20" width="204" height="54" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.3"/>
+  <text x="370" y="44" text-anchor="middle" class="font title">공공 원본 데이터</text>
+  <text x="370" y="62" text-anchor="middle" class="font sub">기상 · 조석 · 선박운항</text>
+
+  <!-- Free entry note (stops before Revenue column so non-revenue is clear) -->
+  <line x1="472" y1="47" x2="504" y2="47" stroke="#CBD5E1" stroke-width="1.3" stroke-dasharray="3 3"/>
+  <text x="514" y="51" text-anchor="start" class="font label">무료 진입로 · 수수료 0%</text>
+
+  <!-- Middle Node 2: Processed Data (Direct) -->
+  <rect x="268" y="90" width="204" height="54" rx="12" fill="#FFFFFF" stroke="#D8E2EE" stroke-width="1.4"/>
+  <text x="370" y="114" text-anchor="middle" class="font title">가공 데이터 (직영)</text>
+  <text x="370" y="132" text-anchor="middle" class="font sub">budu-port 브리핑</text>
+
+  <!-- Arrow Node 2 -> Budu Revenue (100% Direct) -->
+  <line x1="472" y1="117" x2="646" y2="117" stroke="#004B95" stroke-width="1.7" marker-end="url(#arrow-blue)"/>
+  <text x="559" y="108" text-anchor="middle" class="font label-blue">100% 직영 매출</text>
+
+  <!-- Middle Node 3: Private Partner Relay -->
+  <rect x="268" y="158" width="204" height="54" rx="12" fill="#FFFFFF" stroke="#D8E2EE" stroke-width="1.4"/>
+  <text x="370" y="182" text-anchor="middle" class="font title">민간 API 중계</text>
+  <text x="370" y="200" text-anchor="middle" class="font sub">AIS · 기상 · 관세 · IoT</text>
+
+  <!-- Arrow Node 3 -> Budu Revenue (10% Fee) -->
+  <line x1="472" y1="185" x2="646" y2="185" stroke="#004B95" stroke-width="1.7" marker-end="url(#arrow-blue)"/>
+  <text x="559" y="176" text-anchor="middle" class="font label-blue">10% 수수료</text>
+
+  <!-- Vertical Arrow Node 3 -> Private Partner (90% Settlement) -->
+  <line x1="370" y1="212" x2="370" y2="242" stroke="#8FA1B5" stroke-width="1.5" marker-end="url(#arrow-muted)"/>
+  <text x="382" y="231" text-anchor="start" class="font label">90% 온체인 정산</text>
+
+  <!-- Partner Node -->
+  <rect x="268" y="246" width="204" height="50" rx="12" fill="#F4F8FC" stroke="#BFD4EA" stroke-width="1.4"/>
+  <text x="370" y="268" text-anchor="middle" class="font title">민간 파트너</text>
+  <text x="370" y="286" text-anchor="middle" class="font sub">외부 데이터 공급사</text>
+
+  <!-- Hero Node: Budu Revenue (Primary Brand Blue, center y=151) -->
+  <rect x="650" y="100" width="190" height="102" rx="14" fill="#004B95"/>
+  <text x="745" y="146" text-anchor="middle" class="font title-white">부두 수익</text>
+  <text x="745" y="167" text-anchor="middle" class="font sub-white">직영 · 수수료 · B2B 구독</text>
+
+  <!-- Bottom Exit from Buyer: Phase 2 -> Team & Enterprise -->
+  <path d="M 97 188 L 97 335 Q 97 343 105 343 L 264 343" fill="none" stroke="#004B95" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+  <text x="182" y="334" text-anchor="middle" class="font label-blue">Phase 2</text>
+
+  <!-- Bottom Node: Team & Enterprise (center y=343) -->
+  <rect x="268" y="318" width="204" height="50" rx="12" fill="#FFFFFF" stroke="#BFD4EA" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <text x="370" y="340" text-anchor="middle" class="font title">Team · Enterprise</text>
+  <text x="370" y="358" text-anchor="middle" class="font sub">정책 · 감사 · ERP 연동</text>
+
+  <!-- Bottom Right Arrow: Team & Enterprise -> Budu Revenue -->
+  <path d="M 472 343 L 737 343 Q 745 343 745 335 L 745 206" fill="none" stroke="#004B95" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+  <text x="608" y="334" text-anchor="middle" class="font label-blue">B2B 구독</text>
+</svg>
