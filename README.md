@@ -209,7 +209,7 @@ https://github.com/user-attachments/assets/c9420ec6-5b73-4dc8-95d5-f0f7c642a27a
     </tr>
     <tr>
       <td nowrap><strong>결제 · 온체인 금융</strong></td>
-      <td>MCP 네이티브 x402 호환 · Squads v4 위 전용 Anchor 정책 가드(에이전트·판매자별 온체인 한도) · 규제형·원화 스테이블코인 · 법인 온램프 · 무역 조건부 에스크로 · 유휴 금고 국채 RWA · Windows 공식 코드 서명 연동</td>
+      <td>MCP 네이티브 x402 호환 · Squads v4 위 전용 Anchor 정책 가드 · 규제형·원화 스테이블코인 · 법인 온램프 · 무역 조건부 에스크로 · 유휴 금고 국채 RWA · Windows 공식 코드 서명 연동</td>
     </tr>
   </tbody>
 </table>
