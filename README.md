@@ -26,7 +26,7 @@
 
 https://github.com/user-attachments/assets/e4b1a2dd-da76-4c58-8c37-28d7ce29a9d8
 
-<sub>(해당 영상은 팀 부두 차유성 님의 발표로 진행되었습니다)</sub>
+<p align="center">(해당 영상은 팀 부두 차유성 님의 발표로 진행되었습니다)</p>
 
 <br />
 
