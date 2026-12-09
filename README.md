@@ -197,7 +197,7 @@ https://github.com/user-attachments/assets/c9420ec6-5b73-4dc8-95d5-f0f7c642a27a
   <tbody>
     <tr>
       <td nowrap><strong>데이터 마켓 · 공급사</strong></td>
-      <td><strong>입항 의사결정 브리핑 v2</strong>(도선·크레인·해무 경보 · 대형선 조석 창 · 선종별 체류·일정 변경률 분석) · 무코드 OpenAPI → x402 래퍼(10% 수수료) · 공급사 신원 인증(KYB/LEI) · 민간 AIS 종량제 x402 중계</td>
+      <td><strong>가공 데이터 고급화(직영)</strong> — 입항 의사결정 브리핑 v2(도선·크레인·해무 경보 · 대형선 조석 창 · 선종별 체류·일정 변경률 분석, 고부가 차등 과금) · <strong>민간 API 중계 확장</strong> — 무코드 OpenAPI → x402 입점 래퍼(10% 수수료) · 공급사 신원 인증(KYB/LEI) · 민간 AIS 종량제 중계</td>
     </tr>
     <tr>
       <td nowrap><strong>글로벌 항만 · 관세 확장</strong></td>

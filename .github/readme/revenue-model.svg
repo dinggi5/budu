@@ -48,7 +48,7 @@
   <!-- Middle Node 2: Processed Data (Direct) -->
   <rect x="268" y="90" width="204" height="54" rx="12" fill="#FFFFFF" stroke="#D8E2EE" stroke-width="1.4"/>
   <text x="370" y="114" text-anchor="middle" class="font title">가공 데이터 (직영)</text>
-  <text x="370" y="132" text-anchor="middle" class="font sub">budu-port 브리핑</text>
+  <text x="370" y="132" text-anchor="middle" class="font sub">입항 브리핑 · 고급 분석</text>
 
   <!-- Arrow Node 2 -> Budu Revenue (100% Direct) -->
   <line x1="472" y1="117" x2="646" y2="117" stroke="#004B95" stroke-width="1.7" marker-end="url(#arrow-blue)"/>
