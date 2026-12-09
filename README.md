@@ -22,9 +22,9 @@
 
 <br />
 
-### 피치 영상
+### 데모 영상
 
-https://github.com/user-attachments/assets/6f5663ad-afee-4e80-a41b-8755de031f8b
+https://github.com/user-attachments/assets/e4b1a2dd-da76-4c58-8c37-28d7ce29a9d8
 
 <br />
 
