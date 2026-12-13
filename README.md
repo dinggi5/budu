@@ -22,6 +22,12 @@
 
 <br />
 
+### 피칭 영상
+
+https://github.com/user-attachments/assets/3929d711-58e7-400b-aa19-d45c9ebcc25b
+
+<br />
+
 ### 데모 영상
 
 https://github.com/user-attachments/assets/e4b1a2dd-da76-4c58-8c37-28d7ce29a9d8
