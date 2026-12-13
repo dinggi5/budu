@@ -26,6 +26,8 @@
 
 https://github.com/user-attachments/assets/3929d711-58e7-400b-aa19-d45c9ebcc25b
 
+<p align="center">(해당 영상은 팀 부두 예설우 님의 발표로 진행되었습니다)</p>
+
 <br />
 
 ### 데모 영상
